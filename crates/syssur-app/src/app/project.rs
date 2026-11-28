@@ -206,6 +206,19 @@ impl SyssurApp {
                 );
                 new_tab_ids.push(tid);
                 new_center_tabs.push(CenterTab::View(tid));
+            } else if let Some(seq) = self
+                .graph
+                .sequences
+                .values()
+                .find(|s| imported_names.contains(&s.span.file))
+            {
+                let tid = self.allocate_view_tab(
+                    seq.name.clone(),
+                    ViewScope::AdHocRoot(seq.id.clone()),
+                    ViewKind::Sequence,
+                );
+                new_tab_ids.push(tid);
+                new_center_tabs.push(CenterTab::View(tid));
             } else {
                 let root_pkg = self
                     .graph

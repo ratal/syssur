@@ -157,6 +157,7 @@ pub enum RelationshipKind {
     Allocate,
     Dependency,
     Binding,
+    Message,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -166,6 +167,7 @@ pub enum ViewKind {
     Interconnection,
     ActionFlow,
     StateTransition,
+    Sequence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -226,6 +228,51 @@ pub struct TransitionEdge {
     pub trigger: Option<String>,
     pub guard: Option<String>,
     pub effect: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceEvent {
+    pub id: ElementId,
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceLifeline {
+    pub id: ElementId,
+    pub name: String,
+    pub type_def: Option<ElementId>,
+    pub events: Vec<SequenceEvent>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceMessage {
+    pub id: ElementId,
+    pub name: Option<String>,
+    pub payload: Option<String>,
+    pub source: String,
+    pub target: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceOrder {
+    pub before: String,
+    pub after: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceNode {
+    pub id: ElementId,
+    pub name: String,
+    pub is_def: bool,
+    pub doc: Option<String>,
+    pub lifelines: Vec<SequenceLifeline>,
+    pub messages: Vec<SequenceMessage>,
+    pub orders: Vec<SequenceOrder>,
     pub span: Span,
 }
 
@@ -499,6 +546,8 @@ pub struct DefinitionGraph {
     pub successions: Vec<SuccessionEdge>,
     pub states: BTreeMap<ElementId, StateNode>,
     pub transitions: Vec<TransitionEdge>,
+    #[serde(default)]
+    pub sequences: BTreeMap<ElementId, SequenceNode>,
     pub generic_elements: BTreeMap<ElementId, SysmlElement>,
     pub requirements: BTreeMap<ElementId, RequirementNode>,
     pub trace_links: Vec<TraceLink>,
@@ -540,6 +589,17 @@ impl DefinitionGraph {
         self.states
             .values()
             .find(|st| st.name == short || st.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a top-level `SequenceNode` by exact `ElementId` or unique short name.
+    pub fn resolve_sequence(&self, target: &ElementId) -> Option<&SequenceNode> {
+        if let Some(found) = self.sequences.get(target) {
+            return Some(found);
+        }
+        let short = target.short_name();
+        self.sequences
+            .values()
+            .find(|seq| seq.name == short || seq.id.as_str().ends_with(&format!("::{short}")))
     }
 
     /// Looks up a `RequirementNode` by exact `ElementId`, unique short name, or alias.

@@ -1,3 +1,4 @@
+use super::edges::paint_dashed_line;
 use super::types::{InteractionMode, NodeMeta, RenderLod};
 use super::DiagramCanvas;
 use crate::views::sizing::{
@@ -56,7 +57,19 @@ impl DiagramCanvas {
                 self.paint_case_oval(painter, node, meta, rect, lod, selected, sel_stroke);
             }
             NodeShape::GenericElement => {
-                self.paint_generic_element(painter, node, meta, rect, lod, selected, sel_stroke);
+                self.paint_generic_element(
+                    painter,
+                    node,
+                    meta,
+                    rect,
+                    lod,
+                    selected,
+                    is_container,
+                    sel_stroke,
+                );
+            }
+            NodeShape::Lifeline => {
+                self.paint_lifeline(painter, node, meta, rect, origin, lod, selected, sel_stroke);
             }
             NodeShape::PartBlock => {
                 self.paint_part_block(
@@ -484,6 +497,7 @@ impl DiagramCanvas {
                 }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn paint_generic_element(
         &self,
         painter: &egui::Painter,
@@ -492,52 +506,145 @@ impl DiagramCanvas {
         rect: Rect,
         lod: RenderLod,
         selected: bool,
+        is_container: bool,
         sel_stroke: Color32,
     ) {
-                let is_def = meta.is_some_and(|m| m.is_def);
-                let radius = if is_def {
-                    CornerRadius::ZERO
+        let is_def = meta.is_some_and(|m| m.is_def);
+        let radius = if is_def {
+            CornerRadius::ZERO
+        } else {
+            CornerRadius::same((10.0 * self.zoom).clamp(4.0, 13.0) as u8)
+        };
+        let fill = if is_container {
+            Color32::from_rgba_unmultiplied(28, 34, 44, 180)
+        } else {
+            Color32::from_rgb(35, 39, 48)
+        };
+        painter.rect_filled(rect, radius, fill);
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(
+                if selected { 2.2 } else { 1.2 },
+                if selected {
+                    sel_stroke
                 } else {
-                    CornerRadius::same((10.0 * self.zoom).clamp(4.0, 13.0) as u8)
-                };
-                painter.rect_filled(rect, radius, Color32::from_rgb(35, 39, 48));
-                painter.rect_stroke(
-                    rect,
-                    radius,
-                    Stroke::new(
-                        if selected { 2.2 } else { 1.2 },
-                        if selected {
-                            sel_stroke
-                        } else {
-                            Color32::from_rgb(125, 140, 165)
-                        },
-                    ),
-                    StrokeKind::Inside,
+                    Color32::from_rgb(125, 140, 165)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        if lod != RenderLod::Macro {
+            let stereo = meta
+                .map(|m| m.stereotype.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("«element»");
+            let title = match meta.and_then(|m| m.type_name.as_deref()) {
+                Some(tn) => format!("{} : {tn}", node.label),
+                None => node.label.clone(),
+            };
+            if is_container {
+                painter.text(
+                    rect.left_top() + Vec2::new(10.0 * self.zoom, 7.0 * self.zoom),
+                    Align2::LEFT_TOP,
+                    format!("{stereo} {title}"),
+                    FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
+                    Color32::from_rgb(220, 232, 248),
                 );
-                if lod != RenderLod::Macro {
-                    let stereo = meta
-                        .map(|m| m.stereotype.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("«element»");
-                    painter.text(
-                        Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),
-                        Align2::CENTER_TOP,
-                        stereo,
-                        FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
-                        Color32::from_rgb(160, 185, 220),
-                    );
-                    let title = match meta.and_then(|m| m.type_name.as_deref()) {
-                        Some(tn) => format!("{} : {tn}", node.label),
-                        None => node.label.clone(),
-                    };
-                    painter.text(
-                        Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
-                        Align2::CENTER_TOP,
-                        title,
-                        FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.0)),
-                        Color32::from_gray(236),
-                    );
-                }
+            } else {
+                painter.text(
+                    Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),
+                    Align2::CENTER_TOP,
+                    stereo,
+                    FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
+                    Color32::from_rgb(160, 185, 220),
+                );
+                painter.text(
+                    Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
+                    Align2::CENTER_TOP,
+                    title,
+                    FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.0)),
+                    Color32::from_gray(236),
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_lifeline(
+        &self,
+        painter: &egui::Painter,
+        node: &PositionedNode,
+        meta: Option<&NodeMeta>,
+        rect: Rect,
+        origin: Pos2,
+        lod: RenderLod,
+        selected: bool,
+        sel_stroke: Color32,
+    ) {
+        let header_h = (44.0 * self.zoom).min(rect.height());
+        let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
+        let radius = CornerRadius::same((8.0 * self.zoom).clamp(3.0, 12.0) as u8);
+        let border_col = if selected {
+            sel_stroke
+        } else {
+            Color32::from_rgb(100, 145, 190)
+        };
+        painter.rect_filled(header_rect, radius, Color32::from_rgb(36, 44, 58));
+        painter.rect_stroke(
+            header_rect,
+            radius,
+            Stroke::new(if selected { 2.2 } else { 1.4 }, border_col),
+            StrokeKind::Inside,
+        );
+
+        let cx = rect.center().x;
+        if rect.bottom() > header_rect.bottom() + 2.0 {
+            paint_dashed_line(
+                painter,
+                Pos2::new(cx, header_rect.bottom()),
+                Pos2::new(cx, rect.bottom()),
+                Stroke::new(1.3, Color32::from_rgb(105, 125, 155)),
+            );
+        }
+
+        if lod != RenderLod::Macro {
+            let text_painter = if header_rect.width() > 6.0 && header_rect.height() > 6.0 {
+                painter.with_clip_rect(header_rect.shrink(2.0))
+            } else {
+                painter.clone()
+            };
+            let stereo = meta
+                .map(|m| m.stereotype.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("«part»");
+            text_painter.text(
+                Pos2::new(cx, header_rect.top() + 5.0 * self.zoom),
+                Align2::CENTER_TOP,
+                stereo,
+                FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
+                Color32::from_rgb(175, 205, 195),
+            );
+            let title = match meta.and_then(|m| m.type_name.as_deref()) {
+                Some(tn) => format!("{} : {tn}", node.label),
+                None => node.label.clone(),
+            };
+            text_painter.text(
+                Pos2::new(cx, header_rect.top() + 19.0 * self.zoom),
+                Align2::CENTER_TOP,
+                title,
+                FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.5)),
+                Color32::from_gray(242),
+            );
+        }
+
+        if lod == RenderLod::Micro {
+            let dot_r = (3.5 * self.zoom).clamp(2.4, 5.0);
+            for port in &node.ports {
+                let p = self.world_to_screen(Pos2::new(port.anchor.x, port.anchor.y), origin);
+                painter.circle_filled(p, dot_r, Color32::from_rgb(130, 210, 245));
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -8,9 +8,9 @@ use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, ConnectionEdge, ConstraintVerdictItem,
     DefinitionGraph, DiagnosticItem, DiagnosticSeverity, ElementId, ElementModifiers,
     FeatureOrigin, PackageNode, PartDef, PartUsage, PortDef, PortDirection, PortUsage,
-    RelationshipKind, RequirementNode, RequirementSubject, Span, StateNode, SuccessionEdge,
-    SysmlElement, SysmlElementKind, TraceLink, TransitionEdge, VerificationStatus, ViewDef,
-    ViewKind,
+    RelationshipKind, RequirementNode, RequirementSubject, SequenceEvent, SequenceLifeline,
+    SequenceMessage, SequenceNode, SequenceOrder, Span, StateNode, SuccessionEdge, SysmlElement,
+    SysmlElementKind, TraceLink, TransitionEdge, VerificationStatus, ViewDef, ViewKind,
 };
 use sysmlv2_model::check::{
     constraint_checks, satisfaction_checks, validate_model_with, validate_semantics_with,
@@ -21,9 +21,9 @@ use sysmlv2_model::model::Model;
 use sysmlv2_model::prepared::PreparedLibrary;
 use sysmlv2_syntax::ast::{
     BinaryOp, ClassificationOp, DefKind, Definition, Expr, ExprKind, FeatureDirection,
-    FeatureSpecialization, Literal, Member, MemberKind, Multiplicity, PortionKind, SourceUnit,
-    StateSubactionKind, TargetRef, TriggerKind, UnaryOp, Usage, UsageDetail, UsageKind,
-    Visibility,
+    FeatureSpecialization, Literal, Member, MemberKind, Multiplicity, PayloadPart, PortionKind,
+    SourceUnit, StateSubactionKind, TargetRef, TriggerKind, UnaryOp, Usage, UsageDetail,
+    UsageKind, Visibility,
 };
 use sysmlv2_syntax::diag::Severity;
 use sysmlv2_syntax::parser::parse_source;
@@ -703,6 +703,25 @@ fn extract_definition(
                 let doc = extract_doc_from_members(def.body.as_deref());
                 if let Some(body) = &def.body {
                     extract_body_verifications(file, &def_id, body, graph);
+                    if matches!(other_kind, DefKind::Occurrence | DefKind::Individual) {
+                        let (lifelines, messages, orders) =
+                            extract_sequence_body(file, &def_id, body);
+                        if !lifelines.is_empty() || !messages.is_empty() {
+                            graph.sequences.insert(
+                                def_id.clone(),
+                                SequenceNode {
+                                    id: def_id.clone(),
+                                    name: name.clone(),
+                                    is_def: true,
+                                    doc: doc.clone(),
+                                    lifelines,
+                                    messages,
+                                    orders,
+                                    span: span.clone(),
+                                },
+                            );
+                        }
+                    }
                 }
                 graph.generic_elements.insert(
                     def_id.clone(),
@@ -951,6 +970,25 @@ fn extract_top_level_usage(
                     let doc = extract_doc_from_members(usage.body.as_deref());
                     if let Some(body) = &usage.body {
                         extract_body_verifications(file, &elem_id, body, graph);
+                        if other_kind == UsageKind::Occurrence {
+                            let (lifelines, messages, orders) =
+                                extract_sequence_body(file, &elem_id, body);
+                            if !lifelines.is_empty() || !messages.is_empty() {
+                                graph.sequences.insert(
+                                    elem_id.clone(),
+                                    SequenceNode {
+                                        id: elem_id.clone(),
+                                        name: name.clone(),
+                                        is_def: false,
+                                        doc: doc.clone(),
+                                        lifelines,
+                                        messages,
+                                        orders,
+                                        span: span.clone(),
+                                    },
+                                );
+                            }
+                        }
                     }
                     graph.generic_elements.insert(
                         elem_id.clone(),
@@ -1530,6 +1568,8 @@ fn infer_standard_view_kind(type_ref: &ElementId) -> Option<ViewKind> {
         Some(ViewKind::StateTransition)
     } else if s.eq_ignore_ascii_case("ActionFlowView") || s.contains("ActionFlow") {
         Some(ViewKind::ActionFlow)
+    } else if s.eq_ignore_ascii_case("SequenceView") || s.contains("Sequence") {
+        Some(ViewKind::Sequence)
     } else if s.eq_ignore_ascii_case("InterconnectionView") || s.contains("Interconnection") {
         Some(ViewKind::Interconnection)
     } else if s.eq_ignore_ascii_case("GeneralView") || s.contains("General") {
@@ -1550,6 +1590,8 @@ fn infer_view_kind(name: &str, type_ref: Option<&ElementId>) -> ViewKind {
         ViewKind::StateTransition
     } else if lower.contains("action") || lower.contains("flow") || lower.contains("behavior") {
         ViewKind::ActionFlow
+    } else if lower.contains("sequence") {
+        ViewKind::Sequence
     } else if lower.contains("interconnection") || lower.contains("interface") {
         ViewKind::Interconnection
     } else {
@@ -1651,6 +1693,149 @@ fn resolve_inherited_view_kinds(graph: &mut DefinitionGraph) {
             }
         }
     }
+}
+
+fn format_payload_part(payload: &PayloadPart) -> Option<String> {
+    for spec in &payload.specializations {
+        if let FeatureSpecialization::TypedBy(refs) = spec {
+            if let Some(id) = refs.first().and_then(|r| target_ref_to_element_id(&r.target)) {
+                return Some(id.short_name().to_string());
+            }
+        }
+    }
+    payload
+        .id
+        .name
+        .as_ref()
+        .or(payload.id.short_name.as_ref())
+        .map(|n| n.value.clone())
+}
+
+fn extract_sequence_body(
+    file: &str,
+    owner: &ElementId,
+    body: &[Member],
+) -> (Vec<SequenceLifeline>, Vec<SequenceMessage>, Vec<SequenceOrder>) {
+    let mut lifelines = Vec::new();
+    let mut messages = Vec::new();
+    let mut orders = Vec::new();
+
+    for m in body {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        let MemberKind::Usage(u) = &m.kind else {
+            continue;
+        };
+        match u.kind {
+            UsageKind::Part => {
+                let Some(name) = usage_name(u) else {
+                    continue;
+                };
+                let lifeline_id = owner.child(&name);
+                let type_def = first_type_ref(u).map(|(id, _)| id);
+                let mut events = Vec::new();
+                let mut prev_ev: Option<String> = None;
+
+                if let Some(part_body) = &u.body {
+                    for ev_member in part_body {
+                        let ev_span = Span::new(
+                            file,
+                            ev_member.span.start as usize,
+                            ev_member.span.end as usize,
+                        );
+                        let MemberKind::Usage(ev) = &ev_member.kind else {
+                            continue;
+                        };
+                        if ev.kind == UsageKind::Event {
+                            if let Some(ev_name) = usage_name(ev) {
+                                events.push(SequenceEvent {
+                                    id: lifeline_id.child(&ev_name),
+                                    name: ev_name.clone(),
+                                    span: ev_span.clone(),
+                                });
+                                if ev_member.leading_then {
+                                    if let Some(ref prev) = prev_ev {
+                                        orders.push(SequenceOrder {
+                                            before: format!("{name}.{prev}"),
+                                            after: format!("{name}.{ev_name}"),
+                                            span: ev_span,
+                                        });
+                                    }
+                                }
+                                prev_ev = Some(ev_name);
+                            }
+                        } else if let UsageDetail::Succession { source, target } = &ev.detail {
+                            let src_opt = source
+                                .as_ref()
+                                .map(|s| target_ref_display(&s.target))
+                                .or_else(|| prev_ev.clone());
+                            if let Some(src_raw) = src_opt {
+                                let dst_raw = target_ref_display(&target.target);
+                                let before = if src_raw.contains('.') {
+                                    src_raw
+                                } else {
+                                    format!("{name}.{src_raw}")
+                                };
+                                let after = if dst_raw.contains('.') {
+                                    dst_raw.clone()
+                                } else {
+                                    format!("{name}.{dst_raw}")
+                                };
+                                orders.push(SequenceOrder {
+                                    before,
+                                    after,
+                                    span: ev_span,
+                                });
+                                prev_ev = Some(dst_raw);
+                            }
+                        }
+                    }
+                }
+
+                lifelines.push(SequenceLifeline {
+                    id: lifeline_id,
+                    name,
+                    type_def,
+                    events,
+                    span: mspan,
+                });
+            }
+            UsageKind::Message => {
+                if let UsageDetail::Flow {
+                    payload,
+                    source,
+                    target,
+                } = &u.detail
+                {
+                    if let (Some(src), Some(dst)) = (
+                        source.as_ref().map(|fe| target_ref_display(&fe.target)),
+                        target.as_ref().map(|fe| target_ref_display(&fe.target)),
+                    ) {
+                        messages.push(SequenceMessage {
+                            id: owner.child(&format!("msg_{}", messages.len())),
+                            name: usage_name(u),
+                            payload: payload.as_deref().and_then(format_payload_part),
+                            source: src,
+                            target: dst,
+                            span: mspan,
+                        });
+                    }
+                }
+            }
+            _ => {
+                if let UsageDetail::Succession { source, target } = &u.detail {
+                    if let Some(src) = source {
+                        orders.push(SequenceOrder {
+                            before: target_ref_display(&src.target),
+                            after: target_ref_display(&target.target),
+                            span: mspan,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    (lifelines, messages, orders)
 }
 
 fn extract_action_body(
@@ -2779,6 +2964,70 @@ package Clause7Demo {
         assert_eq!(
             nested_p.subject.as_ref().and_then(|s| s.value_expr.as_deref()),
             Some("compressor")
+        );
+    }
+
+    #[test]
+    fn extracts_sequence_views_lifelines_messages_and_orders() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "seq_model.sysml".into(),
+            include_str!("../../../examples/sysml_view_editor/sequences/model.sysml").into(),
+        );
+        files.insert(
+            "seq_views.sysml".into(),
+            include_str!("../../../examples/sysml_view_editor/sequences/views.sysml").into(),
+        );
+        files.insert(
+            "ac_seq.sysml".into(),
+            include_str!("../../../examples/sysml_view_editor/air-compressor/sequence.sysml")
+                .into(),
+        );
+        files.insert(
+            "ac_views.sysml".into(),
+            include_str!("../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        assert_eq!(
+            parsed.views[&ElementId::new("InteractionViews::exchange")].kind,
+            ViewKind::Sequence
+        );
+        assert_eq!(
+            parsed.views[&ElementId::new("CompressorViews::startupSequence")].kind,
+            ViewKind::Sequence
+        );
+
+        let exchange = parsed
+            .sequences
+            .get(&ElementId::new("SequenceExample::Exchange"))
+            .expect("Exchange SequenceNode");
+        assert!(exchange.is_def);
+        assert_eq!(exchange.lifelines.len(), 2);
+        assert_eq!(exchange.lifelines[0].name, "client");
+        assert_eq!(exchange.lifelines[0].events.len(), 2);
+        assert_eq!(exchange.lifelines[1].name, "server");
+        assert_eq!(exchange.lifelines[1].events.len(), 2);
+        assert_eq!(exchange.messages.len(), 2);
+        assert_eq!(exchange.messages[0].name.as_deref(), Some("request"));
+        assert_eq!(exchange.messages[0].payload.as_deref(), Some("Request"));
+        assert_eq!(exchange.messages[0].source, "client.sent");
+        assert_eq!(exchange.messages[0].target, "server.received");
+        assert_eq!(exchange.messages[1].name.as_deref(), Some("reply"));
+        assert_eq!(exchange.messages[1].payload.as_deref(), Some("Reply"));
+        assert_eq!(exchange.orders.len(), 1);
+        assert_eq!(exchange.orders[0].before, "server.received");
+        assert_eq!(exchange.orders[0].after, "server.sent");
+
+        let startup = parsed
+            .sequences
+            .get(&ElementId::new("CompressorSequence::Startup"))
+            .expect("Startup SequenceNode");
+        assert_eq!(startup.lifelines.len(), 5);
+        assert_eq!(startup.messages.len(), 7);
+        assert!(
+            !startup.orders.is_empty(),
+            "expected then event occurrence ordering inside Startup lifelines"
         );
     }
 }

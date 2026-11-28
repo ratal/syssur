@@ -1042,7 +1042,8 @@ pub fn is_allowed_in_context(item: &SysmlCatalogItem, ctx: CreateContext) -> boo
             | NodeShape::DoneBullseye
             | NodeShape::ForkJoinBar
             | NodeShape::DecideDiamond
-            | NodeShape::MergeDiamond => false,
+            | NodeShape::MergeDiamond
+            | NodeShape::Lifeline => false,
             NodeShape::GenericElement => {
                 matches!(item.id, "attr" | "port" | "conj_port" | "part" | "item" | "comment")
             }

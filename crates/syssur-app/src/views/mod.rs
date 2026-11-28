@@ -1,5 +1,6 @@
 mod action_flow;
 mod requirements;
+mod sequence;
 pub(crate) mod sizing;
 mod state_machine;
 mod structural;
@@ -24,7 +25,7 @@ pub(crate) fn default_direction_for_view(kind: ViewKind) -> LayoutDirection {
         ViewKind::General | ViewKind::ActionFlow | ViewKind::StateTransition => {
             LayoutDirection::TopToBottom
         }
-        ViewKind::Interconnection => LayoutDirection::LeftToRight,
+        ViewKind::Interconnection | ViewKind::Sequence => LayoutDirection::LeftToRight,
     }
 }
 
@@ -45,6 +46,7 @@ pub(crate) fn build_layout_input_for_view(
 
     let mut input = LayoutInput {
         direction,
+        target_aspect_ratio: 0.0,
         nodes: Vec::new(),
         edges: Vec::new(),
     };
@@ -56,6 +58,9 @@ pub(crate) fn build_layout_input_for_view(
         }
         ViewKind::StateTransition => {
             state_machine::build_state_transition_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);
+        }
+        ViewKind::Sequence => {
+            sequence::build_sequence_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);
         }
         ViewKind::General | ViewKind::Interconnection => {
             structural::build_structural_layout(

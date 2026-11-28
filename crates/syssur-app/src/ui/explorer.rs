@@ -426,14 +426,21 @@ fn render_explorer_package(
             );
             if resp.clicked() {
                 *select_elem = Some(elem.id.clone());
+                if graph.sequences.contains_key(&elem.id) {
+                    *open_root_id = Some((elem.id.clone(), ViewKind::Sequence));
+                }
             }
+            let seq_inspect_kind = graph
+                .sequences
+                .contains_key(&elem.id)
+                .then_some(ViewKind::Sequence);
             explorer_element_context_menu(
                 &resp,
                 &elem.id,
                 &elem.name,
                 tag,
                 &elem.span.file,
-                None,
+                seq_inspect_kind,
                 pending_cmd,
                 rename_req,
                 open_root_id,

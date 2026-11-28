@@ -63,6 +63,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             (ViewKind::Interconnection, TextKey::Interconnection),
                             (ViewKind::ActionFlow, TextKey::ActionFlow),
                             (ViewKind::StateTransition, TextKey::StateTransition),
+                            (ViewKind::Sequence, TextKey::Sequence),
                         ] {
                             if ui
                                 .selectable_label(vtab.view_kind == kind, tr(locale, key))
@@ -116,11 +117,15 @@ impl TabViewer for CenterTabViewer<'_> {
                     ui.separator();
                 }
 
+                let avail_for_layout = ui.available_size();
                 if auto_layout_clicked {
                     if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
                         vtab.node_offsets.clear();
                         vtab.node_size_overrides.clear();
                         vtab.port_overrides.clear();
+                        if avail_for_layout.x > 64.0 && avail_for_layout.y > 64.0 {
+                            vtab.last_fit_viewport = avail_for_layout;
+                        }
                         vtab.recompute_layout_only();
                         vtab.needs_fit = true;
                     }
@@ -150,9 +155,9 @@ impl TabViewer for CenterTabViewer<'_> {
                                 vtab.node_offsets.clear();
                                 vtab.node_size_overrides.clear();
                                 vtab.port_overrides.clear();
+                                vtab.last_fit_viewport = avail;
                                 vtab.recompute_layout_only();
                                 vtab.canvas.fit_to_bounds(&vtab.layout, avail);
-                                vtab.last_fit_viewport = avail;
                                 vtab.needs_fit = false;
                                 vtab.startup_stable_frames = 0;
                             } else {

@@ -6,7 +6,7 @@ use crate::catalog::SysmlCatalogItem;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use rstar::AABB;
 use std::collections::BTreeMap;
-use syssur_layout::{LayoutDirection, LayoutOutput, PositionedNode, RoutedEdge};
+use syssur_layout::{LayoutDirection, LayoutOutput, NodeShape, PositionedNode, RoutedEdge};
 use syssur_model::{InstancePath, PortCompatibility};
 
 pub(super) struct ClickHits {
@@ -35,6 +35,7 @@ impl DiagramCanvas {
         let action_is_none = !has_active_action;
         // Partition visible nodes into compound containers vs leaf blocks so edges NEVER draw over leaf blocks.
         let mut container_nodes: Vec<&PositionedNode> = Vec::new();
+        let mut lifeline_nodes: Vec<&PositionedNode> = Vec::new();
         let mut leaf_nodes: Vec<&PositionedNode> = Vec::new();
         let hit_port_this_click = click_pos.and_then(|cp| {
             if action_is_none && active_tool.is_none() && self.rel_pick.is_none() {
@@ -47,16 +48,25 @@ impl DiagramCanvas {
         let mut hit_container_this_click: Option<InstancePath> = None;
         for &node in visible_nodes {
             let is_container = self.is_container_node(node);
+            let is_lifeline = !is_container && node.shape == NodeShape::Lifeline;
             let screen_rect = Rect::from_min_size(
                 self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
+            let hit_rect = if is_lifeline {
+                Rect::from_min_size(
+                    screen_rect.min,
+                    Vec2::new(screen_rect.width(), (46.0 * self.zoom).min(screen_rect.height())),
+                )
+            } else {
+                screen_rect
+            };
             if let Some(cp) = click_pos {
                 if action_is_none
                     && active_tool.is_none()
                     && self.rel_pick.is_none()
                     && hit_port_this_click.is_none()
-                    && screen_rect.contains(cp)
+                    && hit_rect.contains(cp)
                 {
                     if is_container {
                         if hit_container_this_click
@@ -72,6 +82,8 @@ impl DiagramCanvas {
             }
             if is_container {
                 container_nodes.push(node);
+            } else if is_lifeline {
+                lifeline_nodes.push(node);
             } else {
                 leaf_nodes.push(node);
             }
@@ -96,6 +108,29 @@ impl DiagramCanvas {
                 lod,
                 is_selected,
                 true,
+                direction,
+                false,
+            );
+        }
+
+        // Layer 1b: Sequence lifelines (headers + dashed vertical stems beneath message arrows)
+        for node in &lifeline_nodes {
+            let key = node.path.canonical_key();
+            let meta = meta_by_key.get(&key);
+            let screen_rect = Rect::from_min_size(
+                self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+                Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+            );
+            let is_selected = self.selected.as_ref() == Some(&node.path);
+            self.paint_node(
+                clipped,
+                node,
+                meta,
+                screen_rect,
+                origin,
+                lod,
+                is_selected,
+                false,
                 direction,
                 false,
             );

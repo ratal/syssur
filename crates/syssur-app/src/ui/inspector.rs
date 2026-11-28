@@ -182,6 +182,11 @@ pub fn relationship_kind_info(
             "flow",
             "Transfer of items, energy, or signals between ports/features",
         ),
+        RelationshipKind::Message => (
+            "Message",
+            "message",
+            "Interaction message between sequence lifelines",
+        ),
         RelationshipKind::Binding => (
             "Binding Connector",
             "bind",

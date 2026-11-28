@@ -177,10 +177,18 @@ impl DiagramCanvas {
         origin: Pos2,
     ) -> Option<&'a PositionedNode> {
         for node in nodes.iter().rev() {
-            let screen_rect = Rect::from_min_size(
+            let full_rect = Rect::from_min_size(
                 origin + pan + Vec2::new(node.rect.x, node.rect.y) * zoom,
                 Vec2::new(node.rect.w * zoom, node.rect.h * zoom),
             );
+            let screen_rect = if node.shape == NodeShape::Lifeline {
+                Rect::from_min_size(
+                    full_rect.min,
+                    Vec2::new(full_rect.width(), (46.0 * zoom).min(full_rect.height())),
+                )
+            } else {
+                full_rect
+            };
             if screen_rect.contains(screen_pos) {
                 return Some(node);
             }

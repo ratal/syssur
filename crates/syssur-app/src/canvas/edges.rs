@@ -9,6 +9,7 @@ impl DiagramCanvas {
             RelationshipKind::Interface => Color32::from_rgb(100, 210, 175),
             RelationshipKind::Connection => Color32::from_rgb(135, 175, 240),
             RelationshipKind::Flow => Color32::from_rgb(80, 220, 240),
+            RelationshipKind::Message => Color32::from_rgb(130, 210, 245),
             RelationshipKind::Binding => Color32::from_rgb(120, 205, 165),
             RelationshipKind::Succession => Color32::from_rgb(175, 225, 245),
             RelationshipKind::Transition => Color32::from_rgb(195, 150, 250),
@@ -45,7 +46,7 @@ impl DiagramCanvas {
             RelationshipKind::Connection | RelationshipKind::Interface | RelationshipKind::Binding => {
                 ArrowStyle::None
             }
-            RelationshipKind::Flow => ArrowStyle::FilledTriangle,
+            RelationshipKind::Flow | RelationshipKind::Message => ArrowStyle::FilledTriangle,
             RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
             RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
             RelationshipKind::Allocate
@@ -145,7 +146,11 @@ impl DiagramCanvas {
             return;
         };
         let font_sz = (10.5 * self.zoom).clamp(8.5, 13.0);
-        let text_pos = best_mid + Vec2::new(0.0, -4.0);
+        let text_pos = if edge.kind == RelationshipKind::Message {
+            best_mid + Vec2::new(0.0, -(font_sz * 0.5 + 9.0))
+        } else {
+            best_mid + Vec2::new(0.0, -4.0)
+        };
         let bg = Rect::from_center_size(
             text_pos,
             Vec2::new((txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0), font_sz + 6.0),

@@ -125,6 +125,10 @@ impl ViewTabState {
     }
 
     pub(crate) fn recompute_layout_only(&mut self) {
+        if self.last_fit_viewport.x > 64.0 && self.last_fit_viewport.y > 64.0 {
+            self.base_input.target_aspect_ratio =
+                (self.last_fit_viewport.x / self.last_fit_viewport.y).clamp(0.75, 2.5);
+        }
         if self.node_size_overrides.is_empty() {
             self.layout = compute_layout_with_port_overrides(
                 &self.base_input,

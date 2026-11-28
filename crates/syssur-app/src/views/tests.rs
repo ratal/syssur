@@ -1198,3 +1198,94 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             4
         );
     }
+
+    #[test]
+    fn sequence_view_builds_exchange_and_startup_lifelines_and_ordered_messages() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "seq_model.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/sequences/model.sysml").into(),
+        );
+        files.insert(
+            "seq_views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/sequences/views.sysml").into(),
+        );
+        files.insert(
+            "ac_seq.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/air-compressor/sequence.sysml")
+                .into(),
+        );
+        files.insert(
+            "ac_views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        let exchange_view = &parsed.views[&ElementId::new("InteractionViews::exchange")];
+        assert_eq!(exchange_view.kind, ViewKind::Sequence);
+        let (ex_input, ex_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(exchange_view.id.clone()),
+            exchange_view.kind,
+            LayoutDirection::LeftToRight,
+        );
+        let ex_layout = syssur_layout::compute_deterministic_layout(&ex_input);
+        assert!(ex_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "Exchange" && n.shape == NodeShape::GenericElement));
+        assert!(ex_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "client" && n.shape == NodeShape::Lifeline));
+        assert!(ex_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "server" && n.shape == NodeShape::Lifeline));
+        assert_eq!(
+            ex_meta
+                .get("SequenceExample::Exchange")
+                .map(|m| m.stereotype.as_str()),
+            Some("«occurrence def»")
+        );
+        assert_eq!(ex_layout.edges.len(), 2);
+        let req_edge = ex_layout
+            .edges
+            .iter()
+            .find(|e| e.label.as_deref() == Some("request : Request"))
+            .expect("request message edge");
+        let rep_edge = ex_layout
+            .edges
+            .iter()
+            .find(|e| e.label.as_deref() == Some("reply : Reply"))
+            .expect("reply message edge");
+        assert_eq!(req_edge.kind, RelationshipKind::Message);
+        assert_eq!(rep_edge.kind, RelationshipKind::Message);
+        assert!(
+            req_edge.waypoints[0].y < rep_edge.waypoints[0].y,
+            "request must appear above reply"
+        );
+
+        let startup_view = &parsed.views[&ElementId::new("CompressorViews::startupSequence")];
+        assert_eq!(startup_view.kind, ViewKind::Sequence);
+        let (st_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(startup_view.id.clone()),
+            startup_view.kind,
+            LayoutDirection::LeftToRight,
+        );
+        let st_layout = syssur_layout::compute_deterministic_layout(&st_input);
+        let st_lifelines: Vec<_> = st_layout
+            .nodes
+            .values()
+            .filter(|n| n.shape == NodeShape::Lifeline)
+            .map(|n| n.label.as_str())
+            .collect();
+        for name in ["operator", "controller", "sensor", "motor", "pump"] {
+            assert!(
+                st_lifelines.contains(&name),
+                "missing lifeline {name} in Startup sequence: {st_lifelines:?}"
+            );
+        }
+        assert_eq!(st_layout.edges.len(), 7);
+    }

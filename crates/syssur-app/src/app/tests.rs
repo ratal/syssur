@@ -683,4 +683,38 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn ptc_25_04_31_layout_optimizes_aspect_ratio_for_screen() {
+        let mut app = SyssurApp::default();
+        app.open_imported_files(
+            vec![(
+                "ptc-25-04-31.sysml".into(),
+                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+            )],
+            true,
+        );
+        let tab_id = app.active_view_tab.expect("active view tab after import");
+        let viewport = egui::Vec2::new(1400.0, 800.0);
+        {
+            let tab = app.view_tabs.get_mut(&tab_id).expect("active tab");
+            tab.last_fit_viewport = viewport;
+            tab.recompute_layout_only();
+            tab.canvas.fit_to_bounds(&tab.layout, viewport);
+        }
+        let tab = &app.view_tabs[&tab_id];
+        let b = tab.layout.bounds;
+        let ar = b.w / b.h.max(1.0);
+        assert!(
+            (0.7..=3.2).contains(&ar),
+            "ptc-25-04-31 bounds aspect ratio should be balanced for 1400x800 screen: w={}, h={}, ar={ar}",
+            b.w,
+            b.h
+        );
+        assert!(
+            tab.canvas.zoom >= 0.30,
+            "ptc-25-04-31 fitted zoom on 1400x800 should be >= 0.30, got {} (bounds {b:?})",
+            tab.canvas.zoom
+        );
+    }
 }
