@@ -1,0 +1,431 @@
+mod actions;
+mod commands;
+mod project;
+mod selection;
+pub(crate) mod sync;
+#[cfg(test)]
+mod tests;
+
+use self::sync::{ConnStatus, WsClient};
+use crate::canvas::{DiagramCanvas, NodeMeta};
+use crate::catalog::SysmlCatalogItem;
+use crate::i18n::Locale;
+use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset};
+use crate::ui::dock::{CenterTab, CenterTabViewer};
+use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
+use crate::views::{default_direction_for_view, ViewScope};
+use egui::Ui;
+use egui_dock::{DockArea, DockState, Style};
+use std::collections::BTreeMap;
+use syssur_cmd::CommandHistory;
+use syssur_collab::ProjectCollab;
+use syssur_layout::{
+    compute_layout_with_port_overrides, LayoutDirection, LayoutInput, LayoutOutput, Point2,
+    PortPlacement,
+};
+use syssur_model::{DefinitionGraph, ElementId, ViewKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WireMode {
+    Connect,
+    Interface,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct AppSettings {
+    pub(crate) ui_scale: f32,
+    pub(crate) base_font_size: f32,
+    pub(crate) auto_hidpi: bool,
+    pub(crate) locale: Locale,
+    pub(crate) settings_open: bool,
+    pub(crate) initialized_dpi: bool,
+    pub(crate) last_applied_scale: f32,
+    pub(crate) last_applied_font: f32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            ui_scale: 1.15,
+            base_font_size: 14.5,
+            auto_hidpi: true,
+            locale: Locale::En,
+            settings_open: false,
+            initialized_dpi: false,
+            last_applied_scale: 0.0,
+            last_applied_font: 0.0,
+        }
+    }
+}
+
+impl AppSettings {
+    pub(crate) fn effective_zoom(&self, native_ppp: f32) -> f32 {
+        let hidpi_boost = if self.auto_hidpi && native_ppp >= 1.5 {
+            1.1
+        } else {
+            1.0
+        };
+        (self.ui_scale * hidpi_boost).clamp(0.75, 2.75)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RenameDialog {
+    pub(crate) old_name: String,
+    pub(crate) file: String,
+    pub(crate) new_name: String,
+}
+
+pub(crate) struct ViewTabState {
+    pub(crate) title: String,
+    pub(crate) scope: ViewScope,
+    pub(crate) view_kind: ViewKind,
+    pub(crate) direction: LayoutDirection,
+    pub(crate) palette_open: bool,
+    pub(crate) palette_search: String,
+    pub(crate) active_tool: Option<&'static SysmlCatalogItem>,
+    pub(crate) base_input: LayoutInput,
+    pub(crate) node_offsets: BTreeMap<String, Point2>,
+    pub(crate) node_size_overrides: BTreeMap<String, (f32, f32)>,
+    pub(crate) port_overrides: BTreeMap<(String, String), PortPlacement>,
+    pub(crate) layout: LayoutOutput,
+    pub(crate) node_meta: BTreeMap<String, NodeMeta>,
+    pub(crate) canvas: DiagramCanvas,
+    pub(crate) layout_dirty: bool,
+    pub(crate) needs_fit: bool,
+    pub(crate) startup_autolayout_pending: bool,
+    pub(crate) startup_stable_frames: u8,
+    pub(crate) last_fit_viewport: egui::Vec2,
+}
+
+impl ViewTabState {
+    fn new(title: String, scope: ViewScope, view_kind: ViewKind) -> Self {
+        let direction = default_direction_for_view(view_kind);
+        Self {
+            title,
+            scope,
+            view_kind,
+            direction,
+            palette_open: false,
+            palette_search: String::new(),
+            active_tool: None,
+            base_input: LayoutInput::default(),
+            node_offsets: BTreeMap::new(),
+            node_size_overrides: BTreeMap::new(),
+            port_overrides: BTreeMap::new(),
+            layout: LayoutOutput::default(),
+            node_meta: BTreeMap::new(),
+            canvas: DiagramCanvas::default(),
+            layout_dirty: false,
+            needs_fit: true,
+            startup_autolayout_pending: true,
+            startup_stable_frames: 0,
+            last_fit_viewport: egui::Vec2::ZERO,
+        }
+    }
+
+    pub(crate) fn recompute_layout_only(&mut self) {
+        if self.node_size_overrides.is_empty() {
+            self.layout = compute_layout_with_port_overrides(
+                &self.base_input,
+                &self.node_offsets,
+                &self.port_overrides,
+            );
+        } else {
+            let mut input = self.base_input.clone();
+            for node in &mut input.nodes {
+                if let Some(&(w, h)) = self.node_size_overrides.get(&node.path.canonical_key()) {
+                    node.width = w;
+                    node.height = h;
+                }
+            }
+            self.layout = compute_layout_with_port_overrides(
+                &input,
+                &self.node_offsets,
+                &self.port_overrides,
+            );
+        }
+        self.layout_dirty = false;
+        self.canvas.rebuild_spatial_index(&self.layout);
+    }
+
+    pub(crate) fn apply_fast_node_move(&mut self, deltas: &[(String, f32, f32)]) {
+        let mut delta_by_key: BTreeMap<&str, (f32, f32)> = BTreeMap::new();
+        for &(ref key, dx, dy) in deltas {
+            let entry = self
+                .node_offsets
+                .entry(key.clone())
+                .or_insert(Point2 { x: 0.0, y: 0.0 });
+            entry.x += dx;
+            entry.y += dy;
+            if let Some(node) = self.layout.nodes.get_mut(key) {
+                node.rect.x += dx;
+                node.rect.y += dy;
+                for port in &mut node.ports {
+                    port.anchor.x += dx;
+                    port.anchor.y += dy;
+                }
+            }
+            delta_by_key.insert(key.as_str(), (dx, dy));
+        }
+
+        let edge_endpoints: BTreeMap<&str, (String, String)> = self
+            .base_input
+            .edges
+            .iter()
+            .map(|e| {
+                (
+                    e.id.as_str(),
+                    (e.source_node.canonical_key(), e.target_node.canonical_key()),
+                )
+            })
+            .collect();
+
+        for edge in &mut self.layout.edges {
+            if edge.waypoints.len() < 2 {
+                continue;
+            }
+            let Some((src_key, dst_key)) = edge_endpoints.get(edge.id.as_str()) else {
+                continue;
+            };
+            let src_delta = delta_by_key.get(src_key.as_str()).copied();
+            let dst_delta = delta_by_key.get(dst_key.as_str()).copied();
+            match (src_delta, dst_delta) {
+                (None, None) => {}
+                (Some((sdx, sdy)), Some((ddx, ddy)))
+                    if (sdx - ddx).abs() < 1e-3 && (sdy - ddy).abs() < 1e-3 =>
+                {
+                    for wp in &mut edge.waypoints {
+                        wp.x += sdx;
+                        wp.y += sdy;
+                    }
+                }
+                (Some((dx, dy)), None) => {
+                    shift_orthogonal_endpoint(&mut edge.waypoints, true, dx, dy);
+                }
+                (None, Some((dx, dy))) => {
+                    shift_orthogonal_endpoint(&mut edge.waypoints, false, dx, dy);
+                }
+                (Some((sdx, sdy)), Some((ddx, ddy))) => {
+                    shift_orthogonal_endpoint(&mut edge.waypoints, true, sdx, sdy);
+                    shift_orthogonal_endpoint(&mut edge.waypoints, false, ddx, ddy);
+                }
+            }
+        }
+        self.canvas.rebuild_spatial_index(&self.layout);
+    }
+}
+
+fn simplify_collinear_waypoints(w: &mut Vec<Point2>) {
+    let mut deduped: Vec<Point2> = Vec::with_capacity(w.len());
+    for &pt in w.iter() {
+        if deduped
+            .last()
+            .is_some_and(|prev| (prev.x - pt.x).abs() < 1e-2 && (prev.y - pt.y).abs() < 1e-2)
+        {
+            continue;
+        }
+        deduped.push(pt);
+    }
+    if deduped.len() <= 2 {
+        *w = deduped;
+        return;
+    }
+    let mut out: Vec<Point2> = Vec::with_capacity(deduped.len());
+    for pt in deduped {
+        while out.len() >= 2 {
+            let a = out[out.len() - 2];
+            let b = out[out.len() - 1];
+            let collinear_x = (a.x - b.x).abs() < 1e-2 && (b.x - pt.x).abs() < 1e-2;
+            let collinear_y = (a.y - b.y).abs() < 1e-2 && (b.y - pt.y).abs() < 1e-2;
+            if collinear_x || collinear_y {
+                out.pop();
+            } else {
+                break;
+            }
+        }
+        out.push(pt);
+    }
+    *w = out;
+}
+
+fn shift_orthogonal_endpoint(waypoints: &mut Vec<Point2>, is_start: bool, dx: f32, dy: f32) {
+    if !is_start {
+        waypoints.reverse();
+    }
+    simplify_collinear_waypoints(waypoints);
+    let n = waypoints.len();
+    if n >= 2 {
+        let seg0_horiz =
+            (waypoints[0].y - waypoints[1].y).abs() <= (waypoints[0].x - waypoints[1].x).abs();
+        if n == 2 {
+            waypoints[0].x += dx;
+            waypoints[0].y += dy;
+            if (waypoints[0].x - waypoints[1].x).abs() > 0.5
+                && (waypoints[0].y - waypoints[1].y).abs() > 0.5
+            {
+                let p0 = waypoints[0];
+                let p1 = waypoints[1];
+                if seg0_horiz {
+                    let mid_x = (p0.x + p1.x) * 0.5;
+                    *waypoints = vec![
+                        p0,
+                        Point2 { x: mid_x, y: p0.y },
+                        Point2 { x: mid_x, y: p1.y },
+                        p1,
+                    ];
+                } else {
+                    let mid_y = (p0.y + p1.y) * 0.5;
+                    *waypoints = vec![
+                        p0,
+                        Point2 { x: p0.x, y: mid_y },
+                        Point2 { x: p1.x, y: mid_y },
+                        p1,
+                    ];
+                }
+            }
+        } else if n == 3 {
+            waypoints[0].x += dx;
+            waypoints[0].y += dy;
+            if seg0_horiz {
+                waypoints[1].y += dy;
+            } else {
+                waypoints[1].x += dx;
+            }
+        } else {
+            waypoints[0].x += dx;
+            waypoints[0].y += dy;
+            waypoints[1].x += dx;
+            waypoints[1].y += dy;
+            if seg0_horiz {
+                waypoints[2].x += dx;
+            } else {
+                waypoints[2].y += dy;
+            }
+        }
+    }
+    if !is_start {
+        waypoints.reverse();
+    }
+}
+
+
+pub struct SyssurApp {
+    pub(crate) project_name: String,
+    pub(crate) collab: ProjectCollab,
+    pub(crate) active_file: String,
+    pub(crate) active_root: ElementId,
+    pub(crate) wire_mode: WireMode,
+    pub(crate) graph: DefinitionGraph,
+    pub(crate) explorer_open: bool,
+    pub(crate) explorer_search: String,
+    pub(crate) inspector_open: bool,
+    pub(crate) inspector_tab: InspectorTab,
+    pub(crate) selected_target: SelectedTarget,
+    pub(crate) inspector_draft: InspectorDraft,
+    pub(crate) view_tabs: BTreeMap<usize, ViewTabState>,
+    pub(crate) next_tab_id: usize,
+    pub(crate) active_view_tab: Option<usize>,
+    pub(crate) center_dock: DockState<CenterTab>,
+    pub(crate) history: CommandHistory,
+    pub(crate) command_input: String,
+    pub(crate) ws_url: String,
+    pub(crate) ws_client: Option<WsClient>,
+    pub(crate) conn_status: ConnStatus,
+    pub(crate) auto_reconnect: bool,
+    pub(crate) last_reconnect_attempt: f64,
+    pub(crate) settings: AppSettings,
+    pub(crate) io_modal: IoModalState,
+    pub(crate) rename_dialog: Option<RenameDialog>,
+    pub(crate) status_line: String,
+}
+
+impl Default for SyssurApp {
+    fn default() -> Self {
+        let mut app = Self {
+            project_name: "rover-system".to_string(),
+            collab: ProjectCollab::default(),
+            active_file: "vehicle.sysml".to_string(),
+            active_root: ElementId::new("RoverSystem::Rover"),
+            wire_mode: WireMode::Connect,
+            graph: DefinitionGraph::default(),
+            explorer_open: true,
+            explorer_search: String::new(),
+            inspector_open: true,
+            inspector_tab: InspectorTab::Details,
+            selected_target: SelectedTarget::None,
+            inspector_draft: InspectorDraft::default(),
+            view_tabs: BTreeMap::new(),
+            next_tab_id: 1,
+            active_view_tab: None,
+            center_dock: DockState::new(vec![CenterTab::Traceability]),
+            history: CommandHistory::default(),
+            command_input: String::new(),
+            ws_url: "ws://127.0.0.1:8090/ws/projects/rover-system".to_string(),
+            ws_client: None,
+            conn_status: ConnStatus::Offline,
+            auto_reconnect: false,
+            last_reconnect_attempt: 0.0,
+            settings: AppSettings::default(),
+            io_modal: IoModalState::default(),
+            rename_dialog: None,
+            status_line: "Offline mode (local Loro CRDT)".to_string(),
+        };
+        app.load_preset(ProjectPreset::RoverSystem);
+        app
+    }
+}
+
+impl eframe::App for SyssurApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.apply_display_settings(&ctx);
+        self.handle_global_shortcuts(&ctx);
+
+        let now = ui.input(|i| i.time);
+        self.poll_ws(now);
+        if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+
+        // Order: Top & Bottom bars -> Left & Right fixed-px sidebars -> Central scaling DockArea
+        self.show_top_bar(ui);
+        self.show_bottom_bar(ui);
+        self.show_left_explorer(ui);
+        self.show_right_inspector(ui);
+
+        self.show_settings_window(&ctx);
+        self.show_rename_window(&ctx);
+        let texts = self.collab.snapshot_texts();
+        if let Some(io_act) = show_io_modal(
+            &ctx,
+            &mut self.io_modal,
+            &self.active_file,
+            &texts,
+            self.settings.locale,
+        ) {
+            match io_act {
+                IoAction::ImportFiles {
+                    files,
+                    replace_workspace,
+                } => {
+                    let count = files.len();
+                    self.open_imported_files(files, replace_workspace);
+                    self.status_line = format!("Imported {count} .sysml file(s)");
+                }
+                IoAction::Status(msg) => {
+                    self.status_line = msg;
+                }
+            }
+        }
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            let mut dock = std::mem::replace(&mut self.center_dock, DockState::new(vec![]));
+            let mut viewer = CenterTabViewer { app: self };
+            DockArea::new(&mut dock)
+                .style(Style::from_egui(ui.style().as_ref()))
+                .show_inside(ui, &mut viewer);
+            self.center_dock = dock;
+        });
+    }
+}

@@ -1,0 +1,406 @@
+use super::{SyssurApp, ViewTabState};
+use crate::io::ProjectPreset;
+use crate::ui::dock::CenterTab;
+use crate::ui::inspector::SelectedTarget;
+use crate::views::{build_layout_input_for_view, default_direction_for_view, ViewScope};
+use egui_dock::DockState;
+use std::collections::BTreeSet;
+use syssur_cmd::CommandHistory;
+use syssur_collab::{ProjectCollab, SyncMessage};
+use syssur_lang::SysmlEngine;
+use syssur_model::{ElementId, InstanceNode, ViewKind};
+
+impl SyssurApp {
+    pub(crate) fn load_preset(&mut self, preset: ProjectPreset) {
+        let (proj_name, files) = preset.files();
+        self.project_name = proj_name.to_string();
+        self.collab = ProjectCollab::default();
+        for (name, src) in &files {
+            let _ = self.collab.open_file(*name, *src);
+        }
+        self.active_file = files
+            .last()
+            .map(|(n, _)| (*n).to_string())
+            .unwrap_or_else(|| "model.sysml".to_string());
+        if preset == ProjectPreset::RoverSystem {
+            self.active_file = "vehicle.sysml".to_string();
+        }
+        self.history = CommandHistory::default();
+        self.selected_target = SelectedTarget::None;
+        self.inspector_draft.invalidate();
+        self.view_tabs.clear();
+        self.next_tab_id = 1;
+        self.active_view_tab = None;
+
+        let texts = self.collab.snapshot_texts();
+        self.graph = SysmlEngine::parse_workspace(&texts).graph;
+        self.active_root = self
+            .graph
+            .part_defs
+            .keys()
+            .next()
+            .or_else(|| self.graph.top_level_parts.keys().next())
+            .cloned()
+            .unwrap_or_else(|| ElementId::new("Model"));
+
+        let mut initial_tabs = Vec::new();
+        let mut views: Vec<_> = self
+            .graph
+            .views
+            .values()
+            .filter(|v| v.is_usage)
+            .cloned()
+            .collect();
+        if views.is_empty() {
+            views = self.graph.views.values().cloned().collect();
+        }
+        for v in views.iter().take(2) {
+            let tid = self.allocate_view_tab(
+                v.name.clone(),
+                ViewScope::SysmlView(v.id.clone()),
+                v.kind,
+            );
+            initial_tabs.push(CenterTab::View(tid));
+        }
+        if initial_tabs.is_empty() {
+            let tid = self.allocate_view_tab(
+                self.active_root.short_name().to_string(),
+                ViewScope::AdHocRoot(self.active_root.clone()),
+                ViewKind::General,
+            );
+            initial_tabs.push(CenterTab::View(tid));
+        }
+        initial_tabs.push(CenterTab::Traceability);
+        self.center_dock = DockState::new(initial_tabs);
+        self.active_view_tab = self.view_tabs.keys().next().copied();
+        self.reparse_and_relayout();
+        self.status_line = format!("Loaded project '{proj_name}'");
+    }
+
+    fn allocate_view_tab(&mut self, title: String, scope: ViewScope, kind: ViewKind) -> usize {
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        self.view_tabs
+            .insert(id, ViewTabState::new(title, scope, kind));
+        id
+    }
+
+    pub(crate) fn open_imported_files(&mut self, imported: Vec<(String, String)>, replace_workspace: bool) {
+        if imported.is_empty() {
+            return;
+        }
+        if replace_workspace {
+            let stem = std::path::Path::new(&imported[0].0)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("imported")
+                .to_string();
+            self.project_name = stem;
+            self.collab = ProjectCollab::default();
+            self.history = CommandHistory::default();
+            self.selected_target = SelectedTarget::None;
+            self.inspector_draft.invalidate();
+            self.view_tabs.clear();
+            self.next_tab_id = 1;
+            self.active_view_tab = None;
+        }
+
+        let mut imported_names = BTreeSet::new();
+        for (name, content) in imported {
+            let _ = self.collab.open_file(&name, &content);
+            imported_names.insert(name.clone());
+            self.active_file = name;
+        }
+
+        let texts = self.collab.snapshot_texts();
+        self.graph = SysmlEngine::parse_workspace(&texts).graph;
+
+        fn count_instance_nodes(node: &InstanceNode) -> usize {
+            1 + node.children.iter().map(count_instance_nodes).sum::<usize>()
+        }
+
+        let best_part = self
+            .graph
+            .top_level_parts
+            .iter()
+            .filter(|(_, p)| imported_names.contains(&p.span.file))
+            .map(|(id, p)| (id.clone(), true, &p.span))
+            .chain(
+                self.graph
+                    .part_defs
+                    .iter()
+                    .filter(|(_, d)| imported_names.contains(&d.span.file))
+                    .map(|(id, d)| (id.clone(), false, &d.span)),
+            )
+            .filter_map(|(id, is_usage, span)| {
+                let tree = InstanceNode::expand_from_graph(&self.graph, &id, 3)?;
+                let count = count_instance_nodes(&tree);
+                Some((count, is_usage, std::cmp::Reverse(span.clone()), id))
+            })
+            .max();
+
+        let mut new_tab_ids = Vec::new();
+        let mut new_center_tabs = Vec::new();
+
+        if let Some((count, _, _, best_id)) = best_part {
+            if count >= 2 {
+                self.active_root = best_id.clone();
+                let tid = self.allocate_view_tab(
+                    best_id.short_name().to_string(),
+                    ViewScope::AdHocRoot(best_id),
+                    ViewKind::General,
+                );
+                new_tab_ids.push(tid);
+                new_center_tabs.push(CenterTab::View(tid));
+            }
+        }
+
+        if let Some(view) = self
+            .graph
+            .views
+            .values()
+            .filter(|v| v.is_usage && imported_names.contains(&v.span.file))
+            .find(|v| {
+                let (input, _) = build_layout_input_for_view(
+                    &self.graph,
+                    &ViewScope::SysmlView(v.id.clone()),
+                    v.kind,
+                    default_direction_for_view(v.kind),
+                );
+                !input.nodes.is_empty()
+            })
+        {
+            let tid = self.allocate_view_tab(
+                view.name.clone(),
+                ViewScope::SysmlView(view.id.clone()),
+                view.kind,
+            );
+            new_tab_ids.push(tid);
+            new_center_tabs.push(CenterTab::View(tid));
+        }
+
+        if new_center_tabs.is_empty() {
+            if let Some(st) = self
+                .graph
+                .states
+                .values()
+                .find(|s| imported_names.contains(&s.span.file) && !s.children.is_empty())
+            {
+                let tid = self.allocate_view_tab(
+                    st.name.clone(),
+                    ViewScope::AdHocRoot(st.id.clone()),
+                    ViewKind::StateTransition,
+                );
+                new_tab_ids.push(tid);
+                new_center_tabs.push(CenterTab::View(tid));
+            } else if let Some(act) = self
+                .graph
+                .actions
+                .values()
+                .find(|a| imported_names.contains(&a.span.file) && !a.children.is_empty())
+            {
+                let tid = self.allocate_view_tab(
+                    act.name.clone(),
+                    ViewScope::AdHocRoot(act.id.clone()),
+                    ViewKind::ActionFlow,
+                );
+                new_tab_ids.push(tid);
+                new_center_tabs.push(CenterTab::View(tid));
+            } else {
+                let root_pkg = self
+                    .graph
+                    .packages
+                    .values()
+                    .filter(|p| imported_names.contains(&p.span.file))
+                    .find(|p| {
+                        !self.graph.packages.keys().any(|other| {
+                            other != &p.id
+                                && p.id
+                                    .as_str()
+                                    .starts_with(&format!("{}::", other.as_str()))
+                        })
+                    })
+                    .or_else(|| {
+                        self.graph
+                            .packages
+                            .values()
+                            .find(|p| imported_names.contains(&p.span.file))
+                    });
+                if let Some(pkg) = root_pkg {
+                    self.active_root = pkg.id.clone();
+                    let tid = self.allocate_view_tab(
+                        pkg.name.clone(),
+                        ViewScope::AdHocRoot(pkg.id.clone()),
+                        ViewKind::General,
+                    );
+                    new_tab_ids.push(tid);
+                    new_center_tabs.push(CenterTab::View(tid));
+                }
+            }
+        }
+
+        if let Some(&first_tid) = new_tab_ids.first() {
+            self.active_view_tab = Some(first_tid);
+        }
+
+        if replace_workspace {
+            let mut dock_tabs = new_center_tabs;
+            dock_tabs.push(CenterTab::Traceability);
+            self.center_dock = DockState::new(dock_tabs);
+        } else {
+            for ct in &new_center_tabs {
+                self.center_dock.push_to_focused_leaf(*ct);
+            }
+            if let Some(&first_tid) = new_tab_ids.first() {
+                self.focus_center_tab(CenterTab::View(first_tid));
+            }
+        }
+
+        self.reparse_and_relayout();
+        for tid in new_tab_ids {
+            if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                tab.needs_fit = true;
+            }
+        }
+    }
+
+    pub(crate) fn open_or_focus_view(&mut self, view_id: &ElementId) {
+        if let Some((&tab_id, _)) = self
+            .view_tabs
+            .iter()
+            .find(|(_, t)| matches!(&t.scope, ViewScope::SysmlView(id) if id == view_id))
+        {
+            self.active_view_tab = Some(tab_id);
+            self.ensure_tab_layout(tab_id);
+            self.focus_center_tab(CenterTab::View(tab_id));
+            return;
+        }
+        let (title, kind) = self
+            .graph
+            .views
+            .get(view_id)
+            .map(|v| (v.name.clone(), v.kind))
+            .unwrap_or_else(|| (view_id.short_name().to_string(), ViewKind::General));
+        let tab_id = self.allocate_view_tab(title, ViewScope::SysmlView(view_id.clone()), kind);
+        self.active_view_tab = Some(tab_id);
+        self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.reparse_and_relayout();
+    }
+
+    pub(crate) fn open_or_focus_root(&mut self, root_id: &ElementId, kind: ViewKind) {
+        self.active_root = root_id.clone();
+        if let Some((&tab_id, tab)) = self.view_tabs.iter_mut().find(
+            |(_, t)| matches!(&t.scope, ViewScope::AdHocRoot(id) if id == root_id),
+        ) {
+            tab.view_kind = kind;
+            tab.direction = default_direction_for_view(kind);
+            tab.needs_fit = true;
+            self.active_view_tab = Some(tab_id);
+            self.focus_center_tab(CenterTab::View(tab_id));
+            self.reparse_and_relayout();
+            return;
+        }
+        let tab_id = self.allocate_view_tab(
+            root_id.short_name().to_string(),
+            ViewScope::AdHocRoot(root_id.clone()),
+            kind,
+        );
+        self.active_view_tab = Some(tab_id);
+        self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.reparse_and_relayout();
+    }
+
+    fn focus_center_tab(&mut self, target: CenterTab) {
+        if let Some(tab_path) = self.center_dock.find_tab(&target) {
+            let _ = self.center_dock.set_active_tab(tab_path);
+        }
+    }
+
+
+    pub(crate) fn rebuild_tab_layout(&mut self, tab_id: usize) {
+        if let Some(tab) = self.view_tabs.get(&tab_id) {
+            let (input, meta) = build_layout_input_for_view(
+                &self.graph,
+                &tab.scope,
+                tab.view_kind,
+                tab.direction,
+            );
+            if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
+                tab_mut.base_input = input;
+                tab_mut.node_meta = meta;
+                tab_mut.recompute_layout_only();
+            }
+        }
+    }
+
+    pub(crate) fn ensure_tab_layout(&mut self, tab_id: usize) {
+        if self
+            .view_tabs
+            .get(&tab_id)
+            .is_some_and(|t| t.layout_dirty)
+        {
+            self.rebuild_tab_layout(tab_id);
+        }
+    }
+
+    pub(crate) fn reparse_and_relayout(&mut self) {
+        let texts = self.collab.snapshot_texts();
+        let parsed = SysmlEngine::parse_workspace(&texts);
+        self.graph = parsed.graph;
+
+        if self.graph.resolve_part_def(&self.active_root).is_none()
+            && !self.graph.top_level_parts.contains_key(&self.active_root)
+        {
+            if let Some(first) = self
+                .graph
+                .part_defs
+                .keys()
+                .next()
+                .or_else(|| self.graph.top_level_parts.keys().next())
+            {
+                self.active_root = first.clone();
+            }
+        }
+
+        // Remove open View tabs whose SysML view was deleted
+        let stale_tabs: Vec<usize> = self
+            .view_tabs
+            .iter()
+            .filter_map(|(&tid, tab)| match &tab.scope {
+                ViewScope::SysmlView(vid) if !self.graph.views.contains_key(vid) => Some(tid),
+                _ => None,
+            })
+            .collect();
+        for tid in stale_tabs {
+            self.view_tabs.remove(&tid);
+            if let Some(tab_path) = self.center_dock.find_tab(&CenterTab::View(tid)) {
+                self.center_dock.remove_tab(tab_path);
+            }
+        }
+
+        let tab_ids: Vec<usize> = self.view_tabs.keys().copied().collect();
+        for tab_id in tab_ids {
+            let needs_immediate = self.view_tabs.get(&tab_id).is_some_and(|tab| {
+                Some(tab_id) == self.active_view_tab || tab.layout.nodes.is_empty()
+            });
+            if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
+                tab_mut.layout_dirty = true;
+            }
+            if needs_immediate {
+                self.rebuild_tab_layout(tab_id);
+            }
+        }
+        self.inspector_draft.invalidate();
+    }
+
+    pub(crate) fn apply_and_broadcast_text(&mut self, file: &str, new_text: &str) {
+        if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
+            self.send_sync_msg(&SyncMessage::Delta {
+                file: file.to_string(),
+                bytes: delta,
+            });
+            self.reparse_and_relayout();
+        }
+    }
+
+}

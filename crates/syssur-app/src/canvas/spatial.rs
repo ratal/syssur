@@ -1,0 +1,286 @@
+use super::types::{PortEndpoint, ResizeCorner};
+use super::DiagramCanvas;
+use egui::{Pos2, Rect, Vec2};
+use rstar::{RTree, RTreeObject, AABB};
+use std::collections::BTreeSet;
+use syssur_layout::{
+    LayoutOutput, NodeShape, PortPlacement, PortSide, PositionedNode, Rect2, RoutedEdge,
+};
+
+#[derive(Clone)]
+pub(super) struct IndexedNode {
+    pub(super) key: String,
+    pub(super) envelope: AABB<[f32; 2]>,
+}
+
+impl RTreeObject for IndexedNode {
+    type Envelope = AABB<[f32; 2]>;
+    fn envelope(&self) -> Self::Envelope {
+        self.envelope
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct IndexedEdge {
+    pub(super) index: usize,
+    pub(super) envelope: AABB<[f32; 2]>,
+}
+
+impl RTreeObject for IndexedEdge {
+    type Envelope = AABB<[f32; 2]>;
+    fn envelope(&self) -> Self::Envelope {
+        self.envelope
+    }
+}
+
+
+impl DiagramCanvas {
+    pub fn rebuild_spatial_index(&mut self, layout: &LayoutOutput) {
+        let mut container_keys = BTreeSet::new();
+        for node in layout.nodes.values() {
+            if let Some(parent) = node.path.parent() {
+                container_keys.insert(parent.canonical_key());
+            }
+        }
+        self.container_keys = container_keys;
+
+        let nodes: Vec<IndexedNode> = layout
+            .nodes
+            .iter()
+            .map(|(key, node)| IndexedNode {
+                key: key.clone(),
+                envelope: AABB::from_corners(
+                    [node.rect.x - 18.0, node.rect.y - 18.0],
+                    [node.rect.x + node.rect.w + 18.0, node.rect.y + node.rect.h + 18.0],
+                ),
+            })
+            .collect();
+        self.node_tree = RTree::bulk_load(nodes);
+
+        let edges: Vec<IndexedEdge> = layout
+            .edges
+            .iter()
+            .enumerate()
+            .filter_map(|(index, edge)| {
+                let mut min_x = f32::MAX;
+                let mut min_y = f32::MAX;
+                let mut max_x = f32::MIN;
+                let mut max_y = f32::MIN;
+                for p in &edge.waypoints {
+                    min_x = min_x.min(p.x);
+                    min_y = min_y.min(p.y);
+                    max_x = max_x.max(p.x);
+                    max_y = max_y.max(p.y);
+                }
+                if min_x > max_x {
+                    return None;
+                }
+                Some(IndexedEdge {
+                    index,
+                    envelope: AABB::from_corners(
+                        [min_x - 8.0, min_y - 8.0],
+                        [max_x + 8.0, max_y + 8.0],
+                    ),
+                })
+            })
+            .collect();
+        self.edge_tree = RTree::bulk_load(edges);
+    }
+
+    pub(super) fn is_container_node(&self, node: &PositionedNode) -> bool {
+        self.container_keys.contains(&node.path.canonical_key())
+    }
+
+    pub(super) fn selection_handle_positions(&self, node: &PositionedNode, origin: Pos2) -> [Pos2; 4] {
+        let rect = Rect::from_min_size(
+            self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+            Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+        );
+        let pad = 11.0;
+        [
+            Pos2::new(rect.center().x, rect.top() - pad),
+            Pos2::new(rect.right() + pad, rect.center().y),
+            Pos2::new(rect.center().x, rect.bottom() + pad),
+            Pos2::new(rect.left() - pad, rect.center().y),
+        ]
+    }
+
+    pub(super) fn is_resizable_shape(shape: NodeShape) -> bool {
+        matches!(
+            shape,
+            NodeShape::PartBlock
+                | NodeShape::ActionBox
+                | NodeShape::StateBox
+                | NodeShape::RequirementCard
+                | NodeShape::ConstraintCard
+                | NodeShape::CaseOval
+                | NodeShape::GenericElement
+        )
+    }
+
+    pub(super) fn resize_handle_positions(
+        &self,
+        node: &PositionedNode,
+        origin: Pos2,
+    ) -> [(ResizeCorner, Pos2); 4] {
+        let rect = Rect::from_min_size(
+            self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+            Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+        );
+        [
+            (ResizeCorner::TopLeft, rect.left_top()),
+            (ResizeCorner::TopRight, rect.right_top()),
+            (ResizeCorner::BottomRight, rect.right_bottom()),
+            (ResizeCorner::BottomLeft, rect.left_bottom()),
+        ]
+    }
+
+    pub(super) fn hit_test_resize_handle<'a>(
+        &self,
+        layout: &'a LayoutOutput,
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<(&'a PositionedNode, ResizeCorner)> {
+        let sel = self.selected.as_ref()?;
+        let node = layout.nodes.get(&sel.canonical_key())?;
+        if !Self::is_resizable_shape(node.shape) {
+            return None;
+        }
+        self.resize_handle_positions(node, origin)
+            .into_iter()
+            .find(|(_, pos)| pos.distance(screen_pos) <= 8.0)
+            .map(|(corner, _)| (node, corner))
+    }
+
+
+    pub(super) fn hit_test_selection_handle<'a>(
+        &self,
+        layout: &'a LayoutOutput,
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<&'a PositionedNode> {
+        let sel = self.selected.as_ref()?;
+        let node = layout.nodes.get(&sel.canonical_key())?;
+        let handles = self.selection_handle_positions(node, origin);
+        if handles.iter().any(|h| h.distance(screen_pos) <= 10.0) {
+            Some(node)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn hit_test_node_static<'a>(
+        pan: Vec2,
+        zoom: f32,
+        nodes: &[&'a PositionedNode],
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<&'a PositionedNode> {
+        for node in nodes.iter().rev() {
+            let screen_rect = Rect::from_min_size(
+                origin + pan + Vec2::new(node.rect.x, node.rect.y) * zoom,
+                Vec2::new(node.rect.w * zoom, node.rect.h * zoom),
+            );
+            if screen_rect.contains(screen_pos) {
+                return Some(node);
+            }
+        }
+        None
+    }
+
+    pub(super) fn hit_test_edge(&self, edge: &RoutedEdge, screen_pos: Pos2, origin: Pos2) -> bool {
+        let pts: Vec<Pos2> = edge
+            .waypoints
+            .iter()
+            .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
+            .collect();
+        for seg in pts.windows(2) {
+            if point_segment_distance(screen_pos, seg[0], seg[1]) <= 9.0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn hit_test_port(
+        &self,
+        nodes: &[&PositionedNode],
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<PortEndpoint> {
+        Self::hit_test_port_static(self.pan, self.zoom, nodes, screen_pos, origin)
+    }
+
+    pub(super) fn hit_test_port_static(
+        pan: Vec2,
+        zoom: f32,
+        nodes: &[&PositionedNode],
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<PortEndpoint> {
+        let hit_radius = (14.0 * zoom).clamp(10.0, 22.0);
+        for node in nodes.iter().rev() {
+            for port in &node.ports {
+                let world_pos = Pos2::new(port.anchor.x, port.anchor.y);
+                let screen_anchor = origin + pan + world_pos.to_vec2() * zoom;
+                if screen_anchor.distance(screen_pos) <= hit_radius {
+                    return Some(PortEndpoint {
+                        node_path: node.path.clone(),
+                        node_label: node.label.clone(),
+                        port_name: port.name.clone(),
+                        port_type: port.type_label.clone(),
+                        direction: port.direction,
+                        is_conjugated: port.is_conjugated,
+                        world_pos,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+}
+
+pub(super) fn project_point_to_border(p: Pos2, rect: Rect2) -> PortPlacement {
+    let w = rect.w.max(1.0);
+    let h = rect.h.max(1.0);
+    let dist_top = (p.y - rect.y).abs();
+    let dist_bottom = (p.y - (rect.y + h)).abs();
+    let dist_left = (p.x - rect.x).abs();
+    let dist_right = (p.x - (rect.x + w)).abs();
+    let min_d = dist_top.min(dist_bottom).min(dist_left).min(dist_right);
+
+    if (min_d - dist_top).abs() < 0.01 {
+        PortPlacement {
+            side: PortSide::Top,
+            offset: ((p.x - rect.x) / w).clamp(0.1, 0.9),
+        }
+    } else if (min_d - dist_bottom).abs() < 0.01 {
+        PortPlacement {
+            side: PortSide::Bottom,
+            offset: ((p.x - rect.x) / w).clamp(0.1, 0.9),
+        }
+    } else if (min_d - dist_left).abs() < 0.01 {
+        PortPlacement {
+            side: PortSide::Left,
+            offset: ((p.y - rect.y) / h).clamp(0.1, 0.9),
+        }
+    } else {
+        PortPlacement {
+            side: PortSide::Right,
+            offset: ((p.y - rect.y) / h).clamp(0.1, 0.9),
+        }
+    }
+}
+
+pub(super) fn point_segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let len_sq = ab.length_sq();
+    if len_sq < 0.01 {
+        return p.distance(a);
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    let proj = a + ab * t;
+    p.distance(proj)
+}
+

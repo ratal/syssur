@@ -1,0 +1,534 @@
+use super::{RenameDialog, SyssurApp};
+use crate::canvas::CanvasAction;
+use crate::ui::inspector::{InspectorTab, SelectedTarget};
+use crate::views::ViewScope;
+use egui::{FontFamily, FontId, TextStyle};
+use std::collections::BTreeSet;
+use syssur_cmd::{format_sysml_name, SyssurCommand};
+use syssur_layout::Point2;
+use syssur_model::{InstancePath, RelationshipKind, ViewKind};
+
+impl SyssurApp {
+    pub(crate) fn handle_canvas_action(&mut self, tab_id: usize, action: CanvasAction, ctx: &egui::Context) {
+        self.ensure_tab_layout(tab_id);
+        match action {
+            CanvasAction::ConnectPorts {
+                source,
+                target,
+                rel_keyword,
+            } => {
+                self.connect_ports(source, target, rel_keyword);
+            }
+            CanvasAction::IncompatibleWireDrop { reason } => {
+                self.status_line = format!("Blocked wire: {reason}");
+            }
+            CanvasAction::ConnectNodes {
+                source_path,
+                source_label,
+                target_label,
+                kind,
+                guard,
+            } => {
+                let kw = match kind {
+                    RelationshipKind::Succession => "succession",
+                    RelationshipKind::Transition => "transition",
+                    RelationshipKind::Satisfy => "satisfy",
+                    RelationshipKind::Verify => "verify",
+                    RelationshipKind::Flow => "flow",
+                    RelationshipKind::Allocate => "allocate",
+                    RelationshipKind::Dependency => "dependency",
+                    RelationshipKind::Binding => "binding",
+                    RelationshipKind::Interface => "interface",
+                    RelationshipKind::Specialization => "specialization",
+                    _ => "connection",
+                };
+                self.execute_relationship(kw, &source_path, &source_label, &target_label, guard);
+            }
+            CanvasAction::CreateRelationship {
+                rel_keyword,
+                source_path,
+                source_label,
+                target_label,
+            } => {
+                self.execute_relationship(&rel_keyword, &source_path, &source_label, &target_label, None);
+            }
+            CanvasAction::PlaceCatalogItem {
+                item,
+                container,
+                file,
+                world_pos,
+            } => {
+                let before_keys: BTreeSet<String> = self
+                    .view_tabs
+                    .get(&tab_id)
+                    .map(|t| t.layout.nodes.keys().cloned().collect())
+                    .unwrap_or_default();
+                let cname = container.and_then(|p| p.leaf().map(|l| l.short_name().to_string()));
+                self.place_catalog_item(item, cname, file);
+                if let Some(drop_world) = world_pos {
+                    if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                        let new_nodes: Vec<(String, InstancePath, syssur_layout::Rect2)> = tab
+                            .layout
+                            .nodes
+                            .iter()
+                            .filter(|(k, _)| !before_keys.contains(*k))
+                            .map(|(k, n)| (k.clone(), n.path.clone(), n.rect))
+                            .collect();
+                        if let Some((_, first_path, _)) = new_nodes.first().cloned() {
+                            for (key, _, rect) in new_nodes {
+                                let dx = drop_world.x - (rect.x + rect.w * 0.5);
+                                let dy = drop_world.y - (rect.y + rect.h * 0.5);
+                                let entry = tab
+                                    .node_offsets
+                                    .entry(key)
+                                    .or_insert(Point2 { x: 0.0, y: 0.0 });
+                                entry.x += dx;
+                                entry.y += dy;
+                            }
+                            tab.canvas.selected = Some(first_path);
+                            tab.startup_autolayout_pending = false;
+                            tab.recompute_layout_only();
+                        }
+                    }
+                }
+            }
+            CanvasAction::MoveNodes { deltas } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    tab.apply_fast_node_move(&deltas);
+                }
+            }
+            CanvasAction::FinishNodeMove => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    tab.recompute_layout_only();
+                }
+            }
+            CanvasAction::MovePort {
+                node_key,
+                port_name,
+                placement,
+            } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    if let Some(pos) = placement {
+                        tab.port_overrides.insert((node_key, port_name), pos);
+                    } else {
+                        tab.port_overrides.remove(&(node_key, port_name));
+                    }
+                    tab.recompute_layout_only();
+                }
+            }
+            CanvasAction::ResizeNode {
+                node_key,
+                width,
+                height,
+                anchor_x,
+                anchor_y,
+                anchor_right,
+                anchor_bottom,
+            } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    tab.node_size_overrides
+                        .insert(node_key.clone(), (width, height));
+                    tab.recompute_layout_only();
+                    if let Some(new_rect) = tab.layout.nodes.get(&node_key).map(|n| n.rect) {
+                        let cur_ax = if anchor_right {
+                            new_rect.x + new_rect.w
+                        } else {
+                            new_rect.x
+                        };
+                        let cur_ay = if anchor_bottom {
+                            new_rect.y + new_rect.h
+                        } else {
+                            new_rect.y
+                        };
+                        let adj_x = anchor_x - cur_ax;
+                        let adj_y = anchor_y - cur_ay;
+                        if adj_x.abs() > 0.05 || adj_y.abs() > 0.05 {
+                            let entry = tab
+                                .node_offsets
+                                .entry(node_key)
+                                .or_insert(Point2 { x: 0.0, y: 0.0 });
+                            entry.x += adj_x;
+                            entry.y += adj_y;
+                            tab.recompute_layout_only();
+                        }
+                    }
+                }
+            }
+            CanvasAction::ResetNodeSize { node_key } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.node_size_overrides.remove(&node_key);
+                    tab.recompute_layout_only();
+                }
+            }
+            CanvasAction::ApplyCommand(cmd) => {
+                self.execute_command(cmd);
+            }
+            CanvasAction::ExposeElement { target } => {
+                if let Some(tab) = self.view_tabs.get(&tab_id) {
+                    if let ViewScope::SysmlView(ref vid) = tab.scope {
+                        if let Some(v) = self.graph.views.get(vid) {
+                            let file = v.span.file.clone();
+                            let view_name = v.name.clone();
+                            let formatted_pattern = target
+                                .as_str()
+                                .split("::")
+                                .map(format_sysml_name)
+                                .collect::<Vec<_>>()
+                                .join("::");
+                            self.execute_command(SyssurCommand::ExposeInView {
+                                file,
+                                view_name,
+                                target_pattern: formatted_pattern,
+                            });
+                            return;
+                        }
+                    }
+                }
+                self.status_line = "Drop onto a SysML View tab to expose".to_string();
+            }
+            CanvasAction::SelectNode { path } => {
+                if let Some(leaf) = path.leaf().cloned() {
+                    self.inspector_tab = InspectorTab::Details;
+                    self.selected_target = SelectedTarget::Node {
+                        path,
+                        element_id: leaf,
+                    };
+                }
+            }
+            CanvasAction::SelectPort {
+                node_path,
+                node_label,
+                port_name,
+            } => {
+                self.inspector_tab = InspectorTab::Details;
+                let node_key = node_path.canonical_key();
+                let (port_type, direction, is_conjugated, side, file) = self
+                    .view_tabs
+                    .get(&tab_id)
+                    .map(|tab| {
+                        let p = tab
+                            .layout
+                            .nodes
+                            .get(&node_key)
+                            .and_then(|n| n.ports.iter().find(|p| p.name == port_name));
+                        let f = tab
+                            .node_meta
+                            .get(&node_key)
+                            .map(|m| m.source_file.clone())
+                            .unwrap_or_else(|| self.active_file.clone());
+                        (
+                            p.and_then(|p| p.type_label.clone()),
+                            p.map_or(syssur_model::PortDirection::InOut, |p| p.direction),
+                            p.is_some_and(|p| p.is_conjugated),
+                            p.map(|p| p.side),
+                            f,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        (
+                            None,
+                            syssur_model::PortDirection::InOut,
+                            false,
+                            None,
+                            self.active_file.clone(),
+                        )
+                    });
+                self.selected_target = SelectedTarget::Port {
+                    node_key,
+                    owner_label: node_label,
+                    port_name,
+                    port_type,
+                    direction,
+                    is_conjugated,
+                    side,
+                    file,
+                };
+            }
+            CanvasAction::SelectEdge { index } => {
+                if let Some(target) = self.resolve_edge_target(tab_id, index) {
+                    self.inspector_tab = InspectorTab::Details;
+                    self.selected_target = target;
+                }
+            }
+            CanvasAction::DeleteEdge { index } => {
+                if let Some(target) = self.resolve_edge_target(tab_id, index) {
+                    self.delete_edge_target(&target);
+                }
+            }
+            CanvasAction::InspectAsRoot { target } => {
+                self.open_or_focus_root(&target, ViewKind::Interconnection);
+            }
+            CanvasAction::RequestRename { element, file } => {
+                let old_name = element.short_name().to_string();
+                self.rename_dialog = Some(RenameDialog {
+                    new_name: old_name.clone(),
+                    old_name,
+                    file,
+                });
+            }
+            CanvasAction::DeleteElement { element, file } => {
+                self.execute_command(SyssurCommand::DeleteElement {
+                    file,
+                    kind_hint: None,
+                    name: element.short_name().to_string(),
+                });
+                self.selected_target = SelectedTarget::None;
+            }
+            CanvasAction::JumpToSource { file } => {
+                if self.collab.files.contains_key(&file) {
+                    self.active_file = file.clone();
+                    self.inspector_open = true;
+                    self.inspector_tab = InspectorTab::Code;
+                    self.status_line = format!("Opened {file}");
+                }
+            }
+            CanvasAction::CopyPath { path } => {
+                ctx.copy_text(path.clone());
+                self.status_line = format!("Copied path: {path}");
+            }
+            CanvasAction::AutoLayout => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.node_offsets.clear();
+                    tab.node_size_overrides.clear();
+                    tab.port_overrides.clear();
+                    tab.recompute_layout_only();
+                    tab.needs_fit = true;
+                }
+                self.status_line = "Reset to deterministic auto-layout".to_string();
+            }
+            CanvasAction::FitView => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.needs_fit = true;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn apply_display_settings(&mut self, ctx: &egui::Context) {
+        let native_ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
+        if !self.settings.initialized_dpi {
+            self.settings.initialized_dpi = true;
+            #[cfg(not(target_arch = "wasm32"))]
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            if self.settings.auto_hidpi && native_ppp >= 1.5 {
+                self.settings.ui_scale = 1.15;
+                self.settings.base_font_size = 15.0;
+            }
+        }
+
+        ctx.input(|i| {
+            if i.modifiers.ctrl && i.key_pressed(egui::Key::Plus) {
+                self.settings.ui_scale = (self.settings.ui_scale + 0.1).min(2.5);
+            } else if i.modifiers.ctrl && i.key_pressed(egui::Key::Minus) {
+                self.settings.ui_scale = (self.settings.ui_scale - 0.1).max(0.8);
+            } else if i.modifiers.ctrl && i.key_pressed(egui::Key::Num0) {
+                self.settings.ui_scale = 1.15;
+                self.settings.base_font_size = 14.5;
+            }
+        });
+
+        let zoom = self.settings.effective_zoom(native_ppp);
+        if (zoom - self.settings.last_applied_scale).abs() > 0.005 {
+            ctx.set_zoom_factor(zoom);
+            self.settings.last_applied_scale = zoom;
+        }
+
+        let base = self.settings.base_font_size;
+        if (base - self.settings.last_applied_font).abs() > 0.1 {
+            ctx.global_style_mut(|style| {
+                style.text_styles.insert(
+                    TextStyle::Small,
+                    FontId::new((base - 2.0).max(9.0), FontFamily::Proportional),
+                );
+                style.text_styles.insert(
+                    TextStyle::Body,
+                    FontId::new(base, FontFamily::Proportional),
+                );
+                style.text_styles.insert(
+                    TextStyle::Button,
+                    FontId::new(base, FontFamily::Proportional),
+                );
+                style.text_styles.insert(
+                    TextStyle::Monospace,
+                    FontId::new((base - 0.5).max(10.0), FontFamily::Monospace),
+                );
+                style.text_styles.insert(
+                    TextStyle::Heading,
+                    FontId::new(base + 3.5, FontFamily::Proportional),
+                );
+            });
+            self.settings.last_applied_font = base;
+        }
+    }
+
+    pub(crate) fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
+        let wants_kb = ctx.egui_wants_keyboard_input();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            for tab in self.view_tabs.values_mut() {
+                tab.active_tool = None;
+                tab.canvas.cancel_interactions();
+            }
+        }
+        if !wants_kb {
+            if ctx.input(|i| i.key_pressed(egui::Key::F2)) {
+                self.open_rename_for_selected();
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+                self.delete_selected();
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Z)) {
+                self.undo();
+            }
+            if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Y)) {
+                self.redo();
+            }
+        }
+    }
+
+
+    pub(crate) fn open_rename_for_selected(&mut self) {
+        if let SelectedTarget::Port {
+            port_name, file, ..
+        } = &self.selected_target
+        {
+            self.rename_dialog = Some(RenameDialog {
+                old_name: port_name.clone(),
+                new_name: port_name.clone(),
+                file: file.clone(),
+            });
+            return;
+        }
+        let target_id = match &self.selected_target {
+            SelectedTarget::Node { element_id, .. } | SelectedTarget::Element(element_id) => {
+                Some(element_id.clone())
+            }
+            _ => None,
+        };
+        let Some(eid) = target_id else {
+            return;
+        };
+        let file = self.file_for_element(&eid);
+        let old_name = eid.short_name().to_string();
+        self.rename_dialog = Some(RenameDialog {
+            new_name: old_name.clone(),
+            old_name,
+            file,
+        });
+    }
+
+
+    pub(crate) fn delete_selected(&mut self) {
+        if matches!(&self.selected_target, SelectedTarget::Edge { .. }) {
+            let target = self.selected_target.clone();
+            self.delete_edge_target(&target);
+            return;
+        }
+        if let SelectedTarget::Port {
+            port_name, file, ..
+        } = &self.selected_target
+        {
+            self.execute_command(SyssurCommand::DeleteElement {
+                file: file.clone(),
+                kind_hint: Some("port".to_string()),
+                name: port_name.clone(),
+            });
+            self.selected_target = SelectedTarget::None;
+            return;
+        }
+        let target_id = match &self.selected_target {
+            SelectedTarget::Node { element_id, .. } | SelectedTarget::Element(element_id) => {
+                Some(element_id.clone())
+            }
+            _ => None,
+        };
+        let Some(eid) = target_id else {
+            return;
+        };
+        let file = self.file_for_element(&eid);
+        let kind_hint = if self.graph.packages.contains_key(&eid) {
+            Some("package".to_string())
+        } else if self.graph.views.contains_key(&eid) {
+            Some("view".to_string())
+        } else {
+            None
+        };
+        self.execute_command(SyssurCommand::DeleteElement {
+            file,
+            kind_hint,
+            name: eid.short_name().to_string(),
+        });
+        self.selected_target = SelectedTarget::None;
+    }
+
+    pub(crate) fn run_quick_cli(&mut self, raw: &str) {
+        let file = self.active_file.clone();
+        let pkg = self.default_package_for_file(&file);
+        if let Some(rest) = raw.strip_prefix("part ") {
+            if let Some((name, ty)) = rest.split_once(':') {
+                self.execute_command(SyssurCommand::CreatePartUsage {
+                    file,
+                    owner_def: self.active_root.short_name().to_string(),
+                    name: name.trim().to_string(),
+                    type_def: ty.trim().to_string(),
+                });
+            } else {
+                self.execute_command(SyssurCommand::CreatePartUsage {
+                    file,
+                    owner_def: pkg,
+                    name: rest.trim().to_string(),
+                    type_def: String::new(),
+                });
+            }
+        } else if let Some(name) = raw.strip_prefix("pkg ") {
+            self.execute_command(SyssurCommand::CreatePackage {
+                file,
+                name: name.trim().to_string(),
+            });
+        } else if let Some(name) = raw.strip_prefix("view ") {
+            self.execute_command(SyssurCommand::CreateView {
+                file,
+                package: pkg.clone(),
+                name: name.trim().to_string(),
+                view_kind: "GeneralView".to_string(),
+                expose: vec![format!("{}::**", format_sysml_name(&pkg))],
+            });
+        } else if let Some(name) = raw.strip_prefix("action ") {
+            self.execute_command(SyssurCommand::CreateAction {
+                file,
+                container: pkg,
+                name: name.trim().to_string(),
+                is_def: false,
+            });
+        } else if let Some(name) = raw.strip_prefix("state ") {
+            self.execute_command(SyssurCommand::CreateSysmlElement {
+                file,
+                container: pkg,
+                keyword: "state".to_string(),
+                name: name.trim().to_string(),
+                is_def: false,
+                specializes: None,
+                type_ref: None,
+                doc: None,
+            });
+        } else if let Some(name) = raw.strip_prefix("req ") {
+            self.execute_command(SyssurCommand::CreateRequirement {
+                file,
+                package: pkg,
+                short_id: None,
+                name: name.trim().to_string(),
+                doc: String::new(),
+                is_usage: true,
+            });
+        } else if let Some(name) = raw.strip_prefix("del ") {
+            self.execute_command(SyssurCommand::DeleteElement {
+                file,
+                kind_hint: None,
+                name: name.trim().to_string(),
+            });
+        }
+    }
+}

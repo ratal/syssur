@@ -75,6 +75,7 @@ pub struct LayoutNodeSpec {
     pub shape: NodeShape,
     pub width: f32,
     pub height: f32,
+    pub header_height: f32,
     pub ports: Vec<LayoutPortSpec>,
     pub span: Span,
 }
@@ -417,7 +418,8 @@ pub fn compute_layout_with_port_overrides(
                     positioned_nodes.get_mut(&pkey),
                 ) {
                     let pad_x = 22.0;
-                    let pad_top = 44.0;
+                    let pad_top = 44.0_f32
+                        .max(node_by_key.get(&pkey).map_or(0.0, |n| n.header_height));
                     let pad_bot = 20.0;
                     let min_x = parent_node.rect.x.min(child_rect.x - pad_x);
                     let min_y = parent_node.rect.y.min(child_rect.y - pad_top);
@@ -665,44 +667,181 @@ fn layout_component_with_dagre(
         rects.insert(key, rect);
     }
 
-    if has_compound {
-        let mut child_order: Vec<usize> = (0..comp_nodes.len()).collect();
-        child_order.sort_by(|&a, &b| {
-            comp_nodes[b]
-                .path
-                .0
-                .len()
-                .cmp(&comp_nodes[a].path.0.len())
-                .then_with(|| {
-                    comp_nodes[a]
-                        .path
-                        .canonical_key()
-                        .cmp(&comp_nodes[b].path.canonical_key())
+    let spec_by_key: BTreeMap<String, &LayoutNodeSpec> = comp_nodes
+        .iter()
+        .map(|n| (n.path.canonical_key(), *n))
+        .collect();
+    let parent_of: BTreeMap<String, Option<String>> = comp_nodes
+        .iter()
+        .map(|n| {
+            let k = n.path.canonical_key();
+            let p = n
+                .parent
+                .as_ref()
+                .map(|pp| pp.canonical_key())
+                .filter(|pk| pk != &k && spec_by_key.contains_key(pk));
+            (k, p)
+        })
+        .collect();
+    let mut children_of: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+    for node in comp_nodes {
+        let key = node.path.canonical_key();
+        let p = parent_of.get(&key).cloned().flatten();
+        children_of.entry(p).or_default().push(key);
+    }
+    let mut depth_of: BTreeMap<String, usize> = BTreeMap::new();
+    let mut max_depth = 0usize;
+    for node in comp_nodes {
+        let key = node.path.canonical_key();
+        let mut d = 0usize;
+        let mut cur = key.clone();
+        for _ in 0..comp_nodes.len() {
+            if let Some(Some(pk)) = parent_of.get(&cur) {
+                d += 1;
+                cur = pk.clone();
+            } else {
+                break;
+            }
+        }
+        max_depth = max_depth.max(d);
+        depth_of.insert(key, d);
+    }
+
+    fn shift_subtree(
+        key: &str,
+        dx: f32,
+        dy: f32,
+        children_of: &BTreeMap<Option<String>, Vec<String>>,
+        rects: &mut BTreeMap<String, Rect2>,
+    ) {
+        if let Some(r) = rects.get_mut(key) {
+            r.x += dx;
+            r.y += dy;
+        }
+        if let Some(children) = children_of.get(&Some(key.to_string())) {
+            for child in children {
+                shift_subtree(child, dx, dy, children_of, rects);
+            }
+        }
+    }
+
+    for d in (0..=max_depth).rev() {
+        if has_compound {
+            let parents_at_d: Vec<String> = comp_nodes
+                .iter()
+                .map(|n| n.path.canonical_key())
+                .filter(|k| {
+                    depth_of.get(k).copied() == Some(d)
+                        && children_of
+                            .get(&Some(k.clone()))
+                            .is_some_and(|c| !c.is_empty())
                 })
-        });
-        for idx in child_order {
-            let node = comp_nodes[idx];
-            if let Some(ref parent) = node.parent {
-                let ckey = node.path.canonical_key();
-                let pkey = parent.canonical_key();
-                if let Some(&child_rect) = rects.get(&ckey) {
-                    if let Some(parent_rect) = rects.get_mut(&pkey) {
-                        let pad_x = 22.0;
-                        let pad_top = 44.0;
-                        let pad_bot = 20.0;
-                        let min_x = parent_rect.x.min(child_rect.x - pad_x);
-                        let min_y = parent_rect.y.min(child_rect.y - pad_top);
-                        let max_x = (parent_rect.x + parent_rect.w)
-                            .max(child_rect.x + child_rect.w + pad_x);
-                        let max_y = (parent_rect.y + parent_rect.h)
-                            .max(child_rect.y + child_rect.h + pad_bot);
-                        *parent_rect = Rect2 {
+                .collect();
+            for pkey in parents_at_d {
+                let mut c_min_x = f32::MAX;
+                let mut c_min_y = f32::MAX;
+                let mut c_max_x = f32::MIN;
+                let mut c_max_y = f32::MIN;
+                if let Some(children) = children_of.get(&Some(pkey.clone())) {
+                    for ckey in children {
+                        if let Some(cr) = rects.get(ckey) {
+                            c_min_x = c_min_x.min(cr.x);
+                            c_min_y = c_min_y.min(cr.y);
+                            c_max_x = c_max_x.max(cr.x + cr.w);
+                            c_max_y = c_max_y.max(cr.y + cr.h);
+                        }
+                    }
+                }
+                if c_min_x.is_finite() {
+                    let spec = spec_by_key[&pkey];
+                    let pad_x = 22.0;
+                    let pad_top = 44.0_f32.max(spec.header_height);
+                    let pad_bot = 20.0;
+                    let min_x = c_min_x - pad_x;
+                    let min_y = c_min_y - pad_top;
+                    let max_x = (c_max_x + pad_x).max(min_x + spec.width);
+                    let max_y = (c_max_y + pad_bot).max(min_y + spec.height);
+                    rects.insert(
+                        pkey,
+                        Rect2 {
                             x: min_x,
                             y: min_y,
                             w: max_x - min_x,
                             h: max_y - min_y,
-                        };
+                        },
+                    );
+                }
+            }
+        }
+
+        let mut sibling_groups: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+        for node in comp_nodes {
+            let key = node.path.canonical_key();
+            if depth_of.get(&key).copied() == Some(d) {
+                let parent = parent_of.get(&key).cloned().flatten();
+                sibling_groups.entry(parent).or_default().push(key);
+            }
+        }
+        let gap_x = 24.0f32;
+        let gap_y = 24.0f32;
+        for (_, mut siblings) in sibling_groups {
+            if siblings.len() < 2 {
+                continue;
+            }
+            for _ in 0..16 {
+                siblings.sort_by(|ka, kb| {
+                    let ra = rects[ka];
+                    let rb = rects[kb];
+                    match direction {
+                        LayoutDirection::TopToBottom => ra
+                            .y
+                            .total_cmp(&rb.y)
+                            .then_with(|| ra.x.total_cmp(&rb.x))
+                            .then_with(|| ka.cmp(kb)),
+                        LayoutDirection::LeftToRight => ra
+                            .x
+                            .total_cmp(&rb.x)
+                            .then_with(|| ra.y.total_cmp(&rb.y))
+                            .then_with(|| ka.cmp(kb)),
                     }
+                });
+                let mut moved = false;
+                for i in 0..siblings.len() {
+                    for j in (i + 1)..siblings.len() {
+                        let a = rects[&siblings[i]];
+                        let b = rects[&siblings[j]];
+                        let overlap_x =
+                            a.x + 1e-3 < b.x + b.w + gap_x && b.x + 1e-3 < a.x + a.w + gap_x;
+                        let overlap_y =
+                            a.y + 1e-3 < b.y + b.h + gap_y && b.y + 1e-3 < a.y + a.h + gap_y;
+                        if overlap_x && overlap_y {
+                            let push_x = (a.x + a.w + gap_x) - b.x;
+                            let push_y = (a.y + a.h + gap_y) - b.y;
+                            let (dx, dy) = match direction {
+                                LayoutDirection::TopToBottom => {
+                                    if b.x >= a.x && push_x > 0.0 && push_x < push_y {
+                                        (push_x, 0.0)
+                                    } else {
+                                        (0.0, push_y.max(0.0))
+                                    }
+                                }
+                                LayoutDirection::LeftToRight => {
+                                    if b.y >= a.y && push_y > 0.0 && push_y < push_x {
+                                        (0.0, push_y)
+                                    } else {
+                                        (push_x.max(0.0), 0.0)
+                                    }
+                                }
+                            };
+                            if dx.abs() > 1e-3 || dy.abs() > 1e-3 {
+                                shift_subtree(&siblings[j], dx, dy, &children_of, &mut rects);
+                                moved = true;
+                            }
+                        }
+                    }
+                }
+                if !moved {
+                    break;
                 }
             }
         }
@@ -1311,6 +1450,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "powerOut".into(),
                         direction: PortDirection::Out,
@@ -1327,6 +1467,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "powerIn".into(),
                         direction: PortDirection::Out,
@@ -1343,6 +1484,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("power.sysml", 70, 90),
                 },
@@ -1404,6 +1546,7 @@ mod tests {
                     shape: NodeShape::ActionBox,
                     width: 240.0,
                     height: 180.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("b.sysml", 1, 10),
                 },
@@ -1414,6 +1557,7 @@ mod tests {
                     shape: NodeShape::StartCircle,
                     width: 28.0,
                     height: 28.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("b.sysml", 12, 20),
                 },
@@ -1424,6 +1568,7 @@ mod tests {
                     shape: NodeShape::MergeDiamond,
                     width: 36.0,
                     height: 36.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("b.sysml", 22, 30),
                 },
@@ -1434,6 +1579,7 @@ mod tests {
                     shape: NodeShape::ActionBox,
                     width: 160.0,
                     height: 48.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("b.sysml", 32, 40),
                 },
@@ -1444,6 +1590,7 @@ mod tests {
                     shape: NodeShape::DecideDiamond,
                     width: 36.0,
                     height: 36.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("b.sysml", 42, 50),
                 },
@@ -1550,6 +1697,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 150.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "pOut".into(),
                         direction: PortDirection::Out,
@@ -1566,6 +1714,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 150.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("m.sysml", 12, 20),
                 },
@@ -1576,6 +1725,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 150.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "pIn".into(),
                         direction: PortDirection::In,
@@ -1658,6 +1808,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "ioPort".into(),
                         direction: PortDirection::InOut,
@@ -1674,6 +1825,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "ioIn".into(),
                         direction: PortDirection::InOut,
@@ -1737,6 +1889,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 160.0,
                     height: 80.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("s.sysml", 1, 20),
                 },
@@ -1747,6 +1900,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 140.0,
                     height: 60.0,
+                    header_height: 0.0,
                     ports: vec![],
                     span: Span::new("s.sysml", 25, 40),
                 },
@@ -1757,6 +1911,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 160.0,
                     height: 90.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "supply".into(),
                         direction: PortDirection::Out,
@@ -1773,6 +1928,7 @@ mod tests {
                     shape: NodeShape::PartBlock,
                     width: 160.0,
                     height: 90.0,
+                    header_height: 0.0,
                     ports: vec![LayoutPortSpec {
                         name: "input".into(),
                         direction: PortDirection::In,
@@ -1839,6 +1995,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 180.0,
                 height: 86.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 10, 20),
             },
@@ -1849,6 +2006,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 150.0,
                 height: 60.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 21, 30),
             },
@@ -1859,6 +2017,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 150.0,
                 height: 60.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 31, 40),
             },
@@ -1869,6 +2028,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 160.0,
                 height: 70.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 41, 50),
             },
@@ -1879,6 +2039,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 190.0,
                 height: 70.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 51, 60),
             },
@@ -1889,6 +2050,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 210.0,
                 height: 70.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 61, 70),
             },
@@ -1901,6 +2063,7 @@ mod tests {
                 shape: NodeShape::PartBlock,
                 width: 170.0,
                 height: 75.0,
+                header_height: 0.0,
                 ports: vec![],
                 span: Span::new("c.sysml", 100 + i * 10, 108 + i * 10),
             });
@@ -1965,5 +2128,100 @@ mod tests {
             edges,
         });
         assert_eq!(out, rev_out);
+    }
+
+    #[test]
+    fn compound_container_header_height_keeps_children_below_attributes_and_separates_siblings() {
+        let root = InstancePath::root(ElementId::new("Pkg::vehicle_a"));
+        let mid = root.push(ElementId::new("Pkg::vehicle_a::axleAssembly"));
+        let leaf = mid.push(ElementId::new("Pkg::vehicle_a::axleAssembly::wheel"));
+        let sib = root.push(ElementId::new("Pkg::vehicle_a::fuelTank"));
+
+        let input = LayoutInput {
+            direction: LayoutDirection::LeftToRight,
+            nodes: vec![
+                LayoutNodeSpec {
+                    path: root.clone(),
+                    parent: None,
+                    label: "vehicle_a".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 240.0,
+                    height: 200.0,
+                    header_height: 210.0,
+                    ports: vec![],
+                    span: Span::new("v.sysml", 1, 10),
+                },
+                LayoutNodeSpec {
+                    path: mid.clone(),
+                    parent: Some(root.clone()),
+                    label: "axleAssembly".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 180.0,
+                    height: 110.0,
+                    header_height: 110.0,
+                    ports: vec![],
+                    span: Span::new("v.sysml", 12, 20),
+                },
+                LayoutNodeSpec {
+                    path: leaf.clone(),
+                    parent: Some(mid.clone()),
+                    label: "wheel".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 140.0,
+                    height: 70.0,
+                    header_height: 0.0,
+                    ports: vec![],
+                    span: Span::new("v.sysml", 22, 30),
+                },
+                LayoutNodeSpec {
+                    path: sib.clone(),
+                    parent: Some(root.clone()),
+                    label: "fuelTank".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 160.0,
+                    height: 90.0,
+                    header_height: 0.0,
+                    ports: vec![],
+                    span: Span::new("v.sysml", 32, 40),
+                },
+            ],
+            edges: vec![],
+        };
+
+        let out = compute_deterministic_layout(&input);
+        let r_root = out.nodes[&root.canonical_key()].rect;
+        let r_mid = out.nodes[&mid.canonical_key()].rect;
+        let r_leaf = out.nodes[&leaf.canonical_key()].rect;
+        let r_sib = out.nodes[&sib.canonical_key()].rect;
+
+        assert!(
+            r_mid.y >= r_root.y + 210.0 - 0.5,
+            "mid child must sit below root header/attributes: root={r_root:?}, mid={r_mid:?}"
+        );
+        assert!(
+            r_sib.y >= r_root.y + 210.0 - 0.5,
+            "sib child must sit below root header/attributes: root={r_root:?}, sib={r_sib:?}"
+        );
+        assert!(
+            r_leaf.y >= r_mid.y + 110.0 - 0.5,
+            "leaf must sit below mid header/attributes: mid={r_mid:?}, leaf={r_leaf:?}"
+        );
+        assert!(
+            r_mid.x + r_mid.w <= r_sib.x + 0.5
+                || r_sib.x + r_sib.w <= r_mid.x + 0.5
+                || r_mid.y + r_mid.h <= r_sib.y + 0.5
+                || r_sib.y + r_sib.h <= r_mid.y + 0.5,
+            "siblings mid ({r_mid:?}) and sib ({r_sib:?}) must not overlap"
+        );
+
+        let mut offsets = BTreeMap::new();
+        offsets.insert(mid.canonical_key(), Point2 { x: 0.0, y: -150.0 });
+        let moved = compute_layout_with_overrides(&input, &offsets);
+        let mr_root = moved.nodes[&root.canonical_key()].rect;
+        let mr_mid = moved.nodes[&mid.canonical_key()].rect;
+        assert!(
+            mr_root.y <= mr_mid.y - 210.0 + 0.5,
+            "dragged child must expand parent with header_height clearance: root={mr_root:?}, mid={mr_mid:?}"
+        );
     }
 }

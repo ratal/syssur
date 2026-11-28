@@ -1,0 +1,413 @@
+use crate::i18n::{tr, Locale, TextKey};
+use crate::io::{IoModalKind, ProjectPreset};
+use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorTab};
+use crate::app::{sync::ConnStatus, AppSettings, SyssurApp};
+use egui::{Color32, RichText, TextEdit, Ui};
+use syssur_cmd::SyssurCommand;
+use syssur_collab::SyncMessage;
+use syssur_lang::SysmlEngine;
+use syssur_model::DiagnosticSeverity;
+
+impl SyssurApp {
+    pub(crate) fn show_settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings.settings_open {
+            return;
+        }
+        let locale = self.settings.locale;
+        let native_ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
+        let current_ppp = ctx.pixels_per_point();
+        let mut open = self.settings.settings_open;
+
+        egui::Window::new(tr(locale, TextKey::Settings))
+            .open(&mut open)
+            .resizable(false)
+            .default_width(360.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new(tr(locale, TextKey::DisplayAndHiDpi)).strong());
+                ui.label(format!(
+                    "{}: {:.2}x (effective: {:.2}x)",
+                    tr(locale, TextKey::DetectedDpi),
+                    native_ppp,
+                    current_ppp
+                ));
+                ui.checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi));
+                ui.add(
+                    egui::Slider::new(&mut self.settings.ui_scale, 0.8..=2.5)
+                        .text(tr(locale, TextKey::UiScale))
+                        .step_by(0.05),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.settings.base_font_size, 11.0..=24.0)
+                        .text(tr(locale, TextKey::BaseFontSize))
+                        .step_by(0.5),
+                );
+
+                ui.separator();
+                ui.label(RichText::new(tr(locale, TextKey::Language)).strong());
+                egui::ComboBox::from_id_salt("locale_selector")
+                    .selected_text(self.settings.locale.display_name())
+                    .show_ui(ui, |ui| {
+                        for loc in Locale::ALL {
+                            ui.selectable_value(&mut self.settings.locale, loc, loc.display_name());
+                        }
+                    });
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button(tr(locale, TextKey::ResetDefaults)).clicked() {
+                        let keep_open = self.settings.settings_open;
+                        let keep_locale = self.settings.locale;
+                        self.settings = AppSettings::default();
+                        self.settings.settings_open = keep_open;
+                        self.settings.locale = keep_locale;
+                    }
+                    if ui.button(tr(locale, TextKey::Close)).clicked() {
+                        self.settings.settings_open = false;
+                    }
+                });
+            });
+
+        self.settings.settings_open &= open;
+    }
+
+    pub(crate) fn show_rename_window(&mut self, ctx: &egui::Context) {
+        let Some(mut dlg) = self.rename_dialog.take() else {
+            return;
+        };
+        let locale = self.settings.locale;
+        let mut keep = true;
+        let mut confirmed = false;
+
+        egui::Window::new(tr(locale, TextKey::RenameTitle))
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(format!("{} ->", dlg.old_name));
+                let resp = ui.text_edit_singleline(&mut dlg.new_name);
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    confirmed = true;
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(tr(locale, TextKey::Apply)).clicked() {
+                        confirmed = true;
+                    }
+                    if ui.button(tr(locale, TextKey::Cancel)).clicked() {
+                        keep = false;
+                    }
+                });
+            });
+
+        if confirmed {
+            let trimmed = dlg.new_name.trim().to_string();
+            if !trimmed.is_empty() && trimmed != dlg.old_name {
+                self.execute_command(SyssurCommand::RenameElement {
+                    file: dlg.file,
+                    old_name: dlg.old_name,
+                    new_name: trimmed,
+                });
+            }
+        } else if keep {
+            self.rename_dialog = Some(dlg);
+        }
+    }
+
+    pub(crate) fn show_top_bar(&mut self, ui: &mut Ui) {
+        let now = ui.input(|i| i.time);
+        let locale = self.settings.locale;
+        egui::Panel::top("syssur_top_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(
+                    RichText::new("SYSSUR")
+                        .strong()
+                        .color(Color32::from_rgb(110, 200, 245)),
+                );
+                ui.separator();
+
+                ui.menu_button(
+                    format!("{} ({})", tr(locale, TextKey::Project), self.project_name),
+                    |ui| {
+                        if ui.button(tr(locale, TextKey::RoverSystem)).clicked() {
+                            self.load_preset(ProjectPreset::RoverSystem);
+                            ui.close();
+                        }
+                        if ui.button(tr(locale, TextKey::DoorbellSystem)).clicked() {
+                            self.load_preset(ProjectPreset::DoorbellSystem);
+                            ui.close();
+                        }
+                        if ui.button(tr(locale, TextKey::NewBlankProject)).clicked() {
+                            self.load_preset(ProjectPreset::BlankProject);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button(tr(locale, TextKey::ImportSysml)).clicked() {
+                            self.io_modal.kind = IoModalKind::Import;
+                            self.io_modal.open = true;
+                            ui.close();
+                        }
+                        if ui.button(tr(locale, TextKey::ExportSysml)).clicked() {
+                            self.io_modal.kind = IoModalKind::Export;
+                            self.io_modal.open = true;
+                            ui.close();
+                        }
+                    },
+                );
+
+                ui.toggle_value(&mut self.explorer_open, tr(locale, TextKey::ToggleExplorer));
+
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        self.history.can_undo(),
+                        egui::Button::new(tr(locale, TextKey::Undo)),
+                    )
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(
+                        self.history.can_redo(),
+                        egui::Button::new(tr(locale, TextKey::Redo)),
+                    )
+                    .clicked()
+                {
+                    self.redo();
+                }
+
+                ui.separator();
+                let (dot_color, conn_label) = match self.conn_status {
+                    ConnStatus::Online => {
+                        (Color32::from_rgb(90, 215, 130), tr(locale, TextKey::Online))
+                    }
+                    ConnStatus::Connecting => (
+                        Color32::from_rgb(240, 195, 85),
+                        tr(locale, TextKey::Syncing),
+                    ),
+                    ConnStatus::Offline => (
+                        Color32::from_rgb(155, 160, 170),
+                        tr(locale, TextKey::Offline),
+                    ),
+                };
+                ui.menu_button(
+                    RichText::new(format!("● {} ({conn_label})", tr(locale, TextKey::SyncAndGit)))
+                        .color(dot_color),
+                    |ui| {
+                        ui.set_min_width(260.0);
+                        ui.label("Server WebSocket URL:");
+                        ui.add(
+                            TextEdit::singleline(&mut self.ws_url)
+                                .desired_width(250.0)
+                                .hint_text("ws://127.0.0.1:8090/ws/projects/rover-system"),
+                        );
+                        ui.horizontal(|ui| {
+                            if self.ws_client.is_none() {
+                                if ui.button(tr(locale, TextKey::Connect)).clicked() {
+                                    self.connect_ws(now);
+                                }
+                            } else if ui.button(tr(locale, TextKey::Disconnect)).clicked() {
+                                self.disconnect_ws();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.conn_status == ConnStatus::Online,
+                                    egui::Button::new(tr(locale, TextKey::CommitGitSnapshot)),
+                                )
+                                .clicked()
+                            {
+                                let summary = self
+                                    .history
+                                    .entries()
+                                    .last()
+                                    .map(|e| format!("Syssur: {}", e.summary))
+                                    .unwrap_or_else(|| "Syssur model snapshot".to_string());
+                                self.send_sync_msg(&SyncMessage::CommitSnapshot {
+                                    message: summary,
+                                });
+                                self.status_line = "Requested Git snapshot commit...".to_string();
+                                ui.close();
+                            }
+                        });
+                    },
+                );
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.toggle_value(
+                        &mut self.inspector_open,
+                        tr(locale, TextKey::ToggleInspector),
+                    );
+                    if ui
+                        .selectable_label(
+                            self.settings.settings_open,
+                            tr(locale, TextKey::Settings),
+                        )
+                        .clicked()
+                    {
+                        self.settings.settings_open = !self.settings.settings_open;
+                    }
+                });
+            });
+        });
+    }
+
+    pub(crate) fn show_bottom_bar(&mut self, ui: &mut Ui) {
+        let locale = self.settings.locale;
+        egui::Panel::bottom("syssur_bottom_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, TextKey::Cmd));
+                let resp = ui.add(
+                    TextEdit::singleline(&mut self.command_input)
+                        .hint_text("part x : T | pkg P | state S | use case U | del X")
+                        .desired_width(300.0),
+                );
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let raw = self.command_input.trim().to_string();
+                    self.run_quick_cli(&raw);
+                    self.command_input.clear();
+                }
+
+                ui.separator();
+                let error_count = self
+                    .graph
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.severity == DiagnosticSeverity::Error)
+                    .count();
+                let warning_count = self
+                    .graph
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.severity == DiagnosticSeverity::Warning)
+                    .count();
+                let diag_color = if error_count > 0 {
+                    Color32::from_rgb(245, 115, 115)
+                } else if warning_count > 0 {
+                    Color32::from_rgb(240, 190, 85)
+                } else {
+                    Color32::from_rgb(100, 210, 145)
+                };
+                let diag_text = if error_count == 0 && warning_count == 0 {
+                    format!("{}: 0", tr(locale, TextKey::Diagnostics))
+                } else {
+                    format!(
+                        "{}: {}E / {}W",
+                        tr(locale, TextKey::Diagnostics),
+                        error_count,
+                        warning_count
+                    )
+                };
+                if ui
+                    .add(egui::Button::new(RichText::new(diag_text).color(diag_color)).frame(false))
+                    .clicked()
+                {
+                    self.inspector_open = true;
+                    self.inspector_tab = InspectorTab::Code;
+                }
+
+                ui.separator();
+                let latest = self
+                    .history
+                    .entries()
+                    .last()
+                    .map(|e| e.summary.as_str())
+                    .unwrap_or("Ready");
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {latest} | {}",
+                        tr(locale, TextKey::History),
+                        self.status_line
+                    ))
+                    .weak(),
+                );
+            });
+        });
+    }
+
+
+    pub(crate) fn show_right_inspector(&mut self, ui: &mut Ui) {
+        if !self.inspector_open {
+            return;
+        }
+        let locale = self.settings.locale;
+        egui::Panel::right("syssur_right_inspector")
+            .resizable(true)
+            .default_size(340.0)
+            .size_range(240.0..=560.0)
+            .show(ui, |ui| {
+                let active_layout = self
+                    .active_view_tab
+                    .and_then(|id| self.view_tabs.get(&id))
+                    .map(|t| &t.layout);
+                if let Some(act) = show_inspector_panel(
+                    ui,
+                    &mut self.inspector_tab,
+                    &self.selected_target,
+                    &mut self.inspector_draft,
+                    &self.graph,
+                    active_layout,
+                    &self.collab,
+                    &self.active_file,
+                    locale,
+                ) {
+                    match act {
+                        InspectorAction::ApplyCommand(cmd) => {
+                            let clears_edge = matches!(cmd, SyssurCommand::DeleteSpan { .. });
+                            self.execute_command(cmd);
+                            if clears_edge {
+                                self.clear_edge_selection();
+                            }
+                        }
+                        InspectorAction::ArmPortWire {
+                            node_key,
+                            port_name,
+                        } => {
+                            if let Some(tab) = self
+                                .active_view_tab
+                                .and_then(|tid| self.view_tabs.get_mut(&tid))
+                            {
+                                tab.canvas
+                                    .arm_port_wire(&tab.layout, &node_key, &port_name);
+                                self.status_line = format!("Click target port to wire from {port_name}");
+                            }
+                        }
+                        InspectorAction::MovePort {
+                            node_key,
+                            port_name,
+                            placement,
+                        } => {
+                            if let Some(tab) = self
+                                .active_view_tab
+                                .and_then(|tid| self.view_tabs.get_mut(&tid))
+                            {
+                                tab.startup_autolayout_pending = false;
+                                if let Some(pos) = placement {
+                                    tab.port_overrides.insert((node_key, port_name), pos);
+                                } else {
+                                    tab.port_overrides.remove(&(node_key, port_name));
+                                }
+                                tab.recompute_layout_only();
+                            }
+                        }
+                        InspectorAction::EditFileText { file, text } => {
+                            self.apply_and_broadcast_text(&file, &text);
+                        }
+                        InspectorAction::FormatFile { file } => {
+                            if let Some(doc) = self.collab.files.get(&file) {
+                                let formatted = SysmlEngine::format_source(&doc.text());
+                                self.apply_and_broadcast_text(&file, &formatted);
+                                self.status_line = format!("Formatted {file}");
+                            }
+                        }
+                        InspectorAction::SelectFile(file) => {
+                            self.active_file = file;
+                        }
+                        InspectorAction::JumpToCode(file) => {
+                            if self.collab.files.contains_key(&file) {
+                                self.active_file = file;
+                                self.inspector_tab = InspectorTab::Code;
+                            }
+                        }
+                    }
+                }
+            });
+    }
+}

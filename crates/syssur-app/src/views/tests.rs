@@ -1,0 +1,1200 @@
+use super::sizing::fit_part_block_size;
+use super::{build_layout_input_for_view, ViewScope};
+use std::collections::BTreeMap;
+use syssur_lang::SysmlEngine;
+use syssur_layout::{LayoutDirection, NodeShape};
+use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, ViewKind};
+
+    #[test]
+    fn block_auto_size_fit_grows_with_title_and_attributes() {
+        let (w_short, h_short) = fit_part_block_size(
+            "«part def»",
+            "Wheel",
+            None,
+            None,
+            None,
+            &FeatureOrigin::Owned,
+            &[],
+            0,
+        );
+        let (w_long, _) = fit_part_block_size(
+            "«part»",
+            "powerSubsystemController",
+            Some("RedundantPowerController"),
+            None,
+            Some(2),
+            &FeatureOrigin::Owned,
+            &[],
+            0,
+        );
+        let attrs = vec![
+            "mass : Real = 12.5".to_string(),
+            "voltage : Real = 24.0".to_string(),
+            "temperatureLimitCelsius : Real = 85.0".to_string(),
+            "efficiency : Real = 0.94".to_string(),
+        ];
+        let (w_attrs, h_attrs) = fit_part_block_size(
+            "«part def»",
+            "Motor",
+            None,
+            None,
+            None,
+            &FeatureOrigin::Owned,
+            &attrs,
+            0,
+        );
+
+        assert!(w_short < 160.0 && h_short < 60.0, "compact block: ({w_short}, {h_short})");
+        assert!(
+            w_long > w_short + 150.0,
+            "long title must expand width: short={w_short}, long={w_long}"
+        );
+        assert!(
+            w_attrs > 280.0 && h_attrs > h_short + 40.0,
+            "attributes must grow width and height: short=({w_short}, {h_short}), attrs=({w_attrs}, {h_attrs})"
+        );
+    }
+
+    #[test]
+    fn part_def_vs_usage_meta_matches_sysml_v2_notation() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "notation.sysml".to_string(),
+            r#"package P {
+    abstract part def VehicleBase;
+    part def Rover :> VehicleBase {
+        part wheel : Wheel[4];
+        attribute mass : Real;
+    }
+    part def Wheel;
+    view V : GeneralView {
+        expose P::**;
+    }
+}
+"#
+            .to_string(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        let view_id = ElementId::new("P::V");
+        let (_, meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(view_id),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+
+        let rover_meta = meta.get("P::Rover").expect("Rover definition NodeMeta");
+        assert!(rover_meta.is_def);
+        assert_eq!(rover_meta.stereotype, "«part def»");
+        assert_eq!(rover_meta.specializes.as_deref(), Some("VehicleBase"));
+
+        let base_meta = meta
+            .get("P::VehicleBase")
+            .expect("VehicleBase abstract definition NodeMeta");
+        assert!(base_meta.is_def);
+        assert_eq!(base_meta.stereotype, "«abstract part def»");
+
+        let (_, wheel_meta) = meta
+            .iter()
+            .find(|(k, _)| k.contains("wheel"))
+            .expect("wheel usage NodeMeta");
+        assert!(!wheel_meta.is_def);
+        assert_eq!(wheel_meta.stereotype, "«part»");
+        assert_eq!(wheel_meta.multiplicity, Some(4));
+    }
+    #[test]
+    fn interconnection_view_exposes_nested_subsystems_ports_and_connections() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "types.sysml".into(),
+            r#"package RoverTypes {
+    item def ElectricalPower;
+    item def DriveCommand;
+    item def SensorFrame;
+    item def InspectionImage;
+    item def Telemetry;
+    port def PowerPort { out item power : ElectricalPower; }
+    port def CommandPort { out item command : DriveCommand; }
+    port def SensorPort { out item scanData : SensorFrame; }
+    port def ImagePort { out item image : InspectionImage; }
+    port def TelemetryPort { out item report : Telemetry; }
+}"#
+            .into(),
+        );
+        files.insert(
+            "components.sysml".into(),
+            r#"package RoverComponents {
+    private import ScalarValues::*;
+    private import RoverTypes::*;
+    part def Battery {
+        attribute capacityWh : Real default = 480.0;
+        out port supply : PowerPort;
+    }
+    part def Distribution {
+        in port input : PowerPort;
+        out port drive : PowerPort;
+        out port compute : PowerPort;
+        out port payload : PowerPort;
+    }
+    part def Drive {
+        attribute maximumSpeedMps : Real default = 1.5;
+        in port power : PowerPort;
+        in port command : CommandPort;
+    }
+    part def Controller {
+        attribute obstacleStopDistanceM : Real default = 0.8;
+        in port power : PowerPort;
+        in port perception : SensorPort;
+        in port images : ImagePort;
+        out port drive : CommandPort;
+        out port status : TelemetryPort;
+    }
+    part def Lidar {
+        attribute rangeM : Real default = 12.0;
+        out port scan : SensorPort;
+    }
+    part def Camera {
+        attribute resolutionMP : Real default = 12.0;
+        in port power : PowerPort;
+        out port image : ImagePort;
+    }
+    part def Radio {
+        attribute rangeM : Real default = 300.0;
+        in port telemetry : TelemetryPort;
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package RoverSystem {
+    private import RoverComponents::*;
+    part def InspectionRover {
+        part energy {
+            part battery : Battery;
+            part distribution : Distribution;
+            connection batterySupply connect battery.supply to distribution.input;
+        }
+        part mobility {
+            part leftDrive : Drive;
+            part rightDrive : Drive;
+        }
+        part autonomy {
+            part controller : Controller;
+            part lidar : Lidar;
+            connection obstacleScan connect lidar.scan to controller.perception;
+        }
+        part inspection {
+            part camera : Camera;
+            part radio : Radio;
+        }
+        connection leftPower connect energy.distribution.drive to mobility.leftDrive.power;
+        connection rightPower connect energy.distribution.drive to mobility.rightDrive.power;
+        connection computePower connect energy.distribution.compute to autonomy.controller.power;
+        connection cameraPower connect energy.distribution.payload to inspection.camera.power;
+        connection leftCommand connect autonomy.controller.drive to mobility.leftDrive.command;
+        connection rightCommand connect autonomy.controller.drive to mobility.rightDrive.command;
+        connection inspectionImages connect inspection.camera.image to autonomy.controller.images;
+        connection missionTelemetry connect autonomy.controller.status to inspection.radio.telemetry;
+    }
+    part rover : InspectionRover;
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package RoverViews {
+    private import StandardViewDefinitions::*;
+    view architecture : InterconnectionView { expose RoverSystem::InspectionRover; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let (base_input, _) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(ElementId::new("RoverViews::architecture")),
+            ViewKind::Interconnection,
+            LayoutDirection::LeftToRight,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert_eq!(
+            layout.nodes.len(),
+            13,
+            "expected InspectionRover + 4 subsystems + 8 component parts, got {:?}",
+            layout.nodes.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            layout.edges.len(),
+            10,
+            "expected all 10 architecture connections (8 cross-subsystem + 2 internal)"
+        );
+
+        let parent_of: BTreeMap<String, InstancePath> = base_input
+            .nodes
+            .iter()
+            .filter_map(|n| Some((n.path.canonical_key(), n.parent.clone()?)))
+            .collect();
+        let battery_key = layout
+            .nodes
+            .keys()
+            .find(|k| k.ends_with("energy::battery"))
+            .expect("battery node")
+            .clone();
+        let energy_parent = parent_of
+            .get(&battery_key)
+            .expect("battery must have energy container parent");
+        assert!(energy_parent.canonical_key().ends_with("energy"));
+        let root_parent = parent_of
+            .get(&energy_parent.canonical_key())
+            .expect("energy must have InspectionRover parent");
+        assert!(root_parent.canonical_key().ends_with("InspectionRover"));
+
+        let r_battery = layout.nodes[&battery_key].rect;
+        let r_energy = layout.nodes[&energy_parent.canonical_key()].rect;
+        let r_root = layout.nodes[&root_parent.canonical_key()].rect;
+        assert!(
+            r_battery.y >= r_energy.y + 38.0 && r_energy.y >= r_root.y + 38.0,
+            "3-level containers must enclose children with header clearance"
+        );
+    }
+
+    #[test]
+    fn state_transition_view_renders_initial_node_and_transition_labels() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "behavior.sysml".into(),
+            r#"package RoverBehavior {
+    state def OperatingMode {
+        entry; then docked;
+        state docked;
+        state patrolling;
+        state inspecting;
+        state returning;
+        state charging;
+        state safeStop;
+        transition dispatch first docked then patrolling;
+        transition targetFound first patrolling then inspecting;
+        transition inspectionComplete first inspecting then patrolling;
+        transition lowReserve first patrolling then returning;
+        transition dockReached first returning then charging;
+        transition chargeComplete first charging then docked;
+        transition obstacleDetected first patrolling then safeStop;
+        transition pathClear first safeStop then patrolling;
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package RoverViews {
+    private import StandardViewDefinitions::*;
+    view lifecycle : StateTransitionView { expose RoverBehavior::OperatingMode; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let (base_input, _) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(ElementId::new("RoverViews::lifecycle")),
+            ViewKind::StateTransition,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        let start_spec = base_input
+            .nodes
+            .iter()
+            .find(|n| n.shape == NodeShape::StartCircle)
+            .expect("StartCircle initial pseudo-state");
+        assert!(
+            start_spec
+                .parent
+                .as_ref()
+                .is_some_and(|p| p.canonical_key().ends_with("OperatingMode")),
+            "StartCircle should be nested under OperatingMode container"
+        );
+        let r_start = layout.nodes[&start_spec.path.canonical_key()].rect;
+        let r_mode = layout.nodes["RoverBehavior::OperatingMode"].rect;
+        assert!(
+            r_start.y >= r_mode.y + 38.0 && r_start.x >= r_mode.x + 16.0,
+            "StartCircle must be enclosed inside OperatingMode container: start={r_start:?}, mode={r_mode:?}"
+        );
+
+        assert_eq!(
+            layout.edges.len(),
+            9,
+            "expected 1 initial edge + 8 transitions, got {}",
+            layout.edges.len()
+        );
+        assert!(
+            layout
+                .edges
+                .iter()
+                .any(|e| e.label.as_deref() == Some("dispatch")),
+            "expected named transition label `dispatch` on routed edge"
+        );
+    }
+
+    #[test]
+    fn requirements_view_synthesizes_related_satisfying_parts_and_edges() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "components.sysml".into(),
+            r#"package RoverComponents {
+    private import ScalarValues::*;
+    part def Battery {
+        attribute reservePercent : Real default = 20.0;
+    }
+    part def Drive {
+        attribute maximumSpeedMps : Real default = 1.5;
+    }
+    part def Controller {
+        attribute obstacleStopDistanceM : Real default = 0.8;
+    }
+    part def Camera {
+        attribute resolutionMP : Real default = 12.0;
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package RoverSystem {
+    private import RoverComponents::*;
+    part def InspectionRover {
+        part energy { part battery : Battery; }
+        part mobility { part leftDrive : Drive; }
+        part autonomy { part controller : Controller; }
+        part inspection { part camera : Camera; }
+    }
+    part rover : InspectionRover;
+}"#
+            .into(),
+        );
+        files.insert(
+            "requirements.sysml".into(),
+            r#"package RoverRequirements {
+    private import RoverComponents::*;
+    requirement def EnergyReserve { doc /* Keep at least 20 percent battery reserve for the return journey. */ }
+    requirement def SafeSpeed { doc /* Limit the left drive nominal indoor speed to 1.5 m/s. */ }
+    requirement def ObstacleClearance { doc /* Stop at least 0.8 m before a detected obstacle. */ }
+    requirement def InspectionQuality { doc /* Capture inspection images at a resolution of at least 12 MP. */ }
+    requirement <'RVR-RESERVE'> reserve : EnergyReserve {
+        doc /* Keep at least 20 percent battery reserve for the return journey. */
+    }
+    requirement <'RVR-SPEED'> speed : SafeSpeed {
+        doc /* Limit the left drive nominal indoor speed to 1.5 m/s. */
+    }
+    requirement <'RVR-CLEAR'> clearance : ObstacleClearance {
+        doc /* Stop at least 0.8 m before a detected obstacle. */
+    }
+    requirement <'RVR-IMAGE'> imaging : InspectionQuality {
+        doc /* Capture inspection images at a resolution of at least 12 MP. */
+    }
+    assert satisfy reserve by RoverSystem::rover.energy.battery;
+    assert satisfy speed by RoverSystem::rover.mobility.leftDrive;
+    assert satisfy clearance by RoverSystem::rover.autonomy.controller;
+    assert satisfy imaging by RoverSystem::rover.inspection.camera;
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package RoverViews {
+    private import StandardViewDefinitions::*;
+    view requirements : GeneralView {
+        filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
+        expose RoverRequirements::reserve;
+        expose RoverRequirements::speed;
+        expose RoverRequirements::clearance;
+        expose RoverRequirements::imaging;
+    }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let (base_input, meta) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(ElementId::new("RoverViews::requirements")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert_eq!(
+            layout.nodes.len(),
+            8,
+            "expected 4 exposed requirements + 4 related satisfying part blocks, got {:?}",
+            layout.nodes.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(layout.edges.len(), 4, "expected 4 satisfy edges");
+        assert!(
+            layout
+                .edges
+                .iter()
+                .all(|e| e.kind == RelationshipKind::Satisfy
+                    && e.label.as_deref() == Some("«assert satisfy»")),
+            "expected «assert satisfy» edges, got {:?}",
+            layout.edges
+        );
+
+        let reserve_meta = meta
+            .get("RoverRequirements::reserve")
+            .expect("reserve metadata");
+        assert_eq!(reserve_meta.type_name.as_deref(), Some("EnergyReserve"));
+        let reserve_rect = layout.nodes["RoverRequirements::reserve"].rect;
+        assert!(
+            reserve_rect.h > 64.0,
+            "wrapped requirement card must grow taller than 64px, got {}",
+            reserve_rect.h
+        );
+
+        let (_, bat_meta) = meta
+            .iter()
+            .find(|(k, _)| k.contains("battery"))
+            .expect("synthesized battery context block");
+        assert_eq!(bat_meta.type_name.as_deref(), Some("Battery"));
+    }
+
+    #[test]
+    fn definitions_view_shows_all_exposed_part_defs_even_when_instantiated_elsewhere() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "components.sysml".into(),
+            r#"package RoverComponents {
+    private import ScalarValues::*;
+    part def Battery { attribute capacityWh : Real default = 480.0; }
+    part def Distribution;
+    part def Actuator;
+    part def Sensor;
+    part def Drive :> Actuator { attribute maximumSpeedMps : Real default = 1.5; }
+    part def Controller { attribute obstacleStopDistanceM : Real default = 0.8; }
+    part def Lidar :> Sensor { attribute rangeM : Real default = 12.0; }
+    part def Camera :> Sensor { attribute resolutionMP : Real default = 12.0; }
+    part def Radio { attribute rangeM : Real default = 300.0; }
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package RoverSystem {
+    private import RoverComponents::*;
+    part def InspectionRover {
+        part energy {
+            part battery : Battery;
+            part distribution : Distribution;
+        }
+        part mobility {
+            part leftDrive : Drive;
+            part rightDrive : Drive;
+        }
+        part autonomy {
+            part controller : Controller;
+            part lidar : Lidar;
+        }
+        part inspection {
+            part camera : Camera;
+            part radio : Radio;
+        }
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package RoverViews {
+    private import StandardViewDefinitions::*;
+    view definitions : GeneralView {
+        filter @SysML::PartDefinition or @SysML::PartUsage;
+        expose RoverComponents::**;
+    }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let (base_input, _) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(ElementId::new("RoverViews::definitions")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert_eq!(
+            layout.nodes.len(),
+            9,
+            "expected all 9 RoverComponents part defs, got {:?}",
+            layout.nodes.keys().collect::<Vec<_>>()
+        );
+        let spec_edges = layout
+            .edges
+            .iter()
+            .filter(|e| e.kind == RelationshipKind::Specialization)
+            .count();
+        assert_eq!(
+            spec_edges, 3,
+            "expected 3 specialization edges (Drive->Actuator, Lidar->Sensor, Camera->Sensor)"
+        );
+    }
+
+    #[test]
+    fn air_compressor_overview_view_inherits_interconnection_kind_and_renders_parts_and_connections()
+    {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "types.sysml".into(),
+            r#"package CompressorTypes {
+    item def Power;
+    item def Air;
+    port def PowerOutlet { out item power : Power; }
+    port def AirOutlet { out item air : Air; }
+}"#
+            .into(),
+        );
+        files.insert(
+            "components.sysml".into(),
+            r#"package CompressorComponents {
+    private import ScalarValues::*;
+    private import CompressorTypes::*;
+    part def PowerSupply {
+        attribute ratedPower : Real default = 2200.0;
+        out port supply : PowerOutlet;
+    }
+    part def CompressorInterface {
+        in port power : ~PowerOutlet;
+        out port air : AirOutlet;
+    }
+    part def AirTool {
+        in port inlet : ~AirOutlet;
+    }
+    part def ServiceConsole;
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package CompressorSystem {
+    private import CompressorComponents::*;
+    part def WorkshopContext {
+        part mains : PowerSupply;
+        part compressor : CompressorInterface;
+        part tool : AirTool;
+        part serviceConsole : ServiceConsole;
+        connection electricalSupply connect mains.supply to compressor.power;
+        connection usableAir connect compressor.air to tool.inlet;
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package CompressorViews {
+    private import StandardViewDefinitions::*;
+    view def Structure :> InterconnectionView;
+    view overview : Structure { expose CompressorSystem::WorkshopContext; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let overview = &parsed.graph.views[&ElementId::new("CompressorViews::overview")];
+        assert_eq!(
+            overview.kind,
+            ViewKind::Interconnection,
+            "view overview : Structure must inherit Interconnection from `view def Structure :> InterconnectionView`"
+        );
+
+        let (base_input, _) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(overview.id.clone()),
+            overview.kind,
+            LayoutDirection::LeftToRight,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert_eq!(
+            layout.nodes.len(),
+            5,
+            "expected WorkshopContext + 4 nested parts, got {:?}",
+            layout.nodes.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            layout.edges.len(),
+            2,
+            "expected electricalSupply and usableAir connections"
+        );
+    }
+
+    #[test]
+    fn action_flow_view_renders_action_types_pins_and_item_flows() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "behavior.sysml".into(),
+            r#"package CompressorBehavior {
+    item def PressureReading;
+    item def TemperatureReading;
+    item def ControlCommand;
+    action def SensePressure {
+        out item reading : PressureReading;
+    }
+    action def SenseTemperature {
+        out item reading : TemperatureReading;
+    }
+    action def ControlMotor {
+        in item reading : PressureReading;
+        in item temperature : TemperatureReading;
+        out item command : ControlCommand;
+    }
+    action def CompressAir {
+        action sense : SensePressure;
+        action temperature : SenseTemperature;
+        action control : ControlMotor;
+        first start then sense;
+        first sense then temperature;
+        first temperature then control;
+        first control then done;
+        flow from sense.reading to control.reading;
+        flow from temperature.reading to control.temperature;
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package CompressorViews {
+    private import StandardViewDefinitions::*;
+    view actions : ActionFlowView { expose CompressorBehavior::CompressAir; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let actions_view = &parsed.graph.views[&ElementId::new("CompressorViews::actions")];
+        let (base_input, meta) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(actions_view.id.clone()),
+            actions_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        let compress_key = "CompressorBehavior::CompressAir";
+        assert!(meta[compress_key].is_def);
+        assert_eq!(meta[compress_key].stereotype, "«action def»");
+
+        let sense_key = "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::sense";
+        assert!(!meta[sense_key].is_def);
+        assert_eq!(meta[sense_key].type_name.as_deref(), Some("SensePressure"));
+        assert_eq!(layout.nodes[sense_key].ports.len(), 1);
+        assert_eq!(
+            layout.nodes[sense_key].ports[0].side,
+            syssur_layout::PortSide::Right
+        );
+
+        let control_key =
+            "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::control";
+        assert_eq!(meta[control_key].type_name.as_deref(), Some("ControlMotor"));
+        let control_ports = &layout.nodes[control_key].ports;
+        assert_eq!(control_ports.len(), 3);
+        assert_eq!(
+            control_ports
+                .iter()
+                .filter(|p| p.side == syssur_layout::PortSide::Left)
+                .count(),
+            2
+        );
+        assert_eq!(
+            control_ports
+                .iter()
+                .filter(|p| p.side == syssur_layout::PortSide::Right)
+                .count(),
+            1
+        );
+
+        let flow_edges: Vec<_> = layout
+            .edges
+            .iter()
+            .filter(|e| e.kind == RelationshipKind::Flow)
+            .collect();
+        assert_eq!(flow_edges.len(), 2);
+        assert!(flow_edges
+            .iter()
+            .any(|e| e.label.as_deref() == Some("reading to reading")));
+        assert!(flow_edges
+            .iter()
+            .any(|e| e.label.as_deref() == Some("reading to temperature")));
+    }
+
+    #[test]
+    fn air_compressor_requirements_view_shows_nested_reqs_attrs_and_trace_links() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "components.sysml".into(),
+            r#"package CompressorComponents {
+    private import ScalarValues::*;
+    part def Controller { attribute shutdownDuration : Real = 0.5; }
+    part def TemperatureSensor { attribute temperature : Real = 310.0; }
+    part def Tank { attribute volume : Real = 0.1; attribute pressure : Real = 700000.0; }
+    part def CheckValve { attribute deliveryPressure : Real = 650000.0; }
+    part def ReliefValve { attribute openingPressure : Real = 780000.0; }
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package CompressorSystem {
+    private import CompressorComponents::*;
+    part def ElectricalAssembly { part controller : Controller; }
+    part def CoolingAssembly { part temperature : TemperatureSensor; }
+    part def PneumaticAssembly {
+        part tank : Tank;
+        part regulator : CheckValve;
+        part relief : ReliefValve;
+    }
+    part def Compressor {
+        part electrical : ElectricalAssembly;
+        part pneumatic : PneumaticAssembly;
+        part cooling : CoolingAssembly;
+    }
+    part def Workshop { part compressor : Compressor; }
+    part workshop : Workshop;
+}"#
+            .into(),
+        );
+        files.insert(
+            "requirements.sysml".into(),
+            r#"package CompressorRequirements {
+    private import ScalarValues::*;
+    private import CompressorComponents::*;
+    private import CompressorSystem::*;
+    requirement def <'COMP-001'> SafePressure {
+        doc /* Tank pressure shall not exceed 800000 Pa. */
+        subject tank : Tank;
+        attribute maximum : Real default = 800000.0;
+    }
+    requirement def <'COMP-002'> StorageCapacity {
+        doc /* The tank shall provide at least 0.05 cubic metres of storage. */
+        subject tank : Tank;
+        attribute minimum : Real default = 0.05;
+    }
+    requirement def <'COMP-003'> ThermalLimit {
+        doc /* Normal operation shall remain below 353.15 K. */
+        subject sensor : TemperatureSensor;
+        attribute maximum : Real default = 353.15;
+    }
+    requirement def <'COMP-004'> SafeShutdown {
+        doc /* The controller shall stop the motor within 1 s. */
+        subject controller : Controller;
+        attribute maximum : Real default = 1.0;
+    }
+    requirement def <'COMP-005'> DeliveryPressure {
+        doc /* The regulated delivery setting shall be at least 600000 Pa. */
+        subject regulator : CheckValve;
+        attribute minimum : Real default = 600000.0;
+    }
+    requirement def <'COMP-006'> PressureProtection {
+        doc /* The mechanical relief valve shall open at or below 800000 Pa. */
+        subject valve : ReliefValve;
+        attribute maximum : Real default = 800000.0;
+    }
+    requirement workshopSpecification {
+        doc /* Bounds and declared trace links. */
+        subject compressor : Compressor;
+        requirement pressure : SafePressure { subject tank = compressor.pneumatic.tank; }
+        requirement capacity : StorageCapacity { subject tank = compressor.pneumatic.tank; }
+        requirement temperature : ThermalLimit { subject sensor = compressor.cooling.temperature; }
+        requirement shutdown : SafeShutdown { subject controller = compressor.electrical.controller; }
+        requirement delivery : DeliveryPressure { subject regulator = compressor.pneumatic.regulator; }
+        requirement relief : PressureProtection { subject valve = compressor.pneumatic.relief; }
+    }
+    assert satisfy workshopSpecification.pressure by CompressorSystem::workshop.compressor.pneumatic.tank;
+    assert satisfy workshopSpecification.capacity by CompressorSystem::workshop.compressor.pneumatic.tank;
+    assert satisfy workshopSpecification.temperature by CompressorSystem::workshop.compressor.cooling.temperature;
+    assert satisfy workshopSpecification.shutdown by CompressorSystem::workshop.compressor.electrical.controller;
+    assert satisfy workshopSpecification.delivery by CompressorSystem::workshop.compressor.pneumatic.regulator;
+    assert satisfy workshopSpecification.relief by CompressorSystem::workshop.compressor.pneumatic.relief;
+    verification def CheckPressure {
+        subject compressor : Compressor;
+        objective pressureCheck { verify workshopSpecification.pressure; }
+    }
+    verification def CheckShutdown {
+        subject compressor : Compressor;
+        objective shutdownCheck { verify workshopSpecification.shutdown; }
+    }
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package CompressorViews {
+    private import StandardViewDefinitions::*;
+    view def Requirements :> GeneralView;
+    view requirements : Requirements { expose CompressorRequirements::workshopSpecification; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let req_view = &parsed.graph.views[&ElementId::new("CompressorViews::requirements")];
+        let (base_input, meta) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(req_view.id.clone()),
+            req_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        let req_card_count = base_input
+            .nodes
+            .iter()
+            .filter(|n| n.shape == NodeShape::RequirementCard)
+            .count();
+        assert_eq!(req_card_count, 7, "expected workshopSpecification + 6 nested reqs");
+        assert!(
+            !layout.nodes.contains_key("CompressorSystem::Workshop"),
+            "unrelated top-level parts must not leak into requirements view"
+        );
+
+        let pressure_key = "CompressorRequirements::workshopSpecification::pressure";
+        let pressure_meta = &meta[pressure_key];
+        assert_eq!(pressure_meta.short_id.as_deref(), Some("COMP-001"));
+        assert!(pressure_meta.doc.is_some());
+        assert!(pressure_meta
+            .attributes
+            .iter()
+            .any(|a| a.contains("maximum") && a.contains("800000")));
+        assert!(pressure_meta
+            .attributes
+            .iter()
+            .any(|a| a.starts_with("subject tank : Tank")));
+
+        assert_eq!(
+            layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Composition)
+                .count(),
+            6
+        );
+        assert_eq!(
+            layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Satisfy)
+                .count(),
+            6
+        );
+        assert_eq!(
+            layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Verify)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn air_compressor_definitions_view_shows_all_component_defs_without_stray_duplicates() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "components.sysml".into(),
+            r#"package CompressorComponents {
+    private import ScalarValues::*;
+    part def PowerSupply { attribute ratedPower : Real default = 2200.0; }
+    part def Controller { attribute shutdownDuration : Real default = 0.25; }
+    part def Motor;
+    part def Pump;
+    part def Tank;
+    part def Sensor { attribute accuracy : Real default = 0.01; }
+    part def PressureSensor :> Sensor;
+    part def TemperatureSensor :> Sensor { attribute temperature : Real default = 293.15; }
+    part def Valve;
+    part def CheckValve :> Valve;
+    part def ReliefValve :> Valve;
+    part def CoolingFan { attribute ratedPower : Real default = 120.0; }
+    part def CoolingAssembly {
+        part fan : CoolingFan;
+        part temperature : TemperatureSensor;
+    }
+    part def ServiceConsole;
+    part def CompressorInterface;
+    part def Operator;
+    part def Technician;
+    part def AirTool;
+}"#
+            .into(),
+        );
+        files.insert(
+            "system.sysml".into(),
+            r#"package CompressorSystem {
+    private import CompressorComponents::*;
+    part def Compressor {
+        part cooling : CoolingAssembly;
+    }
+    part def Workshop {
+        part compressor : Compressor;
+        part spareCompressor : Compressor;
+    }
+    part workshop : Workshop;
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package CompressorViews {
+    private import StandardViewDefinitions::*;
+    view def Definitions :> GeneralView {
+        filter @SysML::PartDefinition or @SysML::PartUsage;
+    }
+    view definitions : Definitions { expose CompressorComponents::**; }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let defs_view = &parsed.graph.views[&ElementId::new("CompressorViews::definitions")];
+        let (base_input, meta) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(defs_view.id.clone()),
+            defs_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert!(
+            layout.nodes.contains_key("CompressorComponents::CoolingFan"),
+            "explicitly exposed CoolingFan part def must be shown"
+        );
+        assert!(
+            layout
+                .nodes
+                .contains_key("CompressorComponents::TemperatureSensor"),
+            "explicitly exposed TemperatureSensor part def must be shown"
+        );
+        let fan_count = layout
+            .nodes
+            .keys()
+            .filter(|k| k.ends_with("::fan"))
+            .count();
+        assert_eq!(
+            fan_count, 1,
+            "expected only CoolingAssembly::fan, no stray workshop copies; keys={:?}",
+            layout.nodes.keys().collect::<Vec<_>>()
+        );
+
+        let spec_edges: Vec<_> = layout
+            .edges
+            .iter()
+            .filter(|e| e.kind == RelationshipKind::Specialization)
+            .collect();
+        assert_eq!(
+            spec_edges.len(),
+            4,
+            "expected 4 specialization edges (PressureSensor, TemperatureSensor, CheckValve, ReliefValve)"
+        );
+
+        let top_keys: Vec<_> = base_input
+            .nodes
+            .iter()
+            .filter(|n| n.parent.is_none())
+            .map(|n| n.path.canonical_key())
+            .collect();
+        for i in 0..top_keys.len() {
+            for j in (i + 1)..top_keys.len() {
+                let a = layout.nodes[&top_keys[i]].rect;
+                let b = layout.nodes[&top_keys[j]].rect;
+                let sep_x = a.x + a.w <= b.x || b.x + b.w <= a.x;
+                let sep_y = a.y + a.h <= b.y || b.y + b.h <= a.y;
+                assert!(
+                    sep_x || sep_y,
+                    "top-level nodes {} ({a:?}) and {} ({b:?}) overlap! meta_a={:?}",
+                    top_keys[i],
+                    top_keys[j],
+                    meta.get(&top_keys[i]).map(|m| &m.stereotype)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn requirements_view_filter_hides_unfiltered_part_defs_and_links_typed_by() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "model.sysml".into(),
+            r#"package CapacityRequirements {
+    part def Tank {
+        attribute capacity : ScalarValues::Real;
+    }
+    part storage : Tank {
+        attribute :>> capacity = 20.0;
+    }
+    requirement def <'REQ-1'> MinimumCapacity {
+        doc /* The storage tank shall have capacity of at least ten units. */
+        subject tank : Tank;
+    }
+    requirement <'REQ-1.1'> usableCapacity : MinimumCapacity;
+    satisfy usableCapacity by storage;
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package CapacityViews {
+    private import StandardViewDefinitions::*;
+    view requirements : GeneralView {
+        filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
+        expose CapacityRequirements::**;
+    }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let view = &parsed.graph.views[&ElementId::new("CapacityViews::requirements")];
+        let (base_input, _) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(view.id.clone()),
+            view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert!(
+            !layout.nodes.contains_key("CapacityRequirements::Tank"),
+            "part def Tank must be filtered out by @SysML::RequirementDefinition or @SysML::RequirementUsage"
+        );
+        assert!(layout
+            .nodes
+            .contains_key("CapacityRequirements::MinimumCapacity"));
+        assert!(layout
+            .nodes
+            .contains_key("CapacityRequirements::usableCapacity"));
+        assert!(layout
+            .nodes
+            .contains_key("CapacityRequirements::storage"));
+        assert!(layout
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Satisfy && e.label.as_deref() == Some("«satisfy»")));
+        assert!(layout
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Specialization && e.label.as_deref() == Some("typed by")));
+    }
+
+    #[test]
+    fn requirements_traceability_resolves_alias_negated_satisfy_and_package_targets() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "system.sysml".into(),
+            r#"package TraceSystem {
+    part def Tank { attribute capacity : ScalarValues::Real; }
+    package LeftPlant {
+        part tank : Tank { attribute :>> capacity = 20.0; }
+    }
+    package RightPlant {
+        part tank : Tank { attribute :>> capacity = 30.0; }
+    }
+    part spare : Tank { attribute :>> capacity = 40.0; }
+}"#
+            .into(),
+        );
+        files.insert(
+            "requirements.sysml".into(),
+            r#"package TraceRequirements {
+    private import TraceSystem::*;
+    requirement def <'REQ-CAP'> MinimumCapacity {
+        doc /* The storage tank shall provide at least ten units. */
+        subject tank : Tank;
+    }
+    alias CapacityRule for MinimumCapacity;
+    requirement <'REQ-LEFT'> leftSpecification {
+        doc /* Capacity requirements for the left installation. */
+        subject installation : Tank;
+        requirement <'REQ-LEFT-CAP'> leftCapacity : CapacityRule {
+            subject tank = TraceSystem::LeftPlant::tank;
+        }
+    }
+    requirement <'REQ-RIGHT'> rightSpecification {
+        doc /* Capacity requirements for the right installation. */
+        subject installation : Tank;
+        requirement <'REQ-RIGHT-CAP'> rightCapacity : CapacityRule {
+            subject tank = TraceSystem::RightPlant::tank;
+        }
+    }
+    requirement <'REQ-UNLINKED'> unlinkedCapacity : MinimumCapacity;
+    requirement <'REQ-EXCLUDED'> excludedCapacity : MinimumCapacity;
+    assert not satisfy excludedCapacity by TraceSystem::spare;
+    satisfy leftSpecification.leftCapacity by TraceSystem::LeftPlant::tank;
+    satisfy rightSpecification.rightCapacity by TraceSystem::RightPlant::tank;
+}"#
+            .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            r#"package TraceViews {
+    private import StandardViewDefinitions::*;
+    view requirements : GeneralView {
+        filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
+        expose TraceRequirements::MinimumCapacity;
+        expose TraceRequirements::leftSpecification;
+        expose TraceRequirements::rightSpecification;
+        expose TraceRequirements::unlinkedCapacity;
+        expose TraceRequirements::excludedCapacity;
+        expose TraceRequirements::leftSpecification::leftCapacity;
+        expose TraceRequirements::rightSpecification::rightCapacity;
+    }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let view = &parsed.graph.views[&ElementId::new("TraceViews::requirements")];
+        let (base_input, meta) = build_layout_input_for_view(
+            &parsed.graph,
+            &ViewScope::SysmlView(view.id.clone()),
+            view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+
+        assert!(layout
+            .nodes
+            .values()
+            .any(|n| n.label == "LeftPlant::tank"));
+        assert!(layout
+            .nodes
+            .values()
+            .any(|n| n.label == "RightPlant::tank"));
+        assert!(meta
+            .values()
+            .any(|m| m.short_id.as_deref() == Some("REQ-LEFT-CAP")));
+        assert!(layout
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Satisfy
+                && e.label.as_deref() == Some("«assert not satisfy»")));
+        assert_eq!(
+            layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Composition)
+                .count(),
+            2
+        );
+        assert_eq!(
+            layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Specialization
+                    && e.label.as_deref() == Some("typed by"))
+                .count(),
+            4
+        );
+    }

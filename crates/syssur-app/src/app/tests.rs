@@ -1,0 +1,686 @@
+use super::SyssurApp;
+use crate::canvas::{CanvasAction, PortEndpoint};
+use crate::io::ProjectPreset;
+use crate::ui::inspector::SelectedTarget;
+use syssur_layout::{LayoutDirection, Point2};
+use syssur_model::ViewKind;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doorbell_and_rover_presets_build_non_empty_layouts() {
+        let app_rover = SyssurApp::default();
+        assert!(!app_rover.view_tabs.is_empty());
+        assert!(app_rover
+            .view_tabs
+            .values()
+            .any(|t| !t.layout.nodes.is_empty()));
+
+        let mut app_doorbell = SyssurApp::default();
+        app_doorbell.load_preset(ProjectPreset::DoorbellSystem);
+        let arrival = app_doorbell
+            .view_tabs
+            .values()
+            .find(|t| t.title == "Visitor Arrival")
+            .expect("Visitor Arrival tab");
+        assert_eq!(arrival.view_kind, ViewKind::ActionFlow);
+        assert_eq!(arrival.direction, LayoutDirection::TopToBottom);
+        assert!(!arrival.layout.nodes.is_empty());
+        assert!(!arrival.layout.edges.is_empty());
+    }
+
+    #[test]
+    fn opening_ptc_25_04_31_displays_non_empty_diagram() {
+        let mut app = SyssurApp::default();
+        app.open_imported_files(
+            vec![(
+                "ptc-25-04-31.sysml".into(),
+                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+            )],
+            true,
+        );
+        let active_tid = app.active_view_tab.expect("active view tab after import");
+        let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
+        assert!(
+            active_tab.layout.nodes.len() >= 5,
+            "expected >= 5 diagram nodes in initial tab, got {}",
+            active_tab.layout.nodes.len()
+        );
+        assert!(
+            !active_tab.layout.edges.is_empty(),
+            "expected non-empty diagram edges in initial tab"
+        );
+
+        let safety_vid = app
+            .graph
+            .views
+            .keys()
+            .find(|id| id.short_name() == "vehiclePartsTree_Safety")
+            .cloned()
+            .expect("vehiclePartsTree_Safety view");
+        app.open_or_focus_view(&safety_vid);
+        let safety_tid = app.active_view_tab.expect("safety view tab");
+        let safety_tab = app.view_tabs.get(&safety_tid).expect("safety tab state");
+        assert!(
+            !safety_tab.layout.nodes.is_empty(),
+            "expected vehiclePartsTree_Safety view to display non-empty diagram nodes"
+        );
+    }
+
+    #[test]
+    fn creating_part_def_displays_new_block_in_rover_diagram() {
+        let mut app = SyssurApp::default();
+        let part_def_item = crate::catalog::SYSML_V2_CATALOG
+            .iter()
+            .find(|item| item.id == "part_def")
+            .expect("part_def catalog item");
+        app.place_catalog_item(part_def_item, None, app.active_file.clone());
+
+        let active_tid = app.active_view_tab.expect("active view tab");
+        let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
+        assert!(
+            active_tab
+                .layout
+                .nodes
+                .values()
+                .any(|n| n.label.starts_with("NewPartDef")),
+            "expected newly created part def block to appear in active diagram"
+        );
+    }
+
+    #[test]
+    fn creating_part_def_at_world_pos_places_block_at_drop_point() {
+        let mut app = SyssurApp::default();
+        let tab_id = app.active_view_tab.expect("active view tab");
+        let part_def_item = crate::catalog::SYSML_V2_CATALOG
+            .iter()
+            .find(|item| item.id == "part_def")
+            .expect("part_def catalog item");
+        let drop_world = Point2 { x: 650.0, y: 420.0 };
+        let ctx = egui::Context::default();
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::PlaceCatalogItem {
+                item: part_def_item,
+                container: None,
+                file: app.active_file.clone(),
+                world_pos: Some(drop_world),
+            },
+            &ctx,
+        );
+
+        let active_tab = app.view_tabs.get(&tab_id).expect("active tab state");
+        let new_node = active_tab
+            .layout
+            .nodes
+            .values()
+            .find(|n| n.label.starts_with("NewPartDef"))
+            .expect("newly placed part def node");
+        let cx = new_node.rect.x + new_node.rect.w * 0.5;
+        let cy = new_node.rect.y + new_node.rect.h * 0.5;
+        assert!(
+            (cx - drop_world.x).abs() < 1.0 && (cy - drop_world.y).abs() < 1.0,
+            "expected node centered at ({}, {}), got ({cx}, {cy})",
+            drop_world.x,
+            drop_world.y
+        );
+    }
+
+
+    #[test]
+    fn selecting_connection_edge_populates_relationship_type_and_endpoints() {
+        let mut app = SyssurApp::default();
+        let (tab_id, edge_idx) = app
+            .view_tabs
+            .iter()
+            .find_map(|(&tid, tab)| {
+                tab.layout
+                    .edges
+                    .iter()
+                    .enumerate()
+                    .find(|(_, e)| !e.id.starts_with("spec#"))
+                    .map(|(i, _)| (tid, i))
+            })
+            .expect("RoverSystem view with a routed relationship edge");
+
+        let ctx = egui::Context::default();
+        app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
+
+        match &app.selected_target {
+            SelectedTarget::Edge {
+                source,
+                target,
+                kind,
+                owner_scope,
+                file,
+                ..
+            } => {
+                assert!(!source.is_empty(), "expected non-empty source");
+                assert!(!target.is_empty(), "expected non-empty target");
+                assert!(!source.contains('#'), "source should be endpoint path, got {source}");
+                assert!(owner_scope.is_some(), "expected owner scope on connection edge");
+                assert!(!file.is_empty(), "expected source file");
+                let (disp, kw, _) = crate::ui::inspector::relationship_kind_info(*kind);
+                assert!(!disp.is_empty() && !kw.is_empty());
+            }
+            other => panic!("expected SelectedTarget::Edge, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resizing_block_updates_dimensions_and_pins_anchor_corner() {
+        let mut app = SyssurApp::default();
+        let tab_id = app.active_view_tab.expect("active view tab");
+        let (node_key, orig_rect) = {
+            let tab = app.view_tabs.get(&tab_id).expect("active tab");
+            let (k, n) = tab.layout.nodes.iter().next().expect("at least one node");
+            (k.clone(), n.rect)
+        };
+        let target_w = orig_rect.w + 90.0;
+        let target_h = orig_rect.h + 55.0;
+        let anchor_x = orig_rect.x + orig_rect.w;
+        let anchor_y = orig_rect.y + orig_rect.h;
+        let ctx = egui::Context::default();
+
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::ResizeNode {
+                node_key: node_key.clone(),
+                width: target_w,
+                height: target_h,
+                anchor_x,
+                anchor_y,
+                anchor_right: true,
+                anchor_bottom: true,
+            },
+            &ctx,
+        );
+
+        let resized_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+        assert!(
+            (resized_rect.w - target_w).abs() < 1.0 && (resized_rect.h - target_h).abs() < 1.0,
+            "expected resized ({target_w}, {target_h}), got ({}, {})",
+            resized_rect.w,
+            resized_rect.h
+        );
+        assert!(
+            ((resized_rect.x + resized_rect.w) - anchor_x).abs() < 1.0
+                && ((resized_rect.y + resized_rect.h) - anchor_y).abs() < 1.0,
+            "expected bottom-right anchor ({anchor_x}, {anchor_y}) pinned, got ({}, {})",
+            resized_rect.x + resized_rect.w,
+            resized_rect.y + resized_rect.h
+        );
+
+        app.handle_canvas_action(tab_id, CanvasAction::AutoLayout, &ctx);
+        assert!(app.view_tabs[&tab_id].node_size_overrides.is_empty());
+    }
+
+    #[test]
+    fn deleting_selected_edge_removes_connection_from_model() {
+        let mut app = SyssurApp::default();
+        let initial_conns = app.graph.connections.len();
+        assert!(initial_conns > 0, "default Rover preset has connections");
+
+        let (tab_id, edge_idx) = app
+            .view_tabs
+            .iter()
+            .find_map(|(&tid, tab)| {
+                tab.layout
+                    .edges
+                    .iter()
+                    .enumerate()
+                    .find(|(_, e)| !e.id.starts_with("spec#"))
+                    .map(|(i, _)| (tid, i))
+            })
+            .expect("routed non-spec connection edge");
+
+        let ctx = egui::Context::default();
+        app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
+        assert!(
+            matches!(
+                &app.selected_target,
+                SelectedTarget::Edge { span: Some(_), .. }
+            ),
+            "selected edge should carry source span for deletion"
+        );
+
+        app.delete_selected();
+        assert_eq!(
+            app.graph.connections.len(),
+            initial_conns - 1,
+            "deleting selected edge must remove one connection from model"
+        );
+        assert!(matches!(app.selected_target, SelectedTarget::None));
+    }
+
+    #[test]
+    fn connecting_ports_creates_connection_in_model() {
+        let mut app = SyssurApp::default();
+        let initial_conns = app.graph.connections.len();
+
+        let (src_ep, dst_ep) = app
+            .view_tabs
+            .values()
+            .find_map(|tab| {
+                let mut endpoints: Vec<PortEndpoint> = Vec::new();
+                for node in tab.layout.nodes.values() {
+                    if let Some(p) = node.ports.first() {
+                        endpoints.push(PortEndpoint {
+                            node_path: node.path.clone(),
+                            node_label: node.label.clone(),
+                            port_name: p.name.clone(),
+                            port_type: p.type_label.clone(),
+                            direction: p.direction,
+                            is_conjugated: p.is_conjugated,
+                            world_pos: egui::Pos2::new(p.anchor.x, p.anchor.y),
+                        });
+                    }
+                }
+                if endpoints.len() >= 2 {
+                    Some((endpoints[0].clone(), endpoints[1].clone()))
+                } else {
+                    None
+                }
+            })
+            .expect("at least two ported nodes in Rover preset");
+
+        app.connect_ports(src_ep, dst_ep, Some("connection".to_string()));
+        assert_eq!(
+            app.graph.connections.len(),
+            initial_conns + 1,
+            "connecting two ports must add a connection to the parsed model"
+        );
+    }
+
+    #[test]
+    fn lazy_tab_relayout_defers_inactive_tab_until_activated() {
+        let mut app = SyssurApp::default();
+        assert!(app.view_tabs.len() >= 2, "expected multiple tabs in Rover preset");
+
+        let active_id = app.active_view_tab.expect("active view tab");
+        let inactive_id = app
+            .view_tabs
+            .iter()
+            .find(|(&id, tab)| id != active_id && !tab.layout.nodes.is_empty())
+            .map(|(&id, _)| id)
+            .expect("at least one inactive non-empty view tab");
+
+        app.reparse_and_relayout();
+
+        assert!(
+            !app.view_tabs[&active_id].layout_dirty,
+            "active tab must be rebuilt immediately on reparse_and_relayout"
+        );
+        assert!(
+            app.view_tabs[&inactive_id].layout_dirty,
+            "inactive non-empty tab must defer layout until activated"
+        );
+
+        app.ensure_tab_layout(inactive_id);
+
+        assert!(
+            !app.view_tabs[&inactive_id].layout_dirty,
+            "ensure_tab_layout must clear layout_dirty when activated"
+        );
+        assert!(!app.view_tabs[&inactive_id].layout.nodes.is_empty());
+    }
+
+    #[test]
+    fn fast_node_move_updates_rect_and_finish_reroutes_orthogonally() {
+        let mut app = SyssurApp::default();
+        let tab_id = app
+            .view_tabs
+            .iter()
+            .find(|(_, tab)| !tab.layout.nodes.is_empty() && !tab.layout.edges.is_empty())
+            .map(|(&id, _)| id)
+            .expect("tab with nodes and edges");
+        let node_key = app.view_tabs[&tab_id]
+            .layout
+            .nodes
+            .keys()
+            .next()
+            .cloned()
+            .expect("node key");
+        let init_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+        let dx = 40.0;
+        let dy = 25.0;
+        let ctx = egui::Context::default();
+
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::MoveNodes {
+                deltas: vec![(node_key.clone(), dx, dy)],
+            },
+            &ctx,
+        );
+
+        let moved_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+        assert!((moved_rect.x - (init_rect.x + dx)).abs() < 1e-3);
+        assert!((moved_rect.y - (init_rect.y + dy)).abs() < 1e-3);
+        assert!((moved_rect.w - init_rect.w).abs() < 1e-3);
+        assert!((moved_rect.h - init_rect.h).abs() < 1e-3);
+
+        let offset = app.view_tabs[&tab_id].node_offsets[&node_key];
+        assert!((offset.x - dx).abs() < 1e-3);
+        assert!((offset.y - dy).abs() < 1e-3);
+
+        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+
+        let final_offset = app.view_tabs[&tab_id].node_offsets[&node_key];
+        assert!((final_offset.x - dx).abs() < 1e-3);
+        assert!((final_offset.y - dy).abs() < 1e-3);
+        assert!(app.view_tabs[&tab_id].layout.nodes.contains_key(&node_key));
+        assert!(app.view_tabs[&tab_id]
+            .layout
+            .edges
+            .iter()
+            .all(|e| e.waypoints.len() >= 2));
+    }
+
+    #[test]
+    fn nested_children_clear_parent_attributes_in_simple_vehicle_model() {
+        let mut app = SyssurApp::default();
+        app.open_imported_files(
+            vec![(
+                "ptc-25-04-31.sysml".into(),
+                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+            )],
+            true,
+        );
+        let vehicle_id = app
+            .graph
+            .top_level_parts
+            .keys()
+            .find(|id| id.short_name() == "vehicle_a")
+            .cloned()
+            .expect("vehicle_a in ptc-25-04-31 top_level_parts");
+        app.open_or_focus_root(&vehicle_id, ViewKind::Interconnection);
+
+        let tab_id = app.active_view_tab.expect("active view tab");
+        app.ensure_tab_layout(tab_id);
+        let tab = app.view_tabs.get(&tab_id).expect("vehicle_a tab");
+
+        let parent_spec = tab
+            .base_input
+            .nodes
+            .iter()
+            .find(|n| n.label == "vehicle_a")
+            .expect("vehicle_a LayoutNodeSpec");
+        let parent_key = parent_spec.path.canonical_key();
+        let parent_meta = tab.node_meta.get(&parent_key).expect("vehicle_a NodeMeta");
+        assert!(
+            !parent_meta.attributes.is_empty(),
+            "expected vehicle_a to display attributes"
+        );
+        assert!(
+            parent_spec.header_height > 150.0,
+            "expected vehicle_a header_height > 150.0 for attributes compartment, got {}",
+            parent_spec.header_height
+        );
+
+        let parent_rect = tab.layout.nodes[&parent_key].rect;
+        let child_keys: Vec<String> = tab
+            .base_input
+            .nodes
+            .iter()
+            .filter(|n| n.parent.as_ref().map(|p| p.canonical_key()).as_deref() == Some(&parent_key))
+            .map(|n| n.path.canonical_key())
+            .collect();
+        assert!(
+            !child_keys.is_empty(),
+            "expected vehicle_a to have nested children in Interconnection view"
+        );
+
+        for ckey in &child_keys {
+            let crect = tab.layout.nodes[ckey].rect;
+            assert!(
+                crect.y >= parent_rect.y + parent_spec.header_height - 0.5,
+                "nested child {ckey} ({crect:?}) overlaps parent header/attributes (parent={parent_rect:?}, header_height={})",
+                parent_spec.header_height
+            );
+        }
+
+        for i in 0..child_keys.len() {
+            for j in (i + 1)..child_keys.len() {
+                let a = tab.layout.nodes[&child_keys[i]].rect;
+                let b = tab.layout.nodes[&child_keys[j]].rect;
+                assert!(
+                    a.x + a.w <= b.x + 0.5
+                        || b.x + b.w <= a.x + 0.5
+                        || a.y + a.h <= b.y + 0.5
+                        || b.y + b.h <= a.y + 0.5,
+                    "direct children {} ({a:?}) and {} ({b:?}) overlap",
+                    child_keys[i],
+                    child_keys[j]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fast_node_move_keeps_container_edges_rigid_and_single_node_edges_orthogonal() {
+        let mut app = SyssurApp::default();
+        let tab_id = app
+            .view_tabs
+            .iter()
+            .find(|(_, tab)| {
+                let has_container = tab.base_input.nodes.iter().any(|n| n.parent.is_some());
+                has_container && !tab.layout.edges.is_empty()
+            })
+            .map(|(&id, _)| id)
+            .expect("Rover tab with compound containers and edges");
+        app.ensure_tab_layout(tab_id);
+
+        // Part A: moving a container and all descendants translates every internal edge waypoint rigidly.
+        let (pkey, desc_keys, internal_edge_ids) = {
+            let tab = &app.view_tabs[&tab_id];
+            let mut found = None;
+            for node in &tab.base_input.nodes {
+                let candidate_key = node.path.canonical_key();
+                let prefix = format!("{candidate_key}/");
+                let descs: Vec<String> = tab
+                    .base_input
+                    .nodes
+                    .iter()
+                    .map(|n| n.path.canonical_key())
+                    .filter(|k| k.starts_with(&prefix))
+                    .collect();
+                if descs.is_empty() {
+                    continue;
+                }
+                let internal_ids: Vec<String> = tab
+                    .base_input
+                    .edges
+                    .iter()
+                    .filter(|e| {
+                        let sk = e.source_node.canonical_key();
+                        let dk = e.target_node.canonical_key();
+                        let s_in = sk == candidate_key || sk.starts_with(&prefix);
+                        let d_in = dk == candidate_key || dk.starts_with(&prefix);
+                        s_in && d_in
+                    })
+                    .map(|e| e.id.clone())
+                    .collect();
+                if !internal_ids.is_empty() {
+                    found = Some((candidate_key, descs, internal_ids));
+                    break;
+                }
+            }
+            found.expect("compound container with internal edges")
+        };
+
+        let init_internal_wps: Vec<(String, Vec<Point2>)> = internal_edge_ids
+            .iter()
+            .map(|eid| {
+                let e = app.view_tabs[&tab_id]
+                    .layout
+                    .edges
+                    .iter()
+                    .find(|re| &re.id == eid)
+                    .expect("routed internal edge");
+                (eid.clone(), e.waypoints.clone())
+            })
+            .collect();
+
+        let dx_a = 45.0;
+        let dy_a = 30.0;
+        let mut container_deltas = vec![(pkey.clone(), dx_a, dy_a)];
+        for dk in &desc_keys {
+            container_deltas.push((dk.clone(), dx_a, dy_a));
+        }
+        let ctx = egui::Context::default();
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::MoveNodes {
+                deltas: container_deltas,
+            },
+            &ctx,
+        );
+
+        for (eid, before_wps) in &init_internal_wps {
+            let after = app.view_tabs[&tab_id]
+                .layout
+                .edges
+                .iter()
+                .find(|re| &re.id == eid)
+                .expect("internal edge after move");
+            assert_eq!(after.waypoints.len(), before_wps.len());
+            for (b, a) in before_wps.iter().zip(after.waypoints.iter()) {
+                assert!(
+                    (a.x - (b.x + dx_a)).abs() < 1e-3 && (a.y - (b.y + dy_a)).abs() < 1e-3,
+                    "internal edge {eid} waypoint did not translate rigidly: {b:?} -> {a:?}"
+                );
+            }
+        }
+
+        // Part B: moving a single connected node keeps all incident edges strictly orthogonal across consecutive deltas.
+        let (single_key, incident_edges_init) = {
+            let tab = &app.view_tabs[&tab_id];
+            tab.base_input
+                .edges
+                .iter()
+                .find_map(|e| {
+                    let sk = e.source_node.canonical_key();
+                    let dk = e.target_node.canonical_key();
+                    if sk == dk {
+                        return None;
+                    }
+                    let incident: Vec<(String, bool, Vec<Point2>)> = tab
+                        .base_input
+                        .edges
+                        .iter()
+                        .filter_map(|oe| {
+                            let osk = oe.source_node.canonical_key();
+                            let odk = oe.target_node.canonical_key();
+                            if osk == sk && odk != sk {
+                                let wps = tab
+                                    .layout
+                                    .edges
+                                    .iter()
+                                    .find(|re| re.id == oe.id)?
+                                    .waypoints
+                                    .clone();
+                                Some((oe.id.clone(), true, wps))
+                            } else if odk == sk && osk != sk {
+                                let wps = tab
+                                    .layout
+                                    .edges
+                                    .iter()
+                                    .find(|re| re.id == oe.id)?
+                                    .waypoints
+                                    .clone();
+                                Some((oe.id.clone(), false, wps))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if incident.is_empty() {
+                        None
+                    } else {
+                        Some((sk, incident))
+                    }
+                })
+                .expect("connected node with incident edge")
+        };
+
+        let mut total_dx = 0.0f32;
+        let mut total_dy = 0.0f32;
+        for (step_dx, step_dy) in [(35.0f32, 20.0f32), (15.0f32, -40.0f32)] {
+            total_dx += step_dx;
+            total_dy += step_dy;
+            app.handle_canvas_action(
+                tab_id,
+                CanvasAction::MoveNodes {
+                    deltas: vec![(single_key.clone(), step_dx, step_dy)],
+                },
+                &ctx,
+            );
+            for (eid, moved_is_start, init_wps) in &incident_edges_init {
+                let re = app.view_tabs[&tab_id]
+                    .layout
+                    .edges
+                    .iter()
+                    .find(|e| &e.id == eid)
+                    .expect("incident edge");
+                assert!(re.waypoints.len() >= 2);
+                for seg in re.waypoints.windows(2) {
+                    let sdx = (seg[0].x - seg[1].x).abs();
+                    let sdy = (seg[0].y - seg[1].y).abs();
+                    assert!(
+                        sdx < 0.2 || sdy < 0.2,
+                        "edge {eid} became non-orthogonal after move: {:?} -> {:?}",
+                        seg[0],
+                        seg[1]
+                    );
+                }
+                let init_moved = if *moved_is_start {
+                    init_wps.first().unwrap()
+                } else {
+                    init_wps.last().unwrap()
+                };
+                let init_fixed = if *moved_is_start {
+                    init_wps.last().unwrap()
+                } else {
+                    init_wps.first().unwrap()
+                };
+                let cur_moved = if *moved_is_start {
+                    re.waypoints.first().unwrap()
+                } else {
+                    re.waypoints.last().unwrap()
+                };
+                let cur_fixed = if *moved_is_start {
+                    re.waypoints.last().unwrap()
+                } else {
+                    re.waypoints.first().unwrap()
+                };
+                assert!(
+                    (cur_moved.x - (init_moved.x + total_dx)).abs() < 1e-2
+                        && (cur_moved.y - (init_moved.y + total_dy)).abs() < 1e-2
+                );
+                assert!(
+                    (cur_fixed.x - init_fixed.x).abs() < 1e-2
+                        && (cur_fixed.y - init_fixed.y).abs() < 1e-2
+                );
+            }
+        }
+
+        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+        for e in &app.view_tabs[&tab_id].layout.edges {
+            assert!(e.waypoints.len() >= 2);
+            for seg in e.waypoints.windows(2) {
+                let sdx = (seg[0].x - seg[1].x).abs();
+                let sdy = (seg[0].y - seg[1].y).abs();
+                assert!(
+                    sdx < 0.2 || sdy < 0.2,
+                    "edge {} non-orthogonal after FinishNodeMove: {:?} -> {:?}",
+                    e.id,
+                    seg[0],
+                    seg[1]
+                );
+            }
+        }
+    }
+}

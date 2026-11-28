@@ -1,0 +1,252 @@
+use super::DiagramCanvas;
+use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use syssur_layout::RoutedEdge;
+use syssur_model::RelationshipKind;
+
+impl DiagramCanvas {
+    pub(super) fn edge_style(kind: RelationshipKind, selected: bool) -> (Color32, f32, bool, ArrowStyle) {
+        let base_color = match kind {
+            RelationshipKind::Interface => Color32::from_rgb(100, 210, 175),
+            RelationshipKind::Connection => Color32::from_rgb(135, 175, 240),
+            RelationshipKind::Flow => Color32::from_rgb(80, 220, 240),
+            RelationshipKind::Binding => Color32::from_rgb(120, 205, 165),
+            RelationshipKind::Succession => Color32::from_rgb(175, 225, 245),
+            RelationshipKind::Transition => Color32::from_rgb(195, 150, 250),
+            RelationshipKind::Satisfy => Color32::from_rgb(235, 185, 80),
+            RelationshipKind::Verify => Color32::from_rgb(115, 225, 145),
+            RelationshipKind::Allocate => Color32::from_rgb(185, 145, 245),
+            RelationshipKind::Dependency => Color32::from_rgb(165, 175, 190),
+            RelationshipKind::Specialization => Color32::from_rgb(220, 185, 110),
+            _ => Color32::from_gray(160),
+        };
+        let color = if selected {
+            Color32::from_rgb(255, 235, 130)
+        } else {
+            base_color
+        };
+        let stroke_w = if selected { 2.6 } else { 1.6 };
+        // OMG SysML v2.0 Tables 4 & 11-15:
+        // - Connection / Interface / Binding: solid line, no arrowhead (ends match by dot/name)
+        // - Flow: solid line with filled triangle arrowhead
+        // - Allocate: solid line with open V arrowhead + «allocate»
+        // - Transition: solid line with open V arrowhead
+        // - Succession: dashed line with open V arrowhead
+        // - Dependency / Satisfy / Verify: dashed line with open V arrowhead
+        // - Specialization: solid line with hollow triangle arrowhead
+        // - Composition: solid line with filled diamond at owner end
+        let is_dashed = matches!(
+            kind,
+            RelationshipKind::Succession
+                | RelationshipKind::Satisfy
+                | RelationshipKind::Verify
+                | RelationshipKind::Dependency
+        );
+        let arrow = match kind {
+            RelationshipKind::Connection | RelationshipKind::Interface | RelationshipKind::Binding => {
+                ArrowStyle::None
+            }
+            RelationshipKind::Flow => ArrowStyle::FilledTriangle,
+            RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
+            RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
+            RelationshipKind::Allocate
+            | RelationshipKind::Transition
+            | RelationshipKind::Succession
+            | RelationshipKind::Dependency
+            | RelationshipKind::Satisfy
+            | RelationshipKind::Verify
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => ArrowStyle::OpenV,
+        };
+        (color, stroke_w, is_dashed, arrow)
+    }
+
+    pub(super) fn paint_edge_geometry(
+        &self,
+        painter: &egui::Painter,
+        edge: &RoutedEdge,
+        origin: Pos2,
+        selected: bool,
+    ) {
+        if edge.waypoints.len() < 2 {
+            return;
+        }
+        let (color, stroke_w, is_dashed, arrow_style) = Self::edge_style(edge.kind, selected);
+        let pts: Vec<Pos2> = edge
+            .waypoints
+            .iter()
+            .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
+            .collect();
+
+        for seg in pts.windows(2) {
+            if is_dashed {
+                paint_dashed_line(painter, seg[0], seg[1], Stroke::new(stroke_w, color));
+            } else {
+                painter.line_segment([seg[0], seg[1]], Stroke::new(stroke_w, color));
+            }
+        }
+        let n = pts.len();
+        match arrow_style {
+            ArrowStyle::None => {}
+            ArrowStyle::OpenV => {
+                paint_open_v_arrowhead(painter, pts[n - 2], pts[n - 1], Stroke::new(stroke_w, color));
+            }
+            ArrowStyle::FilledTriangle => {
+                paint_arrowhead(painter, pts[n - 2], pts[n - 1], color);
+            }
+            ArrowStyle::HollowTriangle => {
+                paint_hollow_arrowhead(
+                    painter,
+                    pts[n - 2],
+                    pts[n - 1],
+                    color,
+                    Color32::from_rgb(20, 24, 30),
+                );
+            }
+            ArrowStyle::FilledDiamondStart => {
+                paint_filled_diamond(painter, pts[1], pts[0], color);
+            }
+        }
+    }
+
+    pub(super) fn paint_edge_label(
+        &self,
+        painter: &egui::Painter,
+        edge: &RoutedEdge,
+        origin: Pos2,
+        selected: bool,
+    ) {
+        if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none()) {
+            return;
+        }
+        let (color, _, _, _) = Self::edge_style(edge.kind, selected);
+        let pts: Vec<Pos2> = edge
+            .waypoints
+            .iter()
+            .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
+            .collect();
+
+        // Pick midpoint of the longest segment so labels avoid crowded stub turns.
+        let mut best_mid = pts[pts.len() / 2];
+        let mut best_len = -1.0f32;
+        for seg in pts.windows(2) {
+            let len = seg[0].distance_sq(seg[1]);
+            if len > best_len {
+                best_len = len;
+                best_mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
+            }
+        }
+
+        let (txt, fg, border) = if let Some(ref guard) = edge.guard {
+            (format!("[{guard}]"), Color32::from_rgb(255, 225, 140), color)
+        } else if let Some(ref lbl) = edge.label {
+            (lbl.clone(), color, Color32::from_rgb(65, 76, 94))
+        } else {
+            return;
+        };
+        let font_sz = (10.5 * self.zoom).clamp(8.5, 13.0);
+        let text_pos = best_mid + Vec2::new(0.0, -4.0);
+        let bg = Rect::from_center_size(
+            text_pos,
+            Vec2::new((txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0), font_sz + 6.0),
+        );
+        painter.rect_filled(bg, 3.0, Color32::from_rgba_unmultiplied(20, 26, 34, 225));
+        painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
+        painter.text(
+            text_pos,
+            Align2::CENTER_CENTER,
+            txt,
+            FontId::monospace(font_sz),
+            fg,
+        );
+    }
+}
+
+pub(super) fn paint_dashed_line(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke) {
+    let delta = b - a;
+    let len = delta.length();
+    if len < 1.0 {
+        return;
+    }
+    let dir = delta / len;
+    let mut dist = 0.0;
+    let dash = 7.0;
+    let gap = 5.0;
+    while dist < len {
+        let end = (dist + dash).min(len);
+        painter.line_segment([a + dir * dist, a + dir * end], stroke);
+        dist += dash + gap;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ArrowStyle {
+    None,
+    OpenV,
+    FilledTriangle,
+    HollowTriangle,
+    FilledDiamondStart,
+}
+
+pub(super) fn paint_open_v_arrowhead(painter: &egui::Painter, from: Pos2, tip: Pos2, stroke: Stroke) {
+    let dir = (tip - from).normalized();
+    if dir.length_sq() < 0.1 {
+        return;
+    }
+    let perp = Vec2::new(-dir.y, dir.x);
+    let p1 = tip - dir * 9.5 + perp * 4.5;
+    let p2 = tip - dir * 9.5 - perp * 4.5;
+    painter.line_segment([tip, p1], stroke);
+    painter.line_segment([tip, p2], stroke);
+}
+
+pub(super) fn paint_filled_diamond(painter: &egui::Painter, from: Pos2, tip: Pos2, color: Color32) {
+    let dir = (tip - from).normalized();
+    if dir.length_sq() < 0.1 {
+        return;
+    }
+    let perp = Vec2::new(-dir.y, dir.x);
+    let mid = tip - dir * 5.5;
+    let tail = tip - dir * 11.0;
+    painter.add(egui::Shape::convex_polygon(
+        vec![tip, mid + perp * 4.0, tail, mid - perp * 4.0],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+pub(super) fn paint_arrowhead(painter: &egui::Painter, from: Pos2, tip: Pos2, color: Color32) {
+    let dir = (tip - from).normalized();
+    if dir.length_sq() < 0.1 {
+        return;
+    }
+    let perp = Vec2::new(-dir.y, dir.x);
+    let p1 = tip - dir * 9.0 + perp * 4.5;
+    let p2 = tip - dir * 9.0 - perp * 4.5;
+    painter.add(egui::Shape::convex_polygon(
+        vec![tip, p1, p2],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+pub(super) fn paint_hollow_arrowhead(
+    painter: &egui::Painter,
+    from: Pos2,
+    tip: Pos2,
+    stroke_color: Color32,
+    fill_color: Color32,
+) {
+    let dir = (tip - from).normalized();
+    if dir.length_sq() < 0.1 {
+        return;
+    }
+    let perp = Vec2::new(-dir.y, dir.x);
+    let p1 = tip - dir * 11.0 + perp * 5.5;
+    let p2 = tip - dir * 11.0 - perp * 5.5;
+    painter.add(egui::Shape::convex_polygon(
+        vec![tip, p1, p2],
+        fill_color,
+        Stroke::new(1.6, stroke_color),
+    ));
+}
