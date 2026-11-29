@@ -824,4 +824,80 @@ mod tests {
             tab.canvas.zoom
         );
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn open_edit_and_save_model_file_and_folder_round_trip() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "syssur_save_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        std::fs::create_dir_all(&base_dir).expect("create temp test dir");
+
+        // 1. Single-file open -> edit -> save
+        let single_file = base_dir.join("single.sysml");
+        std::fs::write(&single_file, "package SinglePkg {\n    part def Frame;\n}\n")
+            .expect("write initial single file");
+
+        let mut app = SyssurApp::default();
+        app.open_from_path(&single_file)
+            .expect("open single sysml file");
+        assert!(!app.has_unsaved_changes);
+        assert!(matches!(
+            app.save_target,
+            Some(crate::io::SaveTarget::SingleFile { ref path, .. }) if path == &single_file
+        ));
+
+        app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
+            file: "single.sysml".into(),
+            package: "SinglePkg".into(),
+            name: "SensorMount".into(),
+            specializes: None,
+        });
+        assert!(app.has_unsaved_changes);
+
+        app.save_model();
+        assert!(!app.has_unsaved_changes);
+        let saved_single =
+            std::fs::read_to_string(&single_file).expect("read saved single file");
+        assert!(
+            saved_single.contains("part def SensorMount"),
+            "saved file should contain edited part def:\n{saved_single}"
+        );
+
+        // 2. Folder open -> edit -> save
+        let folder = base_dir.join("folder_model");
+        let sub = folder.join("sub");
+        std::fs::create_dir_all(&sub).expect("create subfolder");
+        let root_sysml = folder.join("main.sysml");
+        let sub_sysml = sub.join("parts.sysml");
+        std::fs::write(&root_sysml, "package MainPkg {\n    part def Root;\n}\n")
+            .expect("write main.sysml");
+        std::fs::write(&sub_sysml, "package PartsPkg {\n    part def Wheel;\n}\n")
+            .expect("write sub/parts.sysml");
+
+        app.open_from_path(&folder).expect("open model folder");
+        assert!(!app.has_unsaved_changes);
+        assert_eq!(app.save_target, Some(crate::io::SaveTarget::Folder(folder.clone())));
+
+        app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
+            file: "sub/parts.sysml".into(),
+            package: "PartsPkg".into(),
+            name: "Brake".into(),
+            specializes: None,
+        });
+        assert!(app.has_unsaved_changes);
+
+        app.save_model();
+        assert!(!app.has_unsaved_changes);
+        let saved_sub = std::fs::read_to_string(&sub_sysml).expect("read saved sub/parts.sysml");
+        assert!(
+            saved_sub.contains("part def Brake"),
+            "saved sub/parts.sysml should contain Brake:\n{saved_sub}"
+        );
+        assert!(root_sysml.exists());
+
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
 }

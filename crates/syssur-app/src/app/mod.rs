@@ -10,7 +10,7 @@ use self::sync::{ConnStatus, WsClient};
 use crate::canvas::{DiagramCanvas, NodeMeta};
 use crate::catalog::SysmlCatalogItem;
 use crate::i18n::Locale;
-use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset};
+use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
 use crate::views::{
@@ -356,6 +356,8 @@ pub struct SyssurApp {
     pub(crate) settings: AppSettings,
     pub(crate) io_modal: IoModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
+    pub(crate) save_target: Option<SaveTarget>,
+    pub(crate) has_unsaved_changes: bool,
     pub(crate) status_line: String,
 }
 
@@ -391,6 +393,8 @@ impl Default for SyssurApp {
             settings: AppSettings::default(),
             io_modal: IoModalState::default(),
             rename_dialog: None,
+            save_target: None,
+            has_unsaved_changes: false,
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         };
         app.load_preset(ProjectPreset::RoverSystem);
@@ -432,9 +436,10 @@ impl eframe::App for SyssurApp {
                 IoAction::ImportFiles {
                     files,
                     replace_workspace,
+                    save_target,
                 } => {
                     let count = files.len();
-                    self.open_imported_files(files, replace_workspace);
+                    self.open_imported_files_with_target(files, replace_workspace, save_target);
                     self.status_line = format!("Imported {count} model file(s)");
                 }
                 IoAction::MountLibraries { files } => {

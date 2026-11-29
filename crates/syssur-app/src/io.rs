@@ -99,10 +99,42 @@ impl Default for IoModalState {
     }
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveTarget {
+    SingleFile {
+        workspace_file: String,
+        path: std::path::PathBuf,
+    },
+    Folder(std::path::PathBuf),
+    FileMap(BTreeMap<String, std::path::PathBuf>),
+}
+
+impl SaveTarget {
+    pub fn display_label(&self) -> String {
+        match self {
+            Self::SingleFile { path, .. } => path.display().to_string(),
+            Self::Folder(dir) => dir.display().to_string(),
+            Self::FileMap(map) => {
+                if let Some(first) = map.values().next() {
+                    if map.len() == 1 {
+                        return first.display().to_string();
+                    }
+                    if let Some(parent) = first.parent() {
+                        return format!("{} ({} files)", parent.display(), map.len());
+                    }
+                }
+                format!("{} file(s)", map.len())
+            }
+        }
+    }
+}
+
 pub enum IoAction {
     ImportFiles {
         files: Vec<(String, String)>,
         replace_workspace: bool,
+        save_target: Option<SaveTarget>,
     },
     MountLibraries {
         files: Vec<(String, String)>,
@@ -165,7 +197,7 @@ pub fn show_io_modal(
                             .button("Choose .sysml / .kerml / .json / .kpar File(s)...")
                             .clicked()
                         {
-                            let picked = pick_model_files_native();
+                            let (picked, save_target) = pick_model_files_with_target_native();
                             if !picked.is_empty() {
                                 if state.mount_as_library {
                                     result = Some(IoAction::MountLibraries { files: picked });
@@ -173,6 +205,7 @@ pub fn show_io_modal(
                                     result = Some(IoAction::ImportFiles {
                                         files: picked,
                                         replace_workspace: state.replace_workspace,
+                                        save_target,
                                     });
                                 }
                                 state.open = false;
@@ -224,6 +257,7 @@ pub fn show_io_modal(
                                             result = Some(IoAction::ImportFiles {
                                                 files: parsed_files,
                                                 replace_workspace: state.replace_workspace,
+                                                save_target: None,
                                             });
                                         }
                                         state.open = false;
@@ -328,8 +362,10 @@ pub fn show_io_modal(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn pick_model_files_native() -> Vec<(String, String)> {
+pub fn pick_model_files_with_target_native() -> (Vec<(String, String)>, Option<SaveTarget>) {
     let mut out = Vec::new();
+    let mut plain_paths: Vec<(String, std::path::PathBuf)> = Vec::new();
+    let mut has_archive = false;
     if let Some(paths) = rfd::FileDialog::new()
         .add_filter("SysML v2 / Interchange", &["sysml", "kerml", "json", "kpar"])
         .pick_files()
@@ -349,20 +385,244 @@ fn pick_model_files_native() -> Vec<(String, String)> {
                 if let Ok(bytes) = std::fs::read(&path) {
                     if let Ok(archive) = import_kpar(&bytes) {
                         out.extend(archive.files);
+                        has_archive = true;
                     }
                 }
             } else if ext == "json" {
                 if let Ok(text) = std::fs::read_to_string(&path) {
                     if let Ok(lifted) = import_interchange_json(&text) {
                         out.extend(lifted);
+                        has_archive = true;
                     }
                 }
             } else if let Ok(text) = std::fs::read_to_string(&path) {
+                plain_paths.push((name.clone(), path));
                 out.push((name, text));
             }
         }
     }
-    out
+    let save_target = if has_archive || plain_paths.is_empty() {
+        None
+    } else if plain_paths.len() == 1 {
+        let (workspace_file, path) = plain_paths.into_iter().next().unwrap();
+        Some(SaveTarget::SingleFile {
+            workspace_file,
+            path,
+        })
+    } else {
+        Some(SaveTarget::FileMap(plain_paths.into_iter().collect()))
+    };
+    (out, save_target)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sanitize_relative_path(name: &str) -> std::path::PathBuf {
+    let mut rel = std::path::PathBuf::new();
+    for comp in std::path::Path::new(name).components() {
+        if let std::path::Component::Normal(seg) = comp {
+            rel.push(seg);
+        }
+    }
+    if rel.as_os_str().is_empty() {
+        rel.push("model.sysml");
+    }
+    rel
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_folder_model_files(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    fn visit(
+        root: &std::path::Path,
+        cur: &std::path::Path,
+        out: &mut Vec<(String, String)>,
+    ) -> Result<(), String> {
+        let entries = std::fs::read_dir(cur)
+            .map_err(|e| format!("Failed to read directory {}: {e}", cur.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let file_name = entry.file_name();
+            let fname_str = file_name.to_string_lossy();
+            if fname_str.starts_with('.') || fname_str == "target" {
+                continue;
+            }
+            if path.is_dir() {
+                visit(root, &path, out)?;
+            } else if path.is_file() {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if ext == "sysml" || ext == "kerml" {
+                    let rel = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let content = std::fs::read_to_string(&path)
+                        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+                    out.push((rel, content));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut out = Vec::new();
+    visit(dir, dir, &mut out)?;
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_folder_model_files_native() -> Option<(std::path::PathBuf, Vec<(String, String)>)> {
+    let dir = rfd::FileDialog::new().pick_folder()?;
+    match read_folder_model_files(&dir) {
+        Ok(files) => Some((dir, files)),
+        Err(_) => None,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_workspace_to_target(
+    target: &mut SaveTarget,
+    files: &BTreeMap<String, String>,
+) -> Result<usize, String> {
+    if files.is_empty() {
+        return Ok(0);
+    }
+    match target {
+        SaveTarget::SingleFile {
+            workspace_file,
+            path,
+        } => {
+            let primary_content = files
+                .get(workspace_file.as_str())
+                .or_else(|| (files.len() == 1).then(|| files.values().next()).flatten());
+            let mut count = 0usize;
+            if let Some(content) = primary_content {
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
+                }
+                std::fs::write(&*path, content)
+                    .map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
+                count += 1;
+            }
+            if files.len() > 1 {
+                let mut promoted = BTreeMap::new();
+                promoted.insert(workspace_file.clone(), path.clone());
+                let base_dir = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(std::path::Path::to_path_buf)
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                for (name, content) in files {
+                    if name == workspace_file {
+                        continue;
+                    }
+                    let dest = base_dir.join(sanitize_relative_path(name));
+                    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(parent).map_err(|e| {
+                            format!("Failed to create directory {}: {e}", parent.display())
+                        })?;
+                    }
+                    std::fs::write(&dest, content)
+                        .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+                    promoted.insert(name.clone(), dest);
+                    count += 1;
+                }
+                *target = SaveTarget::FileMap(promoted);
+            }
+            Ok(count)
+        }
+        SaveTarget::Folder(dir) => {
+            std::fs::create_dir_all(&*dir)
+                .map_err(|e| format!("Failed to create directory {}: {e}", dir.display()))?;
+            let mut count = 0usize;
+            for (name, content) in files {
+                let dest = dir.join(sanitize_relative_path(name));
+                if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!("Failed to create directory {}: {e}", parent.display())
+                    })?;
+                }
+                std::fs::write(&dest, content)
+                    .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+                count += 1;
+            }
+            Ok(count)
+        }
+        SaveTarget::FileMap(map) => {
+            let fallback_dir = map
+                .values()
+                .next()
+                .and_then(|p| p.parent())
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let mut count = 0usize;
+            for (name, content) in files {
+                let dest = map
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| fallback_dir.join(sanitize_relative_path(name)));
+                if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!("Failed to create directory {}: {e}", parent.display())
+                    })?;
+                }
+                std::fs::write(&dest, content)
+                    .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+                map.entry(name.clone()).or_insert(dest);
+                count += 1;
+            }
+            Ok(count)
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_workspace_as_native(
+    project_name: &str,
+    active_file: &str,
+    files: &BTreeMap<String, String>,
+) -> Option<Result<(SaveTarget, String, usize), String>> {
+    if files.len() <= 1 {
+        let workspace_file = files
+            .get_key_value(active_file)
+            .map(|(k, _)| k.clone())
+            .or_else(|| files.keys().next().cloned())
+            .unwrap_or_else(|| format!("{project_name}.sysml"));
+        let path = rfd::FileDialog::new()
+            .set_file_name(&workspace_file)
+            .add_filter("SysML v2", &["sysml", "kerml"])
+            .save_file()?;
+        let new_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(project_name)
+            .to_string();
+        let mut target = SaveTarget::SingleFile {
+            workspace_file,
+            path,
+        };
+        Some(write_workspace_to_target(&mut target, files).map(|count| (target, new_name, count)))
+    } else {
+        let dir = rfd::FileDialog::new()
+            .set_title("Choose folder to save model")
+            .pick_folder()?;
+        let new_name = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(project_name)
+            .to_string();
+        let mut target = SaveTarget::Folder(dir);
+        Some(write_workspace_to_target(&mut target, files).map(|count| (target, new_name, count)))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -447,6 +707,16 @@ fn export_all_files(files: &BTreeMap<String, String>) -> String {
     } else {
         "Export cancelled".to_string()
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn save_workspace_wasm(files: &BTreeMap<String, String>) -> String {
+    if files.len() == 1 {
+        if let Some((name, content)) = files.iter().next() {
+            return export_single_file(name, content);
+        }
+    }
+    export_all_files(files)
 }
 
 #[cfg(target_arch = "wasm32")]

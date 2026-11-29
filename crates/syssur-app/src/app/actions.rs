@@ -444,6 +444,28 @@ impl SyssurApp {
     }
 
     pub(crate) fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
+        let save_as_pressed =
+            ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::S));
+        let save_pressed =
+            ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::S));
+        let open_pressed =
+            ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::O));
+        if save_as_pressed {
+            self.save_model_as();
+            return;
+        }
+        if save_pressed {
+            self.save_model();
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if open_pressed {
+            self.open_model_files_dialog();
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = open_pressed;
+
         let wants_kb = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             for tab in self.view_tabs.values_mut() {

@@ -21,10 +21,17 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default().with_maximized(true),
         ..Default::default()
     };
+    let initial_path = std::env::args_os().nth(1);
     eframe::run_native(
         "Syssur — SysML v2 Systems Modeling",
         options,
-        Box::new(|_cc| Ok(Box::new(SyssurApp::default()))),
+        Box::new(move |_cc| {
+            let mut app = SyssurApp::default();
+            if let Some(arg) = initial_path {
+                let _ = app.open_from_path(std::path::Path::new(&arg));
+            }
+            Ok(Box::new(app))
+        }),
     )
 }
 

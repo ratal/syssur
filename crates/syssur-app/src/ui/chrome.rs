@@ -124,8 +124,42 @@ impl SyssurApp {
                 ui.separator();
 
                 ui.menu_button(
-                    format!("{} ({})", tr(locale, TextKey::Project), self.project_name),
+                    format!(
+                        "{} ({}{})",
+                        tr(locale, TextKey::Project),
+                        self.project_name,
+                        if self.has_unsaved_changes { "*" } else { "" }
+                    ),
                     |ui| {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            if ui
+                                .button(format!("{} (Ctrl+O)", tr(locale, TextKey::OpenFiles)))
+                                .clicked()
+                            {
+                                self.open_model_files_dialog();
+                                ui.close();
+                            }
+                            if ui.button(tr(locale, TextKey::OpenFolder)).clicked() {
+                                self.open_model_folder_dialog();
+                                ui.close();
+                            }
+                        }
+                        if ui
+                            .button(format!("{} (Ctrl+S)", tr(locale, TextKey::Save)))
+                            .clicked()
+                        {
+                            self.save_model();
+                            ui.close();
+                        }
+                        if ui
+                            .button(format!("{} (Ctrl+Shift+S)", tr(locale, TextKey::SaveAs)))
+                            .clicked()
+                        {
+                            self.save_model_as();
+                            ui.close();
+                        }
+                        ui.separator();
                         if ui.button(tr(locale, TextKey::RoverSystem)).clicked() {
                             self.load_preset(ProjectPreset::RoverSystem);
                             ui.close();
@@ -151,6 +185,21 @@ impl SyssurApp {
                         }
                     },
                 );
+
+                let save_label = if self.has_unsaved_changes {
+                    RichText::new(format!("{} *", tr(locale, TextKey::Save)))
+                        .strong()
+                        .color(Color32::from_rgb(245, 200, 95))
+                } else {
+                    RichText::new(tr(locale, TextKey::Save))
+                };
+                let save_tip = match &self.save_target {
+                    Some(target) => format!("Save to {} (Ctrl+S)", target.display_label()),
+                    None => "Save model... (Ctrl+S)".to_string(),
+                };
+                if ui.button(save_label).on_hover_text(save_tip).clicked() {
+                    self.save_model();
+                }
 
                 ui.toggle_value(&mut self.explorer_open, tr(locale, TextKey::ToggleExplorer));
 
