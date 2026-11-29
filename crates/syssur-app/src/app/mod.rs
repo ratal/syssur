@@ -103,6 +103,7 @@ pub(crate) struct ViewTabState {
     pub(crate) browser_state: BrowserViewState,
     pub(crate) grid_state: GridViewState,
     pub(crate) geometry_state: GeometryViewState,
+    pub(crate) render_as_textual: bool,
 }
 
 impl ViewTabState {
@@ -131,6 +132,7 @@ impl ViewTabState {
             browser_state: BrowserViewState::default(),
             grid_state: GridViewState::default(),
             geometry_state: GeometryViewState::default(),
+            render_as_textual: false,
         }
     }
 

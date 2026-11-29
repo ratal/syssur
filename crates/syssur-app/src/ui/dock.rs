@@ -88,15 +88,21 @@ impl TabViewer for CenterTabViewer<'_> {
                             {
                                 vtab.view_kind = kind;
                                 vtab.direction = default_direction_for_view(kind);
+                                vtab.render_as_textual = false;
                                 relayout_needed = true;
                                 fit_needed = true;
                             }
                         }
 
-                        let is_diagram_canvas = !matches!(
-                            vtab.view_kind,
-                            ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
-                        );
+                        ui.separator();
+                        ui.toggle_value(&mut vtab.render_as_textual, "Textual")
+                            .on_hover_text("Render view as canonical SysML v2 textual notation (Views::asTextualNotation)");
+
+                        let is_diagram_canvas = !vtab.render_as_textual
+                            && !matches!(
+                                vtab.view_kind,
+                                ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
+                            );
                         if is_diagram_canvas {
                             ui.separator();
                             let dir_lbl = match vtab.direction {
@@ -138,6 +144,22 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
                     });
                     ui.separator();
+                }
+
+                if self
+                    .app
+                    .view_tabs
+                    .get(&tab_id)
+                    .is_some_and(|t| t.render_as_textual)
+                {
+                    if let Some(vtab) = self.app.view_tabs.get(&tab_id) {
+                        crate::views::textual::render_textual_panel(
+                            ui,
+                            &self.app.graph,
+                            &vtab.scope,
+                        );
+                    }
+                    return;
                 }
 
                 let non_canvas_kind = self

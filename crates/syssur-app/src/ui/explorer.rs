@@ -717,6 +717,24 @@ fn render_explorer_package(
                 locale,
             );
         }
+
+        if !pkg.filtered_members.is_empty() {
+            egui::CollapsingHeader::new(format!(
+                "Filtered Imports ({})",
+                pkg.filtered_members.len()
+            ))
+            .id_salt(("pkg_filtered", &pkg.id.0))
+            .default_open(true)
+            .show(ui, |ui| {
+                for mid in &pkg.filtered_members {
+                    let selected =
+                        matches!(selected_target, SelectedTarget::Element(id) if id == mid);
+                    if ui.selectable_label(selected, mid.short_name()).clicked() {
+                        *select_elem = Some(mid.clone());
+                    }
+                }
+            });
+        }
     });
 
     if header_resp.clicked() {

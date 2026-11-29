@@ -7,6 +7,7 @@ mod sequence;
 pub(crate) mod sizing;
 mod state_machine;
 mod structural;
+pub(crate) mod textual;
 #[cfg(test)]
 mod tests;
 
@@ -15,7 +16,10 @@ pub(crate) use structural::split_port_ref;
 use crate::canvas::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};
-use syssur_model::{DefinitionGraph, ElementId, MetadataAnnotation, ViewFilter, ViewKind};
+use syssur_model::{
+    DefinitionGraph, ElementId, MetadataAnnotation, SysmlElement, SysmlElementKind, ViewFilter,
+    ViewKind,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ViewScope {
@@ -31,6 +35,7 @@ pub(crate) fn view_filter_for_scope(
         ViewScope::SysmlView(vid) => graph.views.get(vid).map(|v| ViewFilter {
             expose_patterns: v.expose_patterns.clone(),
             element_filters: v.element_filters.clone(),
+            filter_exprs: v.filter_exprs.clone(),
             include_relationships: v.include_relationships.clone(),
         }),
         ViewScope::AdHocRoot(_) => None,
@@ -42,14 +47,75 @@ pub(crate) fn annotations_for_element<'a>(
     id: &ElementId,
 ) -> Vec<&'a MetadataAnnotation> {
     let qn = id.as_str();
+    let base_qn = qn.split('#').next().unwrap_or(qn);
     graph
         .metadata_annotations
         .iter()
         .filter(|ann| {
             let t = ann.target.as_str();
-            ann.target == *id || (!t.is_empty() && qn.ends_with(&format!("::{t}")))
+            ann.target == *id
+                || t == base_qn
+                || (!t.is_empty() && base_qn.ends_with(&format!("::{t}")))
         })
         .collect()
+}
+
+pub(crate) fn filter_allows_element(
+    graph: &DefinitionGraph,
+    filter: &ViewFilter,
+    id: &ElementId,
+    metaclass: &str,
+) -> bool {
+    if !filter.allows_metaclass(metaclass) {
+        return false;
+    }
+    if filter.filter_exprs.is_empty() {
+        return true;
+    }
+    let anns = annotations_for_element(graph, id);
+    filter.matches_filter_exprs(Some(metaclass), &anns)
+}
+
+pub(crate) fn generic_element_metaclass(elem: &SysmlElement) -> &'static str {
+    match (elem.kind, elem.is_def) {
+        (SysmlElementKind::Attribute, true) => "AttributeDefinition",
+        (SysmlElementKind::Attribute, false) => "AttributeUsage",
+        (SysmlElementKind::Enum, true) => "EnumerationDefinition",
+        (SysmlElementKind::Enum, false) => "EnumerationUsage",
+        (SysmlElementKind::Item, true) => "ItemDefinition",
+        (SysmlElementKind::Item, false) => "ItemUsage",
+        (SysmlElementKind::Occurrence, true) => "OccurrenceDefinition",
+        (SysmlElementKind::Occurrence, false) => "OccurrenceUsage",
+        (SysmlElementKind::Connection, true) => "ConnectionDefinition",
+        (SysmlElementKind::Connection, false) => "ConnectionUsage",
+        (SysmlElementKind::Interface, true) => "InterfaceDefinition",
+        (SysmlElementKind::Interface, false) => "InterfaceUsage",
+        (SysmlElementKind::Allocation, true) => "AllocationDefinition",
+        (SysmlElementKind::Allocation, false) => "AllocationUsage",
+        (SysmlElementKind::Flow, true) => "FlowConnectionDefinition",
+        (SysmlElementKind::Flow, false) => "FlowConnectionUsage",
+        (SysmlElementKind::Constraint, true) => "ConstraintDefinition",
+        (SysmlElementKind::Constraint, false) => "ConstraintUsage",
+        (SysmlElementKind::Concern, true) => "ConcernDefinition",
+        (SysmlElementKind::Concern, false) => "ConcernUsage",
+        (SysmlElementKind::Calc, true) => "CalculationDefinition",
+        (SysmlElementKind::Calc, false) => "CalculationUsage",
+        (SysmlElementKind::Case, true) => "CaseDefinition",
+        (SysmlElementKind::Case, false) => "CaseUsage",
+        (SysmlElementKind::UseCase, true) => "UseCaseDefinition",
+        (SysmlElementKind::UseCase, false) => "UseCaseUsage",
+        (SysmlElementKind::AnalysisCase, true) => "AnalysisCaseDefinition",
+        (SysmlElementKind::AnalysisCase, false) => "AnalysisCaseUsage",
+        (SysmlElementKind::VerificationCase, true) => "VerificationCaseDefinition",
+        (SysmlElementKind::VerificationCase, false) => "VerificationCaseUsage",
+        (SysmlElementKind::Viewpoint, true) => "ViewpointDefinition",
+        (SysmlElementKind::Viewpoint, false) => "ViewpointUsage",
+        (SysmlElementKind::Rendering, true) => "RenderingDefinition",
+        (SysmlElementKind::Rendering, false) => "RenderingUsage",
+        (SysmlElementKind::Metadata, true) => "MetadataDefinition",
+        (SysmlElementKind::Metadata, false) => "MetadataUsage",
+        _ => "Usage",
+    }
 }
 
 pub(crate) fn badges_for_element(

@@ -364,7 +364,161 @@ pub struct SysmlElement {
     pub locale: Option<String>,
     #[serde(default)]
     pub language: Option<String>,
+    /// User-defined keyword (e.g. `situation` from `#situation`) for semantic metadata extensions (§7.27).
+    #[serde(default)]
+    pub custom_keyword: Option<String>,
     pub span: Span,
+}
+
+/// Comparison operator inside a SysML v2 package/view/import `filter` expression (§7.5.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FilterCmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// Structured SysML v2 Boolean filter expression (`@Meta`, `Meta::attr`, `and`, `or`, `not`, comparisons).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FilterExpr {
+    /// `@Meta` or `meta Meta` metadata check.
+    HasMetadata(String),
+    /// Metadata property value comparison (e.g. `Safety::isMandatory`, `Safety::isMandatory == true`).
+    PropertyCheck {
+        metaclass: Option<String>,
+        property: String,
+        op: Option<FilterCmpOp>,
+        expected: Option<String>,
+    },
+    /// Literal Boolean (`true` / `false`).
+    BoolLiteral(bool),
+    /// Logical negation (`not expr`).
+    Not(Box<FilterExpr>),
+    /// Logical conjunction (`lhs and rhs`).
+    And(Box<FilterExpr>, Box<FilterExpr>),
+    /// Logical disjunction (`lhs or rhs`).
+    Or(Box<FilterExpr>, Box<FilterExpr>),
+    /// Fallback string token when an expression form cannot be decomposed further.
+    Raw(String),
+}
+
+fn short_meta_name(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+fn strip_quotes(val: &str) -> &str {
+    let trimmed = val.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    }
+}
+
+fn compare_filter_values(actual: &str, op: FilterCmpOp, expected: &str) -> bool {
+    let a = strip_quotes(actual);
+    let e = strip_quotes(expected);
+    if let (Ok(na), Ok(ne)) = (a.parse::<f64>(), e.parse::<f64>()) {
+        return match op {
+            FilterCmpOp::Eq => (na - ne).abs() < f64::EPSILON,
+            FilterCmpOp::Ne => (na - ne).abs() >= f64::EPSILON,
+            FilterCmpOp::Lt => na < ne,
+            FilterCmpOp::Le => na <= ne,
+            FilterCmpOp::Gt => na > ne,
+            FilterCmpOp::Ge => na >= ne,
+        };
+    }
+    match op {
+        FilterCmpOp::Eq => a.eq_ignore_ascii_case(e),
+        FilterCmpOp::Ne => !a.eq_ignore_ascii_case(e),
+        FilterCmpOp::Lt => a < e,
+        FilterCmpOp::Le => a <= e,
+        FilterCmpOp::Gt => a > e,
+        FilterCmpOp::Ge => a >= e,
+    }
+}
+
+impl FilterExpr {
+    /// Evaluates this filter expression against an element's optional metaclass (e.g. `"PartUsage"`)
+    /// and its applied metadata annotations.
+    pub fn evaluate(&self, metaclass: Option<&str>, annotations: &[&MetadataAnnotation]) -> bool {
+        match self {
+            FilterExpr::HasMetadata(meta) => {
+                let short = short_meta_name(meta);
+                if let Some(rest) = meta.strip_prefix("SysML::") {
+                    if let Some(mc) = metaclass {
+                        if mc.eq_ignore_ascii_case(rest) {
+                            return true;
+                        }
+                    }
+                } else if meta.ends_with("Definition") || meta.ends_with("Usage") {
+                    if let Some(mc) = metaclass {
+                        if mc.eq_ignore_ascii_case(meta) {
+                            return true;
+                        }
+                    }
+                }
+                annotations.iter().any(|ann| {
+                    ann.metaclass == *meta
+                        || short_meta_name(&ann.metaclass).eq_ignore_ascii_case(short)
+                })
+            }
+            FilterExpr::PropertyCheck {
+                metaclass: meta_filter,
+                property,
+                op,
+                expected,
+            } => annotations.iter().any(|ann| {
+                if let Some(mf) = meta_filter {
+                    let short_mf = short_meta_name(mf);
+                    if ann.metaclass != *mf
+                        && !short_meta_name(&ann.metaclass).eq_ignore_ascii_case(short_mf)
+                    {
+                        return false;
+                    }
+                }
+                let Some(actual) = ann.properties.get(property) else {
+                    return false;
+                };
+                match (op, expected.as_deref()) {
+                    (None, None) => !actual.trim().eq_ignore_ascii_case("false") && actual.trim() != "0",
+                    (Some(cmp), Some(exp)) => compare_filter_values(actual, *cmp, exp),
+                    _ => false,
+                }
+            }),
+            FilterExpr::BoolLiteral(b) => *b,
+            FilterExpr::Not(inner) => !inner.evaluate(metaclass, annotations),
+            FilterExpr::And(lhs, rhs) => {
+                lhs.evaluate(metaclass, annotations) && rhs.evaluate(metaclass, annotations)
+            }
+            FilterExpr::Or(lhs, rhs) => {
+                lhs.evaluate(metaclass, annotations) || rhs.evaluate(metaclass, annotations)
+            }
+            FilterExpr::Raw(token) => {
+                if token == "false" {
+                    false
+                } else if token == "true" {
+                    true
+                } else if let Some(rest) = token.strip_prefix("SysML::") {
+                    metaclass.is_some_and(|mc| mc.eq_ignore_ascii_case(rest))
+                } else if token.ends_with("Definition") || token.ends_with("Usage") {
+                    metaclass.is_some_and(|mc| mc.eq_ignore_ascii_case(token))
+                } else {
+                    let short = short_meta_name(token);
+                    annotations.iter().any(|ann| {
+                        ann.metaclass == *token
+                            || short_meta_name(&ann.metaclass).eq_ignore_ascii_case(short)
+                    })
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,6 +527,8 @@ pub struct PackageImport {
     pub is_private: bool,
     pub is_namespace: bool,
     pub is_recursive: bool,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -386,6 +542,10 @@ pub struct PackageNode {
     pub imports: Vec<String>,
     #[serde(default)]
     pub import_entries: Vec<PackageImport>,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
+    #[serde(default)]
+    pub filtered_members: Vec<ElementId>,
     pub span: Span,
 }
 
@@ -547,7 +707,22 @@ pub struct ViewDef {
     pub expose_patterns: Vec<String>,
     #[serde(default)]
     pub element_filters: Vec<String>,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
+    #[serde(default)]
+    pub rendering: Option<String>,
     pub include_relationships: Vec<RelationshipKind>,
+    pub span: Span,
+}
+
+/// Extracted `SemanticMetadata` definition binding a user-defined keyword (`#kw`) to a base SysML metaclass (§7.27.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemanticMetadataDef {
+    pub id: ElementId,
+    pub name: String,
+    pub short_name: Option<String>,
+    pub base_type: Option<String>,
+    pub inferred_kind: Option<SysmlElementKind>,
     pub span: Span,
 }
 
@@ -700,6 +875,8 @@ pub struct DefinitionGraph {
     pub geometry_items: BTreeMap<ElementId, GeometryItem>,
     #[serde(default)]
     pub element_uuids: BTreeMap<ElementId, String>,
+    #[serde(default)]
+    pub semantic_metadata_defs: BTreeMap<ElementId, SemanticMetadataDef>,
 }
 
 impl DefinitionGraph {
@@ -1173,10 +1350,26 @@ pub struct ViewFilter {
     pub expose_patterns: Vec<String>,
     #[serde(default)]
     pub element_filters: Vec<String>,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
     pub include_relationships: Vec<RelationshipKind>,
 }
 
 impl ViewFilter {
+    /// Evaluates structured `filter_exprs` (if any) against an element's metaclass and metadata annotations.
+    /// Returns `true` when all structured `filter_exprs` hold (or when `filter_exprs` is empty).
+    pub fn matches_filter_exprs(
+        &self,
+        metaclass: Option<&str>,
+        annotations: &[&MetadataAnnotation],
+    ) -> bool {
+        if self.filter_exprs.is_empty() {
+            return true;
+        }
+        self.filter_exprs
+            .iter()
+            .all(|expr| expr.evaluate(metaclass, annotations))
+    }
     pub fn matches_element(&self, id: &ElementId) -> bool {
         if self.expose_patterns.is_empty() {
             return true;
@@ -1304,6 +1497,7 @@ mod tests {
         let filter = ViewFilter {
             expose_patterns: vec!["Power::**".into(), "RoverSystem::*".into()],
             element_filters: vec![],
+            filter_exprs: vec![],
             include_relationships: vec![RelationshipKind::Connection],
         };
         assert!(filter.matches_element(&ElementId::new("Power::BatteryPack::powerOut")));
@@ -1315,6 +1509,7 @@ mod tests {
         let rel_filter = ViewFilter {
             expose_patterns: vec!["PartsTree::**".into()],
             element_filters: vec![],
+            filter_exprs: vec![],
             include_relationships: vec![],
         };
         assert!(rel_filter.matches_element(&ElementId::new(
@@ -1323,6 +1518,7 @@ mod tests {
         let direct_rel = ViewFilter {
             expose_patterns: vec!["PartsTree::*".into()],
             element_filters: vec![],
+            filter_exprs: vec![],
             include_relationships: vec![],
         };
         assert!(direct_rel.matches_element(&ElementId::new(

@@ -2,7 +2,10 @@
 //! Presents exposed model elements in a Tabular Element Grid, a Relationship Matrix,
 //! and a Domain Library Trade-Study Comparison Table (`Analysis::TradeStudies`).
 
-use super::{annotations_for_element, badges_for_element, view_filter_for_scope, ViewScope};
+use super::{
+    annotations_for_element, badges_for_element, filter_allows_element, generic_element_metaclass,
+    view_filter_for_scope, ViewScope,
+};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use syssur_lang::units::parse_quantity_to_si_hint;
 use syssur_model::{DefinitionGraph, ElementId, RelationshipKind, TradeStudyNode, ViewFilter};
@@ -39,15 +42,23 @@ fn scope_matches(
     scope: &ViewScope,
     filter: Option<&ViewFilter>,
     id: &ElementId,
+    metaclass: &str,
 ) -> bool {
     match scope {
-        ViewScope::SysmlView(_) => filter.is_none_or(|f| f.matches_element(id)),
+        ViewScope::SysmlView(_) => filter.is_none_or(|f| {
+            f.matches_element(id) && filter_allows_element(graph, f, id, metaclass)
+        }),
         ViewScope::AdHocRoot(root_id) => {
             if id == root_id {
                 return true;
             }
             if id.as_str().starts_with(&format!("{}::", root_id.as_str())) {
                 return true;
+            }
+            if let Some(pkg) = graph.packages.get(root_id) {
+                if pkg.filtered_members.contains(id) {
+                    return true;
+                }
             }
             if let Some(pd) = graph.resolve_part_def(root_id) {
                 if id == &pd.id || id.as_str().starts_with(&format!("{}::", pd.id.as_str())) {
@@ -64,7 +75,7 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     let mut rows = Vec::new();
 
     for pkg in graph.packages.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &pkg.id) {
+        if scope_matches(graph, scope, filter.as_ref(), &pkg.id, "Package") {
             rows.push(GridRow {
                 id: pkg.id.clone(),
                 name: pkg.name.clone(),
@@ -79,7 +90,7 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for pd in graph.part_defs.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &pd.id) {
+        if scope_matches(graph, scope, filter.as_ref(), &pd.id, "PartDefinition") {
             let si_hints: Vec<String> = pd
                 .attribute_usages
                 .iter()
@@ -104,7 +115,7 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for pu in graph.top_level_parts.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &pu.id) {
+        if scope_matches(graph, scope, filter.as_ref(), &pu.id, "PartUsage") {
             let attrs: Vec<String> = pu.attributes.iter().map(|a| a.display_label()).collect();
             let si_hints: Vec<String> = pu
                 .attributes
@@ -129,7 +140,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for req in graph.requirements.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &req.id) {
+        let req_mc = if req.is_usage {
+            "RequirementUsage"
+        } else {
+            "RequirementDefinition"
+        };
+        if scope_matches(graph, scope, filter.as_ref(), &req.id, req_mc) {
             let attrs: Vec<String> = req.attributes.iter().map(|a| a.display_label()).collect();
             let si_hints: Vec<String> = req
                 .attributes
@@ -159,7 +175,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for act in graph.actions.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &act.id) {
+        let act_mc = if act.is_def {
+            "ActionDefinition"
+        } else {
+            "ActionUsage"
+        };
+        if scope_matches(graph, scope, filter.as_ref(), &act.id, act_mc) {
             rows.push(GridRow {
                 id: act.id.clone(),
                 name: act.name.clone(),
@@ -178,7 +199,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for st in graph.states.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &st.id) {
+        let st_mc = if st.is_def {
+            "StateDefinition"
+        } else {
+            "StateUsage"
+        };
+        if scope_matches(graph, scope, filter.as_ref(), &st.id, st_mc) {
             rows.push(GridRow {
                 id: st.id.clone(),
                 name: st.name.clone(),
@@ -193,18 +219,33 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
     }
 
     for elem in graph.generic_elements.values() {
-        if scope_matches(graph, scope, filter.as_ref(), &elem.id) {
+        if scope_matches(
+            graph,
+            scope,
+            filter.as_ref(),
+            &elem.id,
+            generic_element_metaclass(elem),
+        ) {
             let val = graph
                 .element_modifiers
                 .get(&elem.id)
                 .and_then(|m| m.value_expr.clone())
                 .unwrap_or_default();
             let si = parse_quantity_to_si_hint(&val).unwrap_or_default();
+            let stereotype = if let Some(kw) = &elem.custom_keyword {
+                if elem.is_def {
+                    format!("«#{kw} def»")
+                } else {
+                    format!("«#{kw}»")
+                }
+            } else {
+                format!("{:?}", elem.kind)
+            };
             rows.push(GridRow {
                 id: elem.id.clone(),
                 name: elem.name.clone(),
                 kind: format!("{:?}", elem.kind),
-                stereotype: format!("{:?}", elem.kind),
+                stereotype,
                 type_name: elem
                     .type_ref
                     .as_ref()
@@ -532,7 +573,7 @@ pub(crate) fn show_grid_view(
             let mut studies: Vec<&TradeStudyNode> = graph
                 .trade_studies
                 .values()
-                .filter(|ts| scope_matches(graph, scope, filter.as_ref(), &ts.id))
+                .filter(|ts| scope_matches(graph, scope, filter.as_ref(), &ts.id, "AnalysisCaseUsage"))
                 .collect();
             if studies.is_empty() {
                 studies = graph.trade_studies.values().collect();

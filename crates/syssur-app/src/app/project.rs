@@ -61,6 +61,16 @@ impl SyssurApp {
                 ViewScope::SysmlView(v.id.clone()),
                 v.kind,
             );
+            let is_textual = v
+                .rendering
+                .as_deref()
+                .map(|r| r.rsplit("::").next().unwrap_or(r))
+                .is_some_and(|s| s.eq_ignore_ascii_case("asTextualNotation"));
+            if is_textual {
+                if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                    tab.render_as_textual = true;
+                }
+            }
             initial_tabs.push(CenterTab::View(tid));
         }
         if initial_tabs.is_empty() {
@@ -290,13 +300,23 @@ impl SyssurApp {
             self.focus_center_tab(CenterTab::View(tab_id));
             return;
         }
-        let (title, kind) = self
+        let (title, kind, is_textual) = self
             .graph
             .views
             .get(view_id)
-            .map(|v| (v.name.clone(), v.kind))
-            .unwrap_or_else(|| (view_id.short_name().to_string(), ViewKind::General));
+            .map(|v| {
+                let textual = v
+                    .rendering
+                    .as_deref()
+                    .map(|r| r.rsplit("::").next().unwrap_or(r))
+                    .is_some_and(|s| s.eq_ignore_ascii_case("asTextualNotation"));
+                (v.name.clone(), v.kind, textual)
+            })
+            .unwrap_or_else(|| (view_id.short_name().to_string(), ViewKind::General, false));
         let tab_id = self.allocate_view_tab(title, ViewScope::SysmlView(view_id.clone()), kind);
+        if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+            tab.render_as_textual = is_textual;
+        }
         self.active_view_tab = Some(tab_id);
         self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
         self.focus_center_tab(CenterTab::View(tab_id));

@@ -262,7 +262,24 @@ fn push_generic_element_node(
             },
         ),
     };
+    let stereo_owned = if let Some(kw) = &elem.custom_keyword {
+        if elem.is_def {
+            format!("«#{kw} def»")
+        } else {
+            format!("«#{kw}»")
+        }
+    } else {
+        stereo.to_string()
+    };
+    let stereo = stereo_owned.as_str();
     let type_name = elem.type_ref.as_ref().map(|t| t.short_name().to_string());
+    let specializes = (!elem.specializes.is_empty()).then(|| {
+        elem.specializes
+            .iter()
+            .map(|s| s.short_name())
+            .collect::<Vec<_>>()
+            .join(", ")
+    });
     let (width, height) = if shape == NodeShape::ConstraintCard {
         fit_requirement_card_size(
             stereo,
@@ -312,14 +329,14 @@ fn push_generic_element_node(
             is_def: elem.is_def,
             type_name,
             type_def: Some(elem.id.clone()),
-            specializes: None,
+            specializes,
             multiplicity: None,
             source_file: elem.span.file.clone(),
             origin: FeatureOrigin::Owned,
             attributes: vec![],
             short_id: elem.short_id.clone(),
             doc: elem.doc.clone(),
-            stereotype: stereo.to_string(),
+            stereotype: stereo_owned,
             badges: super::badges_for_element(graph, &elem.id),
         },
     );
@@ -682,7 +699,10 @@ fn populate_filtered_structural_nodes(
         }
     }
 
-    if input.nodes.len() == before_count && filter.allows_metaclass("PartDefinition") {
+    if input.nodes.len() == before_count
+        && filter.allows_metaclass("PartDefinition")
+        && filter.filter_exprs.is_empty()
+    {
         for root in part_def_roots.iter().take(max_part_defs) {
             if let Some(tree) = InstanceNode::expand_from_graph(graph, root, max_depth) {
                 collect_layout_nodes_filtered(
@@ -714,7 +734,9 @@ fn populate_filtered_structural_nodes(
         } else {
             "RequirementDefinition"
         };
-        if filter.allows_metaclass(req_meta) && filter.matches_element(&req.id) {
+        if super::filter_allows_element(graph, filter, &req.id, req_meta)
+            && filter.matches_element(&req.id)
+        {
             push_requirement_node_recursive(
                 graph,
                 req,
@@ -736,7 +758,9 @@ fn populate_filtered_structural_nodes(
         } else {
             "StateUsage"
         };
-        if filter.allows_metaclass(st_meta) && filter.matches_element(&st.id) {
+        if super::filter_allows_element(graph, filter, &st.id, st_meta)
+            && filter.matches_element(&st.id)
+        {
             let path = InstancePath::root(st.id.clone());
             if expanded_keys.insert(path.canonical_key()) {
                 extra_count += 1;
@@ -796,7 +820,7 @@ fn populate_filtered_structural_nodes(
             }
         }
         let elem_metaclass = sysml_metaclass_for_generic(elem.kind, elem.is_def);
-        if !filter.allows_metaclass(elem_metaclass) {
+        if !super::filter_allows_element(graph, filter, &elem.id, elem_metaclass) {
             continue;
         }
         if !filter.matches_element(&elem.id) {
@@ -850,10 +874,15 @@ pub(super) fn build_structural_layout(
                     input,
                     meta,
                 );
-            } else if graph.packages.contains_key(root_id) {
+            } else if let Some(pkg) = graph.packages.get(root_id) {
+                let mut expose_patterns = vec![format!("{}::**", root_id.as_str())];
+                for m in &pkg.filtered_members {
+                    expose_patterns.push(m.as_str().to_string());
+                }
                 let pkg_filter = ViewFilter {
-                    expose_patterns: vec![format!("{}::**", root_id.as_str())],
+                    expose_patterns,
                     element_filters: Vec::new(),
+                    filter_exprs: pkg.filter_exprs.clone(),
                     include_relationships: Vec::new(),
                 };
                 populate_filtered_structural_nodes(
@@ -1297,6 +1326,69 @@ pub(super) fn build_structural_layout(
             }
         }
 
+        for (idx, elem) in graph.generic_elements.values().enumerate() {
+            let elem_path = InstancePath::root(elem.id.clone());
+            let sub_node = if expanded_keys.contains(&elem_path.canonical_key()) {
+                Some(elem_path)
+            } else {
+                visible_by_short.get(&elem.name).cloned()
+            };
+            let Some(sub_node) = sub_node else {
+                continue;
+            };
+            let scope_prefix = elem.id.as_str().rsplit_once("::").map(|(p, _)| p);
+            let resolve_target = |target: &ElementId| -> Option<InstancePath> {
+                let exact = InstancePath::root(target.clone());
+                if expanded_keys.contains(&exact.canonical_key()) {
+                    return Some(exact);
+                }
+                if let Some(prefix) = scope_prefix {
+                    let sibling = InstancePath::root(ElementId::new(format!(
+                        "{prefix}::{}",
+                        target.short_name()
+                    )));
+                    if expanded_keys.contains(&sibling.canonical_key()) {
+                        return Some(sibling);
+                    }
+                }
+                visible_by_short.get(target.short_name()).cloned()
+            };
+            if let Some(ref tr) = elem.type_ref {
+                if let Some(target_node) = resolve_target(tr) {
+                    if target_node != sub_node {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("gen_type#{idx}#{}", tr.short_name()),
+                            source_node: sub_node.clone(),
+                            source_port: None,
+                            target_node,
+                            target_port: None,
+                            kind: RelationshipKind::Specialization,
+                            label: Some("typed by".to_string()),
+                            guard: None,
+                            span: elem.span.clone(),
+                        });
+                    }
+                }
+            }
+            for sup in &elem.specializes {
+                if let Some(sup_node) = resolve_target(sup) {
+                    if sup_node != sub_node {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("gen_spec#{idx}#{}", sup.short_name()),
+                            source_node: sub_node.clone(),
+                            source_port: None,
+                            target_node: sup_node,
+                            target_port: None,
+                            kind: RelationshipKind::Specialization,
+                            label: Some(":>".to_string()),
+                            guard: None,
+                            span: elem.span.clone(),
+                        });
+                    }
+                }
+            }
+        }
+
         // Annotation links from CommentNote elements with `about ...` (Table 2 / 8.2.3.4)
         if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Annotation)) {
             let note_nodes: Vec<(InstancePath, ElementId, syssur_model::Span)> = input
@@ -1550,10 +1642,19 @@ fn collect_layout_nodes_filtered(
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
 ) {
+    let leaf_id = node.path.leaf();
+    let is_def =
+        node.path.0.len() == 1 && leaf_id.is_some_and(|leaf| graph.part_defs.contains_key(leaf));
+    let mc = if is_def {
+        "PartDefinition"
+    } else {
+        "PartUsage"
+    };
     let self_matches = filter.is_none_or(|f| {
-        node.path.leaf().is_some_and(|leaf| {
-            let type_ok = node.type_def.as_ref().is_some_and(|td| f.matches_element(td));
-            f.matches_element(leaf) || type_ok
+        leaf_id.is_some_and(|leaf| {
+            let id_ok = f.matches_element(leaf)
+                || node.type_def.as_ref().is_some_and(|td| f.matches_element(td));
+            id_ok && super::filter_allows_element(graph, f, leaf, mc)
         })
     });
 

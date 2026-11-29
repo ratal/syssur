@@ -2,7 +2,10 @@
 //! Presents the hierarchical membership structure of exposed model elements
 //! as an interactive collapsible tree with search, stereotypes, and metadata badges.
 
-use super::{annotations_for_element, badges_for_element, view_filter_for_scope, ViewScope};
+use super::{
+    annotations_for_element, badges_for_element, filter_allows_element, generic_element_metaclass,
+    view_filter_for_scope, ViewScope,
+};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeSet;
 use syssur_model::{DefinitionGraph, ElementId, PackageNode, ViewFilter};
@@ -18,9 +21,12 @@ fn matches_scope_or_filter(
     scope: &ViewScope,
     filter: Option<&ViewFilter>,
     id: &ElementId,
+    metaclass: &str,
 ) -> bool {
     match scope {
-        ViewScope::SysmlView(_) => filter.is_none_or(|f| f.matches_element(id)),
+        ViewScope::SysmlView(_) => filter.is_none_or(|f| {
+            f.matches_element(id) && filter_allows_element(graph, f, id, metaclass)
+        }),
         ViewScope::AdHocRoot(root_id) => {
             if id == root_id {
                 return true;
@@ -28,6 +34,11 @@ fn matches_scope_or_filter(
             let prefix = format!("{}::", root_id.as_str());
             if id.as_str().starts_with(&prefix) {
                 return true;
+            }
+            if let Some(pkg) = graph.packages.get(root_id) {
+                if pkg.filtered_members.contains(id) {
+                    return true;
+                }
             }
             if let Some(pd) = graph.resolve_part_def(root_id) {
                 if id == &pd.id || id.as_str().starts_with(&format!("{}::", pd.id.as_str())) {
@@ -122,43 +133,86 @@ fn render_package_subtree(
     let part_defs: Vec<_> = graph
         .part_defs
         .values()
-        .filter(|d| is_direct_member(&d.id) && matches_scope_or_filter(graph, scope, filter, &d.id))
+        .filter(|d| {
+            is_direct_member(&d.id)
+                && matches_scope_or_filter(graph, scope, filter, &d.id, "PartDefinition")
+        })
         .filter(|d| matches_query(query_lower, &d.name, "part def"))
         .collect();
     let parts: Vec<_> = graph
         .top_level_parts
         .values()
-        .filter(|p| is_direct_member(&p.id) && matches_scope_or_filter(graph, scope, filter, &p.id))
+        .filter(|p| {
+            is_direct_member(&p.id)
+                && matches_scope_or_filter(graph, scope, filter, &p.id, "PartUsage")
+        })
         .filter(|p| matches_query(query_lower, &p.name, "part"))
         .collect();
     let reqs: Vec<_> = graph
         .requirements
         .values()
-        .filter(|r| is_direct_member(&r.id) && matches_scope_or_filter(graph, scope, filter, &r.id))
+        .filter(|r| {
+            let mc = if r.is_usage {
+                "RequirementUsage"
+            } else {
+                "RequirementDefinition"
+            };
+            is_direct_member(&r.id) && matches_scope_or_filter(graph, scope, filter, &r.id, mc)
+        })
         .filter(|r| matches_query(query_lower, &r.name, "requirement"))
         .collect();
     let actions: Vec<_> = graph
         .actions
         .values()
-        .filter(|a| is_direct_member(&a.id) && matches_scope_or_filter(graph, scope, filter, &a.id))
+        .filter(|a| {
+            let mc = if a.is_def {
+                "ActionDefinition"
+            } else {
+                "ActionUsage"
+            };
+            is_direct_member(&a.id) && matches_scope_or_filter(graph, scope, filter, &a.id, mc)
+        })
         .filter(|a| matches_query(query_lower, &a.name, "action"))
         .collect();
     let states: Vec<_> = graph
         .states
         .values()
-        .filter(|s| is_direct_member(&s.id) && matches_scope_or_filter(graph, scope, filter, &s.id))
+        .filter(|s| {
+            let mc = if s.is_def {
+                "StateDefinition"
+            } else {
+                "StateUsage"
+            };
+            is_direct_member(&s.id) && matches_scope_or_filter(graph, scope, filter, &s.id, mc)
+        })
         .filter(|s| matches_query(query_lower, &s.name, "state"))
         .collect();
     let views: Vec<_> = graph
         .views
         .values()
-        .filter(|v| is_direct_member(&v.id) && matches_scope_or_filter(graph, scope, filter, &v.id))
+        .filter(|v| {
+            let mc = if v.is_usage {
+                "ViewUsage"
+            } else {
+                "ViewDefinition"
+            };
+            is_direct_member(&v.id) && matches_scope_or_filter(graph, scope, filter, &v.id, mc)
+        })
         .filter(|v| matches_query(query_lower, &v.name, "view"))
         .collect();
     let generics: Vec<_> = graph
         .generic_elements
         .values()
-        .filter(|g| is_direct_member(&g.id) && matches_scope_or_filter(graph, scope, filter, &g.id))
+        .filter(|g| {
+            is_direct_member(&g.id)
+                && matches_scope_or_filter(
+                    graph,
+                    scope,
+                    filter,
+                    &g.id,
+                    generic_element_metaclass(g),
+                )
+        })
         .filter(|g| matches_query(query_lower, &g.name, g.type_ref.as_ref().map(|t| t.as_str()).unwrap_or("")))
         .collect();
 
@@ -282,7 +336,15 @@ fn render_package_subtree(
             );
         }
         for g in generics {
-            let tag = format!("{:?}", g.kind).to_ascii_lowercase();
+            let tag = if let Some(kw) = &g.custom_keyword {
+                if g.is_def {
+                    format!("#{kw} def")
+                } else {
+                    format!("#{kw}")
+                }
+            } else {
+                format!("{:?}", g.kind).to_ascii_lowercase()
+            };
             render_leaf_row(
                 ui,
                 graph,
@@ -369,19 +431,32 @@ pub(crate) fn show_browser_view(
     ScrollArea::vertical().show(ui, |ui| {
         let mut visited_pkgs = BTreeSet::new();
         for pkg in root_pkgs {
-            let matches_subtree = matches_scope_or_filter(graph, scope, filter.as_ref(), &pkg.id)
-                || graph.part_defs.keys().any(|id| {
-                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
-                })
-                || graph.top_level_parts.keys().any(|id| {
-                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
-                })
-                || graph.packages.keys().any(|id| {
-                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
-                });
+            let matches_subtree =
+                matches_scope_or_filter(graph, scope, filter.as_ref(), &pkg.id, "Package")
+                    || graph.part_defs.keys().any(|id| {
+                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                            && matches_scope_or_filter(
+                                graph,
+                                scope,
+                                filter.as_ref(),
+                                id,
+                                "PartDefinition",
+                            )
+                    })
+                    || graph.top_level_parts.keys().any(|id| {
+                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                            && matches_scope_or_filter(
+                                graph,
+                                scope,
+                                filter.as_ref(),
+                                id,
+                                "PartUsage",
+                            )
+                    })
+                    || graph.packages.keys().any(|id| {
+                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                            && matches_scope_or_filter(graph, scope, filter.as_ref(), id, "Package")
+                    });
             if matches_subtree {
                 render_package_subtree(
                     ui,

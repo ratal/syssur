@@ -1802,3 +1802,114 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
         );
         assert!(!geom_items.is_empty());
     }
+
+    #[test]
+    fn vehicle_parts_tree_safety_filters_to_safety_parts_only() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let safety_vid = graph
+            .views
+            .values()
+            .find(|v| v.name == "vehiclePartsTree_Safety")
+            .map(|v| v.id.clone())
+            .expect("vehiclePartsTree_Safety view");
+
+        let (input, _meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::SysmlView(safety_vid),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        let labels: Vec<&str> = input.nodes.iter().map(|n| n.label.as_str()).collect();
+        assert!(
+            labels.contains(&"bumper"),
+            "expected bumper in vehiclePartsTree_Safety, got {labels:?}"
+        );
+        assert!(
+            labels.iter().any(|l| l.starts_with("seatBelt")),
+            "expected seatBelt in vehiclePartsTree_Safety, got {labels:?}"
+        );
+        assert!(
+            labels.contains(&"driverAirBag"),
+            "expected driverAirBag in vehiclePartsTree_Safety, got {labels:?}"
+        );
+        assert!(
+            !labels.contains(&"keylessEntry") && !labels.contains(&"alarm"),
+            "expected security-only parts to be filtered out, got {labels:?}"
+        );
+    }
+
+    #[test]
+    fn textual_notation_view_renders_filtered_elements() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "textual.sysml".into(),
+            r#"package TextualDemo {
+    private import Views::*;
+    metadata def Safety;
+    metadata def Security;
+    part bumper { @Safety; }
+    part alarm { @Security; }
+    view safetyText {
+        expose TextualDemo::**;
+        filter @Safety;
+        render asTextualNotation;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let vid = ElementId::new("TextualDemo::safetyText");
+        let text = crate::views::textual::render_textual_view(&graph, &ViewScope::SysmlView(vid));
+        assert!(text.contains("bumper"), "expected bumper in textual output:\n{text}");
+        assert!(
+            !text.contains("part TextualDemo::alarm"),
+            "expected alarm to be excluded from textual output:\n{text}"
+        );
+    }
+
+    #[test]
+    fn semantic_metadata_custom_keyword_renders_stereotype_and_specialization() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "custom_kw.sysml".into(),
+            r#"package CustomKw {
+    private import Metaobjects::SemanticMetadata;
+    occurrence situations[*] nonunique;
+    metadata def situation :> SemanticMetadata {
+        :>> baseType = situations meta SysML::Usage;
+    }
+    #situation def Failure;
+    #situation batteryLow : Failure;
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let (input, meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("CustomKw")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert_eq!(
+            meta["CustomKw::Failure"].stereotype,
+            "«#situation def»"
+        );
+        assert_eq!(
+            meta["CustomKw::batteryLow"].stereotype,
+            "«#situation»"
+        );
+        assert!(
+            input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Specialization
+                    && e.source_node.canonical_key() == "CustomKw::batteryLow"
+                    && e.target_node.canonical_key() == "CustomKw::Failure"
+            }),
+            "expected typing/specialization edge from batteryLow to Failure, got {:?}",
+            input.edges
+        );
+    }

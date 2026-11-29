@@ -1330,6 +1330,56 @@ fn render_element_details(
                 ));
             }
         });
+        if !pkg.filtered_members.is_empty() {
+            egui::CollapsingHeader::new(format!(
+                "Filtered Members ({})",
+                pkg.filtered_members.len()
+            ))
+            .default_open(true)
+            .show(ui, |ui| {
+                for mid in &pkg.filtered_members {
+                    wrapped_label(ui, format!("  • {mid}"));
+                }
+            });
+        }
+    }
+
+    if let Some(view) = graph.views.get(&elem_id) {
+        if let Some(ref r) = view.rendering {
+            ui.separator();
+            ui.label(
+                RichText::new(format!("Rendering: {r}"))
+                    .strong()
+                    .color(Color32::from_rgb(135, 195, 235)),
+            );
+        }
+        if !view.element_filters.is_empty() {
+            wrapped_label(
+                ui,
+                format!("Filters: {}", view.element_filters.join(", ")),
+            );
+        }
+    }
+
+    if let Some(elem) = graph.generic_elements.get(&elem_id) {
+        if let Some(ref kw) = elem.custom_keyword {
+            ui.separator();
+            ui.label(
+                RichText::new(format!("User Keyword: #{kw}"))
+                    .strong()
+                    .color(Color32::from_rgb(185, 155, 240)),
+            );
+            if let Some(sm) = graph.semantic_metadata_defs.values().find(|d| {
+                d.name.eq_ignore_ascii_case(kw)
+                    || d.short_name
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(kw))
+            }) {
+                if let Some(ref bt) = sm.base_type {
+                    wrapped_label(ui, format!("SemanticMetadata baseType: {bt}"));
+                }
+            }
+        }
     }
 
     let anns = annotations_for_element(graph, &elem_id);
@@ -1671,11 +1721,15 @@ fn details_for_generic(
 ) -> ResolvedDetails {
     ResolvedDetails {
         key: format!("elem:{}:{:?}:{:?}", elem.id, elem.doc, elem.short_id),
-        kind_label: format!(
-            "{:?}{}",
-            elem.kind,
-            if elem.is_def { " Def" } else { "" }
-        ),
+        kind_label: if let Some(ref kw) = elem.custom_keyword {
+            format!("#{kw}{}", if elem.is_def { " Def" } else { "" })
+        } else {
+            format!(
+                "{:?}{}",
+                elem.kind,
+                if elem.is_def { " Def" } else { "" }
+            )
+        },
         kind_hint: None,
         qualified_name: elem.id.as_str().to_string(),
         short_name: elem.name.clone(),
