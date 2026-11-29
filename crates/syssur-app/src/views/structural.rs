@@ -137,6 +137,7 @@ fn push_generic_element_node(
                 short_id: elem.short_id.clone(),
                 doc: elem.doc.clone(),
                 stereotype: stereo.to_string(),
+                badges: super::badges_for_element(graph, &elem.id),
             },
         );
         return true;
@@ -319,6 +320,7 @@ fn push_generic_element_node(
             short_id: elem.short_id.clone(),
             doc: elem.doc.clone(),
             stereotype: stereo.to_string(),
+            badges: super::badges_for_element(graph, &elem.id),
         },
     );
     true
@@ -616,7 +618,8 @@ fn populate_filtered_structural_nodes(
                     attributes: vec![],
                     short_id: None,
                     doc: None,
-                    stereotype: "«package»".to_string(),
+                    stereotype: pkg.stereotype().to_string(),
+                    badges: super::badges_for_element(graph, &pkg.id),
                 },
             );
         }
@@ -768,6 +771,7 @@ fn populate_filtered_structural_nodes(
                         short_id: None,
                         doc: st.doc.clone(),
                         stereotype: st_stereo,
+                        badges: super::badges_for_element(graph, &st.id),
                     },
                 );
             }
@@ -892,7 +896,8 @@ pub(super) fn build_structural_layout(
                                     attributes: vec![],
                                     short_id: None,
                                     doc: None,
-                                    stereotype: "«package»".to_string(),
+                                    stereotype: pkg.stereotype().to_string(),
+                                    badges: super::badges_for_element(graph, &pkg.id),
                                 },
                             );
                         }
@@ -1026,6 +1031,7 @@ pub(super) fn build_structural_layout(
                                         short_id: None,
                                         doc: None,
                                         stereotype: resolved.stereotype,
+                                        badges: Vec::new(),
                                     },
                                 );
                             }
@@ -1096,6 +1102,9 @@ pub(super) fn build_structural_layout(
                         RelationshipKind::Flow => Some("«flow»".into()),
                         RelationshipKind::Allocate => Some("«allocate»".into()),
                         RelationshipKind::Dependency => Some("«dependency»".into()),
+                        RelationshipKind::Derivation => Some("«derivation»".into()),
+                        RelationshipKind::Causation => Some("«causation»".into()),
+                        RelationshipKind::Refinement => Some("«refine»".into()),
                         RelationshipKind::Binding => Some("=".into()),
                         _ => None,
                     },
@@ -1193,6 +1202,7 @@ pub(super) fn build_structural_layout(
                                     short_id: None,
                                     doc: None,
                                     stereotype: resolved.stereotype,
+                                    badges: Vec::new(),
                                 },
                             );
                         }
@@ -1652,6 +1662,10 @@ fn collect_layout_nodes_filtered(
                     short_id: None,
                     doc: None,
                     stereotype,
+                    badges: base_leaf
+                        .as_ref()
+                        .map(|id| super::badges_for_element(graph, id))
+                        .unwrap_or_default(),
                 },
             );
         }

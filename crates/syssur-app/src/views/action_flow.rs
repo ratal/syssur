@@ -190,6 +190,7 @@ fn collect_action_nodes_recursive(
             short_id: None,
             doc: node.doc.clone(),
             stereotype,
+            badges: Vec::new(),
         },
     );
     input.nodes.push(LayoutNodeSpec {

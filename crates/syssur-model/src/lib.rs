@@ -163,6 +163,9 @@ pub enum RelationshipKind {
     Membership,
     Include,
     Frame,
+    Causation,
+    Derivation,
+    Refinement,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -173,6 +176,9 @@ pub enum ViewKind {
     ActionFlow,
     StateTransition,
     Sequence,
+    Geometry,
+    Grid,
+    Browser,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -373,10 +379,27 @@ pub struct PackageImport {
 pub struct PackageNode {
     pub id: ElementId,
     pub name: String,
+    #[serde(default)]
+    pub is_library: bool,
+    #[serde(default)]
+    pub is_standard: bool,
     pub imports: Vec<String>,
     #[serde(default)]
     pub import_entries: Vec<PackageImport>,
     pub span: Span,
+}
+
+impl PackageNode {
+    /// Returns the OMG SysML v2 Table 3 package stereotype label.
+    pub fn stereotype(&self) -> &'static str {
+        if self.is_library && self.is_standard {
+            "«standard library»"
+        } else if self.is_library {
+            "«library»"
+        } else {
+            "«package»"
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,6 +580,96 @@ pub struct ConstraintVerdictItem {
     pub span: Span,
 }
 
+/// Extracted metadata annotation (`@Risk`, `@StatusInfo`, `@Rationale`, `@Icon`, or `#mop`/`#moe` prefix).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetadataAnnotation {
+    pub metaclass: String,
+    pub target: ElementId,
+    #[serde(default)]
+    pub is_prefix: bool,
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+/// Single alternative evaluated within a `TradeStudy`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStudyAlternative {
+    pub id: ElementId,
+    pub name: String,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+/// Extracted `TradeStudies::TradeStudy` analysis case with alternatives and objective.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStudyNode {
+    pub id: ElementId,
+    pub name: String,
+    pub objective: Option<String>,
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub alternatives: Vec<TradeStudyAlternative>,
+    pub selected_alternative: Option<String>,
+    pub span: Span,
+}
+
+/// Geometric shape primitive kind from `ShapeItems` / `SpatialItems`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ShapeKind {
+    Box,
+    Cylinder,
+    Cone,
+    Sphere,
+    SpatialItem,
+}
+
+/// Extracted spatial/shape geometry item storing lengths in integer micrometers (`i64`) so
+/// `DefinitionGraph` preserves `Eq`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryItem {
+    pub id: ElementId,
+    pub owner_id: ElementId,
+    pub name: String,
+    pub shape_kind: ShapeKind,
+    pub length_um: Option<i64>,
+    pub width_um: Option<i64>,
+    pub height_um: Option<i64>,
+    pub radius_um: Option<i64>,
+    #[serde(default)]
+    pub position_um: [i64; 3],
+    #[serde(default)]
+    pub raw_dimensions: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+impl GeometryItem {
+    pub fn length_m(&self) -> Option<f64> {
+        self.length_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn width_m(&self) -> Option<f64> {
+        self.width_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn height_m(&self) -> Option<f64> {
+        self.height_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn radius_m(&self) -> Option<f64> {
+        self.radius_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn position_m(&self) -> [f64; 3] {
+        [
+            self.position_um[0] as f64 / 1_000_000.0,
+            self.position_um[1] as f64 / 1_000_000.0,
+            self.position_um[2] as f64 / 1_000_000.0,
+        ]
+    }
+}
+
 /// Extracted SysML v2 semantic graph of definitions, usages, connections,
 /// requirements, and views across a workspace.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -579,6 +692,14 @@ pub struct DefinitionGraph {
     pub element_modifiers: BTreeMap<ElementId, ElementModifiers>,
     pub diagnostics: Vec<DiagnosticItem>,
     pub verdicts: Vec<ConstraintVerdictItem>,
+    #[serde(default)]
+    pub metadata_annotations: Vec<MetadataAnnotation>,
+    #[serde(default)]
+    pub trade_studies: BTreeMap<ElementId, TradeStudyNode>,
+    #[serde(default)]
+    pub geometry_items: BTreeMap<ElementId, GeometryItem>,
+    #[serde(default)]
+    pub element_uuids: BTreeMap<ElementId, String>,
 }
 
 impl DefinitionGraph {

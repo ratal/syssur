@@ -19,6 +19,7 @@ pub struct NodeMeta {
     pub short_id: Option<String>,
     pub doc: Option<String>,
     pub stereotype: String,
+    pub badges: Vec<(String, [u8; 3])>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

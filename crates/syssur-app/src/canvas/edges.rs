@@ -23,6 +23,9 @@ impl DiagramCanvas {
             RelationshipKind::Include => Color32::from_rgb(145, 185, 245),
             RelationshipKind::Frame => Color32::from_rgb(155, 210, 185),
             RelationshipKind::Specialization => Color32::from_rgb(220, 185, 110),
+            RelationshipKind::Causation => Color32::from_rgb(240, 110, 110),
+            RelationshipKind::Derivation => Color32::from_rgb(245, 175, 75),
+            RelationshipKind::Refinement => Color32::from_rgb(90, 215, 200),
             _ => Color32::from_gray(160),
         };
         let color = if selected {
@@ -31,12 +34,12 @@ impl DiagramCanvas {
             base_color
         };
         let stroke_w = if selected { 2.6 } else { 1.6 };
-        // OMG SysML v2.0 Tables 2, 3, 4 & 11-26:
+        // OMG SysML v2.0 Tables 2, 3, 4 & 11-26 + Chapter 9 Domain Connections:
         // - Connection / Interface / Binding / Subject: solid line, no arrowhead
         // - Annotation link: dashed line, no arrowhead
-        // - Import: dashed line with open V arrowhead
+        // - Import / Derivation / Refinement: dashed line with open V arrowhead
         // - Membership (owned): solid line with circle-plus (⊕) at owner end
-        // - Flow: solid line with filled triangle arrowhead
+        // - Flow / Causation: solid line with filled triangle arrowhead
         // - Allocate / Satisfy / Verify / Include / Frame: solid line with open V arrowhead
         // - Transition: solid line with open V arrowhead
         // - Succession: dashed line with open V arrowhead
@@ -49,13 +52,17 @@ impl DiagramCanvas {
                 | RelationshipKind::Dependency
                 | RelationshipKind::Annotation
                 | RelationshipKind::Import
+                | RelationshipKind::Derivation
+                | RelationshipKind::Refinement
         );
         let arrow = match kind {
             RelationshipKind::Connection
             | RelationshipKind::Interface
             | RelationshipKind::Binding
             | RelationshipKind::Annotation => ArrowStyle::None,
-            RelationshipKind::Flow | RelationshipKind::Message => ArrowStyle::FilledTriangle,
+            RelationshipKind::Flow | RelationshipKind::Message | RelationshipKind::Causation => {
+                ArrowStyle::FilledTriangle
+            }
             RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
             RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
             RelationshipKind::Membership => ArrowStyle::CirclePlusStart,
@@ -68,6 +75,8 @@ impl DiagramCanvas {
             | RelationshipKind::Frame
             | RelationshipKind::Satisfy
             | RelationshipKind::Verify
+            | RelationshipKind::Derivation
+            | RelationshipKind::Refinement
             | RelationshipKind::Subsetting
             | RelationshipKind::Redefinition
             | RelationshipKind::ReferenceSubsetting => ArrowStyle::OpenV,

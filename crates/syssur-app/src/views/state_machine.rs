@@ -73,6 +73,7 @@ pub(super) fn build_state_transition_layout(
                     short_id: None,
                     doc: None,
                     stereotype: "«start»".to_string(),
+                    badges: Vec::new(),
                 },
             );
         }
@@ -144,6 +145,7 @@ fn collect_state_nodes_recursive(
             } else {
                 "«state»".to_string()
             },
+            badges: Vec::new(),
         },
     );
     input.nodes.push(LayoutNodeSpec {

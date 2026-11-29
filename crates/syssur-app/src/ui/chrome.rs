@@ -346,6 +346,7 @@ impl SyssurApp {
                     &self.graph,
                     active_layout,
                     &self.collab,
+                    &self.external_libraries,
                     &self.active_file,
                     locale,
                 ) {
@@ -406,6 +407,9 @@ impl SyssurApp {
                                 self.active_file = file;
                                 self.inspector_tab = InspectorTab::Code;
                             }
+                        }
+                        InspectorAction::OpenCodeTab => {
+                            self.inspector_tab = InspectorTab::Code;
                         }
                     }
                 }

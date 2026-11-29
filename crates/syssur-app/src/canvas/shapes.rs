@@ -482,6 +482,7 @@ impl DiagramCanvas {
                         }
                     }
                 }
+                self.paint_node_badges(painter, meta, rect, lod);
     }
 
     fn paint_case_oval(
@@ -742,7 +743,10 @@ impl DiagramCanvas {
         sel_stroke: Color32,
     ) {
         let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
+        let pkg_stereo = meta.map(|m| m.stereotype.as_str()).unwrap_or("«package»");
+        let is_lib = pkg_stereo.contains("library");
         let has_tab_name = is_container
+            || is_lib
             || !attrs.is_empty()
             || meta.is_some_and(|m| m.doc.is_some());
         let is_imported = meta.is_some_and(|m| m.stereotype.contains("import"));
@@ -772,16 +776,26 @@ impl DiagramCanvas {
 
         let border_col = if selected {
             sel_stroke
+        } else if pkg_stereo.contains("standard") {
+            Color32::from_rgb(130, 210, 195)
+        } else if is_lib {
+            Color32::from_rgb(155, 165, 235)
         } else {
             Color32::from_rgb(130, 165, 210)
         };
         let stroke = Stroke::new(if selected { 2.2 } else { 1.3 }, border_col);
         let body_fill = if is_container {
             Color32::from_rgba_unmultiplied(28, 34, 46, 175)
+        } else if is_lib {
+            Color32::from_rgb(30, 38, 52)
         } else {
             Color32::from_rgb(30, 36, 48)
         };
-        let tab_fill = Color32::from_rgb(38, 46, 62);
+        let tab_fill = if is_lib {
+            Color32::from_rgb(42, 52, 74)
+        } else {
+            Color32::from_rgb(38, 46, 62)
+        };
 
         painter.rect_filled(tab_rect, CornerRadius::ZERO, tab_fill);
         painter.rect_filled(body_rect, CornerRadius::ZERO, body_fill);
@@ -814,9 +828,19 @@ impl DiagramCanvas {
                 FontId::proportional((12.5 * self.zoom).clamp(9.0, 17.0)),
                 text_color,
             );
+            if is_lib {
+                let lib_clip = painter.with_clip_rect(body_rect.shrink(2.0));
+                lib_clip.text(
+                    Pos2::new(body_rect.center().x, body_rect.top() + 4.0 * self.zoom),
+                    Align2::CENTER_TOP,
+                    pkg_stereo,
+                    FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
+                    border_col,
+                );
+            }
             if !is_container && lod == RenderLod::Micro && !attrs.is_empty() {
                 let body_clip = painter.with_clip_rect(body_rect.shrink(3.0));
-                let mut y = body_rect.top() + 5.0 * self.zoom;
+                let mut y = body_rect.top() + if is_lib { 20.0 } else { 5.0 } * self.zoom;
                 body_clip.text(
                     Pos2::new(body_rect.center().x, y),
                     Align2::CENTER_TOP,
@@ -922,6 +946,7 @@ impl DiagramCanvas {
                     Color32::from_gray(236),
                 );
             }
+            self.paint_node_badges(painter, meta, rect, lod);
         }
     }
 
@@ -1214,6 +1239,52 @@ impl DiagramCanvas {
             for port in &node.ports {
                 self.paint_port(painter, &nkey, port, origin);
             }
+        }
+        self.paint_node_badges(painter, meta, rect, lod);
+    }
+
+    fn paint_node_badges(
+        &self,
+        painter: &egui::Painter,
+        meta: Option<&NodeMeta>,
+        rect: Rect,
+        lod: RenderLod,
+    ) {
+        if lod == RenderLod::Macro {
+            return;
+        }
+        let Some(badges) = meta.map(|m| m.badges.as_slice()).filter(|b| !b.is_empty()) else {
+            return;
+        };
+        let mut right_x = rect.right() - 4.0 * self.zoom;
+        let top_y = rect.top() + 3.0 * self.zoom;
+        let font = FontId::proportional((9.0 * self.zoom).clamp(7.5, 11.5));
+        for (label, [r, g, b]) in badges.iter().take(3) {
+            let pill_w = ((label.chars().count() as f32 * 5.6 + 8.0) * self.zoom).max(20.0);
+            let pill_h = (13.0 * self.zoom).clamp(10.0, 17.0);
+            let pill_left = right_x - pill_w;
+            if pill_left < rect.left() + 4.0 {
+                break;
+            }
+            let pill_rect =
+                Rect::from_min_size(Pos2::new(pill_left, top_y), Vec2::new(pill_w, pill_h));
+            let col = Color32::from_rgb(*r, *g, *b);
+            let bg = Color32::from_rgba_unmultiplied(*r / 4, *g / 4, *b / 4, 225);
+            painter.rect_filled(pill_rect, CornerRadius::same(4), bg);
+            painter.rect_stroke(
+                pill_rect,
+                CornerRadius::same(4),
+                Stroke::new(0.9, col),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                pill_rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                font.clone(),
+                col,
+            );
+            right_x = pill_left - 3.0 * self.zoom;
         }
     }
 

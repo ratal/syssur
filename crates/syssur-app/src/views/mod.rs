@@ -1,4 +1,7 @@
 mod action_flow;
+pub(crate) mod browser;
+pub(crate) mod geometry;
+pub(crate) mod grid;
 mod requirements;
 mod sequence;
 pub(crate) mod sizing;
@@ -12,7 +15,7 @@ pub(crate) use structural::split_port_ref;
 use crate::canvas::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};
-use syssur_model::{DefinitionGraph, ElementId, ViewFilter, ViewKind};
+use syssur_model::{DefinitionGraph, ElementId, MetadataAnnotation, ViewFilter, ViewKind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ViewScope {
@@ -20,12 +23,100 @@ pub(crate) enum ViewScope {
     AdHocRoot(ElementId),
 }
 
+pub(crate) fn view_filter_for_scope(
+    graph: &DefinitionGraph,
+    scope: &ViewScope,
+) -> Option<ViewFilter> {
+    match scope {
+        ViewScope::SysmlView(vid) => graph.views.get(vid).map(|v| ViewFilter {
+            expose_patterns: v.expose_patterns.clone(),
+            element_filters: v.element_filters.clone(),
+            include_relationships: v.include_relationships.clone(),
+        }),
+        ViewScope::AdHocRoot(_) => None,
+    }
+}
+
+pub(crate) fn annotations_for_element<'a>(
+    graph: &'a DefinitionGraph,
+    id: &ElementId,
+) -> Vec<&'a MetadataAnnotation> {
+    let qn = id.as_str();
+    graph
+        .metadata_annotations
+        .iter()
+        .filter(|ann| {
+            let t = ann.target.as_str();
+            ann.target == *id || (!t.is_empty() && qn.ends_with(&format!("::{t}")))
+        })
+        .collect()
+}
+
+pub(crate) fn badges_for_element(
+    graph: &DefinitionGraph,
+    id: &ElementId,
+) -> Vec<(String, [u8; 3])> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for ann in annotations_for_element(graph, id) {
+        let short = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
+        let lower = short.to_ascii_lowercase();
+        let (lbl, col) = if lower == "risk" {
+            let level = ann
+                .properties
+                .get("totalRisk")
+                .or_else(|| ann.properties.get("technicalRisk"))
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            let c = if level.contains("high") {
+                [240, 105, 105]
+            } else if level.contains("medium") {
+                [240, 185, 85]
+            } else {
+                [120, 215, 145]
+            };
+            ("@Risk".to_string(), c)
+        } else if lower == "statusinfo" {
+            let st = ann
+                .properties
+                .get("status")
+                .map(|s| s.rsplit("::").next().unwrap_or(s).to_string())
+                .unwrap_or_else(|| "Info".to_string());
+            (format!("Status:{st}"), [135, 190, 240])
+        } else if lower == "mop" {
+            ("#mop".to_string(), [125, 220, 195])
+        } else if lower == "moe" {
+            ("#moe".to_string(), [135, 210, 245])
+        } else if lower == "safety" {
+            ("@Safety".to_string(), [240, 185, 85])
+        } else if lower == "security" {
+            ("@Security".to_string(), [185, 145, 245])
+        } else if lower == "icon" {
+            ("@Icon".to_string(), [220, 195, 130])
+        } else if lower == "rationale" {
+            ("@Rationale".to_string(), [185, 215, 145])
+        } else if ann.is_prefix {
+            (format!("#{short}"), [165, 195, 225])
+        } else {
+            (format!("@{short}"), [195, 185, 225])
+        };
+        if seen.insert(lbl.clone()) {
+            out.push((lbl, col));
+        }
+    }
+    out
+}
+
 pub(crate) fn default_direction_for_view(kind: ViewKind) -> LayoutDirection {
     match kind {
         ViewKind::General | ViewKind::ActionFlow | ViewKind::StateTransition => {
             LayoutDirection::TopToBottom
         }
-        ViewKind::Interconnection | ViewKind::Sequence => LayoutDirection::LeftToRight,
+        ViewKind::Interconnection
+        | ViewKind::Sequence
+        | ViewKind::Geometry
+        | ViewKind::Grid
+        | ViewKind::Browser => LayoutDirection::LeftToRight,
     }
 }
 
@@ -35,14 +126,7 @@ pub(crate) fn build_layout_input_for_view(
     view_kind: ViewKind,
     direction: LayoutDirection,
 ) -> (LayoutInput, BTreeMap<String, NodeMeta>) {
-    let filter = match scope {
-        ViewScope::SysmlView(vid) => graph.views.get(vid).map(|v| ViewFilter {
-            expose_patterns: v.expose_patterns.clone(),
-            element_filters: v.element_filters.clone(),
-            include_relationships: v.include_relationships.clone(),
-        }),
-        ViewScope::AdHocRoot(_) => None,
-    };
+    let filter = view_filter_for_scope(graph, scope);
 
     let mut input = LayoutInput {
         direction,
@@ -62,11 +146,20 @@ pub(crate) fn build_layout_input_for_view(
         ViewKind::Sequence => {
             sequence::build_sequence_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);
         }
-        ViewKind::General | ViewKind::Interconnection => {
+        ViewKind::General
+        | ViewKind::Interconnection
+        | ViewKind::Geometry
+        | ViewKind::Grid
+        | ViewKind::Browser => {
+            let structural_kind = if view_kind == ViewKind::Interconnection {
+                ViewKind::Interconnection
+            } else {
+                ViewKind::General
+            };
             structural::build_structural_layout(
                 graph,
                 scope,
-                view_kind,
+                structural_kind,
                 filter.as_ref(),
                 &mut input,
                 &mut meta,

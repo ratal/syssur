@@ -1,7 +1,10 @@
-use crate::i18n::{tr, TextKey};
-use crate::ui::inspector::SelectedTarget;
-use crate::views::{default_direction_for_view, ViewScope};
 use crate::app::{SyssurApp, WireMode};
+use crate::i18n::{tr, TextKey};
+use crate::ui::inspector::{InspectorTab, SelectedTarget};
+use crate::views::{
+    browser::show_browser_view, default_direction_for_view, geometry::show_geometry_view,
+    grid::show_grid_view, ViewScope,
+};
 use egui::{Color32, Id, RichText, ScrollArea, Ui, WidgetText};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::TabViewer;
@@ -75,6 +78,9 @@ impl TabViewer for CenterTabViewer<'_> {
                             (ViewKind::ActionFlow, TextKey::ActionFlow),
                             (ViewKind::StateTransition, TextKey::StateTransition),
                             (ViewKind::Sequence, TextKey::Sequence),
+                            (ViewKind::Geometry, TextKey::Geometry),
+                            (ViewKind::Grid, TextKey::Grid),
+                            (ViewKind::Browser, TextKey::Browser),
                         ] {
                             if ui
                                 .selectable_label(vtab.view_kind == kind, tr(locale, key))
@@ -87,45 +93,86 @@ impl TabViewer for CenterTabViewer<'_> {
                             }
                         }
 
-                        ui.separator();
-                        let dir_lbl = match vtab.direction {
-                            LayoutDirection::TopToBottom => tr(locale, TextKey::OrientationTB),
-                            LayoutDirection::LeftToRight => tr(locale, TextKey::OrientationLR),
-                        };
-                        if ui.button(dir_lbl).on_hover_text("Flip TB / LR").clicked() {
-                            vtab.direction = match vtab.direction {
-                                LayoutDirection::TopToBottom => LayoutDirection::LeftToRight,
-                                LayoutDirection::LeftToRight => LayoutDirection::TopToBottom,
-                            };
-                            relayout_needed = true;
-                            fit_needed = true;
-                        }
-
-                        if ui.button(tr(locale, TextKey::AutoLayout)).clicked() {
-                            auto_layout_clicked = true;
-                        }
-                        if ui.button(tr(locale, TextKey::Fit)).clicked() {
-                            vtab.needs_fit = true;
-                        }
-
-                        ui.toggle_value(&mut vtab.palette_open, tr(locale, TextKey::Palette));
-
-                        if vtab.view_kind == ViewKind::Interconnection {
+                        let is_diagram_canvas = !matches!(
+                            vtab.view_kind,
+                            ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
+                        );
+                        if is_diagram_canvas {
                             ui.separator();
-                            ui.label(tr(locale, TextKey::Wire));
-                            ui.selectable_value(
-                                &mut self.app.wire_mode,
-                                WireMode::Connect,
-                                "connect",
-                            );
-                            ui.selectable_value(
-                                &mut self.app.wire_mode,
-                                WireMode::Interface,
-                                "interface",
-                            );
+                            let dir_lbl = match vtab.direction {
+                                LayoutDirection::TopToBottom => tr(locale, TextKey::OrientationTB),
+                                LayoutDirection::LeftToRight => tr(locale, TextKey::OrientationLR),
+                            };
+                            if ui.button(dir_lbl).on_hover_text("Flip TB / LR").clicked() {
+                                vtab.direction = match vtab.direction {
+                                    LayoutDirection::TopToBottom => LayoutDirection::LeftToRight,
+                                    LayoutDirection::LeftToRight => LayoutDirection::TopToBottom,
+                                };
+                                relayout_needed = true;
+                                fit_needed = true;
+                            }
+
+                            if ui.button(tr(locale, TextKey::AutoLayout)).clicked() {
+                                auto_layout_clicked = true;
+                            }
+                            if ui.button(tr(locale, TextKey::Fit)).clicked() {
+                                vtab.needs_fit = true;
+                            }
+
+                            ui.toggle_value(&mut vtab.palette_open, tr(locale, TextKey::Palette));
+
+                            if vtab.view_kind == ViewKind::Interconnection {
+                                ui.separator();
+                                ui.label(tr(locale, TextKey::Wire));
+                                ui.selectable_value(
+                                    &mut self.app.wire_mode,
+                                    WireMode::Connect,
+                                    "connect",
+                                );
+                                ui.selectable_value(
+                                    &mut self.app.wire_mode,
+                                    WireMode::Interface,
+                                    "interface",
+                                );
+                            }
                         }
                     });
                     ui.separator();
+                }
+
+                let non_canvas_kind = self
+                    .app
+                    .view_tabs
+                    .get(&tab_id)
+                    .map(|t| t.view_kind)
+                    .filter(|k| {
+                        matches!(k, ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser)
+                    });
+                if let Some(special_kind) = non_canvas_kind {
+                    let graph = &self.app.graph;
+                    let mut picked_id = None;
+                    if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
+                        picked_id = match special_kind {
+                            ViewKind::Browser => {
+                                show_browser_view(ui, graph, &vtab.scope, &mut vtab.browser_state)
+                            }
+                            ViewKind::Grid => {
+                                show_grid_view(ui, graph, &vtab.scope, &mut vtab.grid_state)
+                            }
+                            ViewKind::Geometry => show_geometry_view(
+                                ui,
+                                graph,
+                                &vtab.scope,
+                                &mut vtab.geometry_state,
+                            ),
+                            _ => None,
+                        };
+                    }
+                    if let Some(elem_id) = picked_id {
+                        self.app.selected_target = SelectedTarget::Element(elem_id);
+                        self.app.inspector_tab = InspectorTab::Details;
+                    }
+                    return;
                 }
 
                 let avail_for_layout = ui.available_size();

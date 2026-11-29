@@ -1725,3 +1725,80 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             "expected TerminateCross node in RunWithTerminate ActionFlow"
         );
     }
+
+    #[test]
+    fn library_packages_domain_badges_edges_and_new_views_populate_cleanly() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ch9.sysml".into(),
+            r#"library package DomainLib {
+    private import CauseAndEffect::*;
+    private import RequirementDerivation::*;
+    private import RiskMetadata::*;
+    private import ShapeItems::*;
+    part def Sensor {
+        item box : Box[1] {
+            length1 :>> length = 500 [mm];
+            width1 :>> width = 200 [mm];
+            height1 :>> height = 100 [mm];
+        }
+        @Risk { totalRisk = high; }
+    }
+    requirement reqA;
+    requirement reqB;
+    #derivation connection {
+        end #original ::> reqA;
+        end #derive ::> reqB;
+    }
+    view geo : GeometryView { expose DomainLib::**; }
+    view grd : GridView { expose DomainLib::**; }
+    view brw : BrowserView { expose DomainLib::**; }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        assert_eq!(
+            parsed.views[&ElementId::new("DomainLib::geo")].kind,
+            ViewKind::Geometry
+        );
+        assert_eq!(
+            parsed.views[&ElementId::new("DomainLib::grd")].kind,
+            ViewKind::Grid
+        );
+        assert_eq!(
+            parsed.views[&ElementId::new("DomainLib::brw")].kind,
+            ViewKind::Browser
+        );
+
+        let (gen_input, gen_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::AdHocRoot(ElementId::new("DomainLib")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(gen_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Derivation && e.label.as_deref() == Some("«derivation»")
+        }));
+        assert!(
+            gen_meta[&"DomainLib::Sensor".to_string()]
+                .badges
+                .iter()
+                .any(|(b, _)| b == "@Risk"),
+            "expected @Risk badge on DomainLib::Sensor NodeMeta"
+        );
+
+        let grid_rows = crate::views::grid::collect_grid_rows(
+            &parsed,
+            &ViewScope::SysmlView(ElementId::new("DomainLib::grd")),
+        );
+        assert!(grid_rows.iter().any(|r| r.name == "Sensor"));
+        assert!(grid_rows
+            .iter()
+            .any(|r| r.name == "DomainLib" && r.stereotype == "«library»"));
+
+        let geom_items = crate::views::geometry::collect_visible_geometry(
+            &parsed,
+            &ViewScope::SysmlView(ElementId::new("DomainLib::geo")),
+        );
+        assert!(!geom_items.is_empty());
+    }

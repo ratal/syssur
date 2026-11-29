@@ -33,7 +33,8 @@ impl SyssurApp {
         self.active_view_tab = None;
 
         let texts = self.collab.snapshot_texts();
-        self.graph = SysmlEngine::parse_workspace(&texts).graph;
+        self.graph =
+            SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries).graph;
         self.active_root = self
             .graph
             .part_defs
@@ -113,7 +114,8 @@ impl SyssurApp {
         }
 
         let texts = self.collab.snapshot_texts();
-        self.graph = SysmlEngine::parse_workspace(&texts).graph;
+        self.graph =
+            SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries).graph;
 
         fn count_instance_nodes(node: &InstanceNode) -> usize {
             1 + node.children.iter().map(count_instance_nodes).sum::<usize>()
@@ -369,7 +371,7 @@ impl SyssurApp {
 
     pub(crate) fn reparse_and_relayout(&mut self) {
         let texts = self.collab.snapshot_texts();
-        let parsed = SysmlEngine::parse_workspace(&texts);
+        let parsed = SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries);
         self.graph = parsed.graph;
 
         if self.graph.resolve_part_def(&self.active_root).is_none()
@@ -415,6 +417,23 @@ impl SyssurApp {
             }
         }
         self.inspector_draft.invalidate();
+    }
+
+    pub(crate) fn mount_external_libraries(&mut self, files: Vec<(String, String)>) {
+        if files.is_empty() {
+            return;
+        }
+        for (name, content) in files {
+            self.cached_lib_symbols.remove(&name);
+            self.external_libraries.insert(name, content);
+        }
+        self.reparse_and_relayout();
+    }
+
+    pub(crate) fn unmount_external_library(&mut self, name: &str) {
+        self.external_libraries.remove(name);
+        self.cached_lib_symbols.remove(name);
+        self.reparse_and_relayout();
     }
 
     pub(crate) fn apply_and_broadcast_text(&mut self, file: &str, new_text: &str) {

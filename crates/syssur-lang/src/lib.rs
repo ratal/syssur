@@ -2,15 +2,26 @@
 //! providing cross-file semantic validation, expression/constraint evaluation,
 //! AST extraction into Syssur's `DefinitionGraph`, and canonical formatting.
 
+pub mod interchange;
+pub mod stdlib_catalog;
+pub mod units;
+
+pub use stdlib_catalog::{
+    parse_library_symbols, stdlib_catalog, stdlib_source, LibraryCategory, LibraryEntry,
+    LibrarySymbol,
+};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, ConnectionEdge, ConstraintVerdictItem,
     DefinitionGraph, DiagnosticItem, DiagnosticSeverity, ElementId, ElementModifiers,
-    FeatureOrigin, PackageImport, PackageNode, PartDef, PartUsage, PortDef, PortDirection, PortUsage,
-    RelationshipKind, RequirementNode, RequirementSubject, SequenceEvent, SequenceLifeline,
-    SequenceMessage, SequenceNode, SequenceOrder, Span, StateNode, SuccessionEdge, SysmlElement,
-    SysmlElementKind, TraceLink, TransitionEdge, VerificationStatus, ViewDef, ViewKind,
+    FeatureOrigin, GeometryItem, MetadataAnnotation, PackageImport, PackageNode, PartDef,
+    PartUsage, PortDef, PortDirection, PortUsage, RelationshipKind, RequirementNode,
+    RequirementSubject, SequenceEvent, SequenceLifeline, SequenceMessage, SequenceNode,
+    SequenceOrder, ShapeKind, Span, StateNode, SuccessionEdge, SysmlElement, SysmlElementKind,
+    TraceLink, TradeStudyAlternative, TradeStudyNode, TransitionEdge, VerificationStatus, ViewDef,
+    ViewKind,
 };
 use sysmlv2_model::check::{
     constraint_checks, satisfaction_checks, validate_model_with, validate_semantics_with,
@@ -100,6 +111,67 @@ fn prepared_standard_library() -> &'static Arc<PreparedLibrary> {
     PREPARED.get_or_init(build_prepared_standard_library)
 }
 
+fn populate_element_uuids(graph: &mut DefinitionGraph) {
+    let std_pkg_prefixes: Vec<String> = graph
+        .packages
+        .values()
+        .filter(|p| p.is_standard && p.is_library)
+        .map(|p| p.id.as_str().to_string())
+        .collect();
+
+    let is_in_std_pkg = |id: &ElementId| -> bool {
+        let qn = id.as_str();
+        std_pkg_prefixes
+            .iter()
+            .any(|p| qn == p || qn.starts_with(&format!("{p}::")))
+    };
+
+    let mut ids: Vec<(ElementId, bool, bool)> = Vec::new();
+    for (id, p) in &graph.packages {
+        ids.push((id.clone(), p.is_standard && p.is_library, p.span.file.ends_with(".kerml")));
+    }
+    for (id, d) in &graph.part_defs {
+        ids.push((id.clone(), is_in_std_pkg(id), d.span.file.ends_with(".kerml")));
+    }
+    for (id, d) in &graph.port_defs {
+        ids.push((id.clone(), is_in_std_pkg(id), d.span.file.ends_with(".kerml")));
+    }
+    for (id, p) in &graph.top_level_parts {
+        ids.push((id.clone(), is_in_std_pkg(id), p.span.file.ends_with(".kerml")));
+    }
+    for (id, a) in &graph.actions {
+        ids.push((id.clone(), is_in_std_pkg(id), a.span.file.ends_with(".kerml")));
+    }
+    for (id, s) in &graph.states {
+        ids.push((id.clone(), is_in_std_pkg(id), s.span.file.ends_with(".kerml")));
+    }
+    for (id, seq) in &graph.sequences {
+        ids.push((id.clone(), is_in_std_pkg(id), seq.span.file.ends_with(".kerml")));
+    }
+    for (id, r) in &graph.requirements {
+        ids.push((id.clone(), is_in_std_pkg(id), r.span.file.ends_with(".kerml")));
+    }
+    for (id, v) in &graph.views {
+        ids.push((id.clone(), is_in_std_pkg(id), v.span.file.ends_with(".kerml")));
+    }
+    for (id, g) in &graph.generic_elements {
+        ids.push((id.clone(), is_in_std_pkg(id), g.span.file.ends_with(".kerml")));
+    }
+    for (id, ts) in &graph.trade_studies {
+        ids.push((id.clone(), is_in_std_pkg(id), ts.span.file.ends_with(".kerml")));
+    }
+    for (id, gi) in &graph.geometry_items {
+        ids.push((id.clone(), is_in_std_pkg(id), gi.span.file.ends_with(".kerml")));
+    }
+
+    for (id, is_std, is_kerml) in ids {
+        graph
+            .element_uuids
+            .entry(id.clone())
+            .or_insert_with(|| interchange::normative_element_uuid(id.as_str(), is_std, is_kerml));
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct WorkspaceParseResult {
     pub graph: DefinitionGraph,
@@ -113,6 +185,15 @@ impl SysmlEngine {
     /// evaluation via `sysmlv2-model` against the full OMG SysML v2 standard library,
     /// and extracts a unified `DefinitionGraph`.
     pub fn parse_workspace(files: &BTreeMap<String, String>) -> WorkspaceParseResult {
+        Self::parse_workspace_with_libraries(files, &BTreeMap::new())
+    }
+
+    /// Parses all `.sysml` workspace files against both the bundled OMG SysML v2 standard
+    /// library AND any user-mounted external custom model libraries (`.sysml`/`.kerml`).
+    pub fn parse_workspace_with_libraries(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+    ) -> WorkspaceParseResult {
         let mut graph = DefinitionGraph::default();
         let mut parsed_units = BTreeMap::new();
         let mut model = Model::new();
@@ -123,6 +204,11 @@ impl SysmlEngine {
 
         let mut unit_files: Vec<String> = vec![String::new(); model.unit_count()];
         let mut seen_diags: BTreeSet<(String, usize, usize, String)> = BTreeSet::new();
+
+        for (lib_name, lib_content) in external_libraries {
+            model.add_library_source(lib_name.clone(), lib_content);
+            unit_files.push(lib_name.clone());
+        }
 
         for (file, content) in files {
             let parsed = parse_source(content);
@@ -144,6 +230,7 @@ impl SysmlEngine {
             unit_files.push(file.clone());
         }
         resolve_inherited_view_kinds(&mut graph);
+        populate_element_uuids(&mut graph);
 
         // Cross-file referential & semantic validation + constraint checks in one resolve pass.
         let mut resolved = ResolvedModel::build(&model);
@@ -267,11 +354,14 @@ fn extract_members(
                     extract_members(file, Some(&pkg_id), None, body, graph);
                 }
 
+                extract_prefix_metadata(&pkg.metadata, &pkg_id, &span, graph);
                 graph.packages.insert(
                     pkg_id.clone(),
                     PackageNode {
                         id: pkg_id,
                         name,
+                        is_library: pkg.is_library,
+                        is_standard: pkg.is_standard,
                         imports,
                         import_entries,
                         span,
@@ -296,13 +386,26 @@ fn extract_members(
                     .as_ref()
                     .or(dep.id.short_name.as_ref())
                     .map(|n| n.value.clone());
+                let is_refinement = dep.metadata.iter().any(|m| {
+                    let s = m.to_display_string();
+                    s.rsplit("::")
+                        .next()
+                        .unwrap_or(&s)
+                        .eq_ignore_ascii_case("refinement")
+                });
+                let dep_kind = if is_refinement {
+                    RelationshipKind::Refinement
+                } else {
+                    RelationshipKind::Dependency
+                };
                 for client in &dep.clients {
                     for supplier in &dep.suppliers {
                         let id = owner.child(name.as_deref().unwrap_or("dep"));
+                        extract_prefix_metadata(&dep.metadata, &id, &span, graph);
                         graph.connections.push(ConnectionEdge {
                             id,
                             name: name.clone(),
-                            kind: RelationshipKind::Dependency,
+                            kind: dep_kind,
                             interface_def: None,
                             owner_scope: owner.clone(),
                             source_path: client.to_display_string(),
@@ -499,6 +602,7 @@ fn extract_definition(
     graph
         .element_modifiers
         .insert(def_id.clone(), def_modifiers(vis, def));
+    extract_prefix_metadata(&def.prefix.metadata, &def_id, &span, graph);
 
     match def.kind {
         DefKind::Part => {
@@ -524,7 +628,7 @@ fn extract_definition(
                     match &member.kind {
                         MemberKind::Usage(usage) => match usage.kind {
                             UsageKind::Part => {
-                                if let Some(pu) = build_part_usage(file, &def_id, usage, mspan) {
+                                if let Some(pu) = build_part_usage(file, &def_id, usage, mspan, graph) {
                                     collect_nested_part_satisfies(
                                         file,
                                         &pu.id,
@@ -540,19 +644,27 @@ fn extract_definition(
                                 }
                             }
                             UsageKind::Attribute => {
-                                if let Some(attr) = build_attribute_usage(&def_id, usage, mspan) {
+                                if let Some(attr) = build_attribute_usage(&def_id, usage, mspan.clone()) {
+                                    extract_prefix_metadata(&usage.prefix.metadata, &attr.id, &mspan, graph);
                                     part_def.attributes.push(attr.display_label());
                                     part_def.attribute_usages.push(attr);
                                 }
+                            }
+                            UsageKind::Metadata => {
+                                extract_metadata_usage(&def_id, usage, mspan, graph);
+                            }
+                            UsageKind::Item | UsageKind::Occurrence | UsageKind::Default => {
+                                extract_geometry_from_usage(file, &def_id, usage, mspan, graph);
                             }
                             UsageKind::Connection
                             | UsageKind::Interface
                             | UsageKind::Flow
                             | UsageKind::Allocation
-                            | UsageKind::Binding => {
-                                if let Some(edge) = build_connection_edge(&def_id, usage, mspan) {
-                                    graph.connections.push(edge);
-                                }
+                            | UsageKind::Binding
+                            | UsageKind::Extended => {
+                                graph
+                                    .connections
+                                    .extend(build_connection_edges(&def_id, usage, mspan));
                             }
                             UsageKind::Satisfy => {
                                 extract_satisfy_usage(&def_id, usage, mspan, graph);
@@ -754,6 +866,17 @@ fn extract_definition(
                             );
                         }
                     }
+                    if elem_kind == SysmlElementKind::AnalysisCase {
+                        extract_trade_study(
+                            file,
+                            &def_id,
+                            &name,
+                            def.specializes.first().and_then(target_ref_to_element_id).as_ref(),
+                            Some(body),
+                            span.clone(),
+                            graph,
+                        );
+                    }
                     if matches!(
                         elem_kind,
                         SysmlElementKind::UseCase
@@ -797,9 +920,9 @@ fn attach_usage_to_part_def(
     span: Span,
     graph: &mut DefinitionGraph,
 ) {
-    if let Some(part_def) = graph.part_defs.get_mut(parent_def_id) {
-        if usage.kind == UsageKind::Part {
-            if let Some(pu) = build_part_usage(file, parent_def_id, usage, span) {
+    if usage.kind == UsageKind::Part {
+        if let Some(pu) = build_part_usage(file, parent_def_id, usage, span, graph) {
+            if let Some(part_def) = graph.part_defs.get_mut(parent_def_id) {
                 part_def.parts.push(pu);
             }
         }
@@ -823,12 +946,14 @@ fn extract_top_level_usage(
         };
         graph
             .element_modifiers
-            .insert(uid, usage_modifiers(vis, usage));
+            .insert(uid.clone(), usage_modifiers(vis, usage));
+        extract_prefix_metadata(&usage.prefix.metadata, &uid, &span, graph);
     }
 
     match usage.kind {
         UsageKind::Part => {
-            if let Some(pu) = build_part_usage(file, &owner, usage, span) {
+            if let Some(pu) = build_part_usage(file, &owner, usage, span.clone(), graph) {
+                extract_prefix_metadata(&usage.prefix.metadata, &pu.id, &span, graph);
                 collect_nested_part_satisfies(file, &pu.id, usage.body.as_deref(), graph);
                 graph.top_level_parts.insert(pu.id.clone(), pu);
             }
@@ -962,14 +1087,48 @@ fn extract_top_level_usage(
         UsageKind::Satisfy => {
             extract_satisfy_usage(&owner, usage, span, graph);
         }
+        UsageKind::Metadata => {
+            extract_metadata_usage(&owner, usage, span.clone(), graph);
+            if let Some(name) = usage_name(usage) {
+                let elem_id = if owner.as_str().is_empty() {
+                    ElementId::new(&name)
+                } else {
+                    owner.child(&name)
+                };
+                graph.generic_elements.insert(
+                    elem_id.clone(),
+                    SysmlElement {
+                        id: elem_id,
+                        name,
+                        kind: SysmlElementKind::Metadata,
+                        is_def: false,
+                        short_id: usage
+                            .declaration
+                            .id
+                            .short_name
+                            .as_ref()
+                            .map(|n| n.value.clone()),
+                        type_ref: first_type_ref(usage).map(|(t, _)| t),
+                        specializes: vec![],
+                        doc: extract_doc_from_members(usage.body.as_deref()),
+                        is_anonymous: false,
+                        annotated_elements: vec![],
+                        locale: None,
+                        language: None,
+                        span,
+                    },
+                );
+            }
+        }
         UsageKind::Connection
         | UsageKind::Interface
         | UsageKind::Flow
         | UsageKind::Allocation
-        | UsageKind::Binding => {
-            if let Some(edge) = build_connection_edge(&owner, usage, span.clone()) {
-                graph.connections.push(edge);
-            }
+        | UsageKind::Binding
+        | UsageKind::Extended => {
+            graph
+                .connections
+                .extend(build_connection_edges(&owner, usage, span.clone()));
             if let Some(name) = usage_name(usage) {
                 if let Some(elem_kind) = map_usage_kind(usage.kind, usage.prefix.portion) {
                     let elem_id = if owner.as_str().is_empty() {
@@ -1004,6 +1163,9 @@ fn extract_top_level_usage(
             }
         }
         other_kind => {
+            if matches!(other_kind, UsageKind::Item | UsageKind::Occurrence | UsageKind::Default) {
+                extract_geometry_from_usage(file, &owner, usage, span.clone(), graph);
+            }
             if let Some(elem_kind) = map_usage_kind(other_kind, usage.prefix.portion) {
                 if let Some(name) = usage_name(usage) {
                     let elem_id = if owner.as_str().is_empty() {
@@ -1021,6 +1183,17 @@ fn extract_top_level_usage(
                     let doc = extract_doc_from_members(usage.body.as_deref());
                     if let Some(body) = &usage.body {
                         extract_body_verifications(file, &elem_id, body, graph);
+                        if other_kind == UsageKind::Analysis {
+                            extract_trade_study(
+                                file,
+                                &elem_id,
+                                &name,
+                                type_ref.as_ref(),
+                                Some(body),
+                                span.clone(),
+                                graph,
+                            );
+                        }
                         if other_kind == UsageKind::Occurrence {
                             let (lifelines, messages, orders) =
                                 extract_sequence_body(file, &elem_id, body);
@@ -1528,10 +1701,11 @@ fn collect_nested_part_satisfies(
                 | UsageKind::Interface
                 | UsageKind::Flow
                 | UsageKind::Allocation
-                | UsageKind::Binding => {
-                    if let Some(edge) = build_connection_edge(part_id, u, mspan) {
-                        graph.connections.push(edge);
-                    }
+                | UsageKind::Binding
+                | UsageKind::Extended => {
+                    graph
+                        .connections
+                        .extend(build_connection_edges(part_id, u, mspan));
                 }
                 UsageKind::Part => {
                     if let Some(pname) = usage_name(u) {
@@ -1662,6 +1836,9 @@ fn extract_requirement_body(
                         children.push(child_id);
                     }
                 }
+                UsageKind::Metadata => {
+                    extract_metadata_usage(owner_req, u, mspan, graph);
+                }
                 UsageKind::Satisfy => {
                     extract_satisfy_usage(owner_req, u, mspan, graph);
                 }
@@ -1785,18 +1962,50 @@ fn extract_view_filters(body: Option<&[Member]>) -> Vec<String> {
 
 fn infer_standard_view_kind(type_ref: &ElementId) -> Option<ViewKind> {
     let s = type_ref.short_name();
-    if s.eq_ignore_ascii_case("StateTransitionView") || s.contains("StateTransition") {
+    if s.eq_ignore_ascii_case("StateTransitionView")
+        || s.eq_ignore_ascii_case("stv")
+        || s.contains("StateTransition")
+    {
         Some(ViewKind::StateTransition)
-    } else if s.eq_ignore_ascii_case("ActionFlowView") || s.contains("ActionFlow") {
+    } else if s.eq_ignore_ascii_case("ActionFlowView")
+        || s.eq_ignore_ascii_case("afv")
+        || s.contains("ActionFlow")
+    {
         Some(ViewKind::ActionFlow)
-    } else if s.eq_ignore_ascii_case("SequenceView") || s.contains("Sequence") {
+    } else if s.eq_ignore_ascii_case("SequenceView")
+        || s.eq_ignore_ascii_case("sv")
+        || s.contains("Sequence")
+    {
         Some(ViewKind::Sequence)
     } else if s.eq_ignore_ascii_case("InterconnectionView")
+        || s.eq_ignore_ascii_case("iv")
         || s.contains("Interconnection")
         || s.contains("Nested")
     {
         Some(ViewKind::Interconnection)
-    } else if s.eq_ignore_ascii_case("GeneralView") || s.contains("General") {
+    } else if s.eq_ignore_ascii_case("GeometryView")
+        || s.eq_ignore_ascii_case("gev")
+        || s.contains("Geometry")
+        || s.contains("Spatial")
+    {
+        Some(ViewKind::Geometry)
+    } else if s.eq_ignore_ascii_case("GridView")
+        || s.eq_ignore_ascii_case("grv")
+        || s.contains("Grid")
+        || s.contains("Table")
+        || s.contains("Tabular")
+        || s.contains("Matrix")
+    {
+        Some(ViewKind::Grid)
+    } else if s.eq_ignore_ascii_case("BrowserView")
+        || s.eq_ignore_ascii_case("bv")
+        || s.contains("Browser")
+    {
+        Some(ViewKind::Browser)
+    } else if s.eq_ignore_ascii_case("GeneralView")
+        || s.eq_ignore_ascii_case("gv")
+        || s.contains("General")
+    {
         Some(ViewKind::General)
     } else {
         None
@@ -1821,6 +2030,12 @@ fn infer_view_kind(name: &str, type_ref: Option<&ElementId>) -> ViewKind {
         || lower.contains("nested")
     {
         ViewKind::Interconnection
+    } else if lower.contains("geometry") || lower.contains("spatial") {
+        ViewKind::Geometry
+    } else if lower.contains("grid") || lower.contains("matrix") {
+        ViewKind::Grid
+    } else if lower.contains("browser") {
+        ViewKind::Browser
     } else {
         ViewKind::General
     }
@@ -2364,6 +2579,7 @@ fn build_part_usage(
     parent_id: &ElementId,
     usage: &Usage,
     span: Span,
+    graph: &mut DefinitionGraph,
 ) -> Option<PartUsage> {
     let origin = detect_feature_origin(usage);
     let name = usage_name(usage).or_else(|| match &origin {
@@ -2388,7 +2604,8 @@ fn build_part_usage(
             let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
             if let MemberKind::Usage(child) = &member.kind {
                 if child.kind == UsageKind::Part {
-                    if let Some(np) = build_part_usage(file, &id, child, mspan) {
+                    if let Some(np) = build_part_usage(file, &id, child, mspan.clone(), graph) {
+                        extract_prefix_metadata(&child.prefix.metadata, &np.id, &mspan, graph);
                         nested_parts.push(np);
                     }
                 } else if child.kind == UsageKind::Port {
@@ -2408,9 +2625,17 @@ fn build_part_usage(
                         span: mspan,
                     });
                 } else if child.kind == UsageKind::Attribute {
-                    if let Some(attr) = build_attribute_usage(&id, child, mspan) {
+                    if let Some(attr) = build_attribute_usage(&id, child, mspan.clone()) {
+                        extract_prefix_metadata(&child.prefix.metadata, &attr.id, &mspan, graph);
                         attributes.push(attr);
                     }
+                } else if child.kind == UsageKind::Metadata {
+                    extract_metadata_usage(&id, child, mspan, graph);
+                } else if matches!(
+                    child.kind,
+                    UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
+                ) {
+                    extract_geometry_from_usage(file, &id, child, mspan, graph);
                 }
             }
         }
@@ -2496,23 +2721,426 @@ fn build_port_usage(
     })
 }
 
-fn build_connection_edge(
+fn meta_short(raw: &str) -> &str {
+    raw.rsplit("::").next().unwrap_or(raw)
+}
+
+fn has_prefix_keyword(usage: &Usage, kw: &str) -> bool {
+    usage
+        .prefix
+        .metadata
+        .iter()
+        .any(|m| meta_short(&m.to_display_string()).eq_ignore_ascii_case(kw))
+}
+
+fn connection_kind_for_usage(usage: &Usage, interface_def: Option<&ElementId>) -> RelationshipKind {
+    if has_prefix_keyword(usage, "derivation")
+        || interface_def
+            .is_some_and(|id| meta_short(id.as_str()).to_ascii_lowercase().contains("derivation"))
+    {
+        return RelationshipKind::Derivation;
+    }
+    if has_prefix_keyword(usage, "causation")
+        || has_prefix_keyword(usage, "multicausation")
+        || interface_def.is_some_and(|id| {
+            let l = meta_short(id.as_str()).to_ascii_lowercase();
+            l.contains("causation") || l.contains("cause")
+        })
+    {
+        return RelationshipKind::Causation;
+    }
+    match usage.kind {
+        UsageKind::Interface => RelationshipKind::Interface,
+        UsageKind::Allocation => RelationshipKind::Allocate,
+        _ => RelationshipKind::Connection,
+    }
+}
+
+fn extract_prefix_metadata(
+    metadata: &[sysmlv2_syntax::ast::QualifiedName],
+    target: &ElementId,
+    span: &Span,
+    graph: &mut DefinitionGraph,
+) {
+    for qn in metadata {
+        let mc = qn.to_display_string();
+        if mc.is_empty() {
+            continue;
+        }
+        graph.metadata_annotations.push(MetadataAnnotation {
+            metaclass: mc,
+            target: target.clone(),
+            is_prefix: true,
+            properties: BTreeMap::new(),
+            span: span.clone(),
+        });
+    }
+}
+
+fn collect_metadata_properties(
+    members: &[Member],
+    prefix: &str,
+    out: &mut BTreeMap<String, String>,
+) {
+    for m in members {
+        if let MemberKind::Usage(u) = &m.kind {
+            let key_base = usage_name(u).or_else(|| {
+                u.declaration.specializations.iter().find_map(|s| match s {
+                    FeatureSpecialization::Redefines(t) | FeatureSpecialization::Subsets(t) => t
+                        .first()
+                        .and_then(target_ref_to_element_id)
+                        .map(|id| id.short_name().to_string()),
+                    _ => None,
+                })
+            });
+            let Some(k) = key_base else {
+                continue;
+            };
+            let full_key = if prefix.is_empty() {
+                k
+            } else {
+                format!("{prefix}.{k}")
+            };
+            if let Some(val) = &u.value {
+                out.insert(full_key.clone(), format_expr(&val.expr));
+            }
+            if let Some(sub_body) = &u.body {
+                collect_metadata_properties(sub_body, &full_key, out);
+            }
+        }
+    }
+}
+
+fn extract_metadata_usage(
+    owner: &ElementId,
+    usage: &Usage,
+    span: Span,
+    graph: &mut DefinitionGraph,
+) {
+    let metaclass = first_type_ref(usage)
+        .map(|(id, _)| id.0)
+        .or_else(|| usage_name(usage))
+        .unwrap_or_else(|| "Metadata".to_string());
+
+    let mut properties = BTreeMap::new();
+    if let Some(body) = &usage.body {
+        collect_metadata_properties(body, "", &mut properties);
+    }
+
+    let targets: Vec<ElementId> = match &usage.detail {
+        UsageDetail::Metadata { about } if !about.is_empty() => about
+            .iter()
+            .map(|qn| {
+                let raw = qn.to_display_string();
+                if owner.as_str().is_empty() || raw.starts_with(owner.as_str()) {
+                    ElementId::new(raw)
+                } else {
+                    owner.child(&raw)
+                }
+            })
+            .collect(),
+        _ => vec![owner.clone()],
+    };
+
+    for target in targets {
+        graph.metadata_annotations.push(MetadataAnnotation {
+            metaclass: metaclass.clone(),
+            target,
+            is_prefix: false,
+            properties: properties.clone(),
+            span: span.clone(),
+        });
+    }
+}
+
+fn infer_shape_kind(usage: &Usage) -> Option<ShapeKind> {
+    let mut candidates = Vec::new();
+    if let Some((ty, _)) = first_type_ref(usage) {
+        candidates.push(ty.short_name().to_string());
+    }
+    for spec in &usage.declaration.specializations {
+        match spec {
+            FeatureSpecialization::Subsets(t) | FeatureSpecialization::Redefines(t) => {
+                for item in t {
+                    if let Some(id) = target_ref_to_element_id(item) {
+                        candidates.push(id.short_name().to_string());
+                    }
+                }
+            }
+            FeatureSpecialization::References(t) => {
+                if let Some(id) = target_ref_to_element_id(t) {
+                    candidates.push(id.short_name().to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    for cand in candidates {
+        let lower = cand.to_ascii_lowercase();
+        if lower == "box" || lower == "cuboid" || lower == "rectangularcuboid" {
+            return Some(ShapeKind::Box);
+        } else if lower == "cylinder" || lower == "rightcircularcylinder" {
+            return Some(ShapeKind::Cylinder);
+        } else if lower == "cone" || lower == "rightcircularcone" {
+            return Some(ShapeKind::Cone);
+        } else if lower == "sphere" {
+            return Some(ShapeKind::Sphere);
+        } else if lower == "spatialitem"
+            || lower == "shape"
+            || lower == "envelopingshapes"
+            || lower == "shapeitem"
+        {
+            return Some(ShapeKind::SpatialItem);
+        }
+    }
+    None
+}
+
+fn extract_geometry_from_usage(
+    _file: &str,
+    owner: &ElementId,
+    usage: &Usage,
+    span: Span,
+    graph: &mut DefinitionGraph,
+) {
+    let Some(shape_kind) = infer_shape_kind(usage) else {
+        return;
+    };
+    let name = usage_name(usage).unwrap_or_else(|| match shape_kind {
+        ShapeKind::Box => "box".to_string(),
+        ShapeKind::Cylinder => "cylinder".to_string(),
+        ShapeKind::Cone => "cone".to_string(),
+        ShapeKind::Sphere => "sphere".to_string(),
+        ShapeKind::SpatialItem => "spatialItem".to_string(),
+    });
+    let id = if owner.as_str().is_empty() {
+        ElementId::new(&name)
+    } else {
+        owner.child(&name)
+    };
+
+    let mut length_um = None;
+    let mut width_um = None;
+    let mut height_um = None;
+    let mut radius_um = None;
+    let mut position_um = [0i64; 3];
+    let mut raw_dimensions = BTreeMap::new();
+
+    if let Some(body) = &usage.body {
+        for m in body {
+            let MemberKind::Usage(dim_u) = &m.kind else {
+                continue;
+            };
+            let dim_key = dim_u
+                .declaration
+                .specializations
+                .iter()
+                .find_map(|s| match s {
+                    FeatureSpecialization::Redefines(t) | FeatureSpecialization::Subsets(t) => t
+                        .first()
+                        .and_then(target_ref_to_element_id)
+                        .map(|i| i.short_name().to_string()),
+                    _ => None,
+                })
+                .or_else(|| usage_name(dim_u));
+            let Some(key) = dim_key else {
+                continue;
+            };
+            let Some(val) = &dim_u.value else {
+                continue;
+            };
+            let expr_str = format_expr(&val.expr);
+            raw_dimensions.insert(key.clone(), expr_str.clone());
+            if let Some(um) = crate::units::parse_length_to_micrometers(&expr_str) {
+                match key.to_ascii_lowercase().as_str() {
+                    "length" | "depth" | "dx" => length_um = Some(um),
+                    "width" | "breadth" | "dy" => width_um = Some(um),
+                    "height" | "dz" => height_um = Some(um),
+                    "radius" | "r" => radius_um = Some(um),
+                    "diameter" | "d" => radius_um = Some(um / 2),
+                    "x" | "posx" => position_um[0] = um,
+                    "y" | "posy" => position_um[1] = um,
+                    "z" | "posz" => position_um[2] = um,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    graph.geometry_items.insert(
+        id.clone(),
+        GeometryItem {
+            id,
+            owner_id: owner.clone(),
+            name,
+            shape_kind,
+            length_um,
+            width_um,
+            height_um,
+            radius_um,
+            position_um,
+            raw_dimensions,
+            span,
+        },
+    );
+}
+
+fn collect_part_attrs_flat(body: &[Member], prefix: &str, out: &mut BTreeMap<String, String>) {
+    for m in body {
+        let MemberKind::Usage(u) = &m.kind else {
+            continue;
+        };
+        if u.kind == UsageKind::Part {
+            let sub_name = usage_name(u).or_else(|| match detect_feature_origin(u) {
+                FeatureOrigin::Redefined(t) | FeatureOrigin::Subsetted(t) => {
+                    Some(t.short_name().to_string())
+                }
+                _ => None,
+            });
+            if let (Some(sn), Some(sub_body)) = (sub_name, &u.body) {
+                let next_prefix = if prefix.is_empty() {
+                    sn
+                } else {
+                    format!("{prefix}.{sn}")
+                };
+                collect_part_attrs_flat(sub_body, &next_prefix, out);
+            }
+        } else if matches!(u.kind, UsageKind::Attribute | UsageKind::Default) {
+            let attr_name = usage_name(u).or_else(|| match detect_feature_origin(u) {
+                FeatureOrigin::Redefined(t) | FeatureOrigin::Subsetted(t) => {
+                    Some(t.short_name().to_string())
+                }
+                _ => None,
+            });
+            if let Some(an) = attr_name {
+                let key = if prefix.is_empty() {
+                    an
+                } else {
+                    format!("{prefix}.{an}")
+                };
+                if let Some(val) = &u.value {
+                    out.insert(key, format_expr(&val.expr));
+                }
+            }
+        }
+    }
+}
+
+fn extract_trade_study(
+    file: &str,
+    id: &ElementId,
+    name: &str,
+    type_ref: Option<&ElementId>,
+    body: Option<&[Member]>,
+    span: Span,
+    graph: &mut DefinitionGraph,
+) {
+    let is_trade_study = type_ref.is_some_and(|t| {
+        t.short_name().eq_ignore_ascii_case("TradeStudy")
+            || t.short_name().to_ascii_lowercase().contains("tradestudy")
+    });
+    if !is_trade_study {
+        return;
+    }
+    let Some(members) = body else {
+        return;
+    };
+
+    let mut objective: Option<String> = None;
+    let mut subject: Option<String> = None;
+    let mut alternatives: Vec<TradeStudyAlternative> = Vec::new();
+    let mut selected_alternative: Option<String> = None;
+
+    for m in members {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        match &m.kind {
+            MemberKind::Subject(u) => {
+                if subject.is_none() {
+                    subject = usage_name(u).or_else(|| {
+                        first_type_ref(u).map(|(t, _)| t.short_name().to_string())
+                    });
+                }
+            }
+            MemberKind::Objective(o) => {
+                objective = first_type_ref(o)
+                    .map(|(t, _)| t.short_name().to_string())
+                    .or_else(|| usage_name(o))
+                    .or_else(|| extract_doc_from_members(o.body.as_deref()));
+            }
+            MemberKind::Return(r) => {
+                selected_alternative = usage_name(r).or_else(|| {
+                    first_type_ref(r).map(|(t, _)| t.short_name().to_string())
+                });
+            }
+            MemberKind::Usage(u) if u.kind == UsageKind::Part => {
+                if let Some(alt_name) = usage_name(u) {
+                    let alt_id = id.child(&alt_name);
+                    let mut attributes = BTreeMap::new();
+                    if let Some(alt_body) = &u.body {
+                        collect_part_attrs_flat(alt_body, "", &mut attributes);
+                    }
+                    alternatives.push(TradeStudyAlternative {
+                        id: alt_id,
+                        name: alt_name,
+                        attributes,
+                        span: mspan,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    graph.trade_studies.insert(
+        id.clone(),
+        TradeStudyNode {
+            id: id.clone(),
+            name: name.to_string(),
+            objective,
+            subject,
+            alternatives,
+            selected_alternative,
+            span,
+        },
+    );
+}
+
+fn end_target_display(u: &Usage) -> Option<String> {
+    for spec in &u.declaration.specializations {
+        match spec {
+            FeatureSpecialization::References(t) => {
+                return Some(target_ref_display(t));
+            }
+            FeatureSpecialization::Subsets(targets)
+            | FeatureSpecialization::Redefines(targets) => {
+                if let Some(first) = targets.first() {
+                    return Some(target_ref_display(first));
+                }
+            }
+            FeatureSpecialization::TypedBy(refs) => {
+                if let Some(first) = refs.first() {
+                    return Some(target_ref_display(&first.target));
+                }
+            }
+            _ => {}
+        }
+    }
+    usage_name(u)
+}
+
+fn build_connection_edges(
     owner_scope: &ElementId,
     usage: &Usage,
     span: Span,
-) -> Option<ConnectionEdge> {
+) -> Vec<ConnectionEdge> {
     let name = usage_name(usage);
     let id = owner_scope.child(name.as_deref().unwrap_or("conn"));
     let interface_def = first_type_ref(usage).map(|(id, _)| id);
 
     match &usage.detail {
         UsageDetail::Connector { ends } if ends.len() >= 2 => {
-            let kind = match usage.kind {
-                UsageKind::Interface => RelationshipKind::Interface,
-                UsageKind::Allocation => RelationshipKind::Allocate,
-                _ => RelationshipKind::Connection,
-            };
-            Some(ConnectionEdge {
+            let kind = connection_kind_for_usage(usage, interface_def.as_ref());
+            vec![ConnectionEdge {
                 id,
                 name,
                 kind,
@@ -2521,9 +3149,9 @@ fn build_connection_edge(
                 source_path: target_ref_display(&ends[0].target),
                 target_path: target_ref_display(&ends[1].target),
                 span,
-            })
+            }]
         }
-        UsageDetail::Binding { ends } if ends.len() >= 2 => Some(ConnectionEdge {
+        UsageDetail::Binding { ends } if ends.len() >= 2 => vec![ConnectionEdge {
             id,
             name,
             kind: RelationshipKind::Binding,
@@ -2532,7 +3160,7 @@ fn build_connection_edge(
             source_path: target_ref_display(&ends[0].target),
             target_path: target_ref_display(&ends[1].target),
             span,
-        }),
+        }],
         UsageDetail::Flow {
             source: Some(src),
             target: Some(dst),
@@ -2547,7 +3175,7 @@ fn build_connection_edge(
                     _ => None,
                 })
             });
-            Some(ConnectionEdge {
+            vec![ConnectionEdge {
                 id,
                 name: name.or(payload_lbl),
                 kind: RelationshipKind::Flow,
@@ -2556,10 +3184,81 @@ fn build_connection_edge(
                 source_path: target_ref_display(&src.target),
                 target_path: target_ref_display(&dst.target),
                 span,
-            })
+            }]
         }
-        _ => None,
+        _ => {
+            // Handle body-end syntax: `#derivation connection { end #original ::> a; end #derive ::> b; }`
+            // or `#causation connection { end #cause ::> a; end #effect ::> b; }`.
+            let Some(body) = &usage.body else {
+                return Vec::new();
+            };
+            let mut sources = Vec::new();
+            let mut targets = Vec::new();
+            let mut generic_ends = Vec::new();
+            for m in body {
+                let MemberKind::Usage(end_u) = &m.kind else {
+                    continue;
+                };
+                if !end_u.prefix.is_end {
+                    continue;
+                }
+                let Some(path) = end_target_display(end_u) else {
+                    continue;
+                };
+                if has_prefix_keyword(end_u, "original") || has_prefix_keyword(end_u, "cause") {
+                    sources.push(path);
+                } else if has_prefix_keyword(end_u, "derive")
+                    || has_prefix_keyword(end_u, "derived")
+                    || has_prefix_keyword(end_u, "effect")
+                {
+                    targets.push(path);
+                } else {
+                    generic_ends.push(path);
+                }
+            }
+            if sources.is_empty() && targets.is_empty() && generic_ends.len() >= 2 {
+                sources.push(generic_ends.remove(0));
+                targets.extend(generic_ends);
+            } else if sources.is_empty() && !generic_ends.is_empty() {
+                sources.push(generic_ends.remove(0));
+            } else if targets.is_empty() && !generic_ends.is_empty() {
+                targets.extend(generic_ends);
+            }
+
+            let kind = connection_kind_for_usage(usage, interface_def.as_ref());
+            let mut edges = Vec::new();
+            for (si, src) in sources.iter().enumerate() {
+                for (ti, dst) in targets.iter().enumerate() {
+                    let edge_id = if si == 0 && ti == 0 {
+                        id.clone()
+                    } else {
+                        ElementId::new(format!("{}_{}_{}", id.as_str(), si, ti))
+                    };
+                    edges.push(ConnectionEdge {
+                        id: edge_id,
+                        name: name.clone(),
+                        kind,
+                        interface_def: interface_def.clone(),
+                        owner_scope: owner_scope.clone(),
+                        source_path: src.clone(),
+                        target_path: dst.clone(),
+                        span: span.clone(),
+                    });
+                }
+            }
+            edges
+        }
     }
+}
+
+fn build_connection_edge(
+    owner_scope: &ElementId,
+    usage: &Usage,
+    span: Span,
+) -> Option<ConnectionEdge> {
+    build_connection_edges(owner_scope, usage, span)
+        .into_iter()
+        .next()
 }
 
 fn detect_feature_origin(usage: &Usage) -> FeatureOrigin {
@@ -3256,6 +3955,222 @@ package Clause7Demo {
         assert!(
             !startup.orders.is_empty(),
             "expected then event occurrence ordering inside Startup lifelines"
+        );
+    }
+
+    #[test]
+    fn extracts_library_package_flags_and_all_standard_view_definitions() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "libs.sysml".into(),
+            r#"library package CustomLib {
+    private import StandardViewDefinitions::*;
+    part def Sensor;
+}
+standard library package FakeStd {
+    part def Actuator;
+}
+package UserViews {
+    private import StandardViewDefinitions::*;
+    view v1 : gv;
+    view v2 : iv;
+    view v3 : afv;
+    view v4 : stv;
+    view v5 : sv;
+    view v6 : gev;
+    view v7 : grv;
+    view v8 : bv;
+    view def TreeView :> GeneralView;
+    view treeV : TreeView;
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        let custom_lib = &parsed.packages[&ElementId::new("CustomLib")];
+        assert!(custom_lib.is_library);
+        assert!(!custom_lib.is_standard);
+        assert_eq!(custom_lib.stereotype(), "«library»");
+
+        let fake_std = &parsed.packages[&ElementId::new("FakeStd")];
+        assert!(fake_std.is_library);
+        assert!(fake_std.is_standard);
+        assert_eq!(fake_std.stereotype(), "«standard library»");
+
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v1")].kind, ViewKind::General);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v2")].kind, ViewKind::Interconnection);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v3")].kind, ViewKind::ActionFlow);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v4")].kind, ViewKind::StateTransition);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v5")].kind, ViewKind::Sequence);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v6")].kind, ViewKind::Geometry);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v7")].kind, ViewKind::Grid);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::v8")].kind, ViewKind::Browser);
+        assert_eq!(parsed.views[&ElementId::new("UserViews::treeV")].kind, ViewKind::General);
+    }
+
+    #[test]
+    fn extracts_ptc_25_04_31_domain_libraries_and_causation() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../docs/ptc-25-04-31.sysml").into(),
+        );
+        files.insert(
+            "cause.sysml".into(),
+            r#"package HazardModel {
+    private import CauseAndEffect::*;
+    occurrence powerLoss;
+    occurrence controllerBrownout;
+    #causation connection {
+        end #cause ::> powerLoss;
+        end #effect ::> controllerBrownout;
+    }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+        // §9.7 Geometry (ShapeItems::Box on vehicle_b: 4800 x 1840 x 1350 mm)
+        let box_geom = parsed
+            .geometry_items
+            .values()
+            .find(|g| g.shape_kind == ShapeKind::Box && g.length_um == Some(4_800_000))
+            .expect("expected 4800 mm Box geometry on vehicle_b");
+        assert_eq!(box_geom.width_um, Some(1_840_000));
+        assert_eq!(box_geom.height_um, Some(1_350_000));
+
+        // §9.3 Metadata (@Risk, @StatusInfo, @Rationale, #mop, #moe)
+        assert!(
+            parsed
+                .metadata_annotations
+                .iter()
+                .any(|m| m.metaclass == "Risk" && !m.properties.is_empty()),
+            "expected @Risk metadata annotation with properties"
+        );
+        assert!(
+            parsed
+                .metadata_annotations
+                .iter()
+                .any(|m| m.metaclass == "StatusInfo" && m.properties.contains_key("status")),
+            "expected @StatusInfo metadata annotation"
+        );
+        assert!(
+            parsed
+                .metadata_annotations
+                .iter()
+                .any(|m| m.metaclass == "Rationale" && m.properties.contains_key("text")),
+            "expected @Rationale metadata annotation"
+        );
+        assert!(
+            parsed
+                .metadata_annotations
+                .iter()
+                .any(|m| m.is_prefix && m.metaclass == "mop"),
+            "expected #mop prefix metadata"
+        );
+
+        // §9.5 Cause & Effect + §9.6 Requirement Derivation + #refinement
+        assert!(
+            parsed
+                .connections
+                .iter()
+                .any(|c| c.kind == RelationshipKind::Derivation),
+            "expected #derivation connection in ptc-25-04-31"
+        );
+        assert!(
+            parsed
+                .connections
+                .iter()
+                .any(|c| c.kind == RelationshipKind::Refinement),
+            "expected #refinement dependency in ptc-25-04-31"
+        );
+        assert!(
+            parsed
+                .connections
+                .iter()
+                .any(|c| c.kind == RelationshipKind::Causation
+                    && c.source_path == "powerLoss"
+                    && c.target_path == "controllerBrownout"),
+            "expected #causation connection powerLoss -> controllerBrownout"
+        );
+
+        // §9.4 TradeStudies::TradeStudy
+        let ts = parsed
+            .trade_studies
+            .values()
+            .find(|t| t.name == "engineTradeOffAnalysis")
+            .expect("expected engineTradeOffAnalysis TradeStudy");
+        assert_eq!(ts.alternatives.len(), 2);
+        assert!(ts
+            .alternatives
+            .iter()
+            .any(|a| a.name == "vehicle_b_engine4cyl" && a.attributes.contains_key("engine.mass")));
+    }
+
+    #[test]
+    fn stdlib_catalog_external_libs_units_and_interchange_round_trip() {
+        // Catalog covers all 94 files
+        let catalog = stdlib_catalog();
+        assert_eq!(catalog.len(), 94, "expected 94 bundled stdlib files");
+        let risk_src = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
+        let syms = parse_library_symbols("RiskMetadata", risk_src, LibraryCategory::Domain);
+        assert!(
+            syms.iter().any(|s| s.name == "Risk"
+                && s.normative_uuid
+                    == interchange::normative_library_uuid("RiskMetadata::Risk", false)),
+            "expected normative OMG UUID v5 for RiskMetadata::Risk"
+        );
+
+        // External custom library mounting resolves user imports cleanly
+        let mut ext = BTreeMap::new();
+        ext.insert(
+            "company_lib.sysml".into(),
+            "library package CompanyLib { part def TelemetryRadio; }".into(),
+        );
+        let mut user = BTreeMap::new();
+        user.insert(
+            "robot.sysml".into(),
+            r#"package MyRobot {
+    private import CompanyLib::*;
+    part def Robot {
+        part radio : TelemetryRadio;
+    }
+}"#
+            .into(),
+        );
+        let res = SysmlEngine::parse_workspace_with_libraries(&user, &ext);
+        let errors: Vec<_> = res
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Error)
+            .collect();
+        assert!(errors.is_empty(), "expected 0 errors with external lib: {errors:?}");
+
+        // §9.8 Unit conversion helpers
+        assert_eq!(units::parse_length_to_micrometers("4800 [mm]"), Some(4_800_000));
+        assert_eq!(units::parse_quantity_to_si_hint("4800 [mm]").as_deref(), Some("4.8 m"));
+        assert_eq!(units::parse_quantity_to_si_hint("100 [degC]").as_deref(), Some("373.15 K"));
+
+        // §9.1 Compact JSON, Full JSON, XMI, and .kpar ZIP round-trip
+        let compact = interchange::export_compact_json(&user, &ext).expect("compact json");
+        assert!(compact.contains("TelemetryRadio") || compact.contains("@type"));
+        let lifted = interchange::import_interchange_json(&compact).expect("import json");
+        assert!(!lifted.is_empty());
+
+        let full = interchange::export_full_json(&user, &ext).expect("full json");
+        assert!(full.contains("PartDefinition") || full.contains("@id"));
+
+        let xmi = interchange::export_xmi(&user, &ext).expect("xmi export");
+        assert!(xmi.contains("<xmi:XMI") && xmi.contains("xmi:id="));
+
+        let kpar_bytes = interchange::export_kpar("my-robot", &user, &ext).expect("kpar export");
+        let kpar_back = interchange::import_kpar(&kpar_bytes).expect("kpar import");
+        assert_eq!(kpar_back.project_name, "my-robot");
+        assert!(kpar_back.files.iter().any(|(n, _)| n == "robot.sysml"));
+        assert!(kpar_back.files.iter().any(|(n, _)| n == "company_lib.sysml"));
+        assert_eq!(
+            kpar_back.metadata_index.get("MyRobot").map(String::as_str),
+            Some("robot.sysml")
         );
     }
 }

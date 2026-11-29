@@ -13,12 +13,16 @@ use crate::i18n::Locale;
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
-use crate::views::{default_direction_for_view, ViewScope};
+use crate::views::{
+    browser::BrowserViewState, default_direction_for_view, geometry::GeometryViewState,
+    grid::GridViewState, ViewScope,
+};
 use egui::Ui;
 use egui_dock::{DockArea, DockState, Style};
 use std::collections::BTreeMap;
 use syssur_cmd::CommandHistory;
 use syssur_collab::ProjectCollab;
+use syssur_lang::LibrarySymbol;
 use syssur_layout::{
     compute_layout_with_port_overrides, LayoutDirection, LayoutInput, LayoutOutput, Point2,
     PortPlacement,
@@ -96,6 +100,9 @@ pub(crate) struct ViewTabState {
     pub(crate) startup_autolayout_pending: bool,
     pub(crate) startup_stable_frames: u8,
     pub(crate) last_fit_viewport: egui::Vec2,
+    pub(crate) browser_state: BrowserViewState,
+    pub(crate) grid_state: GridViewState,
+    pub(crate) geometry_state: GeometryViewState,
 }
 
 impl ViewTabState {
@@ -121,6 +128,9 @@ impl ViewTabState {
             startup_autolayout_pending: true,
             startup_stable_frames: 0,
             last_fit_viewport: egui::Vec2::ZERO,
+            browser_state: BrowserViewState::default(),
+            grid_state: GridViewState::default(),
+            geometry_state: GeometryViewState::default(),
         }
     }
 
@@ -323,6 +333,9 @@ pub struct SyssurApp {
     pub(crate) graph: DefinitionGraph,
     pub(crate) explorer_open: bool,
     pub(crate) explorer_search: String,
+    pub(crate) external_libraries: BTreeMap<String, String>,
+    pub(crate) lib_browser_search: String,
+    pub(crate) cached_lib_symbols: BTreeMap<String, Vec<LibrarySymbol>>,
     pub(crate) inspector_open: bool,
     pub(crate) inspector_tab: InspectorTab,
     pub(crate) selected_target: SelectedTarget,
@@ -355,6 +368,9 @@ impl Default for SyssurApp {
             graph: DefinitionGraph::default(),
             explorer_open: true,
             explorer_search: String::new(),
+            external_libraries: BTreeMap::new(),
+            lib_browser_search: String::new(),
+            cached_lib_symbols: BTreeMap::new(),
             inspector_open: true,
             inspector_tab: InspectorTab::Details,
             selected_target: SelectedTarget::None,
@@ -404,8 +420,10 @@ impl eframe::App for SyssurApp {
         if let Some(io_act) = show_io_modal(
             &ctx,
             &mut self.io_modal,
+            &self.project_name,
             &self.active_file,
             &texts,
+            &self.external_libraries,
             self.settings.locale,
         ) {
             match io_act {
@@ -415,7 +433,12 @@ impl eframe::App for SyssurApp {
                 } => {
                     let count = files.len();
                     self.open_imported_files(files, replace_workspace);
-                    self.status_line = format!("Imported {count} .sysml file(s)");
+                    self.status_line = format!("Imported {count} model file(s)");
+                }
+                IoAction::MountLibraries { files } => {
+                    let count = files.len();
+                    self.mount_external_libraries(files);
+                    self.status_line = format!("Mounted {count} external library file(s)");
                 }
                 IoAction::Status(msg) => {
                     self.status_line = msg;

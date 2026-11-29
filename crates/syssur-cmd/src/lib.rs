@@ -276,6 +276,12 @@ pub enum SyssurCommand {
         end: usize,
         label: String,
     },
+    AddPackageImport {
+        file: String,
+        package_name: String,
+        target: String,
+        is_private: bool,
+    },
 }
 
 impl SyssurCommand {
@@ -397,12 +403,16 @@ impl SyssurCommand {
                 }
             }
             Self::DeleteSpan { label, .. } => format!("delete {label}"),
+            Self::AddPackageImport { package_name, target, .. } => {
+                format!("{package_name}: import {target}")
+            }
         }
     }
 
     pub fn target_file(&self) -> &str {
         match self {
             Self::CreatePackage { file, .. }
+            | Self::AddPackageImport { file, .. }
             | Self::CreateView { file, .. }
             | Self::ExposeInView { file, .. }
             | Self::CreatePartDef { file, .. }
@@ -530,7 +540,13 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
                 body_lines.push_str(&format!("        expose {pat};\n"));
             }
             let stmt = format!("    view {fname} : {view_kind} {{\n{body_lines}    }}\n");
-            plan_insert_into_container(&file, current_text, &["package"], package, &stmt)
+            plan_insert_into_container(
+                &file,
+                current_text,
+                &["standard library package", "library package", "package"],
+                package,
+                &stmt,
+            )
         }
         SyssurCommand::ExposeInView {
             view_name,
@@ -962,7 +978,70 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
         SyssurCommand::DeleteSpan { start, end, .. } => {
             delete_span_edit(&file, current_text, *start, *end)
         }
+        SyssurCommand::AddPackageImport {
+            package_name,
+            target,
+            is_private,
+            ..
+        } => add_package_import_edit(&file, current_text, package_name, target, *is_private),
     }
+}
+
+fn add_package_import_edit(
+    file: &str,
+    text: &str,
+    package_name: &str,
+    target: &str,
+    is_private: bool,
+) -> Result<TextEdit, CommandError> {
+    let vis = if is_private { "private " } else { "" };
+    let clean_target = format_sysml_path(target.trim_end_matches("::*").trim_end_matches("::**"));
+    let suffix = if target.ends_with("::**") {
+        "::**"
+    } else if target.ends_with("::*") || !target.contains("::") {
+        "::*"
+    } else {
+        ""
+    };
+    let stmt_trim = format!("{vis}import {clean_target}{suffix};");
+    if text.contains(&format!("import {clean_target}{suffix};")) {
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start: 0,
+            end: 0,
+            replacement: String::new(),
+        });
+    }
+
+    if let Some(header_idx) = find_header_index(
+        text,
+        &["standard library package", "library package", "package"],
+        package_name,
+    ) {
+        if let Some(brace_rel) = text[header_idx..].find('{') {
+            let after_brace = header_idx + brace_rel + 1;
+            let insert_at = if text[after_brace..].starts_with('\n') {
+                after_brace + 1
+            } else {
+                after_brace
+            };
+            let prefix = if insert_at == after_brace { "\n" } else { "" };
+            return Ok(TextEdit {
+                file: file.to_string(),
+                start: insert_at,
+                end: insert_at,
+                replacement: format!("{prefix}    {stmt_trim}\n"),
+            });
+        }
+    }
+
+    plan_insert_into_container(
+        file,
+        text,
+        &["standard library package", "library package", "package"],
+        package_name,
+        &format!("    {stmt_trim}\n"),
+    )
 }
 
 fn format_attribute_stmt(
@@ -1189,6 +1268,7 @@ pub fn apply_text_edit(text: &str, edit: &TextEdit) -> String {
 }
 
 const ALL_CONTAINER_PREFIXES: &[&str] = &[
+    "standard library package",
     "library package",
     "package",
     "part def",
@@ -1775,7 +1855,28 @@ fn toggle_modifier_edit(
     }
 
     let tokens: Vec<&str> = body.split_whitespace().collect();
-    let new_tokens: Vec<&str> = if tokens.contains(&modifier) {
+    let new_tokens: Vec<&str> = if modifier == "standard" {
+        if tokens.contains(&"standard") {
+            tokens.into_iter().filter(|t| *t != "standard").collect()
+        } else {
+            let pkg_pos = tokens.iter().position(|t| *t == "library" || *t == "package");
+            let mut out = tokens;
+            if let Some(pos) = pkg_pos {
+                if !out.contains(&"library") {
+                    out.insert(pos, "library");
+                }
+                out.insert(pos, "standard");
+            } else {
+                out.insert(0, "standard");
+            }
+            out
+        }
+    } else if modifier == "library" && tokens.contains(&"library") {
+        tokens
+            .into_iter()
+            .filter(|t| *t != "library" && *t != "standard")
+            .collect()
+    } else if tokens.contains(&modifier) {
         tokens.into_iter().filter(|t| *t != modifier).collect()
     } else {
         let vis_pos = tokens

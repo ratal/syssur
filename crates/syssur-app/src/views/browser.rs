@@ -1,0 +1,402 @@
+//! Standard `BrowserView` (`<bv>` — Chapter 9 §9.2.20):
+//! Presents the hierarchical membership structure of exposed model elements
+//! as an interactive collapsible tree with search, stereotypes, and metadata badges.
+
+use super::{annotations_for_element, badges_for_element, view_filter_for_scope, ViewScope};
+use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
+use std::collections::BTreeSet;
+use syssur_model::{DefinitionGraph, ElementId, PackageNode, ViewFilter};
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BrowserViewState {
+    pub(crate) search: String,
+    pub(crate) expand_override: Option<bool>,
+}
+
+fn matches_scope_or_filter(
+    graph: &DefinitionGraph,
+    scope: &ViewScope,
+    filter: Option<&ViewFilter>,
+    id: &ElementId,
+) -> bool {
+    match scope {
+        ViewScope::SysmlView(_) => filter.is_none_or(|f| f.matches_element(id)),
+        ViewScope::AdHocRoot(root_id) => {
+            if id == root_id {
+                return true;
+            }
+            let prefix = format!("{}::", root_id.as_str());
+            if id.as_str().starts_with(&prefix) {
+                return true;
+            }
+            if let Some(pd) = graph.resolve_part_def(root_id) {
+                if id == &pd.id || id.as_str().starts_with(&format!("{}::", pd.id.as_str())) {
+                    return true;
+                }
+            }
+            false
+        }
+    }
+}
+
+fn matches_query(query_lower: &str, name: &str, extra: &str) -> bool {
+    if query_lower.is_empty() {
+        return true;
+    }
+    name.to_ascii_lowercase().contains(query_lower)
+        || extra.to_ascii_lowercase().contains(query_lower)
+}
+
+fn render_leaf_row(
+    ui: &mut Ui,
+    graph: &DefinitionGraph,
+    id: &ElementId,
+    kind_tag: &str,
+    label: &str,
+    type_hint: Option<&str>,
+    selected_element: &mut Option<ElementId>,
+) {
+    let badges = badges_for_element(graph, id);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(kind_tag)
+                .small()
+                .monospace()
+                .color(Color32::from_rgb(135, 185, 225)),
+        );
+        if ui.selectable_label(false, label).clicked() {
+            *selected_element = Some(id.clone());
+        }
+        if let Some(ty) = type_hint {
+            ui.label(
+                RichText::new(format!(": {ty}"))
+                    .small()
+                    .color(Color32::from_gray(165)),
+            );
+        }
+        for (b_lbl, [r, g, b]) in badges.iter().take(2) {
+            ui.label(
+                RichText::new(format!("[{b_lbl}]"))
+                    .small()
+                    .color(Color32::from_rgb(*r, *g, *b)),
+            );
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_package_subtree(
+    ui: &mut Ui,
+    graph: &DefinitionGraph,
+    pkg: &PackageNode,
+    scope: &ViewScope,
+    filter: Option<&ViewFilter>,
+    query_lower: &str,
+    expand_override: Option<bool>,
+    selected_element: &mut Option<ElementId>,
+    visited_pkgs: &mut BTreeSet<ElementId>,
+) {
+    if !visited_pkgs.insert(pkg.id.clone()) {
+        return;
+    }
+    let pkg_prefix = format!("{}::", pkg.id.as_str());
+    let mut child_pkgs: Vec<&PackageNode> = graph
+        .packages
+        .values()
+        .filter(|other| {
+            other
+                .id
+                .as_str()
+                .strip_prefix(&pkg_prefix)
+                .is_some_and(|rest| !rest.contains("::"))
+        })
+        .collect();
+    child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+
+    let is_direct_member = |id: &ElementId| -> bool {
+        id.as_str()
+            .strip_prefix(&pkg_prefix)
+            .is_some_and(|rest| !rest.contains("::"))
+    };
+
+    let part_defs: Vec<_> = graph
+        .part_defs
+        .values()
+        .filter(|d| is_direct_member(&d.id) && matches_scope_or_filter(graph, scope, filter, &d.id))
+        .filter(|d| matches_query(query_lower, &d.name, "part def"))
+        .collect();
+    let parts: Vec<_> = graph
+        .top_level_parts
+        .values()
+        .filter(|p| is_direct_member(&p.id) && matches_scope_or_filter(graph, scope, filter, &p.id))
+        .filter(|p| matches_query(query_lower, &p.name, "part"))
+        .collect();
+    let reqs: Vec<_> = graph
+        .requirements
+        .values()
+        .filter(|r| is_direct_member(&r.id) && matches_scope_or_filter(graph, scope, filter, &r.id))
+        .filter(|r| matches_query(query_lower, &r.name, "requirement"))
+        .collect();
+    let actions: Vec<_> = graph
+        .actions
+        .values()
+        .filter(|a| is_direct_member(&a.id) && matches_scope_or_filter(graph, scope, filter, &a.id))
+        .filter(|a| matches_query(query_lower, &a.name, "action"))
+        .collect();
+    let states: Vec<_> = graph
+        .states
+        .values()
+        .filter(|s| is_direct_member(&s.id) && matches_scope_or_filter(graph, scope, filter, &s.id))
+        .filter(|s| matches_query(query_lower, &s.name, "state"))
+        .collect();
+    let views: Vec<_> = graph
+        .views
+        .values()
+        .filter(|v| is_direct_member(&v.id) && matches_scope_or_filter(graph, scope, filter, &v.id))
+        .filter(|v| matches_query(query_lower, &v.name, "view"))
+        .collect();
+    let generics: Vec<_> = graph
+        .generic_elements
+        .values()
+        .filter(|g| is_direct_member(&g.id) && matches_scope_or_filter(graph, scope, filter, &g.id))
+        .filter(|g| matches_query(query_lower, &g.name, g.type_ref.as_ref().map(|t| t.as_str()).unwrap_or("")))
+        .collect();
+
+    let mut header = egui::CollapsingHeader::new(
+        RichText::new(format!("{} {}", pkg.stereotype(), pkg.name)).strong(),
+    )
+    .id_salt(("browser_pkg", &pkg.id.0))
+    .default_open(true);
+    if let Some(open) = expand_override {
+        header = header.open(Some(open));
+    }
+    let resp = header.show(ui, |ui| {
+        for sub in child_pkgs {
+            render_package_subtree(
+                ui,
+                graph,
+                sub,
+                scope,
+                filter,
+                query_lower,
+                expand_override,
+                selected_element,
+                visited_pkgs,
+            );
+        }
+        for pd in part_defs {
+            let mut sub_h = egui::CollapsingHeader::new(format!("«part def» {}", pd.name))
+                .id_salt(("browser_pd", &pd.id.0))
+                .default_open(!query_lower.is_empty());
+            if let Some(open) = expand_override {
+                sub_h = sub_h.open(Some(open));
+            }
+            let r = sub_h.show(ui, |ui| {
+                for attr in &pd.attribute_usages {
+                    let lbl = attr.display_label();
+                    if matches_query(query_lower, &attr.name, &lbl) {
+                        ui.label(
+                            RichText::new(format!("attr {lbl}"))
+                                .small()
+                                .monospace()
+                                .color(Color32::from_rgb(180, 210, 240)),
+                        );
+                    }
+                }
+                for port in &pd.ports {
+                    render_leaf_row(
+                        ui,
+                        graph,
+                        &port.id,
+                        "port",
+                        &port.name,
+                        port.port_def.as_ref().map(|t| t.short_name()),
+                        selected_element,
+                    );
+                }
+                for part in &pd.parts {
+                    render_leaf_row(
+                        ui,
+                        graph,
+                        &part.id,
+                        "part",
+                        &part.name,
+                        part.type_def.as_ref().map(|t| t.short_name()),
+                        selected_element,
+                    );
+                }
+            });
+            if r.header_response.clicked() {
+                *selected_element = Some(pd.id.clone());
+            }
+        }
+        for pu in parts {
+            render_leaf_row(
+                ui,
+                graph,
+                &pu.id,
+                "part",
+                &pu.name,
+                pu.type_def.as_ref().map(|t| t.short_name()),
+                selected_element,
+            );
+        }
+        for req in reqs {
+            let tag = if req.is_usage { "req" } else { "req def" };
+            render_leaf_row(
+                ui,
+                graph,
+                &req.id,
+                tag,
+                &req.name,
+                req.type_def.as_ref().map(|t| t.short_name()),
+                selected_element,
+            );
+        }
+        for act in actions {
+            let tag = if act.is_def { "action def" } else { "action" };
+            render_leaf_row(
+                ui,
+                graph,
+                &act.id,
+                tag,
+                &act.name,
+                act.type_def.as_ref().map(|t| t.short_name()),
+                selected_element,
+            );
+        }
+        for st in states {
+            let tag = if st.is_def { "state def" } else { "state" };
+            render_leaf_row(ui, graph, &st.id, tag, &st.name, None, selected_element);
+        }
+        for v in views {
+            let tag = if v.is_usage { "view" } else { "view def" };
+            render_leaf_row(
+                ui,
+                graph,
+                &v.id,
+                tag,
+                &v.name,
+                Some(&format!("{:?}", v.kind)),
+                selected_element,
+            );
+        }
+        for g in generics {
+            let tag = format!("{:?}", g.kind).to_ascii_lowercase();
+            render_leaf_row(
+                ui,
+                graph,
+                &g.id,
+                &tag,
+                &g.name,
+                g.type_ref.as_ref().map(|t| t.short_name()),
+                selected_element,
+            );
+        }
+        for imp in &pkg.import_entries {
+            let vis = if imp.is_private { "private " } else { "" };
+            let suffix = if imp.is_recursive {
+                "::**"
+            } else if imp.is_namespace {
+                "::*"
+            } else {
+                ""
+            };
+            ui.label(
+                RichText::new(format!("{vis}import {}{suffix}", imp.target))
+                    .small()
+                    .color(Color32::from_rgb(145, 195, 235)),
+            );
+        }
+        let pkg_anns = annotations_for_element(graph, &pkg.id);
+        for ann in pkg_anns {
+            ui.label(
+                RichText::new(format!("@{} metadata", ann.metaclass))
+                    .small()
+                    .color(Color32::from_rgb(225, 195, 120)),
+            );
+        }
+    });
+    if resp.header_response.clicked() {
+        *selected_element = Some(pkg.id.clone());
+    }
+}
+
+pub(crate) fn show_browser_view(
+    ui: &mut Ui,
+    graph: &DefinitionGraph,
+    scope: &ViewScope,
+    state: &mut BrowserViewState,
+) -> Option<ElementId> {
+    let mut selected_element = None;
+    let filter = view_filter_for_scope(graph, scope);
+    let mut expand_click = None;
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("BrowserView <bv>").strong());
+        ui.separator();
+        ui.add(
+            TextEdit::singleline(&mut state.search)
+                .desired_width(220.0)
+                .hint_text("Filter hierarchy..."),
+        );
+        if !state.search.is_empty() && ui.small_button("×").clicked() {
+            state.search.clear();
+        }
+        if ui.button("Expand All").clicked() {
+            expand_click = Some(true);
+        }
+        if ui.button("Collapse All").clicked() {
+            expand_click = Some(false);
+        }
+    });
+    ui.separator();
+
+    let override_this_frame = expand_click.or(state.expand_override.take());
+    let query_lower = state.search.trim().to_ascii_lowercase();
+
+    let mut root_pkgs: Vec<&PackageNode> = graph
+        .packages
+        .values()
+        .filter(|pkg| {
+            !graph.packages.keys().any(|other| {
+                other != &pkg.id && pkg.id.as_str().starts_with(&format!("{}::", other.as_str()))
+            })
+        })
+        .collect();
+    root_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+
+    ScrollArea::vertical().show(ui, |ui| {
+        let mut visited_pkgs = BTreeSet::new();
+        for pkg in root_pkgs {
+            let matches_subtree = matches_scope_or_filter(graph, scope, filter.as_ref(), &pkg.id)
+                || graph.part_defs.keys().any(|id| {
+                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
+                })
+                || graph.top_level_parts.keys().any(|id| {
+                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
+                })
+                || graph.packages.keys().any(|id| {
+                    id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                        && matches_scope_or_filter(graph, scope, filter.as_ref(), id)
+                });
+            if matches_subtree {
+                render_package_subtree(
+                    ui,
+                    graph,
+                    pkg,
+                    scope,
+                    filter.as_ref(),
+                    &query_lower,
+                    override_this_frame,
+                    &mut selected_element,
+                    &mut visited_pkgs,
+                );
+            }
+        }
+    });
+
+    selected_element
+}

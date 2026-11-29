@@ -4650,9 +4650,12 @@ dependencies = [
 name = "syssur-lang"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "serde_json",
  "sysmlv2-model",
  "sysmlv2-syntax",
  "syssur-model",
+ "uuid",
 ]
 
 [[package]]

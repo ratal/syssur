@@ -3,10 +3,14 @@
 //! Def<->Usage transformation, deletion, and live `.sysml` text editing.
 
 use crate::i18n::{tr, Locale, TextKey};
+use crate::views::annotations_for_element;
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeMap;
 use syssur_cmd::SyssurCommand;
 use syssur_collab::ProjectCollab;
+use syssur_lang::interchange::normative_library_uuid;
+use syssur_lang::units::parse_quantity_to_si_hint;
+use syssur_lang::{parse_library_symbols, stdlib_source, LibraryCategory};
 use syssur_layout::{LayoutOutput, PortPlacement, PortSide};
 use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, DiagnosticSeverity, ElementId,
@@ -54,6 +58,12 @@ pub enum SelectedTarget {
         span: Option<syssur_model::Span>,
         file: String,
     },
+    LibraryItem {
+        rel_path: String,
+        package_name: String,
+        symbol_name: Option<String>,
+        category: LibraryCategory,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -77,6 +87,11 @@ pub struct InspectorDraft {
     pub guard: String,
     pub effect: String,
     pub diag_panel_height: f32,
+    pub code_search: String,
+    pub code_search_case_sensitive: bool,
+    pub code_search_index: usize,
+    pub code_search_scroll_pending: bool,
+    pub code_search_focus_req: bool,
 }
 
 impl InspectorDraft {
@@ -100,6 +115,7 @@ pub enum InspectorAction {
     FormatFile { file: String },
     SelectFile(String),
     JumpToCode(String),
+    OpenCodeTab,
 }
 
 struct BlockPortSummary {
@@ -148,6 +164,7 @@ pub fn show_inspector_panel(
     graph: &DefinitionGraph,
     active_layout: Option<&LayoutOutput>,
     collab: &ProjectCollab,
+    external_libraries: &BTreeMap<String, String>,
     active_file: &str,
     locale: Locale,
 ) -> Option<InspectorAction> {
@@ -158,8 +175,12 @@ pub fn show_inspector_panel(
     ui.separator();
 
     match tab {
-        InspectorTab::Details => show_details_tab(ui, selected, draft, graph, active_layout, locale),
-        InspectorTab::Code => show_code_tab(ui, draft, graph, collab, active_file, locale),
+        InspectorTab::Details => {
+            show_details_tab(ui, selected, draft, graph, active_layout, external_libraries, locale)
+        }
+        InspectorTab::Code => {
+            show_code_tab(ui, selected, draft, graph, collab, external_libraries, active_file, locale)
+        }
     }
 }
 
@@ -272,6 +293,21 @@ pub fn relationship_kind_info(
             "frame",
             "Viewpoint or requirement frames a stakeholder concern",
         ),
+        RelationshipKind::Causation => (
+            "Causation Connection",
+            "#causation",
+            "Domain-library cause-effect connection linking cause occurrence(s) to effect(s)",
+        ),
+        RelationshipKind::Derivation => (
+            "Requirement Derivation",
+            "#derivation",
+            "Domain-library derivation connection tracing derived requirement(s) from original",
+        ),
+        RelationshipKind::Refinement => (
+            "Refinement Dependency",
+            "#refinement",
+            "Domain-library modeling metadata dependency refining an element or variant",
+        ),
     }
 }
 
@@ -279,12 +315,14 @@ fn wrapped_label(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
     ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_details_tab(
     ui: &mut Ui,
     selected: &SelectedTarget,
     draft: &mut InspectorDraft,
     graph: &DefinitionGraph,
     active_layout: Option<&LayoutOutput>,
+    external_libraries: &BTreeMap<String, String>,
     locale: Locale,
 ) -> Option<InspectorAction> {
     let mut action = None;
@@ -672,6 +710,7 @@ fn show_details_tab(
                         ui,
                         resolved,
                         draft,
+                        graph,
                         active_layout,
                         panel_w,
                         locale,
@@ -683,10 +722,105 @@ fn show_details_tab(
                         ui,
                         resolved,
                         draft,
+                        graph,
                         active_layout,
                         panel_w,
                         locale,
                     );
+                }
+                SelectedTarget::LibraryItem {
+                    rel_path,
+                    package_name,
+                    symbol_name,
+                    category,
+                } => {
+                    let src_opt = stdlib_source(rel_path)
+                        .map(|s| s.to_string())
+                        .or_else(|| external_libraries.get(rel_path).cloned());
+                    let is_kerml = category.is_kerml() || rel_path.ends_with(".kerml");
+                    let symbols = src_opt
+                        .as_deref()
+                        .map(|src| parse_library_symbols(rel_path, src, *category))
+                        .unwrap_or_default();
+                    let sym = symbol_name.as_deref().and_then(|sn| {
+                        symbols.iter().find(|s| s.name == sn)
+                    }).or_else(|| symbols.first());
+
+                    let qn = sym
+                        .map(|s| s.qualified_name.clone())
+                        .unwrap_or_else(|| package_name.clone());
+                    let uuid_str = sym
+                        .map(|s| s.normative_uuid.clone())
+                        .unwrap_or_else(|| normative_library_uuid(&qn, is_kerml));
+
+                    ui.label(
+                        RichText::new(category.label())
+                            .strong()
+                            .color(Color32::from_rgb(130, 210, 195)),
+                    );
+                    ui.separator();
+
+                    egui::Grid::new("lib_item_grid")
+                        .num_columns(2)
+                        .max_col_width(value_col_w)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Package:").weak());
+                            wrapped_label(ui, package_name);
+                            ui.end_row();
+                            if let Some(s) = sym {
+                                ui.label(RichText::new("Symbol:").weak());
+                                wrapped_label(ui, format!("{} {}", s.kind, s.name));
+                                ui.end_row();
+                            }
+                            ui.label(RichText::new("Qualified Name:").weak());
+                            wrapped_label(ui, &qn);
+                            ui.end_row();
+                            ui.label(RichText::new("Library File:").weak());
+                            wrapped_label(ui, rel_path);
+                            ui.end_row();
+                            ui.label(RichText::new("Normative UUID:").weak());
+                            ui.horizontal(|ui| {
+                                wrapped_label(ui, RichText::new(&uuid_str).monospace().small());
+                                if ui.small_button("Copy").clicked() {
+                                    ui.ctx().copy_text(uuid_str.clone());
+                                }
+                            });
+                            ui.end_row();
+                        });
+
+                    if let Some(doc) = sym.and_then(|s| s.doc.as_deref()) {
+                        ui.separator();
+                        ui.label(RichText::new("Documentation").strong());
+                        wrapped_label(ui, doc);
+                    }
+
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(pkg) = graph.packages.values().next() {
+                            if ui
+                                .button(format!("Insert `private import {package_name}::*;`"))
+                                .clicked()
+                            {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::AddPackageImport {
+                                        file: pkg.span.file.clone(),
+                                        package_name: pkg.name.clone(),
+                                        target: format!("{package_name}::*"),
+                                        is_private: true,
+                                    },
+                                ));
+                            }
+                        }
+                        if ui.button("Open Library Source").clicked() {
+                            if let Some(sn) = symbol_name {
+                                draft.code_search = sn.clone();
+                                draft.code_search_index = 0;
+                                draft.code_search_scroll_pending = true;
+                            }
+                            action = Some(InspectorAction::OpenCodeTab);
+                        }
+                    });
                 }
             }
         });
@@ -698,6 +832,7 @@ fn render_element_details(
     ui: &mut Ui,
     resolved: Option<ResolvedDetails>,
     draft: &mut InspectorDraft,
+    graph: &DefinitionGraph,
     active_layout: Option<&LayoutOutput>,
     panel_w: f32,
     locale: Locale,
@@ -848,6 +983,13 @@ fn render_element_details(
                 ));
             }
         });
+        if let Some(si_hint) = parse_quantity_to_si_hint(&draft.value_expr) {
+            ui.label(
+                RichText::new(format!("SI equivalent: {si_hint}"))
+                    .small()
+                    .color(Color32::from_rgb(130, 210, 195)),
+            );
+        }
     }
 
     // Clause 7 Modifiers, Visibility & Direction
@@ -1018,6 +1160,13 @@ fn render_element_details(
                                 ));
                             }
                         });
+                        if let Some(si_hint) = parse_quantity_to_si_hint(&entry.2) {
+                            ui.label(
+                                RichText::new(format!("  SI: {si_hint}"))
+                                    .small()
+                                    .color(Color32::from_rgb(130, 210, 195)),
+                            );
+                        }
                     });
                 }
 
@@ -1146,6 +1295,105 @@ fn render_element_details(
             });
     }
 
+    // Chapter 9 Model Library Metadata, Package Library Status, Geometry & Trade Study Info
+    let elem_id = ElementId::new(&info.qualified_name);
+    if let Some(pkg) = graph.packages.get(&elem_id) {
+        ui.separator();
+        ui.label(
+            RichText::new(format!("Package Kind: {}", pkg.stereotype()))
+                .strong()
+                .color(Color32::from_rgb(130, 210, 195)),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_label(pkg.is_library, "library")
+                .clicked()
+            {
+                action = Some(InspectorAction::ApplyCommand(
+                    SyssurCommand::ToggleModifier {
+                        file: info.source_file.clone(),
+                        element_name: pkg.name.clone(),
+                        modifier: "library".to_string(),
+                    },
+                ));
+            }
+            if ui
+                .selectable_label(pkg.is_standard, "standard")
+                .clicked()
+            {
+                action = Some(InspectorAction::ApplyCommand(
+                    SyssurCommand::ToggleModifier {
+                        file: info.source_file.clone(),
+                        element_name: pkg.name.clone(),
+                        modifier: "standard".to_string(),
+                    },
+                ));
+            }
+        });
+    }
+
+    let anns = annotations_for_element(graph, &elem_id);
+    if !anns.is_empty() {
+        ui.separator();
+        egui::CollapsingHeader::new(format!("Domain Metadata ({})", anns.len()))
+            .default_open(true)
+            .show(ui, |ui| {
+                for ann in anns {
+                    let prefix_sym = if ann.is_prefix { "#" } else { "@" };
+                    ui.label(
+                        RichText::new(format!("{prefix_sym}{}", ann.metaclass))
+                            .strong()
+                            .color(Color32::from_rgb(235, 195, 110)),
+                    );
+                    for (k, v) in &ann.properties {
+                        wrapped_label(ui, format!("  {k} = {v}"));
+                    }
+                }
+            });
+    }
+
+    let owned_geoms: Vec<_> = graph
+        .geometry_items
+        .values()
+        .filter(|g| g.owner_id == elem_id || g.id == elem_id)
+        .collect();
+    if !owned_geoms.is_empty() {
+        ui.separator();
+        egui::CollapsingHeader::new(format!("Geometry / ShapeItems ({})", owned_geoms.len()))
+            .default_open(true)
+            .show(ui, |ui| {
+                for g in owned_geoms {
+                    ui.label(RichText::new(format!("{} ({:?})", g.name, g.shape_kind)).strong());
+                    for (dk, dv) in &g.raw_dimensions {
+                        let si = parse_quantity_to_si_hint(dv)
+                            .map(|s| format!(" ({s})"))
+                            .unwrap_or_default();
+                        wrapped_label(ui, format!("  {dk} = {dv}{si}"));
+                    }
+                }
+            });
+    }
+
+    if let Some(ts) = graph.trade_studies.get(&elem_id) {
+        ui.separator();
+        egui::CollapsingHeader::new(format!(
+            "TradeStudy Alternatives ({})",
+            ts.alternatives.len()
+        ))
+        .default_open(true)
+        .show(ui, |ui| {
+            if let Some(ref obj) = ts.objective {
+                wrapped_label(ui, format!("Objective: {obj}"));
+            }
+            for alt in &ts.alternatives {
+                ui.label(RichText::new(&alt.name).strong());
+                for (k, v) in &alt.attributes {
+                    wrapped_label(ui, format!("  {k} = {v}"));
+                }
+            }
+        });
+    }
+
     ui.separator();
     ui.scope(|ui| {
         ui.set_max_width((panel_w - 16.0).max(160.0));
@@ -1159,6 +1407,17 @@ fn render_element_details(
             .small()
             .weak(),
         );
+        if let Some(uuid_str) = graph.element_uuids.get(&elem_id) {
+            ui.horizontal(|ui| {
+                wrapped_label(
+                    ui,
+                    RichText::new(format!("UUID: {uuid_str}")).small().weak().monospace(),
+                );
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(uuid_str.clone());
+                }
+            });
+        }
         wrapped_label(
             ui,
             RichText::new(format!(
@@ -1789,27 +2048,274 @@ fn find_part_usage<'a>(
     None
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CodeSearchMatch {
+    byte_start: usize,
+    byte_end: usize,
+    char_start: usize,
+    char_end: usize,
+    line: usize,
+}
+
+fn find_code_matches(text: &str, query: &str, case_sensitive: bool) -> Vec<CodeSearchMatch> {
+    if query.is_empty() || text.is_empty() {
+        return Vec::new();
+    }
+    let query_chars: Vec<char> = query
+        .chars()
+        .map(|c| {
+            if case_sensitive {
+                c
+            } else {
+                c.to_lowercase().next().unwrap_or(c)
+            }
+        })
+        .collect();
+    if query_chars.is_empty() {
+        return Vec::new();
+    }
+    let mut text_chars: Vec<(usize, char, usize)> = Vec::new();
+    let mut line = 1usize;
+    for (byte_idx, ch) in text.char_indices() {
+        let folded = if case_sensitive {
+            ch
+        } else {
+            ch.to_lowercase().next().unwrap_or(ch)
+        };
+        text_chars.push((byte_idx, folded, line));
+        if ch == '\n' {
+            line += 1;
+        }
+    }
+    let qlen = query_chars.len();
+    let mut matches = Vec::new();
+    let mut i = 0usize;
+    while i + qlen <= text_chars.len() {
+        if (0..qlen).all(|k| text_chars[i + k].1 == query_chars[k]) {
+            let byte_start = text_chars[i].0;
+            let byte_end = if i + qlen < text_chars.len() {
+                text_chars[i + qlen].0
+            } else {
+                text.len()
+            };
+            matches.push(CodeSearchMatch {
+                byte_start,
+                byte_end,
+                char_start: i,
+                char_end: i + qlen,
+                line: text_chars[i].2,
+            });
+            i += qlen;
+        } else {
+            i += 1;
+        }
+    }
+    matches
+}
+
+#[allow(clippy::too_many_arguments)]
 fn show_code_tab(
     ui: &mut Ui,
+    selected: &SelectedTarget,
     draft: &mut InspectorDraft,
     graph: &DefinitionGraph,
     collab: &ProjectCollab,
+    external_libraries: &BTreeMap<String, String>,
     active_file: &str,
     locale: Locale,
 ) -> Option<InspectorAction> {
     let mut action = None;
 
+    let library_view = match selected {
+        SelectedTarget::LibraryItem { rel_path, package_name, .. } => stdlib_source(rel_path)
+            .map(|s| (rel_path.clone(), package_name.clone(), s.to_string()))
+            .or_else(|| {
+                external_libraries
+                    .get(rel_path)
+                    .map(|s| (rel_path.clone(), package_name.clone(), s.clone()))
+            }),
+        _ => None,
+    };
+
     ui.horizontal_wrapped(|ui| {
         let filenames: Vec<String> = collab.files.keys().cloned().collect();
         for fname in filenames {
-            if ui.selectable_label(active_file == fname, &fname).clicked() {
+            let is_active = library_view.is_none() && active_file == fname;
+            if ui.selectable_label(is_active, &fname).clicked() {
+                if !draft.code_search.is_empty() {
+                    draft.code_search_index = 0;
+                    draft.code_search_scroll_pending = true;
+                }
                 action = Some(InspectorAction::SelectFile(fname));
             }
         }
-        if ui.button(tr(locale, TextKey::Format)).clicked() {
+        if library_view.is_none() && ui.button(tr(locale, TextKey::Format)).clicked() {
             action = Some(InspectorAction::FormatFile {
                 file: active_file.to_string(),
             });
+        }
+    });
+    if let Some((ref lib_path, ref lib_pkg, _)) = library_view {
+        ui.label(
+            RichText::new(format!("Read-Only Library Source: {lib_pkg} ({lib_path})"))
+                .small()
+                .color(Color32::from_rgb(130, 210, 195)),
+        );
+    }
+    ui.separator();
+
+    if ui.input_mut(|i| {
+        i.consume_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND,
+            egui::Key::F,
+        ))
+    }) {
+        draft.code_search_focus_req = true;
+    }
+    let f3_prev = ui.input_mut(|i| {
+        i.consume_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::SHIFT,
+            egui::Key::F3,
+        ))
+    });
+    let f3_next = !f3_prev
+        && ui.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::NONE,
+                egui::Key::F3,
+            ))
+        });
+
+    let is_read_only = library_view.is_some();
+    let file_text = library_view
+        .map(|(_, _, src)| src)
+        .or_else(|| collab.files.get(active_file).map(|d| d.text()));
+    let mut matches = file_text
+        .as_deref()
+        .map(|src| find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive))
+        .unwrap_or_default();
+    if !matches.is_empty() {
+        if f3_prev {
+            draft.code_search_index =
+                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        } else if f3_next {
+            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        let search_id = ui.make_persistent_id("code_search_input");
+        let search_resp = ui.add(
+            TextEdit::singleline(&mut draft.code_search)
+                .id(search_id)
+                .hint_text("Search in .sysml… (Ctrl+F)")
+                .desired_width(175.0),
+        );
+        if draft.code_search_focus_req {
+            search_resp.request_focus();
+            draft.code_search_focus_req = false;
+        }
+        if search_resp.changed() {
+            matches = file_text
+                .as_deref()
+                .map(|src| {
+                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
+                })
+                .unwrap_or_default();
+            draft.code_search_index = 0;
+            draft.code_search_scroll_pending = !draft.code_search.is_empty();
+        }
+        if search_resp.has_focus() {
+            let (enter, shift, esc) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.modifiers.shift,
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if esc {
+                draft.code_search.clear();
+                draft.code_search_index = 0;
+                draft.code_search_scroll_pending = false;
+                matches.clear();
+            } else if enter && !matches.is_empty() {
+                if shift {
+                    draft.code_search_index =
+                        (draft.code_search_index + matches.len() - 1) % matches.len();
+                } else {
+                    draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+                }
+                draft.code_search_scroll_pending = true;
+                search_resp.request_focus();
+            }
+        }
+
+        if ui
+            .selectable_label(draft.code_search_case_sensitive, "Aa")
+            .on_hover_text("Match case")
+            .clicked()
+        {
+            draft.code_search_case_sensitive = !draft.code_search_case_sensitive;
+            matches = file_text
+                .as_deref()
+                .map(|src| {
+                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
+                })
+                .unwrap_or_default();
+            draft.code_search_index = 0;
+            draft.code_search_scroll_pending = !draft.code_search.is_empty();
+        }
+
+        let has_matches = !matches.is_empty();
+        if ui
+            .add_enabled(has_matches, egui::Button::new("▲").small())
+            .on_hover_text("Previous match (Shift+F3 / Shift+Enter)")
+            .clicked()
+        {
+            draft.code_search_index =
+                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+        if ui
+            .add_enabled(has_matches, egui::Button::new("▼").small())
+            .on_hover_text("Next match (F3 / Enter)")
+            .clicked()
+        {
+            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+        if !draft.code_search.is_empty() {
+            if has_matches {
+                let cur = draft.code_search_index % matches.len();
+                ui.label(
+                    RichText::new(format!(
+                        "{}/{} (L{})",
+                        cur + 1,
+                        matches.len(),
+                        matches[cur].line
+                    ))
+                    .color(Color32::from_rgb(130, 205, 245))
+                    .small(),
+                );
+            } else {
+                ui.label(
+                    RichText::new("0/0")
+                        .color(Color32::from_rgb(245, 115, 115))
+                        .small(),
+                );
+            }
+            if ui
+                .small_button("✕")
+                .on_hover_text("Clear search")
+                .clicked()
+            {
+                draft.code_search.clear();
+                draft.code_search_index = 0;
+                draft.code_search_scroll_pending = false;
+                matches.clear();
+            }
         }
     });
     ui.separator();
@@ -1831,19 +2337,105 @@ fn show_code_tab(
         total_h.max(160.0)
     };
 
-    if let Some(doc) = collab.files.get(active_file) {
-        let mut text = doc.text();
+    if let Some(mut text) = file_text {
         let mut changed = false;
+        let query_for_layout = draft.code_search.clone();
+        let case_for_layout = draft.code_search_case_sensitive;
+        let active_idx = if matches.is_empty() {
+            0
+        } else {
+            draft.code_search_index % matches.len()
+        };
+        let mono_font = ui
+            .style()
+            .text_styles
+            .get(&egui::TextStyle::Monospace)
+            .cloned()
+            .unwrap_or_else(|| egui::FontId::monospace(13.0));
+        let default_fg = ui.visuals().text_color();
+
         ScrollArea::vertical()
             .id_salt("code_editor_scroll")
             .auto_shrink([false, false])
             .max_height(editor_h)
             .show(ui, |ui| {
-                let resp = ui.add_sized(
-                    [ui.available_width(), editor_h.max(160.0)],
-                    TextEdit::multiline(&mut text).code_editor(),
-                );
-                changed = resp.changed();
+                let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                    let src = buf.as_str();
+                    let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = wrap_width;
+                    job.keep_trailing_whitespace = true;
+                    let normal_fmt = egui::TextFormat {
+                        font_id: mono_font.clone(),
+                        color: default_fg,
+                        ..Default::default()
+                    };
+                    let layout_matches = if query_for_layout.is_empty() {
+                        Vec::new()
+                    } else {
+                        find_code_matches(src, &query_for_layout, case_for_layout)
+                    };
+                    if layout_matches.is_empty() {
+                        job.append(src, 0.0, normal_fmt);
+                    } else {
+                        let mut cursor = 0usize;
+                        let cur_idx = active_idx % layout_matches.len();
+                        for (idx, m) in layout_matches.iter().enumerate() {
+                            if m.byte_start > cursor {
+                                job.append(&src[cursor..m.byte_start], 0.0, normal_fmt.clone());
+                            }
+                            let fmt = if idx == cur_idx {
+                                egui::TextFormat {
+                                    font_id: mono_font.clone(),
+                                    color: Color32::from_rgb(15, 18, 24),
+                                    background: Color32::from_rgb(225, 155, 45),
+                                    ..Default::default()
+                                }
+                            } else {
+                                egui::TextFormat {
+                                    font_id: mono_font.clone(),
+                                    color: Color32::from_gray(240),
+                                    background: Color32::from_rgb(95, 82, 32),
+                                    ..Default::default()
+                                }
+                            };
+                            job.append(&src[m.byte_start..m.byte_end], 0.0, fmt);
+                            cursor = m.byte_end;
+                        }
+                        if cursor < src.len() {
+                            job.append(&src[cursor..], 0.0, normal_fmt);
+                        }
+                    }
+                    ui.fonts_mut(|f| f.layout_job(job))
+                };
+
+                let mut edit_widget = TextEdit::multiline(&mut text)
+                    .code_editor()
+                    .desired_width(ui.available_width())
+                    .min_size(egui::vec2(ui.available_width(), editor_h.max(160.0)))
+                    .layouter(&mut layouter);
+                if is_read_only {
+                    edit_widget = edit_widget.interactive(false);
+                }
+                let mut output = edit_widget.show(ui);
+                changed = !is_read_only && output.response.changed();
+
+                if draft.code_search_scroll_pending {
+                    if let Some(m) = matches.get(active_idx) {
+                        let cursor_rect = output
+                            .galley
+                            .pos_from_cursor(egui::text::CCursor::new(m.char_start))
+                            .translate(output.galley_pos.to_vec2());
+                        ui.scroll_to_rect(cursor_rect.expand(24.0), Some(egui::Align::Center));
+                        output.state.cursor.set_char_range(Some(
+                            egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(m.char_start),
+                                egui::text::CCursor::new(m.char_end),
+                            ),
+                        ));
+                        output.state.store(ui.ctx(), output.response.id);
+                    }
+                    draft.code_search_scroll_pending = false;
+                }
             });
         if changed {
             action = Some(InspectorAction::EditFileText {
@@ -1991,5 +2583,38 @@ mod tests {
         check("Pkg::Lifecycle::Ready", "State Usage");
         check("Pkg::RangeReq", "Requirement Usage");
         check("Pkg::DriveCase", "UseCase");
+    }
+
+    #[test]
+    fn code_search_finds_utf8_matches_case_modes_and_lines() {
+        let src = "package Demo {\n  part def Pump; // température ≤ 80 °C\n  part pump1 : Pump;\n}\n";
+        assert!(find_code_matches(src, "", false).is_empty());
+        assert!(find_code_matches(src, "MissingToken", false).is_empty());
+
+        let ci = find_code_matches(src, "pump", false);
+        assert_eq!(ci.len(), 3);
+        assert_eq!(ci[0].line, 2);
+        assert_eq!(&src[ci[0].byte_start..ci[0].byte_end], "Pump");
+        assert_eq!(ci[1].line, 3);
+        assert_eq!(&src[ci[1].byte_start..ci[1].byte_end], "pump");
+        assert_eq!(ci[2].line, 3);
+        assert_eq!(&src[ci[2].byte_start..ci[2].byte_end], "Pump");
+
+        let cs = find_code_matches(src, "Pump", true);
+        assert_eq!(cs.len(), 2);
+        assert_eq!(cs[0].line, 2);
+        assert_eq!(cs[1].line, 3);
+
+        let utf8 = find_code_matches(src, "température", false);
+        assert_eq!(utf8.len(), 1);
+        assert_eq!(utf8[0].line, 2);
+        assert_eq!(&src[utf8[0].byte_start..utf8[0].byte_end], "température");
+        assert_eq!(
+            src.chars()
+                .skip(utf8[0].char_start)
+                .take(utf8[0].char_end - utf8[0].char_start)
+                .collect::<String>(),
+            "température"
+        );
     }
 }

@@ -63,6 +63,7 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                     short_id: None,
                     doc: None,
                     stereotype: "«part def»".into(),
+                    badges: Vec::new(),
                 },
             );
         }
@@ -673,6 +674,7 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                     short_id: None,
                     doc: None,
                     stereotype: if is_def { "«part def»" } else { "«part»" }.into(),
+                    badges: Vec::new(),
                 },
             );
         }
