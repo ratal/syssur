@@ -70,6 +70,113 @@ mod tests {
     }
 
     #[test]
+    fn ptc_25_04_31_all_views_and_viewpoints_switch_and_render() {
+        use crate::ui::dock::CenterTab;
+        use crate::views::ViewScope;
+
+        let mut app = SyssurApp::default();
+        app.open_imported_files(
+            vec![(
+                "ptc-25-04-31.sysml".into(),
+                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+            )],
+            true,
+        );
+
+        let expected_views = [
+            ("TreeView", ViewKind::General),
+            ("NestedView", ViewKind::Interconnection),
+            ("RelationshipView", ViewKind::General),
+            ("TableView", ViewKind::General),
+            ("PartsTreeView", ViewKind::General),
+            ("PartsInterconnection", ViewKind::Interconnection),
+            ("vehiclePartsTree_Safety", ViewKind::General),
+        ];
+
+        for (view_name, expected_kind) in expected_views {
+            let vid = app
+                .graph
+                .views
+                .keys()
+                .find(|id| id.short_name() == view_name)
+                .cloned()
+                .unwrap_or_else(|| panic!("missing view {view_name}"));
+            app.open_or_focus_view(&vid);
+            let active_tid = app
+                .active_view_tab
+                .unwrap_or_else(|| panic!("expected active_view_tab after opening {view_name}"));
+            let focused = app.center_dock.find_active_focused();
+            assert!(
+                matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
+                "expected center_dock active tab to match {active_tid} for {view_name}"
+            );
+            let tab = app.view_tabs.get(&active_tid).expect("active view tab state");
+            assert_eq!(tab.scope, ViewScope::SysmlView(vid));
+            assert_eq!(
+                tab.view_kind, expected_kind,
+                "unexpected ViewKind for {view_name}"
+            );
+            assert!(
+                !tab.layout.nodes.is_empty(),
+                "expected non-empty layout nodes for view {view_name}"
+            );
+        }
+
+        for vp_name in ["BehaviorViewpoint", "SafetyViewpoint"] {
+            let vp_id = app
+                .graph
+                .generic_elements
+                .keys()
+                .find(|id| id.short_name() == vp_name)
+                .cloned()
+                .unwrap_or_else(|| panic!("missing viewpoint {vp_name}"));
+            app.open_or_focus_root(&vp_id, ViewKind::General);
+            let active_tid = app
+                .active_view_tab
+                .unwrap_or_else(|| panic!("expected active_view_tab after opening {vp_name}"));
+            let focused = app.center_dock.find_active_focused();
+            assert!(
+                matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
+                "expected center_dock active tab to match {active_tid} for {vp_name}"
+            );
+            let tab = app.view_tabs.get(&active_tid).expect("active viewpoint tab state");
+            assert_eq!(tab.scope, ViewScope::AdHocRoot(vp_id));
+            assert!(
+                !tab.layout.nodes.is_empty(),
+                "expected at least 1 layout node for viewpoint {vp_name}"
+            );
+        }
+
+        // Simulate closing TreeView tab from dock and reopening via open_or_focus_view
+        let tree_vid = app
+            .graph
+            .views
+            .keys()
+            .find(|id| id.short_name() == "TreeView")
+            .cloned()
+            .expect("TreeView id");
+        let tree_tid = app
+            .view_tabs
+            .iter()
+            .find_map(|(&tid, t)| (t.scope == ViewScope::SysmlView(tree_vid.clone())).then_some(tid))
+            .expect("TreeView tab id");
+        let path = app
+            .center_dock
+            .find_tab(&CenterTab::View(tree_tid))
+            .expect("TreeView tab in dock");
+        app.center_dock.remove_tab(path);
+        assert!(app.center_dock.find_tab(&CenterTab::View(tree_tid)).is_none());
+
+        app.open_or_focus_view(&tree_vid);
+        assert_eq!(app.active_view_tab, Some(tree_tid));
+        let focused = app.center_dock.find_active_focused();
+        assert!(
+            matches!(focused, Some((_, CenterTab::View(tid))) if *tid == tree_tid),
+            "expected closed TreeView tab to be restored and activated in dock"
+        );
+    }
+
+    #[test]
     fn creating_part_def_displays_new_block_in_rover_diagram() {
         let mut app = SyssurApp::default();
         let part_def_item = crate::catalog::SYSML_V2_CATALOG

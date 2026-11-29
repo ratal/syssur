@@ -215,9 +215,7 @@ fn render_explorer_package(
                 None,
             );
             if resp.clicked() {
-                if v.is_usage || !v.expose_patterns.is_empty() {
-                    *open_view_id = Some(v.id.clone());
-                }
+                *open_view_id = Some(v.id.clone());
                 *select_elem = Some(v.id.clone());
             }
             resp.context_menu(|ui| {
@@ -415,32 +413,60 @@ fn render_explorer_package(
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &elem.id);
             let tag = short_kind_tag(elem.kind, elem.is_def);
             let (cat, kw) = generic_element_icon_spec(elem.kind);
+            let display_label = if elem.kind == SysmlElementKind::Comment && elem.is_anonymous {
+                let preview = elem
+                    .doc
+                    .as_deref()
+                    .map(|d| d.lines().next().unwrap_or("").trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| {
+                        let short: String = s.chars().take(28).collect();
+                        if s.chars().count() > 28 {
+                            format!("{tag} \"{short}…\"")
+                        } else {
+                            format!("{tag} \"{short}\"")
+                        }
+                    });
+                preview.unwrap_or_else(|| format!("{tag} {}", elem.name))
+            } else {
+                format!("{tag} {}", elem.name)
+            };
             let resp = explorer_icon_row(
                 ui,
                 selected,
                 cat,
                 kw,
                 elem.is_def,
-                format!("{tag} {}", elem.name),
+                display_label,
                 Some(elem.id.clone()),
             );
+            let inspect_kind = if graph.sequences.contains_key(&elem.id) {
+                Some(ViewKind::Sequence)
+            } else if matches!(
+                elem.kind,
+                SysmlElementKind::Viewpoint
+                    | SysmlElementKind::UseCase
+                    | SysmlElementKind::Case
+                    | SysmlElementKind::AnalysisCase
+                    | SysmlElementKind::VerificationCase
+            ) {
+                Some(ViewKind::General)
+            } else {
+                None
+            };
             if resp.clicked() {
                 *select_elem = Some(elem.id.clone());
-                if graph.sequences.contains_key(&elem.id) {
-                    *open_root_id = Some((elem.id.clone(), ViewKind::Sequence));
+                if let Some(kind) = inspect_kind {
+                    *open_root_id = Some((elem.id.clone(), kind));
                 }
             }
-            let seq_inspect_kind = graph
-                .sequences
-                .contains_key(&elem.id)
-                .then_some(ViewKind::Sequence);
             explorer_element_context_menu(
                 &resp,
                 &elem.id,
                 &elem.name,
                 tag,
                 &elem.span.file,
-                seq_inspect_kind,
+                inspect_kind,
                 pending_cmd,
                 rename_req,
                 open_root_id,
@@ -629,10 +655,10 @@ fn generic_element_icon_spec(kind: SysmlElementKind) -> (CatalogCategory, &'stat
         SysmlElementKind::VerificationCase => {
             (CatalogCategory::CasesAndVerification, "verification")
         }
-        SysmlElementKind::Case
-        | SysmlElementKind::Subject
-        | SysmlElementKind::Actor
-        | SysmlElementKind::Stakeholder => (CatalogCategory::CasesAndVerification, "case"),
+        SysmlElementKind::Actor => (CatalogCategory::CasesAndVerification, "actor"),
+        SysmlElementKind::Case | SysmlElementKind::Subject | SysmlElementKind::Stakeholder => {
+            (CatalogCategory::CasesAndVerification, "case")
+        }
         SysmlElementKind::TerminateAction => (CatalogCategory::ActionsAndControl, "terminate"),
         SysmlElementKind::PerformAction
         | SysmlElementKind::AcceptAction
@@ -835,6 +861,7 @@ fn render_explorer_action(
         ActionNodeKind::Join => "join",
         ActionNodeKind::Decide => "decide",
         ActionNodeKind::Merge => "merge",
+        ActionNodeKind::Terminate => "terminate",
     };
     let label = format!("{prefix} {}", act.name);
     let inspect_kind = (!act.children.is_empty()).then_some(ViewKind::ActionFlow);

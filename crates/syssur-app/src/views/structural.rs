@@ -3,8 +3,9 @@ use super::requirements::{
     resolve_visible_requirement_path,
 };
 use super::sizing::{
-    fit_generic_element_size, fit_labeled_box_size, fit_part_block_size, fit_requirement_card_size,
-    part_block_container_top_inset,
+    fit_actor_stick_figure_size, fit_comment_note_size, fit_generic_element_size,
+    fit_labeled_box_size, fit_package_folder_size, fit_part_block_size, fit_requirement_card_size,
+    part_block_container_top_inset, PACKAGE_CONTAINER_HEADER_H,
 };
 use super::ViewScope;
 use crate::canvas::NodeMeta;
@@ -53,6 +54,442 @@ fn collect_instantiated_part_defs(
     out
 }
 
+fn push_generic_element_node(
+    graph: &DefinitionGraph,
+    elem: &syssur_model::SysmlElement,
+    expanded_keys: &mut BTreeSet<String>,
+    input: &mut LayoutInput,
+    meta: &mut BTreeMap<String, NodeMeta>,
+) -> bool {
+    let path = InstancePath::root(elem.id.clone());
+    if !expanded_keys.insert(path.canonical_key()) {
+        return false;
+    }
+    if matches!(elem.kind, SysmlElementKind::Comment | SysmlElementKind::TextualRep)
+        || (elem.kind == SysmlElementKind::Metadata && !elem.is_def)
+    {
+        let (stereo, display_label, attributes) = match elem.kind {
+            SysmlElementKind::Comment => {
+                if elem.is_anonymous && elem.annotated_elements.is_empty() && elem.locale.is_none()
+                {
+                    ("", String::new(), Vec::new())
+                } else {
+                    let hdr = match (elem.is_anonymous, elem.locale.as_deref()) {
+                        (true, Some(loc)) => format!("locale \"{loc}\""),
+                        (true, None) => String::new(),
+                        (false, Some(loc)) => format!("{} locale \"{loc}\"", elem.name),
+                        (false, None) => elem.name.clone(),
+                    };
+                    ("«comment»", hdr, Vec::new())
+                }
+            }
+            SysmlElementKind::TextualRep => {
+                let hdr = if elem.is_anonymous {
+                    String::new()
+                } else {
+                    elem.name.clone()
+                };
+                let attrs = elem
+                    .language
+                    .as_ref()
+                    .map(|l| vec![format!("language=\"{l}\"")])
+                    .unwrap_or_default();
+                ("«rep»", hdr, attrs)
+            }
+            SysmlElementKind::Metadata => {
+                let hdr = if let Some(ref tr) = elem.type_ref {
+                    format!("{} : {}", elem.name, tr.short_name())
+                } else {
+                    elem.name.clone()
+                };
+                ("«metadata»", hdr, Vec::new())
+            }
+            _ => unreachable!(),
+        };
+        let (width, height) = fit_comment_note_size(
+            stereo,
+            (!display_label.is_empty()).then_some(display_label.as_str()),
+            attributes.first().map(String::as_str),
+            elem.doc.as_deref(),
+        );
+        input.nodes.push(LayoutNodeSpec {
+            path: path.clone(),
+            parent: None,
+            label: display_label,
+            shape: NodeShape::CommentNote,
+            width,
+            height,
+            header_height: 0.0,
+            ports: vec![],
+            span: elem.span.clone(),
+        });
+        meta.insert(
+            path.canonical_key(),
+            NodeMeta {
+                is_def: elem.is_def,
+                type_name: None,
+                type_def: Some(elem.id.clone()),
+                specializes: None,
+                multiplicity: None,
+                source_file: elem.span.file.clone(),
+                origin: FeatureOrigin::Owned,
+                attributes,
+                short_id: elem.short_id.clone(),
+                doc: elem.doc.clone(),
+                stereotype: stereo.to_string(),
+            },
+        );
+        return true;
+    }
+
+    let is_individual = graph
+        .element_modifiers
+        .get(&elem.id)
+        .is_some_and(|m| m.is_individual);
+    let (shape, stereo): (NodeShape, &str) = match elem.kind {
+        SysmlElementKind::Constraint => (
+            NodeShape::ConstraintCard,
+            if elem.is_def {
+                "«constraint def»"
+            } else {
+                "«constraint»"
+            },
+        ),
+        SysmlElementKind::AssertConstraint => (NodeShape::ConstraintCard, "«assert constraint»"),
+        SysmlElementKind::Concern => (
+            NodeShape::ConstraintCard,
+            if elem.is_def {
+                "«concern def»"
+            } else {
+                "«concern»"
+            },
+        ),
+        SysmlElementKind::Actor => (NodeShape::ActorStickFigure, "«actor»"),
+        SysmlElementKind::TerminateAction => (NodeShape::TerminateCross, "«terminate»"),
+        SysmlElementKind::UseCase
+        | SysmlElementKind::IncludeUseCase
+        | SysmlElementKind::AnalysisCase
+        | SysmlElementKind::VerificationCase
+        | SysmlElementKind::Case => (
+            NodeShape::CaseOval,
+            match elem.kind {
+                SysmlElementKind::UseCase => {
+                    if elem.is_def {
+                        "«use case def»"
+                    } else {
+                        "«use case»"
+                    }
+                }
+                SysmlElementKind::IncludeUseCase => "«use case»",
+                SysmlElementKind::AnalysisCase => {
+                    if elem.is_def {
+                        "«analysis def»"
+                    } else {
+                        "«analysis»"
+                    }
+                }
+                SysmlElementKind::VerificationCase => {
+                    if elem.is_def {
+                        "«verification def»"
+                    } else {
+                        "«verification»"
+                    }
+                }
+                _ => {
+                    if elem.is_def {
+                        "«case def»"
+                    } else {
+                        "«case»"
+                    }
+                }
+            },
+        ),
+        _ => (
+            NodeShape::GenericElement,
+            match elem.kind {
+                SysmlElementKind::Item => {
+                    if elem.is_def { "«item def»" } else { "«item»" }
+                }
+                SysmlElementKind::Attribute => {
+                    if elem.is_def { "«attribute def»" } else { "«attribute»" }
+                }
+                SysmlElementKind::Enum => {
+                    if elem.is_def { "«enumeration def»" } else { "«enum»" }
+                }
+                SysmlElementKind::Occurrence => match (elem.is_def, is_individual) {
+                    (true, true) => "«individual occurrence def»",
+                    (true, false) => "«occurrence def»",
+                    (false, true) => "«individual occurrence»",
+                    (false, false) => "«occurrence»",
+                },
+                SysmlElementKind::Timeslice => "«timeslice»",
+                SysmlElementKind::Snapshot => "«snapshot»",
+                SysmlElementKind::EventOccurrence => "«event occurrence»",
+                SysmlElementKind::Calc => {
+                    if elem.is_def { "«calc def»" } else { "«calc»" }
+                }
+                SysmlElementKind::Connection => {
+                    if elem.is_def { "«connection def»" } else { "«connection»" }
+                }
+                SysmlElementKind::Interface => {
+                    if elem.is_def { "«interface def»" } else { "«interface»" }
+                }
+                SysmlElementKind::Allocation => {
+                    if elem.is_def { "«allocation def»" } else { "«allocation»" }
+                }
+                SysmlElementKind::Flow => {
+                    if elem.is_def { "«flow def»" } else { "«flow»" }
+                }
+                SysmlElementKind::Viewpoint => {
+                    if elem.is_def { "«viewpoint def»" } else { "«viewpoint»" }
+                }
+                SysmlElementKind::Rendering => {
+                    if elem.is_def { "«rendering def»" } else { "«rendering»" }
+                }
+                SysmlElementKind::Metadata => "«metadata def»",
+                SysmlElementKind::PerformAction => "«perform action»",
+                SysmlElementKind::SendAction => "«send action»",
+                SysmlElementKind::AcceptAction => "«accept action»",
+                SysmlElementKind::AssignAction => "«assign»",
+                SysmlElementKind::LoopAction => "«loop»",
+                SysmlElementKind::IfAction => "«if»",
+                SysmlElementKind::ExhibitState => "«exhibit state»",
+                SysmlElementKind::Subject => "«subject»",
+                SysmlElementKind::Stakeholder => "«stakeholder»",
+                SysmlElementKind::Comment => "«comment»",
+                _ => "«element»",
+            },
+        ),
+    };
+    let type_name = elem.type_ref.as_ref().map(|t| t.short_name().to_string());
+    let (width, height) = if shape == NodeShape::ConstraintCard {
+        fit_requirement_card_size(
+            stereo,
+            elem.short_id.as_deref(),
+            &elem.name,
+            type_name.as_deref(),
+            &[],
+            elem.doc.as_deref(),
+        )
+    } else if shape == NodeShape::CaseOval && elem.doc.is_some() {
+        let (w, h) = fit_requirement_card_size(
+            stereo,
+            elem.short_id.as_deref(),
+            &elem.name,
+            type_name.as_deref(),
+            &[],
+            elem.doc.as_deref(),
+        );
+        (w, h + 16.0)
+    } else if shape == NodeShape::ActorStickFigure {
+        fit_actor_stick_figure_size(&elem.name, type_name.as_deref())
+    } else if shape == NodeShape::TerminateCross {
+        (28.0, 28.0)
+    } else {
+        fit_generic_element_size(
+            stereo,
+            &elem.name,
+            type_name.as_deref(),
+            shape,
+            elem.doc.is_some(),
+        )
+    };
+    input.nodes.push(LayoutNodeSpec {
+        path: path.clone(),
+        parent: None,
+        label: elem.name.clone(),
+        shape,
+        width,
+        height,
+        header_height: 0.0,
+        ports: vec![],
+        span: elem.span.clone(),
+    });
+    meta.insert(
+        path.canonical_key(),
+        NodeMeta {
+            is_def: elem.is_def,
+            type_name,
+            type_def: Some(elem.id.clone()),
+            specializes: None,
+            multiplicity: None,
+            source_file: elem.span.file.clone(),
+            origin: FeatureOrigin::Owned,
+            attributes: vec![],
+            short_id: elem.short_id.clone(),
+            doc: elem.doc.clone(),
+            stereotype: stereo.to_string(),
+        },
+    );
+    true
+}
+
+fn is_case_element_kind(kind: SysmlElementKind) -> bool {
+    matches!(
+        kind,
+        SysmlElementKind::UseCase
+            | SysmlElementKind::Case
+            | SysmlElementKind::AnalysisCase
+            | SysmlElementKind::VerificationCase
+    )
+}
+
+fn expand_case_element_children(
+    graph: &DefinitionGraph,
+    owner: &syssur_model::SysmlElement,
+    expanded_keys: &mut BTreeSet<String>,
+    input: &mut LayoutInput,
+    meta: &mut BTreeMap<String, NodeMeta>,
+) {
+    let prefix = format!("{}::", owner.id.as_str());
+    let mut direct_children: Vec<&syssur_model::SysmlElement> = graph
+        .generic_elements
+        .values()
+        .filter(|g| {
+            g.id.as_str()
+                .strip_prefix(&prefix)
+                .is_some_and(|rest| !rest.contains("::"))
+        })
+        .collect();
+    direct_children.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
+
+    let case_path = InstancePath::root(owner.id.clone());
+    let mut owner_actors: BTreeMap<String, InstancePath> = BTreeMap::new();
+
+    for (idx, child) in direct_children.iter().enumerate() {
+        match child.kind {
+            SysmlElementKind::Subject => {
+                push_generic_element_node(graph, child, expanded_keys, input, meta);
+                input.edges.push(LayoutEdgeSpec {
+                    id: format!("case_subj#{}#{idx}", owner.id),
+                    source_node: case_path.clone(),
+                    source_port: None,
+                    target_node: InstancePath::root(child.id.clone()),
+                    target_port: None,
+                    kind: RelationshipKind::Connection,
+                    label: None,
+                    guard: None,
+                    span: child.span.clone(),
+                });
+            }
+            SysmlElementKind::Actor | SysmlElementKind::Stakeholder => {
+                push_generic_element_node(graph, child, expanded_keys, input, meta);
+                let actor_path = InstancePath::root(child.id.clone());
+                owner_actors.insert(child.name.clone(), actor_path.clone());
+                owner_actors.insert(child.id.as_str().to_string(), actor_path.clone());
+                owner_actors.insert(format!("{}::{}", owner.name, child.name), actor_path.clone());
+                input.edges.push(LayoutEdgeSpec {
+                    id: format!("case_actor#{}#{idx}", owner.id),
+                    source_node: actor_path,
+                    source_port: None,
+                    target_node: case_path.clone(),
+                    target_port: None,
+                    kind: RelationshipKind::Connection,
+                    label: None,
+                    guard: None,
+                    span: child.span.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    let mut actor_inc_edges = BTreeSet::new();
+    for (idx, child) in direct_children.iter().enumerate() {
+        if !matches!(
+            child.kind,
+            SysmlElementKind::IncludeUseCase
+                | SysmlElementKind::UseCase
+                | SysmlElementKind::Case
+                | SysmlElementKind::AnalysisCase
+                | SysmlElementKind::VerificationCase
+        ) {
+            continue;
+        }
+        let mut effective_child = (*child).clone();
+        if effective_child.doc.is_none() {
+            if let Some(ref tr) = effective_child.type_ref {
+                let def_elem = graph.generic_elements.get(tr).or_else(|| {
+                    graph.generic_elements.values().find(|d| {
+                        d.is_def
+                            && (d.id.short_name() == tr.short_name() || d.name == tr.short_name())
+                    })
+                });
+                if let Some(def_elem) = def_elem {
+                    effective_child.doc = def_elem.doc.clone();
+                }
+            }
+        }
+        push_generic_element_node(graph, &effective_child, expanded_keys, input, meta);
+        let inc_path = InstancePath::root(child.id.clone());
+        let (edge_id, kind, label) = if child.kind == SysmlElementKind::IncludeUseCase {
+            (
+                format!("case_inc#{}#{idx}", owner.id),
+                RelationshipKind::Include,
+                Some("«include»".to_string()),
+            )
+        } else {
+            (
+                format!("case_sub#{}#{idx}", owner.id),
+                RelationshipKind::Composition,
+                None,
+            )
+        };
+        input.edges.push(LayoutEdgeSpec {
+            id: edge_id,
+            source_node: case_path.clone(),
+            source_port: None,
+            target_node: inc_path.clone(),
+            target_port: None,
+            kind,
+            label,
+            guard: None,
+            span: child.span.clone(),
+        });
+
+        let inc_prefix = format!("{}::", child.id.as_str());
+        for (a_idx, sub_actor) in graph
+            .generic_elements
+            .values()
+            .filter(|g| {
+                g.kind == SysmlElementKind::Actor
+                    && g.id
+                        .as_str()
+                        .strip_prefix(&inc_prefix)
+                        .is_some_and(|rest| !rest.contains("::"))
+            })
+            .enumerate()
+        {
+            let bound_expr = graph
+                .element_modifiers
+                .get(&sub_actor.id)
+                .and_then(|m| m.value_expr.as_deref());
+            let bound_actor_path = bound_expr
+                .and_then(|expr| {
+                    owner_actors
+                        .get(expr)
+                        .or_else(|| expr.rsplit("::").next().and_then(|s| owner_actors.get(s)))
+                })
+                .or_else(|| owner_actors.get(&sub_actor.name));
+            if let Some(actor_path) = bound_actor_path {
+                if actor_inc_edges.insert((actor_path.canonical_key(), inc_path.canonical_key())) {
+                    input.edges.push(LayoutEdgeSpec {
+                        id: format!("case_inc_actor#{}#{idx}#{a_idx}", owner.id),
+                        source_node: actor_path.clone(),
+                        source_port: None,
+                        target_node: inc_path.clone(),
+                        target_port: None,
+                        kind: RelationshipKind::Connection,
+                        label: None,
+                        guard: None,
+                        span: sub_actor.span.clone(),
+                    });
+                }
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn populate_filtered_structural_nodes(
     graph: &DefinitionGraph,
@@ -81,6 +518,110 @@ fn populate_filtered_structural_nodes(
     let expand_matched_descendants = view_kind == ViewKind::Interconnection;
 
     let before_count = input.nodes.len();
+    if view_kind == ViewKind::General
+        && filter.allows_metaclass("Package")
+        && !filter.expose_patterns.is_empty()
+    {
+        let explicit_pkg_filter = filter
+            .element_filters
+            .iter()
+            .any(|f| f.contains("Package"));
+        let mut matched_pkgs: Vec<&syssur_model::PackageNode> = graph
+            .packages
+            .values()
+            .filter(|pkg| {
+                if !filter.matches_element(&pkg.id) {
+                    return false;
+                }
+                let is_exact = filter.expose_patterns.iter().any(|p| {
+                    !p.ends_with("::*")
+                        && !p.ends_with("::**")
+                        && (p == pkg.id.as_str() || pkg.id.as_str().ends_with(&format!("::{p}")))
+                });
+                let is_recursive_root = filter.expose_patterns.iter().any(|p| {
+                    p.strip_suffix("::**").is_some_and(|prefix| {
+                        pkg.id.as_str() == prefix
+                            || pkg.id.as_str().ends_with(&format!("::{prefix}"))
+                    })
+                });
+                if is_recursive_root && !is_exact && !explicit_pkg_filter {
+                    let has_child_pkgs = graph.packages.keys().any(|other| {
+                        other != &pkg.id
+                            && other.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                    });
+                    let has_direct_parts = graph.part_defs.keys().any(|id| {
+                        id.as_str()
+                            .strip_prefix(&format!("{}::", pkg.id.as_str()))
+                            .is_some_and(|r| !r.contains("::"))
+                    });
+                    return has_child_pkgs && !has_direct_parts;
+                }
+                true
+            })
+            .collect();
+        matched_pkgs.sort_by(|a, b| {
+            let depth_a = a.id.as_str().matches("::").count();
+            let depth_b = b.id.as_str().matches("::").count();
+            depth_a
+                .cmp(&depth_b)
+                .then_with(|| a.span.cmp(&b.span))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let matched_pkg_ids: BTreeSet<ElementId> =
+            matched_pkgs.iter().map(|p| p.id.clone()).collect();
+        for pkg in matched_pkgs {
+            let path = InstancePath::root(pkg.id.clone());
+            if !expanded_keys.insert(path.canonical_key()) {
+                continue;
+            }
+            let parent_pkg = pkg
+                .id
+                .as_str()
+                .rsplit_once("::")
+                .map(|(p, _)| ElementId::new(p))
+                .filter(|pid| matched_pkg_ids.contains(pid));
+            let has_child_nodes = matched_pkg_ids.iter().any(|other| {
+                other != &pkg.id
+                    && other
+                        .as_str()
+                        .rsplit_once("::")
+                        .is_some_and(|(p, _)| p == pkg.id.as_str())
+            });
+            let (width, height) = fit_package_folder_size(&pkg.name, &[], has_child_nodes);
+            input.nodes.push(LayoutNodeSpec {
+                path: path.clone(),
+                parent: parent_pkg.map(InstancePath::root),
+                label: pkg.name.clone(),
+                shape: NodeShape::PackageFolder,
+                width,
+                height,
+                header_height: if has_child_nodes {
+                    PACKAGE_CONTAINER_HEADER_H
+                } else {
+                    0.0
+                },
+                ports: vec![],
+                span: pkg.span.clone(),
+            });
+            meta.insert(
+                path.canonical_key(),
+                NodeMeta {
+                    is_def: false,
+                    type_name: None,
+                    type_def: Some(pkg.id.clone()),
+                    specializes: None,
+                    multiplicity: None,
+                    source_file: pkg.span.file.clone(),
+                    origin: FeatureOrigin::Owned,
+                    attributes: vec![],
+                    short_id: None,
+                    doc: None,
+                    stereotype: "«package»".to_string(),
+                },
+            );
+        }
+    }
+
     let mut shown_part_defs = 0usize;
     if filter.allows_metaclass("PartDefinition") {
         for root in &part_def_roots {
@@ -237,6 +778,19 @@ fn populate_filtered_structural_nodes(
         if extra_count >= max_extras {
             break;
         }
+        if matches!(
+            elem.kind,
+            SysmlElementKind::Actor
+                | SysmlElementKind::Subject
+                | SysmlElementKind::Stakeholder
+                | SysmlElementKind::IncludeUseCase
+        ) {
+            if let Some((parent_raw, _)) = elem.id.as_str().rsplit_once("::") {
+                if graph.generic_elements.contains_key(&ElementId::new(parent_raw)) {
+                    continue;
+                }
+            }
+        }
         let elem_metaclass = sysml_metaclass_for_generic(elem.kind, elem.is_def);
         if !filter.allows_metaclass(elem_metaclass) {
             continue;
@@ -244,89 +798,12 @@ fn populate_filtered_structural_nodes(
         if !filter.matches_element(&elem.id) {
             continue;
         }
-        let path = InstancePath::root(elem.id.clone());
-        if !expanded_keys.insert(path.canonical_key()) {
-            continue;
-        }
-        extra_count += 1;
-        let (shape, stereo) = match elem.kind {
-            SysmlElementKind::Constraint | SysmlElementKind::Concern => {
-                (NodeShape::ConstraintCard, "«constraint»")
+        if push_generic_element_node(graph, elem, expanded_keys, input, meta) {
+            extra_count += 1;
+            if is_case_element_kind(elem.kind) {
+                expand_case_element_children(graph, elem, expanded_keys, input, meta);
             }
-            SysmlElementKind::UseCase
-            | SysmlElementKind::AnalysisCase
-            | SysmlElementKind::VerificationCase
-            | SysmlElementKind::Case => (
-                NodeShape::CaseOval,
-                match elem.kind {
-                    SysmlElementKind::UseCase => "«use case»",
-                    SysmlElementKind::AnalysisCase => "«analysis»",
-                    SysmlElementKind::VerificationCase => "«verification»",
-                    _ => "«case»",
-                },
-            ),
-            _ => (
-                NodeShape::GenericElement,
-                match elem.kind {
-                    SysmlElementKind::Item => "«item»",
-                    SysmlElementKind::Attribute => "«attribute»",
-                    SysmlElementKind::Enum => "«enum»",
-                    SysmlElementKind::Occurrence => "«occurrence»",
-                    SysmlElementKind::Calc => "«calc»",
-                    SysmlElementKind::Interface => "«interface»",
-                    SysmlElementKind::Viewpoint => "«viewpoint»",
-                    SysmlElementKind::Metadata => "«metadata»",
-                    SysmlElementKind::Comment => "«comment»",
-                    _ => "«element»",
-                },
-            ),
-        };
-        let type_name = elem.type_ref.as_ref().map(|t| t.short_name().to_string());
-        let (width, height) = if shape == NodeShape::ConstraintCard {
-            fit_requirement_card_size(
-                stereo,
-                elem.short_id.as_deref(),
-                &elem.name,
-                type_name.as_deref(),
-                &[],
-                elem.doc.as_deref(),
-            )
-        } else {
-            fit_generic_element_size(
-                stereo,
-                &elem.name,
-                type_name.as_deref(),
-                shape,
-                elem.doc.is_some(),
-            )
-        };
-        input.nodes.push(LayoutNodeSpec {
-            path: path.clone(),
-            parent: None,
-            label: elem.name.clone(),
-            shape,
-            width,
-            height,
-            header_height: 0.0,
-            ports: vec![],
-            span: elem.span.clone(),
-        });
-        meta.insert(
-            path.canonical_key(),
-            NodeMeta {
-                is_def: elem.is_def,
-                type_name,
-                type_def: Some(elem.id.clone()),
-                specializes: None,
-                multiplicity: None,
-                source_file: elem.span.file.clone(),
-                origin: FeatureOrigin::Owned,
-                attributes: vec![],
-                short_id: elem.short_id.clone(),
-                doc: elem.doc.clone(),
-                stereotype: stereo.to_string(),
-            },
-        );
+        }
     }
 }
 
@@ -383,6 +860,202 @@ pub(super) fn build_structural_layout(
                     48,
                     48,
                     &mut expanded_keys,
+                    input,
+                    meta,
+                );
+                if input.nodes.is_empty() {
+                    if let Some(pkg) = graph.packages.get(root_id) {
+                        let path = InstancePath::root(pkg.id.clone());
+                        if expanded_keys.insert(path.canonical_key()) {
+                            let (width, height) = fit_package_folder_size(&pkg.name, &[], false);
+                            input.nodes.push(LayoutNodeSpec {
+                                path: path.clone(),
+                                parent: None,
+                                label: pkg.name.clone(),
+                                shape: NodeShape::PackageFolder,
+                                width,
+                                height,
+                                header_height: 0.0,
+                                ports: vec![],
+                                span: pkg.span.clone(),
+                            });
+                            meta.insert(
+                                path.canonical_key(),
+                                NodeMeta {
+                                    is_def: false,
+                                    type_name: None,
+                                    type_def: Some(pkg.id.clone()),
+                                    specializes: None,
+                                    multiplicity: None,
+                                    source_file: pkg.span.file.clone(),
+                                    origin: FeatureOrigin::Owned,
+                                    attributes: vec![],
+                                    short_id: None,
+                                    doc: None,
+                                    stereotype: "«package»".to_string(),
+                                },
+                            );
+                        }
+                    }
+                }
+            } else if let Some(elem) = graph.generic_elements.get(root_id) {
+                push_generic_element_node(graph, elem, &mut expanded_keys, input, meta);
+                if is_case_element_kind(elem.kind) {
+                    expand_case_element_children(graph, elem, &mut expanded_keys, input, meta);
+                }
+                if elem.kind == SysmlElementKind::Viewpoint {
+                    let vp_path = InstancePath::root(elem.id.clone());
+                    let prefix = format!("{}::", root_id.as_str());
+                    let nested: Vec<_> = graph
+                        .generic_elements
+                        .values()
+                        .filter(|g| g.id.as_str().starts_with(&prefix))
+                        .cloned()
+                        .collect();
+                    for (idx, g) in nested.iter().enumerate() {
+                        push_generic_element_node(graph, g, &mut expanded_keys, input, meta);
+                        let child_path = InstancePath::root(g.id.clone());
+                        let (vp_kind, vp_lbl) = if g.kind == SysmlElementKind::Concern {
+                            (RelationshipKind::Frame, Some("«frame»".to_string()))
+                        } else {
+                            (RelationshipKind::Composition, None)
+                        };
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("vp_comp#{idx}"),
+                            source_node: vp_path.clone(),
+                            source_port: None,
+                            target_node: child_path.clone(),
+                            target_port: None,
+                            kind: vp_kind,
+                            label: vp_lbl,
+                            guard: None,
+                            span: g.span.clone(),
+                        });
+                        if let Some(ref tr) = g.type_ref {
+                            let def_elem = graph.generic_elements.get(tr).or_else(|| {
+                                graph.generic_elements.values().find(|d| {
+                                    d.is_def
+                                        && (d.id.short_name() == tr.short_name()
+                                            || d.name == tr.short_name())
+                                })
+                            });
+                            if let Some(def_elem) = def_elem {
+                                push_generic_element_node(
+                                    graph,
+                                    def_elem,
+                                    &mut expanded_keys,
+                                    input,
+                                    meta,
+                                );
+                                input.edges.push(LayoutEdgeSpec {
+                                    id: format!("vp_type#{idx}"),
+                                    source_node: child_path,
+                                    source_port: None,
+                                    target_node: InstancePath::root(def_elem.id.clone()),
+                                    target_port: None,
+                                    kind: RelationshipKind::Specialization,
+                                    label: Some("«type»".to_string()),
+                                    guard: None,
+                                    span: g.span.clone(),
+                                });
+                            }
+                        }
+                    }
+                    for (idx, link) in graph.trace_links.iter().enumerate() {
+                        if link.requirement == elem.id
+                            || link.requirement.short_name() == elem.name
+                        {
+                            let resolved = resolve_trace_target_context(
+                                graph,
+                                &link.target,
+                                link.kind,
+                                &link.span.file,
+                            );
+                            let path = InstancePath::root(resolved.element_id.clone());
+                            if expanded_keys.insert(path.canonical_key()) {
+                                let (width, height) = if resolved.shape == NodeShape::PartBlock {
+                                    fit_part_block_size(
+                                        &resolved.stereotype,
+                                        &resolved.label,
+                                        resolved.type_name.as_deref(),
+                                        None,
+                                        None,
+                                        &FeatureOrigin::Owned,
+                                        &resolved.attributes,
+                                        0,
+                                    )
+                                } else {
+                                    fit_generic_element_size(
+                                        &resolved.stereotype,
+                                        &resolved.label,
+                                        resolved.type_name.as_deref(),
+                                        resolved.shape,
+                                        false,
+                                    )
+                                };
+                                let header_height = if resolved.shape == NodeShape::PartBlock {
+                                    part_block_container_top_inset(
+                                        &FeatureOrigin::Owned,
+                                        &resolved.attributes,
+                                    )
+                                } else {
+                                    0.0
+                                };
+                                input.nodes.push(LayoutNodeSpec {
+                                    path: path.clone(),
+                                    parent: None,
+                                    label: resolved.label,
+                                    shape: resolved.shape,
+                                    width,
+                                    height,
+                                    header_height,
+                                    ports: vec![],
+                                    span: resolved.span,
+                                });
+                                meta.insert(
+                                    path.canonical_key(),
+                                    NodeMeta {
+                                        is_def: resolved.is_def,
+                                        type_name: resolved.type_name,
+                                        type_def: resolved.type_def.or(Some(resolved.element_id)),
+                                        specializes: None,
+                                        multiplicity: None,
+                                        source_file: resolved.source_file,
+                                        origin: FeatureOrigin::Owned,
+                                        attributes: resolved.attributes,
+                                        short_id: None,
+                                        doc: None,
+                                        stereotype: resolved.stereotype,
+                                    },
+                                );
+                            }
+                            let lbl = if link.kind == RelationshipKind::Verify {
+                                "«verify»"
+                            } else {
+                                "«satisfy»"
+                            };
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("vp_trace#{idx}"),
+                                source_node: path,
+                                source_port: None,
+                                target_node: vp_path.clone(),
+                                target_port: None,
+                                kind: link.kind,
+                                label: Some(lbl.to_string()),
+                                guard: None,
+                                span: link.span.clone(),
+                            });
+                        }
+                    }
+                }
+            } else if let Some(req) = graph.requirements.get(root_id) {
+                let mut extra_count = 0usize;
+                push_requirement_node_recursive(
+                    graph,
+                    req,
+                    &mut expanded_keys,
+                    &mut extra_count,
+                    48,
                     input,
                     meta,
                 );
@@ -613,6 +1286,148 @@ pub(super) fn build_structural_layout(
                 }
             }
         }
+
+        // Annotation links from CommentNote elements with `about ...` (Table 2 / 8.2.3.4)
+        if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Annotation)) {
+            let note_nodes: Vec<(InstancePath, ElementId, syssur_model::Span)> = input
+                .nodes
+                .iter()
+                .filter(|n| n.shape == NodeShape::CommentNote)
+                .filter_map(|n| {
+                    let eid = n.path.leaf()?.clone();
+                    let elem = graph.generic_elements.get(&eid)?;
+                    if elem.annotated_elements.is_empty() {
+                        None
+                    } else {
+                        Some((n.path.clone(), eid, elem.span.clone()))
+                    }
+                })
+                .collect();
+            let mut seen_anno = BTreeSet::new();
+            for (note_path, elem_id, elem_span) in note_nodes {
+                if let Some(elem) = graph.generic_elements.get(&elem_id) {
+                    for target_ref in &elem.annotated_elements {
+                        let target_raw = target_ref.as_str();
+                        let target_short = target_ref.short_name();
+                        let owner_seg = target_raw.split("::").next().unwrap_or(target_raw);
+                        let resolved = input
+                            .nodes
+                            .iter()
+                            .find(|n| {
+                                n.path != note_path
+                                    && (n.path.leaf() == Some(target_ref)
+                                        || n.path.canonical_key() == target_raw)
+                            })
+                            .or_else(|| {
+                                input.nodes.iter().find(|n| {
+                                    n.path != note_path
+                                        && n.path.leaf().is_some_and(|l| {
+                                            l.as_str().ends_with(&format!("::{target_raw}"))
+                                        })
+                                })
+                            })
+                            .or_else(|| {
+                                input.nodes.iter().find(|n| {
+                                    n.path != note_path
+                                        && (n.label == target_short
+                                            || n.path
+                                                .leaf()
+                                                .is_some_and(|l| l.short_name() == target_short))
+                                })
+                            })
+                            .or_else(|| {
+                                target_raw.contains("::").then(|| {
+                                    input.nodes.iter().find(|n| {
+                                        n.path != note_path
+                                            && (n.label == owner_seg
+                                                || n.path
+                                                    .leaf()
+                                                    .is_some_and(|l| l.short_name() == owner_seg))
+                                    })
+                                })?
+                            });
+                        if let Some(target_node) = resolved {
+                            if seen_anno
+                                .insert((note_path.canonical_key(), target_node.path.canonical_key()))
+                            {
+                                input.edges.push(LayoutEdgeSpec {
+                                    id: format!("anno#{elem_id}#{}", seen_anno.len()),
+                                    source_node: note_path.clone(),
+                                    source_port: None,
+                                    target_node: target_node.path.clone(),
+                                    target_port: None,
+                                    kind: RelationshipKind::Annotation,
+                                    label: None,
+                                    guard: None,
+                                    span: elem_span.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Package import edges (Table 3 Row 9 / 8.2.3.5)
+        if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Import)) {
+            let visible_pkgs: Vec<(InstancePath, ElementId)> = input
+                .nodes
+                .iter()
+                .filter(|n| n.shape == NodeShape::PackageFolder)
+                .filter_map(|n| Some((n.path.clone(), n.path.leaf()?.clone())))
+                .collect();
+            let mut seen_imports = BTreeSet::new();
+            for (pkg_path, pkg_id) in &visible_pkgs {
+                if let Some(pkg) = graph.packages.get(pkg_id) {
+                    for (idx, imp) in pkg.import_entries.iter().enumerate() {
+                        let imp_short = imp.target.rsplit("::").next().unwrap_or(&imp.target);
+                        let target_pkg = visible_pkgs
+                            .iter()
+                            .find(|(_, cand)| cand != pkg_id && cand.as_str() == imp.target)
+                            .or_else(|| {
+                                visible_pkgs.iter().find(|(_, cand)| {
+                                    cand != pkg_id
+                                        && cand.as_str().ends_with(&format!("::{}", imp.target))
+                                })
+                            })
+                            .or_else(|| {
+                                visible_pkgs.iter().find(|(_, cand)| {
+                                    cand != pkg_id && cand.short_name() == imp_short
+                                })
+                            });
+                        if let Some((target_path, _)) = target_pkg {
+                            if seen_imports
+                                .insert((pkg_path.canonical_key(), target_path.canonical_key()))
+                            {
+                                let prefix = if imp.is_private {
+                                    "«private import»"
+                                } else {
+                                    "«import»"
+                                };
+                                let suffix = if imp.is_recursive {
+                                    " **"
+                                } else if imp.is_namespace {
+                                    " *"
+                                } else {
+                                    ""
+                                };
+                                input.edges.push(LayoutEdgeSpec {
+                                    id: format!("pkg_imp#{}#{idx}", pkg.id),
+                                    source_node: pkg_path.clone(),
+                                    source_port: None,
+                                    target_node: target_path.clone(),
+                                    target_port: None,
+                                    kind: RelationshipKind::Import,
+                                    label: Some(format!("{prefix}{suffix}")),
+                                    guard: None,
+                                    span: pkg.span.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -671,6 +1486,10 @@ fn sysml_metaclass_for_generic(kind: SysmlElementKind, is_def: bool) -> &'static
         (SysmlElementKind::Concern, false) => "ConcernUsage",
         (SysmlElementKind::UseCase, true) => "UseCaseDefinition",
         (SysmlElementKind::UseCase, false) => "UseCaseUsage",
+        (SysmlElementKind::IncludeUseCase, _) => "IncludeUseCaseUsage",
+        (SysmlElementKind::Actor, _) => "ActorMembership",
+        (SysmlElementKind::Subject, _) => "SubjectMembership",
+        (SysmlElementKind::Stakeholder, _) => "StakeholderMembership",
         (SysmlElementKind::AnalysisCase, true) => "AnalysisCaseDefinition",
         (SysmlElementKind::AnalysisCase, false) => "AnalysisCaseUsage",
         (SysmlElementKind::VerificationCase, true) => "VerificationCaseDefinition",
@@ -702,6 +1521,7 @@ fn sysml_metaclass_for_generic(kind: SysmlElementKind, is_def: bool) -> &'static
         (SysmlElementKind::Flow, true) => "FlowConnectionDefinition",
         (SysmlElementKind::Flow, false) => "FlowConnectionUsage",
         (SysmlElementKind::Comment, _) => "Comment",
+        (SysmlElementKind::TextualRep, _) => "TextualRepresentation",
         (SysmlElementKind::Alias, _) => "Alias",
         (SysmlElementKind::Filter, _) => "Filter",
         _ => "Element",

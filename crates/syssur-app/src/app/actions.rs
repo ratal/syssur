@@ -41,6 +41,7 @@ impl SyssurApp {
                     RelationshipKind::Binding => "binding",
                     RelationshipKind::Interface => "interface",
                     RelationshipKind::Specialization => "specialization",
+                    RelationshipKind::Import => "import",
                     _ => "connection",
                 };
                 self.execute_relationship(kw, &source_path, &source_label, &target_label, guard);

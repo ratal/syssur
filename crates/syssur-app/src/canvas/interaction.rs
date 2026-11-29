@@ -766,6 +766,7 @@ pub(super) fn infer_unambiguous_link(
             | NodeShape::MergeDiamond
             | NodeShape::DecideDiamond
             | NodeShape::DoneBullseye
+            | NodeShape::TerminateCross
     ) && src != NodeShape::DecideDiamond
     {
         return Some(RelationshipKind::Succession);

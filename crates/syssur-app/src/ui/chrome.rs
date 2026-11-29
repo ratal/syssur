@@ -328,10 +328,11 @@ impl SyssurApp {
             return;
         }
         let locale = self.settings.locale;
+        let max_w = (ui.available_width() * 0.55).clamp(560.0, 960.0);
         egui::Panel::right("syssur_right_inspector")
             .resizable(true)
             .default_size(340.0)
-            .size_range(240.0..=560.0)
+            .size_range(240.0..=max_w)
             .show(ui, |ui| {
                 let active_layout = self
                     .active_view_tab

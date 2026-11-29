@@ -8,6 +8,8 @@ pub(crate) const PART_ATTR_HEADER_H: f32 = 18.0;
 pub(crate) const PART_ATTR_ROW_H: f32 = 15.0;
 pub(crate) const PART_PARTS_DIV_PAD: f32 = 6.0;
 pub(crate) const PART_PARTS_HEADER_CLEARANCE: f32 = 26.0;
+pub(crate) const PACKAGE_TAB_H: f32 = 22.0;
+pub(crate) const PACKAGE_CONTAINER_HEADER_H: f32 = 34.0;
 
 pub(super) fn fit_action_box_size(
     label: &str,
@@ -191,4 +193,86 @@ pub(super) fn fit_generic_element_size(
     let width = stereo_w.max(title_len as f32 * 8.0 + pad).clamp(130.0, 420.0);
     let height = if has_doc { 62.0 } else { 46.0 };
     (width, height)
+}
+
+pub(super) fn fit_comment_note_size(
+    stereo: &str,
+    header_line: Option<&str>,
+    extra_line: Option<&str>,
+    body: Option<&str>,
+) -> (f32, f32) {
+    let fold_pad = 22.0;
+    let stereo_w = if stereo.is_empty() {
+        0.0
+    } else {
+        stereo.chars().count() as f32 * 7.0 + fold_pad + 18.0
+    };
+    let header_w = header_line
+        .filter(|s| !s.is_empty())
+        .map_or(0.0, |h| h.chars().count() as f32 * 7.5 + fold_pad + 18.0);
+    let extra_w = extra_line
+        .filter(|s| !s.is_empty())
+        .map_or(0.0, |e| e.chars().count() as f32 * 6.8 + fold_pad + 16.0);
+    let body_longest = body
+        .map(|b| b.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(42))
+        .unwrap_or(0);
+    let body_w = if body_longest > 0 {
+        body_longest as f32 * 6.5 + fold_pad + 14.0
+    } else {
+        0.0
+    };
+    let width = stereo_w
+        .max(header_w)
+        .max(extra_w)
+        .max(body_w)
+        .clamp(160.0, 340.0);
+
+    let mut h = 10.0;
+    if !stereo.is_empty() {
+        h += 15.0;
+    }
+    if header_line.is_some_and(|s| !s.is_empty()) {
+        h += 16.0;
+    }
+    if extra_line.is_some_and(|s| !s.is_empty()) {
+        h += 16.0;
+    }
+    if let Some(b) = body {
+        let chars_per_line = ((width - 22.0) / 6.3).max(18.0);
+        let mut lines = 0usize;
+        for line in b.lines() {
+            lines += ((line.chars().count().max(1) as f32) / chars_per_line).ceil() as usize;
+        }
+        let lines = lines.clamp(1, 8);
+        h += lines as f32 * 15.0 + 6.0;
+    }
+    (width, h.max(46.0))
+}
+
+pub(super) fn fit_package_folder_size(
+    label: &str,
+    members: &[String],
+    has_children: bool,
+) -> (f32, f32) {
+    let label_w = label.chars().count() as f32 * 8.2 + 36.0;
+    let member_w = members
+        .iter()
+        .take(8)
+        .map(|m| m.chars().count() as f32 * 7.2 + 28.0)
+        .fold(0.0_f32, f32::max);
+    let width = label_w.max(member_w).clamp(135.0, 340.0);
+    let height = if has_children {
+        90.0
+    } else if !members.is_empty() {
+        PACKAGE_TAB_H + 22.0 + (members.len().min(8) as f32) * 15.0 + 10.0
+    } else {
+        64.0
+    };
+    (width, height)
+}
+
+pub(super) fn fit_actor_stick_figure_size(label: &str, type_name: Option<&str>) -> (f32, f32) {
+    let title_len = label.chars().count() + type_name.map_or(0, |t| t.chars().count() + 3);
+    let width = (title_len as f32 * 7.6 + 24.0).clamp(88.0, 240.0);
+    (width, 74.0)
 }

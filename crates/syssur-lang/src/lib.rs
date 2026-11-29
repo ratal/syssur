@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, ConnectionEdge, ConstraintVerdictItem,
     DefinitionGraph, DiagnosticItem, DiagnosticSeverity, ElementId, ElementModifiers,
-    FeatureOrigin, PackageNode, PartDef, PartUsage, PortDef, PortDirection, PortUsage,
+    FeatureOrigin, PackageImport, PackageNode, PartDef, PartUsage, PortDef, PortDirection, PortUsage,
     RelationshipKind, RequirementNode, RequirementSubject, SequenceEvent, SequenceLifeline,
     SequenceMessage, SequenceNode, SequenceOrder, Span, StateNode, SuccessionEdge, SysmlElement,
     SysmlElementKind, TraceLink, TransitionEdge, VerificationStatus, ViewDef, ViewKind,
@@ -244,16 +244,24 @@ fn extract_members(
                 };
 
                 let mut imports = Vec::new();
+                let mut import_entries = Vec::new();
                 if let Some(body) = &pkg.body {
                     for child in body {
                         if let MemberKind::Import(imp) = &child.kind {
-                            let mut target = imp.target.to_display_string();
+                            let target_raw = imp.target.to_display_string();
+                            let mut target = target_raw.clone();
                             if imp.is_recursive {
                                 target.push_str("::**");
                             } else if imp.is_namespace {
                                 target.push_str("::*");
                             }
                             imports.push(target);
+                            import_entries.push(PackageImport {
+                                target: target_raw,
+                                is_private: matches!(child.visibility, Some(Visibility::Private)),
+                                is_namespace: imp.is_namespace,
+                                is_recursive: imp.is_recursive,
+                            });
                         }
                     }
                     extract_members(file, Some(&pkg_id), None, body, graph);
@@ -265,6 +273,7 @@ fn extract_members(
                         id: pkg_id,
                         name,
                         imports,
+                        import_entries,
                         span,
                     },
                 );
@@ -304,6 +313,7 @@ fn extract_members(
                 }
             }
             MemberKind::Comment(c) => {
+                let is_anonymous = c.id.name.is_none() && c.id.short_name.is_none();
                 let name = c
                     .id
                     .name
@@ -314,6 +324,11 @@ fn extract_members(
                 let id = scope
                     .map(|p| p.child(&name))
                     .unwrap_or_else(|| ElementId::new(&name));
+                let annotated_elements = c
+                    .about
+                    .iter()
+                    .map(|qn| ElementId::new(qn.to_display_string()))
+                    .collect();
                 graph.generic_elements.insert(
                     id.clone(),
                     SysmlElement {
@@ -325,6 +340,10 @@ fn extract_members(
                         type_ref: None,
                         specializes: vec![],
                         doc: Some(c.body.trim().to_string()),
+                        is_anonymous,
+                        annotated_elements,
+                        locale: c.locale.clone(),
+                        language: None,
                         span,
                     },
                 );
@@ -351,6 +370,10 @@ fn extract_members(
                         type_ref: Some(ElementId::new(a.target.to_display_string())),
                         specializes: vec![],
                         doc: None,
+                        is_anonymous: false,
+                        annotated_elements: vec![],
+                        locale: None,
+                        language: None,
                         span,
                     },
                 );
@@ -370,11 +393,16 @@ fn extract_members(
                         type_ref: None,
                         specializes: vec![],
                         doc: Some(format_expr(expr)),
+                        is_anonymous: false,
+                        annotated_elements: vec![],
+                        locale: None,
+                        language: None,
                         span,
                     },
                 );
             }
             MemberKind::TextualRep(rep) => {
+                let is_anonymous = rep.id.name.is_none() && rep.id.short_name.is_none();
                 let name = rep
                     .id
                     .name
@@ -396,6 +424,10 @@ fn extract_members(
                         type_ref: None,
                         specializes: vec![],
                         doc: Some(rep.body.trim().to_string()),
+                        is_anonymous,
+                        annotated_elements: vec![],
+                        locale: None,
+                        language: Some(rep.language.clone()),
                         span,
                     },
                 );
@@ -722,6 +754,17 @@ fn extract_definition(
                             );
                         }
                     }
+                    if matches!(
+                        elem_kind,
+                        SysmlElementKind::UseCase
+                            | SysmlElementKind::Case
+                            | SysmlElementKind::AnalysisCase
+                            | SysmlElementKind::VerificationCase
+                            | SysmlElementKind::Concern
+                            | SysmlElementKind::Viewpoint
+                    ) {
+                        extract_generic_body_members(file, &def_id, body, graph);
+                    }
                 }
                 graph.generic_elements.insert(
                     def_id.clone(),
@@ -734,6 +777,10 @@ fn extract_definition(
                         type_ref: None,
                         specializes,
                         doc,
+                        is_anonymous: false,
+                        annotated_elements: vec![],
+                        locale: None,
+                        language: None,
                         span,
                     },
                 );
@@ -946,6 +993,10 @@ fn extract_top_level_usage(
                             type_ref: first_type_ref(usage).map(|(t, _)| t),
                             specializes: vec![],
                             doc: extract_doc_from_members(usage.body.as_deref()),
+                            is_anonymous: false,
+                            annotated_elements: vec![],
+                            locale: None,
+                            language: None,
                             span,
                         },
                     );
@@ -989,6 +1040,18 @@ fn extract_top_level_usage(
                                 );
                             }
                         }
+                        if matches!(
+                            elem_kind,
+                            SysmlElementKind::UseCase
+                                | SysmlElementKind::IncludeUseCase
+                                | SysmlElementKind::Case
+                                | SysmlElementKind::AnalysisCase
+                                | SysmlElementKind::VerificationCase
+                                | SysmlElementKind::Concern
+                                | SysmlElementKind::Viewpoint
+                        ) {
+                            extract_generic_body_members(file, &elem_id, body, graph);
+                        }
                     }
                     graph.generic_elements.insert(
                         elem_id.clone(),
@@ -1001,11 +1064,161 @@ fn extract_top_level_usage(
                             type_ref,
                             specializes: vec![],
                             doc,
+                            is_anonymous: false,
+                            annotated_elements: vec![],
+                            locale: None,
+                            language: None,
                             span,
                         },
                     );
                 }
             }
+        }
+    }
+}
+
+fn extract_generic_body_members(
+    file: &str,
+    owner: &ElementId,
+    body: &[Member],
+    graph: &mut DefinitionGraph,
+) {
+    let insert_member = |graph: &mut DefinitionGraph,
+                         m: &Member,
+                         u: &Usage,
+                         kind: SysmlElementKind,
+                         name: String,
+                         type_ref: Option<ElementId>,
+                         mspan: Span|
+     -> ElementId {
+        let child_id = owner.child(&name);
+        graph
+            .element_modifiers
+            .insert(child_id.clone(), usage_modifiers(m.visibility, u));
+        graph.generic_elements.insert(
+            child_id.clone(),
+            SysmlElement {
+                id: child_id.clone(),
+                name,
+                kind,
+                is_def: false,
+                short_id: u.declaration.id.short_name.as_ref().map(|n| n.value.clone()),
+                type_ref,
+                specializes: vec![],
+                doc: extract_doc_from_members(u.body.as_deref()),
+                is_anonymous: false,
+                annotated_elements: vec![],
+                locale: None,
+                language: None,
+                span: mspan,
+            },
+        );
+        child_id
+    };
+
+    for m in body {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        match &m.kind {
+            MemberKind::Subject(u) => {
+                if let Some(name) = usage_name(u) {
+                    insert_member(
+                        graph,
+                        m,
+                        u,
+                        SysmlElementKind::Subject,
+                        name,
+                        first_type_ref(u).map(|(t, _)| t),
+                        mspan,
+                    );
+                }
+            }
+            MemberKind::Actor(u) => {
+                if let Some(name) = usage_name(u) {
+                    insert_member(
+                        graph,
+                        m,
+                        u,
+                        SysmlElementKind::Actor,
+                        name,
+                        first_type_ref(u).map(|(t, _)| t),
+                        mspan,
+                    );
+                }
+            }
+            MemberKind::Stakeholder(u) => {
+                if let Some(name) = usage_name(u) {
+                    insert_member(
+                        graph,
+                        m,
+                        u,
+                        SysmlElementKind::Stakeholder,
+                        name,
+                        first_type_ref(u).map(|(t, _)| t),
+                        mspan,
+                    );
+                }
+            }
+            MemberKind::FramedConcern(u) => {
+                let type_ref = first_type_ref(u).map(|(t, _)| t).or_else(|| {
+                    u.declaration.specializations.iter().find_map(|spec| match spec {
+                        FeatureSpecialization::References(t) => target_ref_to_element_id(t),
+                        FeatureSpecialization::Subsets(targets) => {
+                            targets.first().and_then(target_ref_to_element_id)
+                        }
+                        _ => None,
+                    })
+                });
+                if let Some(name) =
+                    usage_name(u).or_else(|| type_ref.as_ref().map(|t| t.short_name().to_string()))
+                {
+                    insert_member(
+                        graph,
+                        m,
+                        u,
+                        SysmlElementKind::Concern,
+                        name,
+                        type_ref,
+                        mspan,
+                    );
+                }
+            }
+            MemberKind::Usage(u)
+                if matches!(
+                    u.kind,
+                    UsageKind::Include
+                        | UsageKind::UseCase
+                        | UsageKind::Case
+                        | UsageKind::Analysis
+                        | UsageKind::Verification
+                ) =>
+            {
+                if let Some(elem_kind) = map_usage_kind(u.kind, u.prefix.portion) {
+                    let type_ref = first_type_ref(u).map(|(t, _)| t).or_else(|| {
+                        if u.kind == UsageKind::Include {
+                            u.declaration.specializations.iter().find_map(|spec| match spec {
+                                FeatureSpecialization::References(t) => target_ref_to_element_id(t),
+                                FeatureSpecialization::Subsets(targets) => {
+                                    targets.first().and_then(target_ref_to_element_id)
+                                }
+                                _ => None,
+                            })
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(name) = usage_name(u)
+                        .or_else(|| type_ref.as_ref().map(|t| t.short_name().to_string()))
+                    {
+                        let child_id =
+                            insert_member(graph, m, u, elem_kind, name, type_ref, mspan);
+                        if let Some(sub_body) = &u.body {
+                            extract_body_verifications(file, &child_id, sub_body, graph);
+                            extract_generic_body_members(file, &child_id, sub_body, graph);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1500,10 +1713,18 @@ fn extract_satisfy_usage(
 
 fn extract_doc_from_members(body: Option<&[Member]>) -> Option<String> {
     body.and_then(|members| {
-        members.iter().find_map(|m| match &m.kind {
-            MemberKind::Doc(d) => Some(d.body.trim().to_string()),
-            _ => None,
-        })
+        members
+            .iter()
+            .find_map(|m| match &m.kind {
+                MemberKind::Doc(d) => Some(d.body.trim().to_string()),
+                _ => None,
+            })
+            .or_else(|| {
+                members.iter().find_map(|m| match &m.kind {
+                    MemberKind::Objective(obj) => extract_doc_from_members(obj.body.as_deref()),
+                    _ => None,
+                })
+            })
     })
 }
 
@@ -1570,7 +1791,10 @@ fn infer_standard_view_kind(type_ref: &ElementId) -> Option<ViewKind> {
         Some(ViewKind::ActionFlow)
     } else if s.eq_ignore_ascii_case("SequenceView") || s.contains("Sequence") {
         Some(ViewKind::Sequence)
-    } else if s.eq_ignore_ascii_case("InterconnectionView") || s.contains("Interconnection") {
+    } else if s.eq_ignore_ascii_case("InterconnectionView")
+        || s.contains("Interconnection")
+        || s.contains("Nested")
+    {
         Some(ViewKind::Interconnection)
     } else if s.eq_ignore_ascii_case("GeneralView") || s.contains("General") {
         Some(ViewKind::General)
@@ -1592,7 +1816,10 @@ fn infer_view_kind(name: &str, type_ref: Option<&ElementId>) -> ViewKind {
         ViewKind::ActionFlow
     } else if lower.contains("sequence") {
         ViewKind::Sequence
-    } else if lower.contains("interconnection") || lower.contains("interface") {
+    } else if lower.contains("interconnection")
+        || lower.contains("interface")
+        || lower.contains("nested")
+    {
         ViewKind::Interconnection
     } else {
         ViewKind::General
@@ -1885,6 +2112,7 @@ fn extract_action_body(
                     UsageKind::Join => Some(ActionNodeKind::Join),
                     UsageKind::Decide => Some(ActionNodeKind::Decide),
                     UsageKind::Merge => Some(ActionNodeKind::Merge),
+                    UsageKind::Terminate => Some(ActionNodeKind::Terminate),
                     _ => None,
                 };
                 if let Some(nk) = kind_opt {

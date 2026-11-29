@@ -166,6 +166,7 @@ fn collect_action_nodes_recursive(
         ActionNodeKind::Fork | ActionNodeKind::Join => (NodeShape::ForkJoinBar, 140.0, 14.0),
         ActionNodeKind::Decide => (NodeShape::DecideDiamond, 34.0, 34.0),
         ActionNodeKind::Merge => (NodeShape::MergeDiamond, 34.0, 34.0),
+        ActionNodeKind::Terminate => (NodeShape::TerminateCross, 28.0, 28.0),
     };
 
     visible_scopes.insert(node.id.clone());

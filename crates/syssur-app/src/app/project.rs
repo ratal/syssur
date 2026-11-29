@@ -297,6 +297,7 @@ impl SyssurApp {
         let tab_id = self.allocate_view_tab(title, ViewScope::SysmlView(view_id.clone()), kind);
         self.active_view_tab = Some(tab_id);
         self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.focus_center_tab(CenterTab::View(tab_id));
         self.reparse_and_relayout();
     }
 
@@ -320,12 +321,22 @@ impl SyssurApp {
         );
         self.active_view_tab = Some(tab_id);
         self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.focus_center_tab(CenterTab::View(tab_id));
         self.reparse_and_relayout();
     }
 
     fn focus_center_tab(&mut self, target: CenterTab) {
         if let Some(tab_path) = self.center_dock.find_tab(&target) {
+            self.center_dock
+                .set_focused_node_and_surface(tab_path.node_path());
             let _ = self.center_dock.set_active_tab(tab_path);
+        } else {
+            self.center_dock.push_to_focused_leaf(target);
+            if let Some(tab_path) = self.center_dock.find_tab(&target) {
+                self.center_dock
+                    .set_focused_node_and_surface(tab_path.node_path());
+                let _ = self.center_dock.set_active_tab(tab_path);
+            }
         }
     }
 

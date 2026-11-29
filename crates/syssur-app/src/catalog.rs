@@ -1038,11 +1038,37 @@ pub fn is_allowed_in_context(item: &SysmlCatalogItem, ctx: CreateContext) -> boo
                 item.id,
                 "subject" | "actor" | "stakeholder" | "include_uc" | "use_case" | "action" | "req" | "comment"
             ),
-            NodeShape::StartCircle
+            NodeShape::PackageFolder => matches!(
+                item.id,
+                "package"
+                    | "part_def"
+                    | "part"
+                    | "port_def"
+                    | "item_def"
+                    | "attr_def"
+                    | "enum_def"
+                    | "action_def"
+                    | "state_def"
+                    | "req_def"
+                    | "req"
+                    | "constraint_def"
+                    | "use_case_def"
+                    | "use_case"
+                    | "view_def"
+                    | "view"
+                    | "viewpoint_def"
+                    | "comment"
+                    | "alias"
+                    | "import"
+            ),
+            NodeShape::CommentNote
+            | NodeShape::ActorStickFigure
+            | NodeShape::StartCircle
             | NodeShape::DoneBullseye
             | NodeShape::ForkJoinBar
             | NodeShape::DecideDiamond
             | NodeShape::MergeDiamond
+            | NodeShape::TerminateCross
             | NodeShape::Lifeline => false,
             NodeShape::GenericElement => {
                 matches!(item.id, "attr" | "port" | "conj_port" | "part" | "item" | "comment")
@@ -1109,7 +1135,7 @@ pub fn paint_kind_icon(
         let p1 = Pos2::new(rect.right() - 1.5, rect.top() + 2.5);
         let dashed = matches!(
             keyword,
-            "satisfy" | "verify" | "dependency" | "succession" | "guarded_succession"
+            "dependency" | "succession" | "guarded_succession"
         );
         if dashed {
             let mid = Pos2::new((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
@@ -1213,13 +1239,16 @@ pub fn paint_kind_icon(
             painter.circle_filled(c, 2.7, Color32::from_rgb(230, 238, 248));
         }
         "terminate" => {
+            let r = 4.8;
+            painter.circle(c, r, fill, Stroke::new(1.3, accent));
+            let d = r * std::f32::consts::FRAC_1_SQRT_2;
             painter.line_segment(
-                [rect.left_top() + Vec2::splat(3.0), rect.right_bottom() - Vec2::splat(3.0)],
-                Stroke::new(1.5, accent),
+                [Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)],
+                Stroke::new(1.3, accent),
             );
             painter.line_segment(
-                [rect.right_top() + Vec2::new(-3.0, 3.0), rect.left_bottom() + Vec2::new(3.0, -3.0)],
-                Stroke::new(1.5, accent),
+                [Pos2::new(c.x + d, c.y - d), Pos2::new(c.x - d, c.y + d)],
+                Stroke::new(1.3, accent),
             );
         }
         "fork" | "join" => {
@@ -1234,21 +1263,63 @@ pub fn paint_kind_icon(
                 Pos2::new(c.x, c.y + r),
                 Pos2::new(c.x - r, c.y),
             ];
-            let dfill = if keyword == "merge" {
-                Color32::from_rgb(195, 215, 240)
-            } else {
-                fill
-            };
-            painter.add(egui::Shape::convex_polygon(pts, dfill, stroke));
+            painter.add(egui::Shape::convex_polygon(pts, fill, stroke));
         }
         "use case" | "analysis" | "verification" | "case" => {
             let r = rect.shrink2(Vec2::new(1.0, 2.5));
-            painter.rect_filled(r, CornerRadius::same(6), fill);
-            painter.rect_stroke(r, CornerRadius::same(6), stroke, StrokeKind::Inside);
+            let cr = if is_def {
+                CornerRadius::ZERO
+            } else {
+                CornerRadius::same(3)
+            };
+            painter.rect_filled(r, cr, fill);
+            painter.rect_stroke(r, cr, stroke, StrokeKind::Inside);
         }
-        "comment" | "alias" | "import" | "filter" => {
+        "actor" => {
+            let head_c = Pos2::new(c.x, rect.top() + 3.5);
+            painter.circle_stroke(head_c, 2.0, stroke);
+            painter.line_segment(
+                [Pos2::new(c.x, head_c.y + 2.0), Pos2::new(c.x, c.y + 2.5)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(c.x - 3.5, head_c.y + 4.0), Pos2::new(c.x + 3.5, head_c.y + 4.0)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(c.x, c.y + 2.5), Pos2::new(c.x - 3.0, rect.bottom() - 2.0)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(c.x, c.y + 2.5), Pos2::new(c.x + 3.0, rect.bottom() - 2.0)],
+                stroke,
+            );
+        }
+        "comment" | "metadata" if keyword == "comment" || !is_def => {
+            let r = rect.shrink2(Vec2::new(2.0, 2.5));
+            let fold = 3.5;
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    r.left_top(),
+                    Pos2::new(r.right() - fold, r.top()),
+                    Pos2::new(r.right(), r.top() + fold),
+                    r.right_bottom(),
+                    r.left_bottom(),
+                ],
+                fill,
+                stroke,
+            ));
+            painter.line_segment(
+                [Pos2::new(r.right() - fold, r.top()), Pos2::new(r.right() - fold, r.top() + fold)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(r.right() - fold, r.top() + fold), Pos2::new(r.right(), r.top() + fold)],
+                stroke,
+            );
+        }
+        "alias" | "import" | "filter" => {
             let ch = match keyword {
-                "comment" => "/*",
                 "alias" => "::",
                 "import" => "->",
                 _ => "[]",

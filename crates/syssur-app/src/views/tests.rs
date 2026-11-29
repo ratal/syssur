@@ -1289,3 +1289,439 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
         }
         assert_eq!(st_layout.edges.len(), 7);
     }
+
+    #[test]
+    fn air_compressor_use_cases_view_renders_subject_actors_and_included_use_cases() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "use-cases.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/air-compressor/use-cases.sysml")
+                .into(),
+        );
+        files.insert(
+            "views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
+        );
+        files.insert(
+            "ops-model.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/use-cases/model.sysml").into(),
+        );
+        files.insert(
+            "ops-views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/use-cases/views.sysml").into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+        let uc_view = &parsed.views[&ElementId::new("CompressorViews::useCases")];
+        assert_eq!(uc_view.kind, ViewKind::General);
+        let (uc_input, uc_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(uc_view.id.clone()),
+            uc_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
+
+        let operate_key = "CompressorUseCases::operateWorkshop";
+        assert!(uc_layout.nodes.contains_key(operate_key));
+        assert_eq!(
+            uc_meta[operate_key].doc.as_deref(),
+            Some(
+                "Keep workshop tools supplied with air while protecting equipment and enabling maintenance."
+            )
+        );
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "compressor"
+                && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"));
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "operator"
+                && n.shape == NodeShape::ActorStickFigure
+                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "technician"
+                && n.shape == NodeShape::ActorStickFigure
+                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+
+        for (inc_name, inc_type) in [
+            ("charge", "ChargeTank"),
+            ("supply", "SupplyAir"),
+            ("protect", "ProtectEquipment"),
+            ("recover", "RecoverFromFault"),
+            ("service", "MaintainEquipment"),
+        ] {
+            let key = format!("CompressorUseCases::operateWorkshop::{inc_name}");
+            let node = uc_layout
+                .nodes
+                .get(&key)
+                .unwrap_or_else(|| panic!("missing included use case node {key}"));
+            assert_eq!(node.shape, NodeShape::CaseOval);
+            assert_eq!(uc_meta[&key].type_name.as_deref(), Some(inc_type));
+        }
+
+        let include_edges: Vec<_> = uc_input
+            .edges
+            .iter()
+            .filter(|e| {
+                e.kind == RelationshipKind::Include
+                    && e.label.as_deref() == Some("«include»")
+                    && e.source_node.canonical_key() == operate_key
+            })
+            .collect();
+        assert_eq!(include_edges.len(), 5);
+        assert_eq!(
+            uc_layout
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Include
+                    && e.label.as_deref() == Some("«include»"))
+                .count(),
+            5
+        );
+
+        assert!(uc_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Connection
+                && e.label.is_none()
+                && e.source_node.canonical_key() == operate_key
+                && e.target_node.canonical_key() == "CompressorUseCases::operateWorkshop::compressor"
+        }));
+
+        let actor_targets = |actor: &str| -> Vec<String> {
+            let actor_key = format!("CompressorUseCases::operateWorkshop::{actor}");
+            uc_input
+                .edges
+                .iter()
+                .filter(|e| {
+                    e.kind == RelationshipKind::Connection
+                        && e.source_node.canonical_key() == actor_key
+                })
+                .map(|e| e.target_node.canonical_key())
+                .collect()
+        };
+        let op_targets = actor_targets("operator");
+        for expected in ["operateWorkshop", "charge", "supply", "protect", "recover"] {
+            assert!(
+                op_targets.iter().any(|t| t.ends_with(expected)),
+                "operator missing connection to {expected}: {op_targets:?}"
+            );
+        }
+        let tech_targets = actor_targets("technician");
+        for expected in ["operateWorkshop", "service"] {
+            assert!(
+                tech_targets.iter().any(|t| t.ends_with(expected)),
+                "technician missing connection to {expected}: {tech_targets:?}"
+            );
+        }
+
+        let ops_view = &parsed.views[&ElementId::new("OperationViews::scenarios")];
+        let (ops_input, ops_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(ops_view.id.clone()),
+            ops_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let ops_layout = syssur_layout::compute_deterministic_layout(&ops_input);
+        assert!(ops_layout
+            .nodes
+            .values()
+            .any(|n| n.label.contains("Operate station") && n.shape == NodeShape::CaseOval));
+        assert!(ops_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "station"
+                && ops_meta[&n.path.canonical_key()].stereotype == "«subject»"));
+        assert!(ops_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "operator"
+                && ops_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+        assert!(ops_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "inspection" && n.shape == NodeShape::CaseOval));
+        assert!(ops_layout
+            .edges
+            .iter()
+            .any(|e| e.label.as_deref() == Some("«include»")));
+    }
+
+    #[test]
+    fn comment_and_package_views_follow_table2_and_table3_notation() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "comments.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/comments/model.sysml").into(),
+        );
+        files.insert(
+            "comments_views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/comments/views.sysml").into(),
+        );
+        files.insert(
+            "packages.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/packages/model.sysml").into(),
+        );
+        files.insert(
+            "packages_views.sysml".into(),
+            include_str!("../../../../examples/sysml_view_editor/packages/views.sysml").into(),
+        );
+        files.insert(
+            "extra_annotations.sysml".into(),
+            r#"package ExtraAnnotations {
+    part def Box;
+    comment Note1 locale "fr_BE" /* Ceci n'est pas une pipe. */
+    rep language "Python" /* def f(): return 1 */
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+        let doc_view = &parsed.views[&ElementId::new("DocumentationViews::overview")];
+        let (doc_input, doc_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(doc_view.id.clone()),
+            doc_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let doc_layout = syssur_layout::compute_deterministic_layout(&doc_input);
+
+        let note_nodes: Vec<_> = doc_layout
+            .nodes
+            .values()
+            .filter(|n| n.shape == NodeShape::CommentNote)
+            .collect();
+        assert_eq!(note_nodes.len(), 2, "expected 2 CommentNote nodes");
+
+        let anon_note = note_nodes
+            .iter()
+            .find(|n| {
+                doc_meta[&n.path.canonical_key()]
+                    .doc
+                    .as_deref()
+                    .is_some_and(|d| d.contains("block comment"))
+            })
+            .expect("anonymous block comment note");
+        let anon_meta = &doc_meta[&anon_note.path.canonical_key()];
+        assert_eq!(anon_meta.stereotype, "");
+        assert_eq!(anon_note.label, "");
+
+        let about_note = note_nodes
+            .iter()
+            .find(|n| {
+                doc_meta[&n.path.canonical_key()]
+                    .doc
+                    .as_deref()
+                    .is_some_and(|d| d.contains("Inspect the access panel"))
+            })
+            .expect("about Pump comment note");
+        assert_eq!(doc_meta[&about_note.path.canonical_key()].stereotype, "«comment»");
+        assert!(doc_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Annotation
+                && e.source_node == about_note.path
+                && e.target_node.canonical_key() == "CommentExample::Pump"
+        }));
+
+        // Locale comment + TextualRep
+        let extra_filter = ViewScope::AdHocRoot(ElementId::new("ExtraAnnotations"));
+        let (extra_input, extra_meta) = build_layout_input_for_view(
+            &parsed,
+            &extra_filter,
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        let loc_note = extra_input
+            .nodes
+            .iter()
+            .find(|n| n.shape == NodeShape::CommentNote && n.label.contains("fr_BE"))
+            .expect("localized comment note");
+        assert_eq!(extra_meta[&loc_note.path.canonical_key()].stereotype, "«comment»");
+        let rep_note = extra_input
+            .nodes
+            .iter()
+            .find(|n| {
+                n.shape == NodeShape::CommentNote
+                    && extra_meta[&n.path.canonical_key()].stereotype == "«rep»"
+            })
+            .expect("textual representation note");
+        assert_eq!(
+            extra_meta[&rep_note.path.canonical_key()].attributes,
+            vec!["language=\"Python\"".to_string()]
+        );
+
+        // Packages: dependencies (nested + private imports)
+        let deps_view = &parsed.views[&ElementId::new("OrganizationViews::dependencies")];
+        let (deps_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(deps_view.id.clone()),
+            deps_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let deps_layout = syssur_layout::compute_deterministic_layout(&deps_input);
+        let org_spec = deps_input
+            .nodes
+            .iter()
+            .find(|n| n.path.canonical_key() == "Organization")
+            .expect("Organization package spec");
+        assert_eq!(org_spec.shape, NodeShape::PackageFolder);
+        assert!(org_spec.header_height > 0.0);
+        for sub in ["Organization::Common", "Organization::Control", "Organization::Plant"] {
+            let sub_spec = deps_input
+                .nodes
+                .iter()
+                .find(|n| n.path.canonical_key() == sub)
+                .unwrap_or_else(|| panic!("missing package {sub}"));
+            assert_eq!(sub_spec.shape, NodeShape::PackageFolder);
+            assert_eq!(
+                sub_spec.parent.as_ref().map(|p| p.canonical_key()),
+                Some("Organization".to_string())
+            );
+            assert!(deps_layout.nodes.contains_key(sub));
+        }
+        let imp_edges: Vec<_> = deps_input
+            .edges
+            .iter()
+            .filter(|e| {
+                e.kind == RelationshipKind::Import && e.label.as_deref() == Some("«private import» *")
+            })
+            .collect();
+        assert_eq!(imp_edges.len(), 2);
+
+        // Packages: outline (child packages as PackageFolder with imports)
+        let outline_view = &parsed.views[&ElementId::new("OrganizationViews::outline")];
+        let (outline_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(outline_view.id.clone()),
+            outline_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        assert_eq!(
+            outline_input
+                .nodes
+                .iter()
+                .filter(|n| n.shape == NodeShape::PackageFolder)
+                .count(),
+            3
+        );
+        assert_eq!(
+            outline_input
+                .edges
+                .iter()
+                .filter(|e| e.kind == RelationshipKind::Import
+                    && e.label.as_deref() == Some("«private import» *"))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn tables_5_to_26_stereotypes_and_shapes_match_sysml_v2_spec() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "spec_tables.sysml".into(),
+            r#"package SpecTables {
+    attribute def Mass;
+    enum def Color { red; green; }
+    item def Fuel;
+    calc def PowerCalc;
+    interface def FuelIf;
+    connection def MechConn;
+    allocation def FuncAlloc;
+    flow def FuelFlow;
+    constraint def Limit;
+    concern def SafetyConcern;
+    concern safetyFocus : SafetyConcern;
+    analysis def MassAnalysis;
+    verification def LoadTest;
+    use case def Drive;
+    viewpoint def SafetyViewpoint {
+        frame safetyFocus;
+    }
+    metadata def SafetyMeta;
+    metadata safetyTag : SafetyMeta;
+    action def RunWithTerminate {
+        first start;
+        then action step1;
+        then terminate;
+    }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+        let (gen_input, gen_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::AdHocRoot(ElementId::new("SpecTables")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+
+        let expected_defs = [
+            ("SpecTables::Mass", "«attribute def»", NodeShape::GenericElement),
+            ("SpecTables::Color", "«enumeration def»", NodeShape::GenericElement),
+            ("SpecTables::Fuel", "«item def»", NodeShape::GenericElement),
+            ("SpecTables::PowerCalc", "«calc def»", NodeShape::GenericElement),
+            ("SpecTables::FuelIf", "«interface def»", NodeShape::GenericElement),
+            ("SpecTables::MechConn", "«connection def»", NodeShape::GenericElement),
+            ("SpecTables::FuncAlloc", "«allocation def»", NodeShape::GenericElement),
+            ("SpecTables::FuelFlow", "«flow def»", NodeShape::GenericElement),
+            ("SpecTables::Limit", "«constraint def»", NodeShape::ConstraintCard),
+            ("SpecTables::SafetyConcern", "«concern def»", NodeShape::ConstraintCard),
+            ("SpecTables::MassAnalysis", "«analysis def»", NodeShape::CaseOval),
+            ("SpecTables::LoadTest", "«verification def»", NodeShape::CaseOval),
+            ("SpecTables::Drive", "«use case def»", NodeShape::CaseOval),
+            ("SpecTables::SafetyViewpoint", "«viewpoint def»", NodeShape::GenericElement),
+            ("SpecTables::SafetyMeta", "«metadata def»", NodeShape::GenericElement),
+        ];
+        for (key, expected_stereo, expected_shape) in expected_defs {
+            let node = gen_input
+                .nodes
+                .iter()
+                .find(|n| n.path.canonical_key() == key)
+                .unwrap_or_else(|| panic!("missing node {key}"));
+            assert_eq!(node.shape, expected_shape, "unexpected shape for {key}");
+            assert!(gen_meta[key].is_def, "expected is_def=true for {key}");
+            assert_eq!(gen_meta[key].stereotype, expected_stereo);
+        }
+
+        assert_eq!(gen_meta["SpecTables::safetyFocus"].stereotype, "«concern»");
+        let tag_node = gen_input
+            .nodes
+            .iter()
+            .find(|n| n.path.canonical_key() == "SpecTables::safetyTag")
+            .expect("safetyTag node");
+        assert_eq!(tag_node.shape, NodeShape::CommentNote);
+        assert_eq!(gen_meta["SpecTables::safetyTag"].stereotype, "«metadata»");
+
+        // Viewpoint frame edge (Table 24)
+        let (vp_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::AdHocRoot(ElementId::new("SpecTables::SafetyViewpoint")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(vp_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Frame
+                && e.label.as_deref() == Some("«frame»")
+                && e.source_node.canonical_key() == "SpecTables::SafetyViewpoint"
+        }));
+
+        // Action terminate control node (Table 15)
+        let (act_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::AdHocRoot(ElementId::new("SpecTables::RunWithTerminate")),
+            ViewKind::ActionFlow,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(
+            act_input
+                .nodes
+                .iter()
+                .any(|n| n.shape == NodeShape::TerminateCross),
+            "expected TerminateCross node in RunWithTerminate ActionFlow"
+        );
+    }

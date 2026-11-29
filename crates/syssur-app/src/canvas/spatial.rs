@@ -114,6 +114,9 @@ impl DiagramCanvas {
                 | NodeShape::RequirementCard
                 | NodeShape::ConstraintCard
                 | NodeShape::CaseOval
+                | NodeShape::ActorStickFigure
+                | NodeShape::CommentNote
+                | NodeShape::PackageFolder
                 | NodeShape::GenericElement
         )
     }

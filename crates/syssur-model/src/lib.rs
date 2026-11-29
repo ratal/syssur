@@ -158,6 +158,11 @@ pub enum RelationshipKind {
     Dependency,
     Binding,
     Message,
+    Annotation,
+    Import,
+    Membership,
+    Include,
+    Frame,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -179,6 +184,7 @@ pub enum ActionNodeKind {
     Join,
     Decide,
     Merge,
+    Terminate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,7 +350,23 @@ pub struct SysmlElement {
     pub type_ref: Option<ElementId>,
     pub specializes: Vec<ElementId>,
     pub doc: Option<String>,
+    #[serde(default)]
+    pub is_anonymous: bool,
+    #[serde(default)]
+    pub annotated_elements: Vec<ElementId>,
+    #[serde(default)]
+    pub locale: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageImport {
+    pub target: String,
+    pub is_private: bool,
+    pub is_namespace: bool,
+    pub is_recursive: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,6 +374,8 @@ pub struct PackageNode {
     pub id: ElementId,
     pub name: String,
     pub imports: Vec<String>,
+    #[serde(default)]
+    pub import_entries: Vec<PackageImport>,
     pub span: Span,
 }
 

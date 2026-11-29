@@ -3,6 +3,7 @@ use crate::ui::inspector::SelectedTarget;
 use crate::views::{default_direction_for_view, ViewScope};
 use crate::app::{SyssurApp, WireMode};
 use egui::{Color32, Id, RichText, ScrollArea, Ui, WidgetText};
+use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::TabViewer;
 use std::collections::BTreeSet;
 use syssur_layout::LayoutDirection;
@@ -37,6 +38,16 @@ impl TabViewer for CenterTabViewer<'_> {
                 .into(),
             CenterTab::Traceability => tr(locale, TextKey::TabTraceability).into(),
         }
+    }
+
+    fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
+        if let CenterTab::View(tab_id) = *tab {
+            self.app.view_tabs.remove(&tab_id);
+            if self.app.active_view_tab == Some(tab_id) {
+                self.app.active_view_tab = None;
+            }
+        }
+        OnCloseResponse::Close
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {

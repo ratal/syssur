@@ -247,7 +247,36 @@ pub fn relationship_kind_info(
             "verify",
             "Declares that a verification case tests requirement compliance",
         ),
+        RelationshipKind::Annotation => (
+            "Annotation",
+            "about",
+            "Dashed link connecting a comment or documentation note to an annotated element",
+        ),
+        RelationshipKind::Import => (
+            "Package Import",
+            "import",
+            "Dashed dependency with open arrowhead importing members from a package",
+        ),
+        RelationshipKind::Membership => (
+            "Owned Membership",
+            "member",
+            "Containment relationship with circle-plus marker on the owning namespace",
+        ),
+        RelationshipKind::Include => (
+            "Include Use Case",
+            "include",
+            "Use case includes another use case in its behavior",
+        ),
+        RelationshipKind::Frame => (
+            "Frame Concern",
+            "frame",
+            "Viewpoint or requirement frames a stakeholder concern",
+        ),
     }
+}
+
+fn wrapped_label(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap));
 }
 
 fn show_details_tab(
@@ -259,346 +288,408 @@ fn show_details_tab(
     locale: Locale,
 ) -> Option<InspectorAction> {
     let mut action = None;
+    let panel_w = ui.available_width().max(200.0);
 
-    ScrollArea::vertical().show(ui, |ui| match selected {
-        SelectedTarget::None => {
-            ui.add_space(12.0);
-            ui.label(RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
-        }
-        SelectedTarget::Edge {
-            name,
-            source,
-            target,
-            source_port,
-            target_port,
-            kind,
-            type_name,
-            owner_scope,
-            trigger,
-            guard,
-            effect,
-            span,
-            file,
-        } => {
-            let key = format!(
-                "edge:{:?}:{source}->{target}:{kind:?}:{:?}:{:?}:{:?}:{:?}",
-                name, type_name, trigger, guard, effect
-            );
-            if draft.synced_key != key {
-                draft.synced_key = key;
-                draft.trigger = trigger.clone().unwrap_or_default();
-                draft.guard = guard.clone().unwrap_or_default();
-                draft.effect = effect.clone().unwrap_or_default();
-            }
-
-            let (disp_name, sysml_kw, summary) = relationship_kind_info(*kind);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(disp_name).strong());
-                ui.label(
-                    RichText::new(format!("[{sysml_kw}]"))
-                        .color(Color32::from_rgb(125, 200, 250))
-                        .monospace()
-                        .small(),
-                );
-            });
-            ui.label(RichText::new(summary).small().weak());
-            ui.separator();
-
-            egui::Grid::new("edge_details_grid")
-                .num_columns(2)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
-                    ui.label(RichText::new("Type:").weak());
-                    ui.label(format!("{disp_name} ({sysml_kw})"));
-                    ui.end_row();
-
-                    if let Some(n) = name {
-                        ui.label(RichText::new("Name:").weak());
-                        ui.label(n);
-                        ui.end_row();
-                    }
-                    if let Some(tn) = type_name {
-                        ui.label(RichText::new("Interface / Type:").weak());
-                        ui.label(tn);
-                        ui.end_row();
-                    }
-                    if let Some(owner) = owner_scope {
-                        ui.label(RichText::new("Owner:").weak());
-                        ui.label(owner);
-                        ui.end_row();
-                    }
-                    ui.label(RichText::new("From:").weak());
-                    ui.label(source);
-                    ui.end_row();
-                    if let Some(sp) = source_port {
-                        ui.label(RichText::new("Source Port:").weak());
-                        ui.label(sp);
-                        ui.end_row();
-                    }
-                    ui.label(RichText::new("To:").weak());
-                    ui.label(target);
-                    ui.end_row();
-                    if let Some(tp) = target_port {
-                        ui.label(RichText::new("Target Port:").weak());
-                        ui.label(tp);
-                        ui.end_row();
-                    }
-                    ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile))).weak());
-                    ui.label(file);
-                    ui.end_row();
-                });
-
-            if *kind == RelationshipKind::Succession {
-                ui.separator();
-                ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
-                ui.text_edit_singleline(&mut draft.guard);
-                ui.horizontal(|ui| {
-                    if ui.button(tr(locale, TextKey::Apply)).clicked() {
-                        action = Some(InspectorAction::ApplyCommand(
-                            SyssurCommand::UpdateSuccessionGuard {
-                                file: file.clone(),
-                                source: source.clone(),
-                                target: target.clone(),
-                                new_guard: draft.guard.clone(),
-                            },
-                        ));
-                    }
-                    if ui.button(tr(locale, TextKey::ClearGuard)).clicked() {
-                        draft.guard.clear();
-                        action = Some(InspectorAction::ApplyCommand(
-                            SyssurCommand::UpdateSuccessionGuard {
-                                file: file.clone(),
-                                source: source.clone(),
-                                target: target.clone(),
-                                new_guard: String::new(),
-                            },
-                        ));
-                    }
-                });
-            } else if *kind == RelationshipKind::Transition {
-                ui.separator();
-                ui.label(RichText::new("Trigger (accept)").strong());
-                ui.text_edit_singleline(&mut draft.trigger);
-                ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
-                ui.text_edit_singleline(&mut draft.guard);
-                ui.label(RichText::new("Effect (do)").strong());
-                ui.text_edit_singleline(&mut draft.effect);
-                if ui.button(tr(locale, TextKey::Apply)).clicked() {
-                    action = Some(InspectorAction::ApplyCommand(
-                        SyssurCommand::UpdateTransition {
-                            file: file.clone(),
-                            source: source.clone(),
-                            target: target.clone(),
-                            trigger: draft.trigger.clone(),
-                            guard: draft.guard.clone(),
-                            effect: draft.effect.clone(),
-                        },
-                    ));
-                }
-            }
-
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                    action = Some(InspectorAction::JumpToCode(file.clone()));
-                }
-                if let Some(sp) = span {
-                    if ui
-                        .button(
-                            RichText::new("Delete Connector")
-                                .color(Color32::from_rgb(245, 115, 115)),
-                        )
-                        .clicked()
-                    {
-                        action = Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteSpan {
-                            file: file.clone(),
-                            start: sp.start,
-                            end: sp.end,
-                            label: format!("{disp_name} {source} -> {target}"),
-                        }));
-                    }
-                }
-            });
-        }
-        SelectedTarget::Port {
-            node_key,
-            owner_label,
-            port_name,
-            port_type,
-            direction,
-            is_conjugated,
-            side,
-            file,
-        } => {
-            let live_port = active_layout
-                .and_then(|l| l.nodes.get(node_key))
-                .and_then(|n| n.ports.iter().find(|p| p.name == *port_name));
-            let eff_conj = live_port.map_or(*is_conjugated, |p| p.is_conjugated);
-            let eff_base_dir = live_port.map_or(*direction, |p| p.direction);
-            let eff_type = live_port
-                .and_then(|p| p.type_label.clone())
-                .or_else(|| port_type.clone());
-            let eff_side = live_port.map(|p| p.side).or(*side);
-            let eff_dir = eff_base_dir.effective_direction(eff_conj);
-
-            let key = format!(
-                "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}",
-                eff_type, eff_dir, eff_side
-            );
-            if draft.synced_key != key {
-                draft.synced_key = key;
-                draft.name = port_name.clone();
-            }
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Port Usage").strong());
-                ui.label(
-                    RichText::new(if eff_conj { "[~port]" } else { "[port]" })
-                        .color(if eff_conj {
-                            Color32::from_rgb(245, 165, 95)
-                        } else {
-                            Color32::from_rgb(110, 200, 245)
-                        })
-                        .monospace()
-                        .small(),
-                );
-            });
-            ui.separator();
-
-            egui::Grid::new("port_details_grid")
-                .num_columns(2)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
-                    ui.label(RichText::new("Name:").weak());
-                    ui.label(port_name);
-                    ui.end_row();
-
-                    ui.label(RichText::new("Owner:").weak());
-                    ui.label(owner_label);
-                    ui.end_row();
-
-                    if let Some(ref pt) = eff_type {
-                        ui.label(RichText::new("Port Definition:").weak());
-                        ui.label(if eff_conj {
-                            format!("~{pt}")
-                        } else {
-                            pt.clone()
-                        });
-                        ui.end_row();
-                    }
-
-                    ui.label(RichText::new("Declared Dir:").weak());
-                    ui.label(format!("{eff_base_dir:?}"));
-                    ui.end_row();
-
-                    ui.label(RichText::new("Effective Dir:").weak());
-                    ui.label(format!(
-                        "{eff_dir:?}{}",
-                        if eff_conj { " (conjugated ~)" } else { "" }
-                    ));
-                    ui.end_row();
-
-                    if let Some(s) = eff_side {
-                        ui.label(RichText::new("Border Side:").weak());
-                        ui.label(format!("{s:?}"));
-                        ui.end_row();
-                    }
-
-                    ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile))).weak());
-                    ui.label(file);
-                    ui.end_row();
-                });
-
-            ui.separator();
-            ui.label(RichText::new(tr(locale, TextKey::FieldName)).strong());
-            ui.horizontal(|ui| {
-                ui.text_edit_singleline(&mut draft.name);
-                if ui.button(tr(locale, TextKey::Apply)).clicked()
-                    && !draft.name.trim().is_empty()
-                    && draft.name.trim() != port_name
-                {
-                    action = Some(InspectorAction::ApplyCommand(SyssurCommand::RenameElement {
-                        file: file.clone(),
-                        old_name: port_name.clone(),
-                        new_name: draft.name.trim().to_string(),
-                    }));
-                }
-            });
-
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Wire / Connect from Port...").clicked() {
-                    action = Some(InspectorAction::ArmPortWire {
-                        node_key: node_key.clone(),
-                        port_name: port_name.clone(),
+    ScrollArea::both()
+        .id_salt("inspector_details_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_min_width((panel_w - 14.0).max(180.0));
+            let value_col_w = (panel_w - 116.0).max(120.0);
+            match selected {
+                SelectedTarget::None => {
+                    ui.add_space(12.0);
+                    ui.scope(|ui| {
+                        ui.set_max_width((panel_w - 16.0).max(160.0));
+                        wrapped_label(ui, RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
                     });
                 }
-                if ui.button("Toggle Conjugation (~)").clicked() {
-                    action = Some(InspectorAction::ApplyCommand(
-                        SyssurCommand::TogglePortConjugation {
-                            file: file.clone(),
-                            port_name: port_name.clone(),
-                        },
-                    ));
-                }
-            });
-
-            ui.add_space(4.0);
-            ui.label(RichText::new("Border Position:").weak().small());
-            ui.horizontal_wrapped(|ui| {
-                let cur_offset = live_port.map_or(0.5, |p| p.offset);
-                for (lbl, target_side) in [
-                    ("Top", Some(PortSide::Top)),
-                    ("Right", Some(PortSide::Right)),
-                    ("Bottom", Some(PortSide::Bottom)),
-                    ("Left", Some(PortSide::Left)),
-                    ("Auto", None),
-                ] {
-                    let is_cur = match target_side {
-                        Some(s) => eff_side == Some(s),
-                        None => false,
-                    };
-                    if ui.selectable_label(is_cur, lbl).clicked() {
-                        action = Some(InspectorAction::MovePort {
-                            node_key: node_key.clone(),
-                            port_name: port_name.clone(),
-                            placement: target_side.map(|side| PortPlacement {
-                                side,
-                                offset: cur_offset,
-                            }),
-                        });
+                SelectedTarget::Edge {
+                    name,
+                    source,
+                    target,
+                    source_port,
+                    target_port,
+                    kind,
+                    type_name,
+                    owner_scope,
+                    trigger,
+                    guard,
+                    effect,
+                    span,
+                    file,
+                } => {
+                    let key = format!(
+                        "edge:{:?}:{source}->{target}:{kind:?}:{:?}:{:?}:{:?}:{:?}",
+                        name, type_name, trigger, guard, effect
+                    );
+                    if draft.synced_key != key {
+                        draft.synced_key = key;
+                        draft.trigger = trigger.clone().unwrap_or_default();
+                        draft.guard = guard.clone().unwrap_or_default();
+                        draft.effect = effect.clone().unwrap_or_default();
                     }
-                }
-            });
 
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                    action = Some(InspectorAction::JumpToCode(file.clone()));
+                    let (disp_name, sysml_kw, summary) = relationship_kind_info(*kind);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(disp_name).strong());
+                        ui.label(
+                            RichText::new(format!("[{sysml_kw}]"))
+                                .color(Color32::from_rgb(125, 200, 250))
+                                .monospace()
+                                .small(),
+                        );
+                    });
+                    ui.scope(|ui| {
+                        ui.set_max_width((panel_w - 16.0).max(160.0));
+                        wrapped_label(ui, RichText::new(summary).small().weak());
+                    });
+                    ui.separator();
+
+                    egui::Grid::new("edge_details_grid")
+                        .num_columns(2)
+                        .max_col_width(value_col_w)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Type:").weak());
+                            wrapped_label(ui, format!("{disp_name} ({sysml_kw})"));
+                            ui.end_row();
+
+                            if let Some(n) = name {
+                                ui.label(RichText::new("Name:").weak());
+                                wrapped_label(ui, n);
+                                ui.end_row();
+                            }
+                            if let Some(tn) = type_name {
+                                ui.label(RichText::new("Interface / Type:").weak());
+                                wrapped_label(ui, tn);
+                                ui.end_row();
+                            }
+                            if let Some(owner) = owner_scope {
+                                ui.label(RichText::new("Owner:").weak());
+                                wrapped_label(ui, owner);
+                                ui.end_row();
+                            }
+                            ui.label(RichText::new("From:").weak());
+                            wrapped_label(ui, source);
+                            ui.end_row();
+                            if let Some(sp) = source_port {
+                                ui.label(RichText::new("Source Port:").weak());
+                                wrapped_label(ui, sp);
+                                ui.end_row();
+                            }
+                            ui.label(RichText::new("To:").weak());
+                            wrapped_label(ui, target);
+                            ui.end_row();
+                            if let Some(tp) = target_port {
+                                ui.label(RichText::new("Target Port:").weak());
+                                wrapped_label(ui, tp);
+                                ui.end_row();
+                            }
+                            ui.label(
+                                RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile)))
+                                    .weak(),
+                            );
+                            wrapped_label(ui, file);
+                            ui.end_row();
+                        });
+
+                    if *kind == RelationshipKind::Succession {
+                        ui.separator();
+                        ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
+                        ui.add(
+                            TextEdit::singleline(&mut draft.guard)
+                                .desired_width((panel_w - 18.0).max(120.0)),
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.button(tr(locale, TextKey::Apply)).clicked() {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::UpdateSuccessionGuard {
+                                        file: file.clone(),
+                                        source: source.clone(),
+                                        target: target.clone(),
+                                        new_guard: draft.guard.clone(),
+                                    },
+                                ));
+                            }
+                            if ui.button(tr(locale, TextKey::ClearGuard)).clicked() {
+                                draft.guard.clear();
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::UpdateSuccessionGuard {
+                                        file: file.clone(),
+                                        source: source.clone(),
+                                        target: target.clone(),
+                                        new_guard: String::new(),
+                                    },
+                                ));
+                            }
+                        });
+                    } else if *kind == RelationshipKind::Transition {
+                        ui.separator();
+                        ui.label(RichText::new("Trigger (accept)").strong());
+                        ui.add(
+                            TextEdit::singleline(&mut draft.trigger)
+                                .desired_width((panel_w - 18.0).max(120.0)),
+                        );
+                        ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
+                        ui.add(
+                            TextEdit::singleline(&mut draft.guard)
+                                .desired_width((panel_w - 18.0).max(120.0)),
+                        );
+                        ui.label(RichText::new("Effect (do)").strong());
+                        ui.add(
+                            TextEdit::singleline(&mut draft.effect)
+                                .desired_width((panel_w - 18.0).max(120.0)),
+                        );
+                        if ui.button(tr(locale, TextKey::Apply)).clicked() {
+                            action = Some(InspectorAction::ApplyCommand(
+                                SyssurCommand::UpdateTransition {
+                                    file: file.clone(),
+                                    source: source.clone(),
+                                    target: target.clone(),
+                                    trigger: draft.trigger.clone(),
+                                    guard: draft.guard.clone(),
+                                    effect: draft.effect.clone(),
+                                },
+                            ));
+                        }
+                    }
+
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
+                            action = Some(InspectorAction::JumpToCode(file.clone()));
+                        }
+                        if let Some(sp) = span {
+                            if ui
+                                .button(
+                                    RichText::new("Delete Connector")
+                                        .color(Color32::from_rgb(245, 115, 115)),
+                                )
+                                .clicked()
+                            {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::DeleteSpan {
+                                        file: file.clone(),
+                                        start: sp.start,
+                                        end: sp.end,
+                                        label: format!("{disp_name} {source} -> {target}"),
+                                    },
+                                ));
+                            }
+                        }
+                    });
                 }
-                if ui
-                    .button(
-                        RichText::new("Delete Port").color(Color32::from_rgb(245, 115, 115)),
-                    )
-                    .clicked()
-                {
-                    action = Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
-                        file: file.clone(),
-                        kind_hint: Some("port".to_string()),
-                        name: port_name.clone(),
-                    }));
+                SelectedTarget::Port {
+                    node_key,
+                    owner_label,
+                    port_name,
+                    port_type,
+                    direction,
+                    is_conjugated,
+                    side,
+                    file,
+                } => {
+                    let live_port = active_layout
+                        .and_then(|l| l.nodes.get(node_key))
+                        .and_then(|n| n.ports.iter().find(|p| p.name == *port_name));
+                    let eff_conj = live_port.map_or(*is_conjugated, |p| p.is_conjugated);
+                    let eff_base_dir = live_port.map_or(*direction, |p| p.direction);
+                    let eff_type = live_port
+                        .and_then(|p| p.type_label.clone())
+                        .or_else(|| port_type.clone());
+                    let eff_side = live_port.map(|p| p.side).or(*side);
+                    let eff_dir = eff_base_dir.effective_direction(eff_conj);
+
+                    let key = format!(
+                        "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}",
+                        eff_type, eff_dir, eff_side
+                    );
+                    if draft.synced_key != key {
+                        draft.synced_key = key;
+                        draft.name = port_name.clone();
+                    }
+
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Port Usage").strong());
+                        ui.label(
+                            RichText::new(if eff_conj { "[~port]" } else { "[port]" })
+                                .color(if eff_conj {
+                                    Color32::from_rgb(245, 165, 95)
+                                } else {
+                                    Color32::from_rgb(110, 200, 245)
+                                })
+                                .monospace()
+                                .small(),
+                        );
+                    });
+                    ui.separator();
+
+                    egui::Grid::new("port_details_grid")
+                        .num_columns(2)
+                        .max_col_width(value_col_w)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Name:").weak());
+                            wrapped_label(ui, port_name);
+                            ui.end_row();
+
+                            ui.label(RichText::new("Owner:").weak());
+                            wrapped_label(ui, owner_label);
+                            ui.end_row();
+
+                            if let Some(ref pt) = eff_type {
+                                ui.label(RichText::new("Port Definition:").weak());
+                                wrapped_label(
+                                    ui,
+                                    if eff_conj {
+                                        format!("~{pt}")
+                                    } else {
+                                        pt.clone()
+                                    },
+                                );
+                                ui.end_row();
+                            }
+
+                            ui.label(RichText::new("Declared Dir:").weak());
+                            wrapped_label(ui, format!("{eff_base_dir:?}"));
+                            ui.end_row();
+
+                            ui.label(RichText::new("Effective Dir:").weak());
+                            wrapped_label(
+                                ui,
+                                format!(
+                                    "{eff_dir:?}{}",
+                                    if eff_conj { " (conjugated ~)" } else { "" }
+                                ),
+                            );
+                            ui.end_row();
+
+                            if let Some(s) = eff_side {
+                                ui.label(RichText::new("Border Side:").weak());
+                                wrapped_label(ui, format!("{s:?}"));
+                                ui.end_row();
+                            }
+
+                            ui.label(
+                                RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile)))
+                                    .weak(),
+                            );
+                            wrapped_label(ui, file);
+                            ui.end_row();
+                        });
+
+                    ui.separator();
+                    ui.label(RichText::new(tr(locale, TextKey::FieldName)).strong());
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            TextEdit::singleline(&mut draft.name)
+                                .desired_width((panel_w - 86.0).max(80.0)),
+                        );
+                        if ui.button(tr(locale, TextKey::Apply)).clicked()
+                            && !draft.name.trim().is_empty()
+                            && draft.name.trim() != port_name
+                        {
+                            action =
+                                Some(InspectorAction::ApplyCommand(SyssurCommand::RenameElement {
+                                    file: file.clone(),
+                                    old_name: port_name.clone(),
+                                    new_name: draft.name.trim().to_string(),
+                                }));
+                        }
+                    });
+
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Wire / Connect from Port...").clicked() {
+                            action = Some(InspectorAction::ArmPortWire {
+                                node_key: node_key.clone(),
+                                port_name: port_name.clone(),
+                            });
+                        }
+                        if ui.button("Toggle Conjugation (~)").clicked() {
+                            action = Some(InspectorAction::ApplyCommand(
+                                SyssurCommand::TogglePortConjugation {
+                                    file: file.clone(),
+                                    port_name: port_name.clone(),
+                                },
+                            ));
+                        }
+                    });
+
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Border Position:").weak().small());
+                    ui.horizontal_wrapped(|ui| {
+                        let cur_offset = live_port.map_or(0.5, |p| p.offset);
+                        for (lbl, target_side) in [
+                            ("Top", Some(PortSide::Top)),
+                            ("Right", Some(PortSide::Right)),
+                            ("Bottom", Some(PortSide::Bottom)),
+                            ("Left", Some(PortSide::Left)),
+                            ("Auto", None),
+                        ] {
+                            let is_cur = match target_side {
+                                Some(s) => eff_side == Some(s),
+                                None => false,
+                            };
+                            if ui.selectable_label(is_cur, lbl).clicked() {
+                                action = Some(InspectorAction::MovePort {
+                                    node_key: node_key.clone(),
+                                    port_name: port_name.clone(),
+                                    placement: target_side.map(|side| PortPlacement {
+                                        side,
+                                        offset: cur_offset,
+                                    }),
+                                });
+                            }
+                        }
+                    });
+
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
+                            action = Some(InspectorAction::JumpToCode(file.clone()));
+                        }
+                        if ui
+                            .button(
+                                RichText::new("Delete Port")
+                                    .color(Color32::from_rgb(245, 115, 115)),
+                            )
+                            .clicked()
+                        {
+                            action =
+                                Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
+                                    file: file.clone(),
+                                    kind_hint: Some("port".to_string()),
+                                    name: port_name.clone(),
+                                }));
+                        }
+                    });
                 }
-            });
-        }
-        SelectedTarget::Node { path, element_id } => {
-            let resolved = resolve_details(graph, active_layout, element_id, Some(path));
-            action = render_element_details(ui, resolved, draft, active_layout, locale);
-        }
-        SelectedTarget::Element(element_id) => {
-            let resolved = resolve_details(graph, active_layout, element_id, None);
-            action = render_element_details(ui, resolved, draft, active_layout, locale);
-        }
-    });
+                SelectedTarget::Node { path, element_id } => {
+                    let resolved = resolve_details(graph, active_layout, element_id, Some(path));
+                    action = render_element_details(
+                        ui,
+                        resolved,
+                        draft,
+                        active_layout,
+                        panel_w,
+                        locale,
+                    );
+                }
+                SelectedTarget::Element(element_id) => {
+                    let resolved = resolve_details(graph, active_layout, element_id, None);
+                    action = render_element_details(
+                        ui,
+                        resolved,
+                        draft,
+                        active_layout,
+                        panel_w,
+                        locale,
+                    );
+                }
+            }
+        });
 
     action
 }
@@ -608,10 +699,14 @@ fn render_element_details(
     resolved: Option<ResolvedDetails>,
     draft: &mut InspectorDraft,
     active_layout: Option<&LayoutOutput>,
+    panel_w: f32,
     locale: Locale,
 ) -> Option<InspectorAction> {
     let Some(info) = resolved else {
-        ui.label(RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
+        ui.scope(|ui| {
+            ui.set_max_width((panel_w - 16.0).max(160.0));
+            wrapped_label(ui, RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
+        });
         return None;
     };
     let mut action = None;
@@ -661,7 +756,10 @@ fn render_element_details(
         }
     });
     if let Some(ref origin) = info.origin_label {
-        ui.label(RichText::new(origin).small().weak());
+        ui.scope(|ui| {
+            ui.set_max_width((panel_w - 16.0).max(160.0));
+            wrapped_label(ui, RichText::new(origin).small().weak());
+        });
     }
     ui.separator();
 
@@ -670,7 +768,7 @@ fn render_element_details(
     ui.horizontal(|ui| {
         let resp = ui.add(
             TextEdit::singleline(&mut draft.name)
-                .desired_width((ui.available_width() - 68.0).max(80.0)),
+                .desired_width((panel_w - 86.0).max(80.0)),
         );
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if (ui.button(tr(locale, TextKey::Apply)).clicked() || enter)
@@ -692,7 +790,7 @@ fn render_element_details(
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut draft.short_id)
-                    .desired_width((ui.available_width() - 68.0).max(80.0)),
+                    .desired_width((panel_w - 86.0).max(80.0)),
             );
             if ui.button(tr(locale, TextKey::Apply)).clicked() {
                 action = Some(InspectorAction::ApplyCommand(
@@ -710,7 +808,10 @@ fn render_element_details(
     if info.supports_type {
         ui.add_space(4.0);
         ui.label(RichText::new(tr(locale, TextKey::FieldType)).strong());
-        ui.text_edit_singleline(&mut draft.type_name);
+        ui.add(
+            TextEdit::singleline(&mut draft.type_name)
+                .desired_width((panel_w - 18.0).max(120.0)),
+        );
         ui.label(RichText::new(tr(locale, TextKey::FieldMultiplicity)).strong());
         ui.horizontal(|ui| {
             ui.add(TextEdit::singleline(&mut draft.multiplicity).desired_width(72.0));
@@ -735,7 +836,7 @@ fn render_element_details(
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut draft.value_expr)
-                    .desired_width((ui.available_width() - 68.0).max(80.0)),
+                    .desired_width((panel_w - 86.0).max(80.0)),
             );
             if ui.button(tr(locale, TextKey::Apply)).clicked() {
                 action = Some(InspectorAction::ApplyCommand(
@@ -823,7 +924,7 @@ fn render_element_details(
         ui.add_space(4.0);
         ui.label(RichText::new(tr(locale, TextKey::FieldDoc)).strong());
         ui.add_sized(
-            [ui.available_width(), 82.0],
+            [(panel_w - 18.0).max(120.0), 82.0],
             TextEdit::multiline(&mut draft.doc),
         );
         if ui.button(tr(locale, TextKey::Apply)).clicked() {
@@ -846,7 +947,7 @@ fn render_element_details(
                 ui.add(
                     TextEdit::singleline(&mut draft.specializes)
                         .hint_text("BasePartDef")
-                        .desired_width((ui.available_width() - 68.0).max(80.0)),
+                        .desired_width((panel_w - 86.0).max(80.0)),
                 );
                 if ui.button(tr(locale, TextKey::Apply)).clicked() {
                     action = Some(InspectorAction::ApplyCommand(
@@ -1046,25 +1147,30 @@ fn render_element_details(
     }
 
     ui.separator();
-    ui.label(
-        RichText::new(format!(
-            "{}: {}",
-            tr(locale, TextKey::FieldQualifiedName),
-            info.qualified_name
-        ))
-        .small()
-        .weak(),
-    );
-    ui.label(
-        RichText::new(format!(
-            "{}: {}",
-            tr(locale, TextKey::FieldSourceFile),
-            info.source_file
-        ))
-        .small()
-        .weak(),
-    );
-    ui.horizontal(|ui| {
+    ui.scope(|ui| {
+        ui.set_max_width((panel_w - 16.0).max(160.0));
+        wrapped_label(
+            ui,
+            RichText::new(format!(
+                "{}: {}",
+                tr(locale, TextKey::FieldQualifiedName),
+                info.qualified_name
+            ))
+            .small()
+            .weak(),
+        );
+        wrapped_label(
+            ui,
+            RichText::new(format!(
+                "{}: {}",
+                tr(locale, TextKey::FieldSourceFile),
+                info.source_file
+            ))
+            .small()
+            .weak(),
+        );
+    });
+    ui.horizontal_wrapped(|ui| {
         if !info.source_file.is_empty() && ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
             action = Some(InspectorAction::JumpToCode(info.source_file.clone()));
         }
@@ -1268,6 +1374,7 @@ fn details_for_action(
         ActionNodeKind::Join => "Join Node",
         ActionNodeKind::Decide => "Decide Node",
         ActionNodeKind::Merge => "Merge Node",
+        ActionNodeKind::Terminate => "Terminate Node",
     };
     ResolvedDetails {
         key: format!(

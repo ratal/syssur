@@ -17,6 +17,11 @@ impl DiagramCanvas {
             RelationshipKind::Verify => Color32::from_rgb(115, 225, 145),
             RelationshipKind::Allocate => Color32::from_rgb(185, 145, 245),
             RelationshipKind::Dependency => Color32::from_rgb(165, 175, 190),
+            RelationshipKind::Annotation => Color32::from_rgb(215, 195, 135),
+            RelationshipKind::Import => Color32::from_rgb(140, 185, 225),
+            RelationshipKind::Membership => Color32::from_rgb(200, 210, 225),
+            RelationshipKind::Include => Color32::from_rgb(145, 185, 245),
+            RelationshipKind::Frame => Color32::from_rgb(155, 210, 185),
             RelationshipKind::Specialization => Color32::from_rgb(220, 185, 110),
             _ => Color32::from_gray(160),
         };
@@ -26,33 +31,41 @@ impl DiagramCanvas {
             base_color
         };
         let stroke_w = if selected { 2.6 } else { 1.6 };
-        // OMG SysML v2.0 Tables 4 & 11-15:
-        // - Connection / Interface / Binding: solid line, no arrowhead (ends match by dot/name)
+        // OMG SysML v2.0 Tables 2, 3, 4 & 11-26:
+        // - Connection / Interface / Binding / Subject: solid line, no arrowhead
+        // - Annotation link: dashed line, no arrowhead
+        // - Import: dashed line with open V arrowhead
+        // - Membership (owned): solid line with circle-plus (⊕) at owner end
         // - Flow: solid line with filled triangle arrowhead
-        // - Allocate: solid line with open V arrowhead + «allocate»
+        // - Allocate / Satisfy / Verify / Include / Frame: solid line with open V arrowhead
         // - Transition: solid line with open V arrowhead
         // - Succession: dashed line with open V arrowhead
-        // - Dependency / Satisfy / Verify: dashed line with open V arrowhead
+        // - Dependency: dashed line with open V arrowhead
         // - Specialization: solid line with hollow triangle arrowhead
         // - Composition: solid line with filled diamond at owner end
         let is_dashed = matches!(
             kind,
             RelationshipKind::Succession
-                | RelationshipKind::Satisfy
-                | RelationshipKind::Verify
                 | RelationshipKind::Dependency
+                | RelationshipKind::Annotation
+                | RelationshipKind::Import
         );
         let arrow = match kind {
-            RelationshipKind::Connection | RelationshipKind::Interface | RelationshipKind::Binding => {
-                ArrowStyle::None
-            }
+            RelationshipKind::Connection
+            | RelationshipKind::Interface
+            | RelationshipKind::Binding
+            | RelationshipKind::Annotation => ArrowStyle::None,
             RelationshipKind::Flow | RelationshipKind::Message => ArrowStyle::FilledTriangle,
             RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
             RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
+            RelationshipKind::Membership => ArrowStyle::CirclePlusStart,
             RelationshipKind::Allocate
             | RelationshipKind::Transition
             | RelationshipKind::Succession
             | RelationshipKind::Dependency
+            | RelationshipKind::Import
+            | RelationshipKind::Include
+            | RelationshipKind::Frame
             | RelationshipKind::Satisfy
             | RelationshipKind::Verify
             | RelationshipKind::Subsetting
@@ -106,6 +119,15 @@ impl DiagramCanvas {
             }
             ArrowStyle::FilledDiamondStart => {
                 paint_filled_diamond(painter, pts[1], pts[0], color);
+            }
+            ArrowStyle::CirclePlusStart => {
+                paint_circle_plus(
+                    painter,
+                    pts[1],
+                    pts[0],
+                    Stroke::new(stroke_w, color),
+                    Color32::from_rgb(20, 24, 30),
+                );
             }
         }
     }
@@ -191,6 +213,7 @@ pub(super) enum ArrowStyle {
     FilledTriangle,
     HollowTriangle,
     FilledDiamondStart,
+    CirclePlusStart,
 }
 
 pub(super) fn paint_open_v_arrowhead(painter: &egui::Painter, from: Pos2, tip: Pos2, stroke: Stroke) {
@@ -254,4 +277,29 @@ pub(super) fn paint_hollow_arrowhead(
         fill_color,
         Stroke::new(1.6, stroke_color),
     ));
+}
+
+pub(super) fn paint_circle_plus(
+    painter: &egui::Painter,
+    from: Pos2,
+    tip: Pos2,
+    stroke: Stroke,
+    fill_color: Color32,
+) {
+    let delta = tip - from;
+    if delta.length_sq() < 0.1 {
+        return;
+    }
+    let dir = delta.normalized();
+    let r = 6.0;
+    let center = tip - dir * r;
+    painter.circle(center, r, fill_color, stroke);
+    painter.line_segment(
+        [Pos2::new(center.x - r + 1.5, center.y), Pos2::new(center.x + r - 1.5, center.y)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(center.x, center.y - r + 1.5), Pos2::new(center.x, center.y + r - 1.5)],
+        stroke,
+    );
 }
