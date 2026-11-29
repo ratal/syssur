@@ -67,6 +67,39 @@ pub(super) fn resolve_trace_target_context(
         }
     }
 
+    if let Some(view) = graph.views.get(&ElementId::new(raw_trimmed)).or_else(|| {
+        graph
+            .views
+            .values()
+            .find(|v| v.name == head_short || v.id.short_name() == head_short)
+    }) {
+        let is_abs = graph
+            .element_modifiers
+            .get(&view.id)
+            .is_some_and(|m| m.is_abstract);
+        let stereo = match (view.is_usage, is_abs) {
+            (true, true) => "«abstract view»",
+            (true, false) => "«view»",
+            (false, true) => "«abstract view def»",
+            (false, false) => "«view def»",
+        };
+        return ResolvedTraceContext {
+            element_id: view.id.clone(),
+            label: view.name.clone(),
+            type_name: view
+                .is_usage
+                .then(|| view.base_views.first().map(|b| b.short_name().to_string()))
+                .flatten(),
+            type_def: view.base_views.first().cloned(),
+            attributes: Vec::new(),
+            is_def: !view.is_usage,
+            shape: NodeShape::GenericElement,
+            stereotype: stereo.to_string(),
+            source_file: view.span.file.clone(),
+            span: view.span.clone(),
+        };
+    }
+
     let head_usage = graph
         .top_level_parts
         .get(&ElementId::new(head))

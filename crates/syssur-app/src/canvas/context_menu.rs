@@ -257,6 +257,70 @@ impl DiagramCanvas {
                         .leaf()
                         .map(|l| l.short_name().to_string())
                         .unwrap_or_else(|| node.label.clone());
+                    let is_view_node = meta.is_some_and(|m| {
+                        let st = m.stereotype.as_str();
+                        st.contains("view") && !st.contains("viewpoint")
+                    });
+                    if q.is_empty() && is_view_node {
+                        if ui.button("Open View Diagram").clicked() {
+                            if let Some(target) = ctx_path.leaf().cloned() {
+                                *action = Some(CanvasAction::OpenView { target });
+                            }
+                            ui.close();
+                        }
+                        ui.menu_button("Set Rendering...", |ui| {
+                            for preset in [
+                                "asElementDiagram",
+                                "asTreeDiagram",
+                                "asInterconnectionDiagram",
+                                "asTextualNotation",
+                                "asTableDiagram",
+                            ] {
+                                if ui.button(preset).clicked() {
+                                    *action = Some(CanvasAction::ApplyCommand(
+                                        SyssurCommand::SetViewRendering {
+                                            file: file.clone(),
+                                            view_name: elem_name.clone(),
+                                            rendering: Some(preset.to_string()),
+                                        },
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("Clear Rendering").clicked() {
+                                *action = Some(CanvasAction::ApplyCommand(
+                                    SyssurCommand::SetViewRendering {
+                                        file: file.clone(),
+                                        view_name: elem_name.clone(),
+                                        rendering: None,
+                                    },
+                                ));
+                                ui.close();
+                            }
+                        });
+                        ui.menu_button("Add Filter...", |ui| {
+                            for preset in [
+                                "@SysML::PartUsage",
+                                "@SysML::PartDefinition",
+                                "@SysML::RequirementUsage",
+                                "@SysML::ActionUsage",
+                                "@SysML::StateUsage",
+                            ] {
+                                if ui.button(preset).clicked() {
+                                    *action = Some(CanvasAction::ApplyCommand(
+                                        SyssurCommand::AddViewFilter {
+                                            file: file.clone(),
+                                            view_name: elem_name.clone(),
+                                            filter_expr: preset.to_string(),
+                                        },
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                        });
+                        ui.separator();
+                    }
 
                     let ctx_world = self
                         .context_world_pos

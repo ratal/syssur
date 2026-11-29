@@ -2304,3 +2304,114 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
         assert_eq!(act_out.direction, syssur_model::PortDirection::Out);
         assert_eq!(act_owner.as_deref(), Some("childAct"));
     }
+
+    #[test]
+    fn table24_view_and_view_def_render_compartments_and_expose_satisfy_edges() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "views.sysml".into(),
+            r#"package Pkg {
+    part def Engine;
+    viewpoint def SecVP;
+    viewpoint secVp : SecVP;
+    rendering def CustomRender;
+    rendering myRender : CustomRender;
+
+    view def BaseView {
+        satisfy secVp;
+        filter @SysML::PartDefinition;
+        render myRender;
+    }
+
+    view engineView : BaseView {
+        expose Pkg::Engine;
+        filter @SysML::PartUsage;
+        render myRender;
+        satisfy secVp;
+    }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let graph = &parsed.graph;
+
+        let (pkg_input, pkg_meta) = build_layout_input_for_view(
+            graph,
+            &ViewScope::AdHocRoot(ElementId::new("Pkg")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+
+        let base_meta = pkg_meta
+            .get("Pkg::BaseView")
+            .expect("BaseView node must appear in package layout");
+        assert!(base_meta.is_def);
+        assert_eq!(base_meta.stereotype, "«view def»");
+        assert!(base_meta.attributes.contains(&"## viewpoints".to_string()));
+        assert!(base_meta.attributes.contains(&"## filters".to_string()));
+        assert!(base_meta.attributes.contains(&"## rendering".to_string()));
+
+        let eng_view_meta = pkg_meta
+            .get("Pkg::engineView")
+            .expect("engineView node must appear in package layout");
+        assert!(!eng_view_meta.is_def);
+        assert_eq!(eng_view_meta.stereotype, "«view»");
+        assert_eq!(eng_view_meta.type_name.as_deref(), Some("BaseView"));
+        assert!(eng_view_meta.attributes.contains(&"## viewpoints".to_string()));
+        assert!(eng_view_meta.attributes.contains(&"## exposes".to_string()));
+        assert!(eng_view_meta.attributes.contains(&"## filters".to_string()));
+        assert!(eng_view_meta.attributes.contains(&"## rendering".to_string()));
+
+        assert!(
+            pkg_input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Specialization
+                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::BaseView")
+            }),
+            "expected Specialization edge from engineView -> BaseView, got: {:?}",
+            pkg_input.edges
+        );
+        assert!(
+            pkg_input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Expose
+                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::Engine")
+                    && e.label.as_deref() == Some("«expose»")
+            }),
+            "expected «expose» edge from engineView -> Engine, got: {:?}",
+            pkg_input.edges
+        );
+        assert!(
+            pkg_input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Satisfy
+                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::secVp")
+            }),
+            "expected «satisfy» edge from engineView -> secVp, got: {:?}",
+            pkg_input.edges
+        );
+        assert!(
+            pkg_input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Dependency
+                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::myRender")
+                    && e.label.as_deref() == Some("«render»")
+            }),
+            "expected «render» edge from engineView -> myRender, got: {:?}",
+            pkg_input.edges
+        );
+
+        let (view_input, _) = build_layout_input_for_view(
+            graph,
+            &ViewScope::SysmlView(ElementId::new("Pkg::engineView")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(
+            !view_input
+                .nodes
+                .iter()
+                .any(|n| n.path.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")),
+            "active SysmlView must not render itself inside its own view"
+        );
+    }

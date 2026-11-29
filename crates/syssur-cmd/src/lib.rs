@@ -67,6 +67,42 @@ pub enum SyssurCommand {
         view_name: String,
         target_pattern: String,
     },
+    RemoveExposeInView {
+        file: String,
+        view_name: String,
+        target_pattern: String,
+    },
+    AddViewFilter {
+        file: String,
+        view_name: String,
+        filter_expr: String,
+    },
+    RemoveViewFilter {
+        file: String,
+        view_name: String,
+        filter_expr: String,
+    },
+    SetViewRendering {
+        file: String,
+        view_name: String,
+        rendering: Option<String>,
+    },
+    AddViewSatisfyViewpoint {
+        file: String,
+        view_name: String,
+        viewpoint: String,
+    },
+    RemoveViewSatisfyViewpoint {
+        file: String,
+        view_name: String,
+        viewpoint: String,
+    },
+    SetViewType {
+        file: String,
+        view_name: String,
+        is_def: bool,
+        base_view: Option<String>,
+    },
     CreatePartDef {
         file: String,
         package: String,
@@ -296,6 +332,32 @@ impl SyssurCommand {
             Self::ExposeInView { view_name, target_pattern, .. } => {
                 format!("{view_name}: expose {target_pattern}")
             }
+            Self::RemoveExposeInView { view_name, target_pattern, .. } => {
+                format!("{view_name}: unexpose {target_pattern}")
+            }
+            Self::AddViewFilter { view_name, filter_expr, .. } => {
+                format!("{view_name}: filter {filter_expr}")
+            }
+            Self::RemoveViewFilter { view_name, filter_expr, .. } => {
+                format!("{view_name}: remove filter {filter_expr}")
+            }
+            Self::SetViewRendering { view_name, rendering, .. } => match rendering {
+                Some(r) => format!("{view_name}: render {r}"),
+                None => format!("{view_name}: clear render"),
+            },
+            Self::AddViewSatisfyViewpoint { view_name, viewpoint, .. } => {
+                format!("{view_name}: satisfy {viewpoint}")
+            }
+            Self::RemoveViewSatisfyViewpoint { view_name, viewpoint, .. } => {
+                format!("{view_name}: remove satisfy {viewpoint}")
+            }
+            Self::SetViewType { view_name, is_def, base_view, .. } => {
+                let op = if *is_def { ":>" } else { ":" };
+                match base_view {
+                    Some(b) if !b.trim().is_empty() => format!("{view_name} {op} {b}"),
+                    _ => format!("{view_name}: clear base view"),
+                }
+            }
             Self::CreatePartDef { name, .. } => format!("part def {name}"),
             Self::CreatePartUsage { owner_def, name, type_def, .. } => {
                 format!("{owner_def}: part {name} : {type_def}")
@@ -419,6 +481,13 @@ impl SyssurCommand {
             | Self::AddPackageImport { file, .. }
             | Self::CreateView { file, .. }
             | Self::ExposeInView { file, .. }
+            | Self::RemoveExposeInView { file, .. }
+            | Self::AddViewFilter { file, .. }
+            | Self::RemoveViewFilter { file, .. }
+            | Self::SetViewRendering { file, .. }
+            | Self::AddViewSatisfyViewpoint { file, .. }
+            | Self::RemoveViewSatisfyViewpoint { file, .. }
+            | Self::SetViewType { file, .. }
             | Self::CreatePartDef { file, .. }
             | Self::CreatePartUsage { file, .. }
             | Self::CreatePort { file, .. }
@@ -566,6 +635,42 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
                 &stmt,
             )
         }
+        SyssurCommand::RemoveExposeInView {
+            view_name,
+            target_pattern,
+            ..
+        } => remove_expose_in_view_edit(&file, current_text, view_name, target_pattern),
+        SyssurCommand::AddViewFilter {
+            view_name,
+            filter_expr,
+            ..
+        } => add_view_filter_edit(&file, current_text, view_name, filter_expr),
+        SyssurCommand::RemoveViewFilter {
+            view_name,
+            filter_expr,
+            ..
+        } => remove_view_filter_edit(&file, current_text, view_name, filter_expr),
+        SyssurCommand::SetViewRendering {
+            view_name,
+            rendering,
+            ..
+        } => set_view_rendering_edit(&file, current_text, view_name, rendering.as_deref()),
+        SyssurCommand::AddViewSatisfyViewpoint {
+            view_name,
+            viewpoint,
+            ..
+        } => add_view_satisfy_viewpoint_edit(&file, current_text, view_name, viewpoint),
+        SyssurCommand::RemoveViewSatisfyViewpoint {
+            view_name,
+            viewpoint,
+            ..
+        } => remove_view_satisfy_viewpoint_edit(&file, current_text, view_name, viewpoint),
+        SyssurCommand::SetViewType {
+            view_name,
+            is_def,
+            base_view,
+            ..
+        } => set_view_type_edit(&file, current_text, view_name, *is_def, base_view.as_deref()),
         SyssurCommand::CreatePartDef {
             package,
             name,
@@ -1475,6 +1580,338 @@ fn plan_insert_into_container(
         container_name.to_string(),
         file.to_string(),
     ))
+}
+
+fn find_view_body_range(text: &str, view_name: &str) -> Result<Option<(usize, usize)>, CommandError> {
+    let file_err = || CommandError::MissingContainer(view_name.to_string(), String::new());
+    let header_idx = find_header_index(text, &["view def", "view"], view_name).ok_or_else(file_err)?;
+    let rest = &text[header_idx..];
+    let brace_rel = rest.find('{');
+    let semi_rel = rest.find(';');
+    match (brace_rel, semi_rel) {
+        (Some(b), Some(s)) if s < b => return Ok(None),
+        (None, _) => return Ok(None),
+        _ => {}
+    }
+    let open_abs = header_idx + brace_rel.unwrap();
+    let mut depth = 0usize;
+    for (rel, ch) in text[open_abs..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(Some((open_abs + 1, open_abs + rel)));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+/// Returns `(line_start, line_end_excl_newline, next_line_start)` for the first top-level
+/// statement inside `view_name`'s body matching `predicate(trimmed_line)`.
+fn find_top_level_line_in_view_body(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    predicate: impl Fn(&str) -> bool,
+) -> Result<Option<(usize, usize, usize)>, CommandError> {
+    let body = find_view_body_range(text, view_name).map_err(|_| {
+        CommandError::MissingContainer(view_name.to_string(), file.to_string())
+    })?;
+    let Some((body_start, body_end)) = body else {
+        return Ok(None);
+    };
+    let body_slice = &text[body_start..body_end];
+    let mut depth = 0i32;
+    let mut rel_pos = 0usize;
+    for segment in body_slice.split_inclusive('\n') {
+        let seg_start = body_start + rel_pos;
+        let line_no_nl = segment.trim_end_matches(&['\r', '\n'][..]);
+        let trimmed = line_no_nl.trim();
+        let depth_before = depth;
+        for ch in line_no_nl.chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth_before == 0 && !trimmed.is_empty() && predicate(trimmed) {
+            let line_start = text[..seg_start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let line_end = seg_start + line_no_nl.len();
+            let next_start = seg_start + segment.len();
+            return Ok(Some((line_start, line_end, next_start)));
+        }
+        rel_pos += segment.len();
+    }
+    Ok(None)
+}
+
+fn remove_matching_line_in_view_body(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    predicate: impl Fn(&str) -> bool,
+) -> Result<TextEdit, CommandError> {
+    if let Some((line_start, line_end, next_start)) =
+        find_top_level_line_in_view_body(file, text, view_name, predicate)?
+    {
+        let (start, end) = if next_start > line_end {
+            (line_start, next_start)
+        } else {
+            let s = if line_start > 0 { line_start - 1 } else { 0 };
+            (s, line_end)
+        };
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start,
+            end,
+            replacement: String::new(),
+        });
+    }
+    Ok(TextEdit {
+        file: file.to_string(),
+        start: 0,
+        end: 0,
+        replacement: String::new(),
+    })
+}
+
+fn strip_ws(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn remove_expose_in_view_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    target_pattern: &str,
+) -> Result<TextEdit, CommandError> {
+    let target_norm = strip_ws(
+        target_pattern
+            .trim()
+            .trim_start_matches("expose ")
+            .trim_end_matches(';'),
+    );
+    remove_matching_line_in_view_body(file, text, view_name, |trimmed| {
+        if let Some(rest) = trimmed.strip_prefix("expose ") {
+            if let Some(inner) = rest.strip_suffix(';') {
+                return strip_ws(inner) == target_norm;
+            }
+        }
+        false
+    })
+}
+
+fn add_view_filter_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    filter_expr: &str,
+) -> Result<TextEdit, CommandError> {
+    let clean = filter_expr
+        .trim()
+        .trim_start_matches("filter ")
+        .trim_end_matches(';')
+        .trim();
+    if clean.is_empty() {
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start: 0,
+            end: 0,
+            replacement: String::new(),
+        });
+    }
+    let stmt = format!("        filter {clean};\n");
+    plan_insert_into_container(file, text, &["view def", "view"], view_name, &stmt)
+}
+
+fn remove_view_filter_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    filter_expr: &str,
+) -> Result<TextEdit, CommandError> {
+    let target_norm = strip_ws(
+        filter_expr
+            .trim()
+            .trim_start_matches("filter ")
+            .trim_end_matches(';'),
+    );
+    remove_matching_line_in_view_body(file, text, view_name, |trimmed| {
+        if let Some(rest) = trimmed.strip_prefix("filter ") {
+            if let Some(inner) = rest.strip_suffix(';') {
+                return strip_ws(inner) == target_norm;
+            }
+        }
+        false
+    })
+}
+
+fn set_view_rendering_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    rendering: Option<&str>,
+) -> Result<TextEdit, CommandError> {
+    let clean = rendering
+        .map(|r| {
+            r.trim()
+                .trim_start_matches("render ")
+                .trim_end_matches(';')
+                .trim()
+        })
+        .unwrap_or("");
+    if clean.is_empty() {
+        return remove_matching_line_in_view_body(file, text, view_name, |trimmed| {
+            trimmed.starts_with("render ") && trimmed.ends_with(';')
+        });
+    }
+    let formatted_target = format_sysml_path(clean);
+    if let Some((line_start, line_end, _)) =
+        find_top_level_line_in_view_body(file, text, view_name, |trimmed| {
+            trimmed.starts_with("render ") && trimmed.ends_with(';')
+        })?
+    {
+        let indent: String = text[line_start..line_end]
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start: line_start,
+            end: line_end,
+            replacement: format!("{indent}render {formatted_target};"),
+        });
+    }
+    let stmt = format!("        render {formatted_target};\n");
+    plan_insert_into_container(file, text, &["view def", "view"], view_name, &stmt)
+}
+
+fn add_view_satisfy_viewpoint_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    viewpoint: &str,
+) -> Result<TextEdit, CommandError> {
+    let clean = viewpoint
+        .trim()
+        .trim_start_matches("satisfy ")
+        .trim_end_matches(';')
+        .trim();
+    if clean.is_empty() {
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start: 0,
+            end: 0,
+            replacement: String::new(),
+        });
+    }
+    let stmt = format!("        satisfy {};\n", format_sysml_path(clean));
+    plan_insert_into_container(file, text, &["view def", "view"], view_name, &stmt)
+}
+
+fn remove_view_satisfy_viewpoint_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    viewpoint: &str,
+) -> Result<TextEdit, CommandError> {
+    let clean = viewpoint
+        .trim()
+        .trim_start_matches("satisfy ")
+        .trim_end_matches(';')
+        .trim();
+    let short = clean.rsplit("::").next().unwrap_or(clean).trim_matches('\'');
+    remove_matching_line_in_view_body(file, text, view_name, |trimmed| {
+        if let Some(rest) = trimmed.strip_prefix("satisfy ").or_else(|| trimmed.strip_prefix("assert satisfy ")) {
+            if let Some(inner) = rest.strip_suffix(';') {
+                let target_tok = inner.split(" by ").next().unwrap_or(inner).trim();
+                let tok_short = target_tok.rsplit("::").next().unwrap_or(target_tok).trim_matches('\'');
+                return target_tok == clean || tok_short == short;
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("viewpoint ") {
+            if let Some(inner) = rest.strip_suffix(';') {
+                return inner.trim() == clean
+                    || inner.split(':').next().unwrap_or(inner).trim().trim_matches('\'') == short;
+            }
+        }
+        false
+    })
+}
+
+fn find_spec_or_typing_pos(header: &str) -> Option<usize> {
+    let bytes = header.as_bytes();
+    let mut in_single = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if ch == '\'' {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if !in_single {
+            if header[i..].starts_with(":>")
+                || (ch == ':' && !header[i..].starts_with("::"))
+                || header[i..].starts_with(" specializes ")
+            {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn set_view_type_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    is_def: bool,
+    base_view: Option<&str>,
+) -> Result<TextEdit, CommandError> {
+    let header_idx = find_header_index(text, &["view def", "view"], view_name)
+        .ok_or_else(|| CommandError::MissingContainer(view_name.to_string(), file.to_string()))?;
+    let rest = &text[header_idx..];
+    let term_rel = rest
+        .find('{')
+        .into_iter()
+        .chain(rest.find(';'))
+        .min()
+        .ok_or_else(|| CommandError::MissingContainer(view_name.to_string(), file.to_string()))?;
+    let term_abs = header_idx + term_rel;
+    let term_ch = text.as_bytes()[term_abs] as char;
+    let header_slice = &text[header_idx..term_abs];
+    let prefix = match find_spec_or_typing_pos(header_slice) {
+        Some(rel) => header_slice[..rel].trim_end(),
+        None => header_slice.trim_end(),
+    };
+    let clean_base = base_view.map(str::trim).unwrap_or("");
+    let op = if is_def { ":>" } else { ":" };
+    let replacement = if clean_base.is_empty() {
+        if term_ch == '{' {
+            format!("{prefix} ")
+        } else {
+            prefix.to_string()
+        }
+    } else {
+        let formatted_base = format_sysml_path(clean_base);
+        if term_ch == '{' {
+            format!("{prefix} {op} {formatted_base} ")
+        } else {
+            format!("{prefix} {op} {formatted_base}")
+        }
+    };
+    Ok(TextEdit {
+        file: file.to_string(),
+        start: header_idx,
+        end: term_abs,
+        replacement,
+    })
 }
 
 fn find_element_block_span(
@@ -2868,5 +3305,105 @@ package PkgB {
         };
         let s4 = apply_text_edit(&s3, &plan_text_edit(&to_none, &s3).unwrap());
         assert!(s4[sink_start..].contains("        port pwr : PowerPort;"));
+    }
+
+    #[test]
+    fn edits_view_type_expose_filter_rendering_and_viewpoints() {
+        let initial = r#"package V {
+    viewpoint vpSec;
+    view def BaseV;
+    view myView;
+}
+"#;
+        let set_type = SyssurCommand::SetViewType {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            is_def: false,
+            base_view: Some("BaseV".into()),
+        };
+        let s1 = apply_text_edit(initial, &plan_text_edit(&set_type, initial).unwrap());
+        assert!(s1.contains("view myView : BaseV;"), "got:\n{s1}");
+
+        let expose = SyssurCommand::ExposeInView {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            target_pattern: "V::*".into(),
+        };
+        let s2 = apply_text_edit(&s1, &plan_text_edit(&expose, &s1).unwrap());
+        assert!(s2.contains("expose V::*;"), "got:\n{s2}");
+
+        let add_filter = SyssurCommand::AddViewFilter {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            filter_expr: "@SysML::PartUsage".into(),
+        };
+        let s3 = apply_text_edit(&s2, &plan_text_edit(&add_filter, &s2).unwrap());
+        assert!(s3.contains("filter @SysML::PartUsage;"), "got:\n{s3}");
+
+        let set_render = SyssurCommand::SetViewRendering {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            rendering: Some("asElementDiagram".into()),
+        };
+        let s4 = apply_text_edit(&s3, &plan_text_edit(&set_render, &s3).unwrap());
+        assert!(s4.contains("render asElementDiagram;"), "got:\n{s4}");
+
+        let replace_render = SyssurCommand::SetViewRendering {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            rendering: Some("asTreeDiagram".into()),
+        };
+        let s5 = apply_text_edit(&s4, &plan_text_edit(&replace_render, &s4).unwrap());
+        assert!(!s5.contains("asElementDiagram"), "got:\n{s5}");
+        assert!(s5.contains("render asTreeDiagram;"), "got:\n{s5}");
+
+        let add_vp = SyssurCommand::AddViewSatisfyViewpoint {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            viewpoint: "vpSec".into(),
+        };
+        let s6 = apply_text_edit(&s5, &plan_text_edit(&add_vp, &s5).unwrap());
+        assert!(s6.contains("satisfy vpSec;"), "got:\n{s6}");
+
+        let rm_expose = SyssurCommand::RemoveExposeInView {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            target_pattern: "V::*".into(),
+        };
+        let s7 = apply_text_edit(&s6, &plan_text_edit(&rm_expose, &s6).unwrap());
+        assert!(!s7.contains("expose V::*;"), "got:\n{s7}");
+
+        let rm_filter = SyssurCommand::RemoveViewFilter {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            filter_expr: "@SysML::PartUsage".into(),
+        };
+        let s8 = apply_text_edit(&s7, &plan_text_edit(&rm_filter, &s7).unwrap());
+        assert!(!s8.contains("filter @SysML::PartUsage;"), "got:\n{s8}");
+
+        let clear_render = SyssurCommand::SetViewRendering {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            rendering: None,
+        };
+        let s9 = apply_text_edit(&s8, &plan_text_edit(&clear_render, &s8).unwrap());
+        assert!(!s9.contains("render asTreeDiagram;"), "got:\n{s9}");
+
+        let rm_vp = SyssurCommand::RemoveViewSatisfyViewpoint {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            viewpoint: "vpSec".into(),
+        };
+        let s10 = apply_text_edit(&s9, &plan_text_edit(&rm_vp, &s9).unwrap());
+        assert!(!s10.contains("satisfy vpSec;"), "got:\n{s10}");
+
+        let clear_type = SyssurCommand::SetViewType {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            is_def: false,
+            base_view: None,
+        };
+        let s11 = apply_text_edit(&s10, &plan_text_edit(&clear_type, &s10).unwrap());
+        assert!(!s11.contains(": BaseV"), "got:\n{s11}");
     }
 }

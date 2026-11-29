@@ -180,6 +180,9 @@ pub enum CanvasAction {
     InspectAsRoot {
         target: ElementId,
     },
+    OpenView {
+        target: ElementId,
+    },
     RequestRename {
         element: ElementId,
         file: String,

@@ -23,14 +23,11 @@ use crate::extract::structure::{
     build_attribute_usage, build_connection_edges, build_part_usage, build_port_usage,
     extract_geometry_from_usage, extract_trade_study,
 };
-use crate::extract::views::{
-    expr_to_filter_expr, extract_child_views, extract_expose_patterns, extract_view_filter_exprs,
-    extract_view_filters, extract_view_rendering, infer_view_kind,
-};
+use crate::extract::views::{expr_to_filter_expr, extract_view_base_views, insert_view_def};
 use syssur_model::{
     ActionNode, ActionNodeKind, ConnectionEdge, DefinitionGraph, ElementId, FilterExpr,
     PackageImport, PackageNode, PartDef, PortDef, PortDirection, RelationshipKind,
-    RequirementNode, SequenceNode, Span, StateNode, SysmlElement, SysmlElementKind, ViewDef,
+    RequirementNode, SequenceNode, Span, StateNode, SysmlElement, SysmlElementKind,
 };
 use sysmlv2_syntax::ast::{
     DefKind, Definition, FeatureSpecialization, Member, MemberKind, RequirementConstraintKind,
@@ -664,33 +661,20 @@ pub(crate) fn extract_definition(
         }
         DefKind::View => {
             extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
-            let expose_patterns = extract_expose_patterns(def.body.as_deref());
-            let element_filters = extract_view_filters(def.body.as_deref());
-            let filter_exprs = extract_view_filter_exprs(def.body.as_deref());
-            let rendering = extract_view_rendering(def.body.as_deref());
-            let child_views = extract_child_views(file, &def_id, def.body.as_deref(), graph);
             let base_views: Vec<ElementId> = def
                 .specializes
                 .iter()
                 .filter_map(target_ref_to_element_id)
                 .collect();
-            let kind = infer_view_kind(&name, base_views.first());
-            graph.views.insert(
-                def_id.clone(),
-                ViewDef {
-                    id: def_id,
-                    name,
-                    kind,
-                    base_views,
-                    is_usage: false,
-                    expose_patterns,
-                    element_filters,
-                    filter_exprs,
-                    rendering,
-                    child_views,
-                    include_relationships: Vec::new(),
-                    span,
-                },
+            insert_view_def(
+                file,
+                def_id,
+                name,
+                false,
+                base_views,
+                def.body.as_deref(),
+                span,
+                graph,
             );
         }
         DefKind::Extended => {
@@ -988,45 +972,16 @@ pub(crate) fn extract_top_level_usage(
                     owner.child(&name)
                 };
                 extract_nested_metadata_from_body(&view_id, usage.body.as_deref(), file, graph);
-                let mut base_views = Vec::new();
-                if let Some((ty, _)) = first_type_ref(usage) {
-                    base_views.push(ty);
-                }
-                for spec in &usage.declaration.specializations {
-                    if let FeatureSpecialization::Subsets(targets)
-                    | FeatureSpecialization::Redefines(targets) = spec
-                    {
-                        for t in targets {
-                            if let Some(id) = target_ref_to_element_id(t) {
-                                if !base_views.contains(&id) {
-                                    base_views.push(id);
-                                }
-                            }
-                        }
-                    }
-                }
-                let kind = infer_view_kind(&name, base_views.first());
-                let expose_patterns = extract_expose_patterns(usage.body.as_deref());
-                let element_filters = extract_view_filters(usage.body.as_deref());
-                let filter_exprs = extract_view_filter_exprs(usage.body.as_deref());
-                let rendering = extract_view_rendering(usage.body.as_deref());
-                let child_views = extract_child_views(file, &view_id, usage.body.as_deref(), graph);
-                graph.views.insert(
-                    view_id.clone(),
-                    ViewDef {
-                        id: view_id,
-                        name,
-                        kind,
-                        base_views,
-                        is_usage: true,
-                        expose_patterns,
-                        element_filters,
-                        filter_exprs,
-                        rendering,
-                        child_views,
-                        include_relationships: Vec::new(),
-                        span,
-                    },
+                let base_views = extract_view_base_views(usage);
+                insert_view_def(
+                    file,
+                    view_id,
+                    name,
+                    true,
+                    base_views,
+                    usage.body.as_deref(),
+                    span,
+                    graph,
                 );
             }
         }

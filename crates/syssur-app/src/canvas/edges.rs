@@ -28,6 +28,7 @@ impl DiagramCanvas {
             RelationshipKind::Causation => Color32::from_rgb(240, 110, 110),
             RelationshipKind::Derivation => Color32::from_rgb(245, 175, 75),
             RelationshipKind::Refinement => Color32::from_rgb(90, 215, 200),
+            RelationshipKind::Expose => Color32::from_rgb(100, 195, 235),
             _ => Color32::from_gray(160),
         };
         let color = if selected {
@@ -55,6 +56,7 @@ impl DiagramCanvas {
                 | RelationshipKind::Dependency
                 | RelationshipKind::Annotation
                 | RelationshipKind::Import
+                | RelationshipKind::Expose
                 | RelationshipKind::Derivation
                 | RelationshipKind::Refinement
         );
@@ -77,6 +79,7 @@ impl DiagramCanvas {
             | RelationshipKind::Succession
             | RelationshipKind::Dependency
             | RelationshipKind::Import
+            | RelationshipKind::Expose
             | RelationshipKind::Include
             | RelationshipKind::Frame
             | RelationshipKind::Satisfy

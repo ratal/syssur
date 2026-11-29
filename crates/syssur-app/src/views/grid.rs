@@ -282,6 +282,7 @@ fn rel_cell_badge(kind: RelationshipKind) -> (&'static str, Color32) {
         RelationshipKind::Specialization => (":>", Color32::from_rgb(220, 185, 110)),
         RelationshipKind::Dependency => ("Dep", Color32::from_rgb(165, 175, 190)),
         RelationshipKind::Import => ("Imp", Color32::from_rgb(140, 185, 225)),
+        RelationshipKind::Expose => ("Exp", Color32::from_rgb(100, 195, 235)),
         _ => ("~", Color32::from_gray(180)),
     }
 }

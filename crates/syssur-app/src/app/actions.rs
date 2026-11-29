@@ -43,6 +43,7 @@ impl SyssurApp {
                     RelationshipKind::Interface => "interface",
                     RelationshipKind::Specialization => "specialization",
                     RelationshipKind::Import => "import",
+                    RelationshipKind::Expose => "expose",
                     _ => "connection",
                 };
                 self.execute_relationship(kw, &source_path, &source_label, &target_label, guard);
@@ -335,6 +336,9 @@ impl SyssurApp {
             }
             CanvasAction::InspectAsRoot { target } => {
                 self.open_or_focus_root(&target, ViewKind::Interconnection);
+            }
+            CanvasAction::OpenView { target } => {
+                self.open_or_focus_view(&target);
             }
             CanvasAction::RequestRename { element, file } => {
                 let old_name = element.short_name().to_string();

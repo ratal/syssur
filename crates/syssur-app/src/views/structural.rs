@@ -552,6 +552,141 @@ fn expand_case_element_children(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn view_compartment_lines(view: &syssur_model::ViewDef) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !view.viewpoints.is_empty() {
+        lines.push("## viewpoints".to_string());
+        for vp in &view.viewpoints {
+            lines.push(vp.clone());
+        }
+    }
+    if !view.expose_patterns.is_empty() {
+        lines.push("## exposes".to_string());
+        for pat in &view.expose_patterns {
+            lines.push(pat.clone());
+        }
+    }
+    let filters = if !view.filter_expressions_raw.is_empty() {
+        &view.filter_expressions_raw
+    } else {
+        &view.element_filters
+    };
+    if !filters.is_empty() {
+        lines.push("## filters".to_string());
+        for flt in filters {
+            lines.push(flt.clone());
+        }
+    }
+    if let Some(ref rendering) = view.rendering {
+        lines.push("## rendering".to_string());
+        lines.push(rendering.clone());
+    }
+    if !view.child_views.is_empty() {
+        lines.push("## views".to_string());
+        for cv in &view.child_views {
+            lines.push(cv.short_name().to_string());
+        }
+    }
+    lines
+}
+
+fn push_view_node(
+    graph: &DefinitionGraph,
+    view: &syssur_model::ViewDef,
+    expanded_keys: &mut BTreeSet<String>,
+    input: &mut LayoutInput,
+    meta: &mut BTreeMap<String, NodeMeta>,
+) -> bool {
+    let path = InstancePath::root(view.id.clone());
+    if !expanded_keys.insert(path.canonical_key()) {
+        return false;
+    }
+    let is_abstract = graph
+        .element_modifiers
+        .get(&view.id)
+        .is_some_and(|m| m.is_abstract);
+    let stereo = match (view.is_usage, is_abstract) {
+        (true, true) => "«abstract view»",
+        (true, false) => "«view»",
+        (false, true) => "«abstract view def»",
+        (false, false) => "«view def»",
+    };
+    let type_name = view
+        .is_usage
+        .then(|| view.base_views.first().map(|b| b.short_name().to_string()))
+        .flatten();
+    let specializes = (!view.is_usage)
+        .then(|| view.base_views.first().map(|b| b.short_name().to_string()))
+        .flatten();
+    let title_suffix = type_name.as_deref().or(specializes.as_deref());
+    let display_attrs = view_compartment_lines(view);
+
+    let (mut width, mut height) = fit_generic_element_size(
+        stereo,
+        &view.name,
+        title_suffix,
+        NodeShape::GenericElement,
+        view.doc.is_some(),
+    );
+    if !display_attrs.is_empty() {
+        let attr_w = display_attrs
+            .iter()
+            .take(18)
+            .map(|a| {
+                let s = a.strip_prefix("## ").unwrap_or(a.as_str());
+                s.chars().count() as f32 * 6.8 + 24.0
+            })
+            .fold(0.0f32, f32::max);
+        width = width.max(attr_w).min(440.0);
+        let mut comp_h = 6.0f32;
+        for (idx, item) in display_attrs.iter().take(18).enumerate() {
+            if item.starts_with("## ") {
+                if idx > 0 {
+                    comp_h += 3.0;
+                }
+                comp_h += 12.5;
+            } else {
+                comp_h += 14.5;
+            }
+        }
+        if display_attrs.len() > 18 {
+            comp_h += 14.5;
+        }
+        height = height.max(44.0 + comp_h + 6.0);
+    }
+
+    input.nodes.push(LayoutNodeSpec {
+        path: path.clone(),
+        parent: None,
+        label: view.name.clone(),
+        shape: NodeShape::GenericElement,
+        width,
+        height,
+        header_height: 0.0,
+        ports: vec![],
+        span: view.span.clone(),
+    });
+    meta.insert(
+        path.canonical_key(),
+        NodeMeta {
+            is_def: !view.is_usage,
+            type_name,
+            type_def: Some(view.id.clone()),
+            specializes,
+            multiplicity: None,
+            source_file: view.span.file.clone(),
+            origin: FeatureOrigin::Owned,
+            attributes: display_attrs,
+            short_id: None,
+            doc: view.doc.clone(),
+            stereotype: stereo.to_string(),
+            badges: super::badges_for_element(graph, &view.id),
+        },
+    );
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
 fn populate_filtered_structural_nodes(
     graph: &DefinitionGraph,
     view_kind: ViewKind,
@@ -559,6 +694,7 @@ fn populate_filtered_structural_nodes(
     filter: &ViewFilter,
     max_part_defs: usize,
     max_extras: usize,
+    active_view_id: Option<&ElementId>,
     expanded_keys: &mut BTreeSet<String>,
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
@@ -895,6 +1031,29 @@ fn populate_filtered_structural_nodes(
             }
         }
     }
+
+    for view in graph.views.values() {
+        if extra_count >= max_extras {
+            break;
+        }
+        if active_view_id == Some(&view.id) {
+            continue;
+        }
+        let vmeta = if view.is_usage {
+            "ViewUsage"
+        } else {
+            "ViewDefinition"
+        };
+        if !super::filter_allows_element(graph, filter, &view.id, vmeta) {
+            continue;
+        }
+        if !filter.matches_element(&view.id) {
+            continue;
+        }
+        if push_view_node(graph, view, expanded_keys, input, meta) {
+            extra_count += 1;
+        }
+    }
 }
 
 pub(super) fn build_structural_layout(
@@ -909,7 +1068,7 @@ pub(super) fn build_structural_layout(
     let include_root_parent = view_kind == ViewKind::Interconnection;
 
     match scope {
-        ViewScope::SysmlView(_) => {
+        ViewScope::SysmlView(active_vid) => {
             let f = filter.cloned().unwrap_or_default();
             populate_filtered_structural_nodes(
                 graph,
@@ -918,6 +1077,7 @@ pub(super) fn build_structural_layout(
                 &f,
                 48,
                 usize::MAX,
+                Some(active_vid),
                 &mut expanded_keys,
                 input,
                 meta,
@@ -954,6 +1114,7 @@ pub(super) fn build_structural_layout(
                     &pkg_filter,
                     48,
                     48,
+                    None,
                     &mut expanded_keys,
                     input,
                     meta,
@@ -1156,6 +1317,96 @@ pub(super) fn build_structural_layout(
                     input,
                     meta,
                 );
+            } else if let Some(view) = graph.views.get(root_id) {
+                push_view_node(graph, view, &mut expanded_keys, input, meta);
+                for base_id in &view.base_views {
+                    if let Some(base_view) = graph.views.get(base_id).or_else(|| {
+                        let s = base_id.short_name();
+                        graph.views.values().find(|v| v.name == s || v.id.short_name() == s)
+                    }) {
+                        push_view_node(graph, base_view, &mut expanded_keys, input, meta);
+                    }
+                }
+                if let Some(ref rname) = view.rendering {
+                    let rshort = rname.rsplit("::").next().unwrap_or(rname);
+                    if let Some(rend) = graph.generic_elements.get(&ElementId::new(rname)).or_else(|| {
+                        graph.generic_elements.values().find(|g| {
+                            g.kind == SysmlElementKind::Rendering
+                                && (g.name == rshort || g.id.short_name() == rshort)
+                        })
+                    }) {
+                        push_generic_element_node(graph, rend, &mut expanded_keys, input, meta);
+                    }
+                }
+                for vp in &view.viewpoints {
+                    let vp_tok = vp.split(':').next().unwrap_or(vp).trim();
+                    let vp_short = vp_tok.rsplit("::").next().unwrap_or(vp_tok);
+                    if let Some(vpe) = graph
+                        .generic_elements
+                        .get(&ElementId::new(vp_tok))
+                        .or_else(|| {
+                            graph.generic_elements.values().find(|g| {
+                                g.kind == SysmlElementKind::Viewpoint
+                                    && (g.name == vp_short || g.id.short_name() == vp_short)
+                            })
+                        })
+                    {
+                        push_generic_element_node(graph, vpe, &mut expanded_keys, input, meta);
+                    }
+                }
+                let mut pushed_exposed = 0usize;
+                for pat in &view.expose_patterns {
+                    if pushed_exposed >= 24 {
+                        break;
+                    }
+                    let pat_base = pat
+                        .trim_end_matches("::**")
+                        .trim_end_matches("::*")
+                        .trim();
+                    let pat_short = pat_base.rsplit("::").next().unwrap_or(pat_base);
+                    if let Some(pd) = graph.part_defs.get(&ElementId::new(pat_base)).or_else(|| {
+                        graph.part_defs.values().find(|p| p.name == pat_short)
+                    }) {
+                        if let Some(tree) = InstanceNode::expand_from_graph(graph, &pd.id, 1) {
+                            collect_layout_nodes_filtered(
+                                graph,
+                                &tree,
+                                None,
+                                include_root_parent,
+                                None,
+                                false,
+                                &mut expanded_keys,
+                                input,
+                                meta,
+                            );
+                            pushed_exposed += 1;
+                        }
+                    } else if let Some(req) = graph.requirements.get(&ElementId::new(pat_base)).or_else(|| {
+                        graph.requirements.values().find(|r| r.name == pat_short)
+                    }) {
+                        push_requirement_node_recursive(
+                            graph,
+                            req,
+                            &mut expanded_keys,
+                            &mut pushed_exposed,
+                            24,
+                            input,
+                            meta,
+                        );
+                    } else if let Some(v) = graph.views.get(&ElementId::new(pat_base)).or_else(|| {
+                        graph.views.values().find(|v| v.name == pat_short)
+                    }) {
+                        if push_view_node(graph, v, &mut expanded_keys, input, meta) {
+                            pushed_exposed += 1;
+                        }
+                    } else if let Some(g) = graph.generic_elements.get(&ElementId::new(pat_base)).or_else(|| {
+                        graph.generic_elements.values().find(|g| g.name == pat_short)
+                    }) {
+                        if push_generic_element_node(graph, g, &mut expanded_keys, input, meta) {
+                            pushed_exposed += 1;
+                        }
+                    }
+                }
             }
         }
     }
@@ -1611,6 +1862,164 @@ pub(super) fn build_structural_layout(
                                 });
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // View definition / usage relationships (OMG SysML v2.0 Table 24 & Table 25)
+        let mut seen_exposes = BTreeSet::new();
+        for (vidx, view) in graph.views.values().enumerate() {
+            let view_path = InstancePath::root(view.id.clone());
+            if !expanded_keys.contains(&view_path.canonical_key()) {
+                continue;
+            }
+            for (bidx, base_id) in view.base_views.iter().enumerate() {
+                if filter.is_some_and(|f| !f.allows_relationship(RelationshipKind::Specialization)) {
+                    break;
+                }
+                let base_short = base_id.short_name();
+                if let Some(base_view) = graph
+                    .views
+                    .get(base_id)
+                    .or_else(|| {
+                        graph
+                            .views
+                            .values()
+                            .find(|cand| cand.id != view.id && (cand.name == base_short || cand.id.short_name() == base_short))
+                    })
+                {
+                    let base_path = InstancePath::root(base_view.id.clone());
+                    if base_view.id != view.id && expanded_keys.contains(&base_path.canonical_key()) {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("view_base#{vidx}#{bidx}"),
+                            source_node: view_path.clone(),
+                            source_port: None,
+                            target_node: base_path,
+                            target_port: None,
+                            kind: RelationshipKind::Specialization,
+                            label: Some(if view.is_usage { "«type»" } else { ":>" }.to_string()),
+                            guard: None,
+                            span: view.span.clone(),
+                        });
+                    }
+                }
+            }
+
+            if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Expose)) {
+                for (eidx, pat) in view.expose_patterns.iter().enumerate() {
+                    let (pat_base, suffix) = if let Some(b) = pat.strip_suffix("::**") {
+                        (b, " **")
+                    } else if let Some(b) = pat.strip_suffix("::*") {
+                        (b, " *")
+                    } else {
+                        (pat.as_str(), "")
+                    };
+                    let pat_short = pat_base.rsplit("::").next().unwrap_or(pat_base);
+                    let target_node = input
+                        .nodes
+                        .iter()
+                        .find(|n| {
+                            n.path != view_path
+                                && n.path
+                                    .leaf()
+                                    .is_some_and(|leaf| leaf.as_str() == pat_base)
+                        })
+                        .or_else(|| {
+                            input.nodes.iter().find(|n| {
+                                n.path != view_path
+                                    && n.path.leaf().is_some_and(|leaf| {
+                                        leaf.as_str().ends_with(&format!("::{pat_base}"))
+                                            || leaf.short_name() == pat_short
+                                    })
+                            })
+                        });
+                    if let Some(target) = target_node {
+                        if seen_exposes
+                            .insert((view_path.canonical_key(), target.path.canonical_key()))
+                        {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("view_exp#{vidx}#{eidx}"),
+                                source_node: view_path.clone(),
+                                source_port: None,
+                                target_node: target.path.clone(),
+                                target_port: None,
+                                kind: RelationshipKind::Expose,
+                                label: Some(format!("«expose»{suffix}")),
+                                guard: None,
+                                span: view.span.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+
+            if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Satisfy)) {
+                for (sidx, vp) in view.viewpoints.iter().enumerate() {
+                    let vp_tok = vp.split(':').next().unwrap_or(vp).trim();
+                    let vp_short = vp_tok.rsplit("::").next().unwrap_or(vp_tok);
+                    let vp_node = input.nodes.iter().find(|n| {
+                        n.path != view_path
+                            && n.path.leaf().is_some_and(|leaf| {
+                                graph
+                                    .generic_elements
+                                    .get(leaf)
+                                    .is_some_and(|g| g.kind == SysmlElementKind::Viewpoint)
+                                    && (leaf.as_str() == vp_tok
+                                        || leaf.as_str().ends_with(&format!("::{vp_tok}"))
+                                        || leaf.short_name() == vp_short)
+                            })
+                    });
+                    if let Some(target) = vp_node {
+                        let already = input.edges.iter().any(|e| {
+                            e.kind == RelationshipKind::Satisfy
+                                && e.source_node == view_path
+                                && e.target_node == target.path
+                        });
+                        if !already {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("view_sat#{vidx}#{sidx}"),
+                                source_node: view_path.clone(),
+                                source_port: None,
+                                target_node: target.path.clone(),
+                                target_port: None,
+                                kind: RelationshipKind::Satisfy,
+                                label: Some("«satisfy»".to_string()),
+                                guard: None,
+                                span: view.span.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+
+            if let Some(ref rname) = view.rendering {
+                if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Dependency)) {
+                    let rshort = rname.rsplit("::").next().unwrap_or(rname);
+                    let rnode = input.nodes.iter().find(|n| {
+                        n.path != view_path
+                            && n.path.leaf().is_some_and(|leaf| {
+                                graph
+                                    .generic_elements
+                                    .get(leaf)
+                                    .is_some_and(|g| g.kind == SysmlElementKind::Rendering)
+                                    && (leaf.as_str() == rname
+                                        || leaf.as_str().ends_with(&format!("::{rname}"))
+                                        || leaf.short_name() == rshort)
+                            })
+                    });
+                    if let Some(target) = rnode {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("view_ren#{vidx}"),
+                            source_node: view_path.clone(),
+                            source_port: None,
+                            target_node: target.path.clone(),
+                            target_port: None,
+                            kind: RelationshipKind::Dependency,
+                            label: Some("«render»".to_string()),
+                            guard: None,
+                            span: view.span.clone(),
+                        });
                     }
                 }
             }

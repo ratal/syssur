@@ -411,6 +411,9 @@ impl SyssurApp {
                         InspectorAction::OpenCodeTab => {
                             self.inspector_tab = InspectorTab::Code;
                         }
+                        InspectorAction::OpenView(view_id) => {
+                            self.open_or_focus_view(&view_id);
+                        }
                     }
                 }
             });

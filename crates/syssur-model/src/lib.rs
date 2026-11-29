@@ -167,6 +167,7 @@ pub enum RelationshipKind {
     Causation,
     Derivation,
     Refinement,
+    Expose,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -843,9 +844,15 @@ pub struct ViewDef {
     #[serde(default)]
     pub base_views: Vec<ElementId>,
     pub is_usage: bool,
+    #[serde(default)]
+    pub doc: Option<String>,
+    #[serde(default)]
+    pub viewpoints: Vec<String>,
     pub expose_patterns: Vec<String>,
     #[serde(default)]
     pub element_filters: Vec<String>,
+    #[serde(default)]
+    pub filter_expressions_raw: Vec<String>,
     #[serde(default)]
     pub filter_exprs: Vec<FilterExpr>,
     #[serde(default)]

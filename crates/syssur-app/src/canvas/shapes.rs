@@ -563,9 +563,13 @@ impl DiagramCanvas {
                 FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
                 Color32::from_rgb(145, 185, 245),
             );
-            let title = match meta.and_then(|m| m.type_name.as_deref()) {
-                Some(tn) => format!("{} : {tn}", node.label),
-                None => node.label.clone(),
+            let title = match (
+                meta.and_then(|m| m.type_name.as_deref()),
+                meta.and_then(|m| m.specializes.as_deref()),
+            ) {
+                (Some(tn), _) => format!("{} : {tn}", node.label),
+                (None, Some(sp)) => format!("{} :> {sp}", node.label),
+                (None, None) => node.label.clone(),
             };
             text_painter.text(
                 Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
@@ -652,9 +656,13 @@ impl DiagramCanvas {
         painter.line_segment([Pos2::new(cx, hip_y), Pos2::new(cx + leg_span, foot_y)], stroke);
 
         if lod != RenderLod::Macro {
-            let title = match meta.and_then(|m| m.type_name.as_deref()) {
-                Some(tn) => format!("{} : {tn}", node.label),
-                None => node.label.clone(),
+            let title = match (
+                meta.and_then(|m| m.type_name.as_deref()),
+                meta.and_then(|m| m.specializes.as_deref()),
+            ) {
+                (Some(tn), _) => format!("{} : {tn}", node.label),
+                (None, Some(sp)) => format!("{} :> {sp}", node.label),
+                (None, None) => node.label.clone(),
             };
             painter.text(
                 Pos2::new(cx, foot_y + 4.0 * self.zoom),
@@ -951,9 +959,13 @@ impl DiagramCanvas {
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«element»");
-            let title = match meta.and_then(|m| m.type_name.as_deref()) {
-                Some(tn) => format!("{} : {tn}", node.label),
-                None => node.label.clone(),
+            let title = match (
+                meta.and_then(|m| m.type_name.as_deref()),
+                meta.and_then(|m| m.specializes.as_deref()),
+            ) {
+                (Some(tn), _) => format!("{} : {tn}", node.label),
+                (None, Some(sp)) => format!("{} :> {sp}", node.label),
+                (None, None) => node.label.clone(),
             };
             if is_container {
                 painter.text(
@@ -1014,9 +1026,35 @@ impl DiagramCanvas {
         );
         y += 5.0 * self.zoom;
         let row_h = 14.5 * self.zoom;
+        let sec_h = 12.5 * self.zoom;
         let font = FontId::proportional((10.5 * self.zoom).clamp(8.0, 13.0));
-        let max_show = 8usize;
-        for item in attrs.iter().take(max_show) {
+        let sec_font = FontId::proportional((9.5 * self.zoom).clamp(7.5, 11.5));
+        let max_show = 18usize;
+        for (idx, item) in attrs.iter().take(max_show).enumerate() {
+            if let Some(sec_name) = item.strip_prefix("## ") {
+                if idx > 0 {
+                    if y + 4.0 * self.zoom > rect.bottom() {
+                        break;
+                    }
+                    painter.line_segment(
+                        [Pos2::new(rect.left() + 1.0, y), Pos2::new(rect.right() - 1.0, y)],
+                        Stroke::new(1.0, divider_col),
+                    );
+                    y += 3.0 * self.zoom;
+                }
+                if y + sec_h > rect.bottom() {
+                    break;
+                }
+                painter.text(
+                    Pos2::new(rect.center().x, y),
+                    Align2::CENTER_TOP,
+                    sec_name,
+                    sec_font.clone(),
+                    Color32::from_rgb(165, 185, 210),
+                );
+                y += sec_h;
+                continue;
+            }
             if y + row_h > rect.bottom() {
                 break;
             }
@@ -1095,9 +1133,13 @@ impl DiagramCanvas {
                 FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
                 Color32::from_rgb(175, 205, 195),
             );
-            let title = match meta.and_then(|m| m.type_name.as_deref()) {
-                Some(tn) => format!("{} : {tn}", node.label),
-                None => node.label.clone(),
+            let title = match (
+                meta.and_then(|m| m.type_name.as_deref()),
+                meta.and_then(|m| m.specializes.as_deref()),
+            ) {
+                (Some(tn), _) => format!("{} : {tn}", node.label),
+                (None, Some(sp)) => format!("{} :> {sp}", node.label),
+                (None, None) => node.label.clone(),
             };
             text_painter.text(
                 Pos2::new(cx, header_rect.top() + 19.0 * self.zoom),

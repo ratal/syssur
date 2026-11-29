@@ -1561,3 +1561,80 @@ view lowRiskView {
     };
     assert!(!vf_low.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
 }
+
+#[test]
+fn extracts_view_doc_viewpoints_filters_rendering_and_satisfy_links() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "views.sysml".into(),
+        r#"package ViewsPkg {
+    viewpoint def SecurityVP;
+    viewpoint secVp : SecurityVP;
+    rendering def GraphVizRender;
+    rendering graphVizRender : GraphVizRender;
+
+    view def BasePartsView {
+        doc /* Base view definition for structural parts */
+        satisfy secVp;
+        filter @SysML::PartUsage;
+        render asElementDiagram;
+    }
+
+    view vehiclePartsView : BasePartsView {
+        doc /* Vehicle parts focus */
+        expose ViewsPkg::*;
+        filter @SysML::PortUsage;
+        render graphVizRender;
+        satisfy secVp;
+    }
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    let graph = &parsed.graph;
+
+    let vdef = &graph.views[&ElementId::new("ViewsPkg::BasePartsView")];
+    assert!(!vdef.is_usage);
+    assert_eq!(
+        vdef.doc.as_deref(),
+        Some("Base view definition for structural parts")
+    );
+    assert_eq!(vdef.viewpoints, vec!["secVp".to_string()]);
+    assert_eq!(
+        vdef.rendering.as_deref(),
+        Some("asElementDiagram")
+    );
+    assert!(
+        !vdef.filter_expressions_raw.is_empty(),
+        "expected raw filter expression on view def, got: {:?}",
+        vdef.filter_expressions_raw
+    );
+
+    let vusage = &graph.views[&ElementId::new("ViewsPkg::vehiclePartsView")];
+    assert!(vusage.is_usage);
+    assert_eq!(vusage.doc.as_deref(), Some("Vehicle parts focus"));
+    assert_eq!(vusage.expose_patterns, vec!["ViewsPkg::*".to_string()]);
+    assert_eq!(vusage.viewpoints, vec!["secVp".to_string()]);
+    assert_eq!(vusage.rendering.as_deref(), Some("graphVizRender"));
+    assert!(
+        !vusage.filter_expressions_raw.is_empty(),
+        "expected raw filter expression on view usage, got: {:?}",
+        vusage.filter_expressions_raw
+    );
+    assert!(
+        graph.trace_links.iter().any(|l| {
+            l.kind == RelationshipKind::Satisfy
+                && l.requirement == ElementId::new("secVp")
+                && l.target == "ViewsPkg::vehiclePartsView"
+        }),
+        "expected Satisfy TraceLink for view -> viewpoint, got: {:?}",
+        graph.trace_links
+    );
+}
