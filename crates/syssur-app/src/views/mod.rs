@@ -116,7 +116,7 @@ pub(crate) fn filter_allows_element(
         return true;
     }
     let anns = annotations_for_element(graph, id);
-    filter.matches_filter_exprs(Some(metaclass), &anns)
+    filter.matches_filter_exprs_in_graph(graph, Some(metaclass), &anns)
 }
 
 pub(crate) fn generic_element_metaclass(elem: &SysmlElement) -> &'static str {

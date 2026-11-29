@@ -97,19 +97,20 @@ fn push_generic_element_node(
                 ("«rep»", hdr, attrs)
             }
             SysmlElementKind::Metadata => {
-                let hdr = if let Some(ref tr) = elem.type_ref {
-                    format!("{} : {}", elem.name, tr.short_name())
-                } else {
-                    elem.name.clone()
+                let hdr = match (elem.is_anonymous, &elem.type_ref) {
+                    (true, Some(tr)) => format!(": {}", tr.short_name()),
+                    (true, None) => String::new(),
+                    (false, Some(tr)) => format!("{} : {}", elem.name, tr.short_name()),
+                    (false, None) => elem.name.clone(),
                 };
-                ("«metadata»", hdr, Vec::new())
+                ("«metadata»", hdr, elem.members.clone())
             }
             _ => unreachable!(),
         };
         let (width, height) = fit_comment_note_size(
             stereo,
             (!display_label.is_empty()).then_some(display_label.as_str()),
-            attributes.first().map(String::as_str),
+            &attributes,
             elem.doc.as_deref(),
         );
         input.nodes.push(LayoutNodeSpec {
@@ -262,11 +263,37 @@ fn push_generic_element_node(
             },
         ),
     };
-    let stereo_owned = if let Some(kw) = &elem.custom_keyword {
+    let is_abstract = graph
+        .element_modifiers
+        .get(&elem.id)
+        .is_some_and(|m| m.is_abstract);
+    let keywords: Vec<&str> = if !elem.custom_keywords.is_empty() {
+        elem.custom_keywords.iter().map(String::as_str).collect()
+    } else if let Some(kw) = elem.custom_keyword.as_deref() {
+        vec![kw]
+    } else {
+        Vec::new()
+    };
+    let stereo_owned = if elem.kind == SysmlElementKind::Metadata && elem.is_def {
+        let mut parts: Vec<String> = Vec::new();
+        if is_abstract {
+            parts.push("abstract".to_string());
+        }
+        for kw in &keywords {
+            parts.push(format!("#{kw}"));
+        }
+        parts.push("metadata def".to_string());
+        format!("«{}»", parts.join(" "))
+    } else if !keywords.is_empty() {
+        let kw_prefix = keywords
+            .iter()
+            .map(|k| format!("#{k}"))
+            .collect::<Vec<_>>()
+            .join(" ");
         if elem.is_def {
-            format!("«#{kw} def»")
+            format!("«{kw_prefix} def»")
         } else {
-            format!("«#{kw}»")
+            format!("«{kw_prefix}»")
         }
     } else {
         stereo.to_string()

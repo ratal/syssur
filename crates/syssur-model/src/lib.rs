@@ -389,6 +389,9 @@ pub struct SysmlElement {
     /// User-defined keyword (e.g. `situation` from `#situation`) for semantic metadata extensions (§7.27).
     #[serde(default)]
     pub custom_keyword: Option<String>,
+    /// All extension keywords when multiple `#kw1 #kw2` prefix keywords are present (§8.2.2.27).
+    #[serde(default)]
+    pub custom_keywords: Vec<String>,
     /// Extracted owned members (enum literals, calc/constraint params, end features, case returns/objectives).
     #[serde(default)]
     pub members: Vec<String>,
@@ -417,6 +420,14 @@ pub enum FilterExpr {
     /// Metadata property value comparison (e.g. `Safety::isMandatory`, `Safety::isMandatory == true`).
     PropertyCheck {
         metaclass: Option<String>,
+        property: String,
+        op: Option<FilterCmpOp>,
+        expected: Option<String>,
+    },
+    /// Chained `MetadataAccessExpression` (`target.@Meta.prop [op exp]`, §8.4.23).
+    ChainedPropertyCheck {
+        target: String,
+        metaclass: String,
         property: String,
         op: Option<FilterCmpOp>,
         expected: Option<String>,
@@ -503,22 +514,16 @@ impl FilterExpr {
                 op,
                 expected,
             } => annotations.iter().any(|ann| {
-                if let Some(mf) = meta_filter {
-                    let short_mf = short_meta_name(mf);
-                    if ann.metaclass != *mf
-                        && !short_meta_name(&ann.metaclass).eq_ignore_ascii_case(short_mf)
-                    {
-                        return false;
-                    }
-                }
-                let Some(actual) = ann.properties.get(property) else {
-                    return false;
-                };
-                match (op, expected.as_deref()) {
-                    (None, None) => !actual.trim().eq_ignore_ascii_case("false") && actual.trim() != "0",
-                    (Some(cmp), Some(exp)) => compare_filter_values(actual, *cmp, exp),
-                    _ => false,
-                }
+                Self::annotation_matches_property(ann, meta_filter.as_deref(), property, *op, expected.as_deref())
+            }),
+            FilterExpr::ChainedPropertyCheck {
+                metaclass: meta_filter,
+                property,
+                op,
+                expected,
+                ..
+            } => annotations.iter().any(|ann| {
+                Self::annotation_matches_property(ann, Some(meta_filter.as_str()), property, *op, expected.as_deref())
             }),
             FilterExpr::BoolLiteral(b) => *b,
             FilterExpr::Not(inner) => !inner.evaluate(metaclass, annotations),
@@ -545,6 +550,92 @@ impl FilterExpr {
                     })
                 }
             }
+        }
+    }
+
+    fn annotation_matches_property(
+        ann: &MetadataAnnotation,
+        meta_filter: Option<&str>,
+        property: &str,
+        op: Option<FilterCmpOp>,
+        expected: Option<&str>,
+    ) -> bool {
+        if let Some(mf) = meta_filter {
+            let short_mf = short_meta_name(mf);
+            if ann.metaclass != mf
+                && !short_meta_name(&ann.metaclass).eq_ignore_ascii_case(short_mf)
+            {
+                return false;
+            }
+        }
+        let Some(actual) = ann.properties.get(property) else {
+            return false;
+        };
+        match (op, expected) {
+            (None, None) => !actual.trim().eq_ignore_ascii_case("false") && actual.trim() != "0",
+            (Some(cmp), Some(exp)) => compare_filter_values(actual, cmp, exp),
+            _ => false,
+        }
+    }
+
+    /// Evaluates this filter expression with access to the full `DefinitionGraph` so
+    /// chained `MetadataAccessExpression` (`target.@Meta.prop`) can inspect annotations
+    /// on referenced elements (§8.4.23).
+    pub fn evaluate_in_graph(
+        &self,
+        graph: &DefinitionGraph,
+        metaclass: Option<&str>,
+        annotations: &[&MetadataAnnotation],
+    ) -> bool {
+        match self {
+            FilterExpr::ChainedPropertyCheck {
+                target,
+                metaclass: meta_filter,
+                property,
+                op,
+                expected,
+            } => {
+                let target_id = ElementId::new(target.as_str());
+                let resolved_id = graph.resolve_alias(&target_id);
+                let resolved_str = resolved_id.as_str();
+                let short = resolved_id.short_name();
+                let pool: Vec<&MetadataAnnotation> = if target.is_empty() || target == "self" {
+                    annotations.to_vec()
+                } else {
+                    graph
+                        .metadata_annotations
+                        .iter()
+                        .filter(|ann| {
+                            let t = ann.target.as_str();
+                            t == target
+                                || t == resolved_str
+                                || t == short
+                                || t.ends_with(&format!("::{target}"))
+                                || resolved_str.ends_with(&format!("::{t}"))
+                        })
+                        .collect()
+                };
+                let meta_opt = (!meta_filter.is_empty()).then_some(meta_filter.as_str());
+                pool.iter().any(|ann| {
+                    Self::annotation_matches_property(
+                        ann,
+                        meta_opt,
+                        property,
+                        *op,
+                        expected.as_deref(),
+                    )
+                })
+            }
+            FilterExpr::Not(inner) => !inner.evaluate_in_graph(graph, metaclass, annotations),
+            FilterExpr::And(lhs, rhs) => {
+                lhs.evaluate_in_graph(graph, metaclass, annotations)
+                    && rhs.evaluate_in_graph(graph, metaclass, annotations)
+            }
+            FilterExpr::Or(lhs, rhs) => {
+                lhs.evaluate_in_graph(graph, metaclass, annotations)
+                    || rhs.evaluate_in_graph(graph, metaclass, annotations)
+            }
+            _ => self.evaluate(metaclass, annotations),
         }
     }
 }
@@ -770,6 +861,8 @@ pub struct SemanticMetadataDef {
     pub name: String,
     pub short_name: Option<String>,
     pub base_type: Option<String>,
+    #[serde(default)]
+    pub annotated_element_types: Vec<String>,
     pub inferred_kind: Option<SysmlElementKind>,
     pub span: Span,
 }
@@ -1425,6 +1518,20 @@ impl ViewFilter {
         self.filter_exprs
             .iter()
             .all(|expr| expr.evaluate(metaclass, annotations))
+    }
+
+    pub fn matches_filter_exprs_in_graph(
+        &self,
+        graph: &DefinitionGraph,
+        metaclass: Option<&str>,
+        annotations: &[&MetadataAnnotation],
+    ) -> bool {
+        if self.filter_exprs.is_empty() {
+            return true;
+        }
+        self.filter_exprs
+            .iter()
+            .all(|expr| expr.evaluate_in_graph(graph, metaclass, annotations))
     }
     pub fn matches_element(&self, id: &ElementId) -> bool {
         if self.expose_patterns.is_empty() {

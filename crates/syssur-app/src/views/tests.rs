@@ -2068,3 +2068,113 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             view_input.nodes.iter().map(|n| &n.label).collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn ch8_metadata_annotation_note_renders_name_values_and_about_edge() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ch8_note.sysml".into(),
+            r#"package Ch8Notes {
+    metadata def Risk {
+        attribute totalRisk : Integer;
+        attribute likelihood : Integer;
+    }
+    part def Engine;
+    part engine : Engine;
+    @Risk about engine {
+        totalRisk = 3;
+        likelihood = 2;
+    }
+    metadata m : Risk about engine {
+        totalRisk = 4;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let (input, meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("Ch8Notes")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+
+        let anon_node = input
+            .nodes
+            .iter()
+            .find(|n| n.shape == NodeShape::CommentNote && n.label == ": Risk")
+            .expect("expected anonymous @Risk CommentNote node with `: Risk` header");
+        let anon_meta = &meta[&anon_node.path.canonical_key()];
+        assert_eq!(anon_meta.stereotype, "«metadata»");
+        assert!(anon_meta.attributes.contains(&"totalRisk = 3".to_string()));
+        assert!(anon_meta.attributes.contains(&"likelihood = 2".to_string()));
+        assert!(anon_node.height >= 64.0, "expected multi-line note height >= 64, got {}", anon_node.height);
+
+        let named_node = input
+            .nodes
+            .iter()
+            .find(|n| n.shape == NodeShape::CommentNote && n.label == "m : Risk")
+            .expect("expected named metadata CommentNote node `m : Risk`");
+        let named_meta = &meta[&named_node.path.canonical_key()];
+        assert_eq!(named_meta.stereotype, "«metadata»");
+        assert!(named_meta.attributes.contains(&"totalRisk = 4".to_string()));
+
+        assert!(
+            input.edges.iter().any(|e| {
+                e.kind == RelationshipKind::Annotation
+                    && e.source_node == anon_node.path
+                    && e.target_node.leaf().is_some_and(|l| l.short_name() == "engine")
+            }),
+            "expected dashed Annotation edge from anonymous @Risk note to engine; edges={:?}",
+            input.edges
+        );
+    }
+
+    #[test]
+    fn ch8_metadata_def_renders_abstract_keywords_and_attribute_compartment() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ch8_def.sysml".into(),
+            r#"package Ch8Def {
+    metadata def kw1;
+    metadata def kw2;
+    abstract #kw1 #kw2 metadata def Risk {
+        attribute totalRisk : Integer;
+        attribute likelihood : Integer;
+    }
+    part engine;
+    @Risk about engine {
+        totalRisk = 3;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let scope = ViewScope::AdHocRoot(ElementId::new("Ch8Def"));
+        let (input, meta) = build_layout_input_for_view(
+            &graph,
+            &scope,
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+
+        let risk_node = input
+            .nodes
+            .iter()
+            .find(|n| n.label == "Risk" && n.shape == NodeShape::GenericElement)
+            .expect("expected Risk metadata def GenericElement node");
+        let risk_meta = &meta[&risk_node.path.canonical_key()];
+        assert_eq!(risk_meta.stereotype, "«abstract #kw1 #kw2 metadata def»");
+        assert!(risk_meta.attributes.contains(&"totalRisk : Integer".to_string()));
+        assert!(risk_meta.attributes.contains(&"likelihood : Integer".to_string()));
+
+        let text = super::textual::render_textual_view(&graph, &scope);
+        assert!(
+            text.contains("#kw1 #kw2 metadata def Ch8Def::Risk"),
+            "textual view missing multi-keyword metadata def: {text}"
+        );
+        assert!(
+            text.contains("@Risk about engine"),
+            "textual view missing `@Risk about engine`: {text}"
+        );
+    }

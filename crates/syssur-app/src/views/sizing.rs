@@ -198,7 +198,7 @@ pub(super) fn fit_generic_element_size(
 pub(super) fn fit_comment_note_size(
     stereo: &str,
     header_line: Option<&str>,
-    extra_line: Option<&str>,
+    extra_lines: &[String],
     body: Option<&str>,
 ) -> (f32, f32) {
     let fold_pad = 22.0;
@@ -210,9 +210,11 @@ pub(super) fn fit_comment_note_size(
     let header_w = header_line
         .filter(|s| !s.is_empty())
         .map_or(0.0, |h| h.chars().count() as f32 * 7.5 + fold_pad + 18.0);
-    let extra_w = extra_line
+    let extra_w = extra_lines
+        .iter()
         .filter(|s| !s.is_empty())
-        .map_or(0.0, |e| e.chars().count() as f32 * 6.8 + fold_pad + 16.0);
+        .map(|e| e.chars().count() as f32 * 6.8 + fold_pad + 16.0)
+        .fold(0.0f32, f32::max);
     let body_longest = body
         .map(|b| b.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(42))
         .unwrap_or(0);
@@ -234,8 +236,9 @@ pub(super) fn fit_comment_note_size(
     if header_line.is_some_and(|s| !s.is_empty()) {
         h += 16.0;
     }
-    if extra_line.is_some_and(|s| !s.is_empty()) {
-        h += 16.0;
+    let shown_extra = extra_lines.iter().filter(|s| !s.is_empty()).count();
+    if shown_extra > 0 {
+        h += shown_extra as f32 * 16.0;
     }
     if let Some(b) = body {
         let chars_per_line = ((width - 22.0) / 6.3).max(18.0);

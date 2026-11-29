@@ -1479,21 +1479,67 @@ fn render_element_details(
                 wrapped_label(ui, format!("Result: {res}"));
             }
         }
-        if let Some(ref kw) = elem.custom_keyword {
+        if !elem.annotated_elements.is_empty() {
             ui.separator();
+            let targets: Vec<_> = elem
+                .annotated_elements
+                .iter()
+                .map(|t| t.as_str())
+                .collect();
+            wrapped_label(ui, format!("About: {}", targets.join(", ")));
+        }
+        if let Some(sm) = graph.semantic_metadata_defs.get(&elem_id) {
+            if sm.base_type.is_some() || !sm.annotated_element_types.is_empty() {
+                ui.separator();
+                if let Some(ref bt) = sm.base_type {
+                    wrapped_label(ui, format!("SemanticMetadata baseType: {bt}"));
+                }
+                if !sm.annotated_element_types.is_empty() {
+                    wrapped_label(
+                        ui,
+                        format!("Annotated elements: {}", sm.annotated_element_types.join(", ")),
+                    );
+                }
+            }
+        }
+        let keywords: Vec<&str> = if !elem.custom_keywords.is_empty() {
+            elem.custom_keywords.iter().map(String::as_str).collect()
+        } else if let Some(ref kw) = elem.custom_keyword {
+            vec![kw.as_str()]
+        } else {
+            Vec::new()
+        };
+        if !keywords.is_empty() {
+            ui.separator();
+            let kw_line = keywords
+                .iter()
+                .map(|k| format!("#{k}"))
+                .collect::<Vec<_>>()
+                .join(" ");
             ui.label(
-                RichText::new(format!("User Keyword: #{kw}"))
+                RichText::new(format!("User Keyword: {kw_line}"))
                     .strong()
                     .color(Color32::from_rgb(185, 155, 240)),
             );
-            if let Some(sm) = graph.semantic_metadata_defs.values().find(|d| {
-                d.name.eq_ignore_ascii_case(kw)
-                    || d.short_name
-                        .as_deref()
-                        .is_some_and(|s| s.eq_ignore_ascii_case(kw))
-            }) {
-                if let Some(ref bt) = sm.base_type {
-                    wrapped_label(ui, format!("SemanticMetadata baseType: {bt}"));
+            for kw in keywords {
+                if let Some(sm) = graph.semantic_metadata_defs.values().find(|d| {
+                    d.name.eq_ignore_ascii_case(kw)
+                        || d.short_name
+                            .as_deref()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(kw))
+                }) {
+                    if let Some(ref bt) = sm.base_type {
+                        wrapped_label(ui, format!("SemanticMetadata baseType (#{kw}): {bt}"));
+                    }
+                    if !sm.annotated_element_types.is_empty() {
+                        wrapped_label(
+                            ui,
+                            format!(
+                                "Annotated elements (#{kw}): {}",
+                                sm.annotated_element_types.join(", ")
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -1845,7 +1891,19 @@ fn details_for_generic(
 ) -> ResolvedDetails {
     ResolvedDetails {
         key: format!("elem:{}:{:?}:{:?}", elem.id, elem.doc, elem.short_id),
-        kind_label: if let Some(ref kw) = elem.custom_keyword {
+        kind_label: if !elem.custom_keywords.is_empty() {
+            let kws = elem
+                .custom_keywords
+                .iter()
+                .map(|k| format!("#{k}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if elem.kind == syssur_model::SysmlElementKind::Metadata && elem.is_def {
+                format!("{kws} Metadata Def")
+            } else {
+                format!("{kws}{}", if elem.is_def { " Def" } else { "" })
+            }
+        } else if let Some(ref kw) = elem.custom_keyword {
             format!("#{kw}{}", if elem.is_def { " Def" } else { "" })
         } else {
             format!(

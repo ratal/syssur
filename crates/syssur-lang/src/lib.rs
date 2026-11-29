@@ -472,6 +472,7 @@ fn extract_members(
                         locale: c.locale.clone(),
                         language: None,
                         custom_keyword: None,
+                        custom_keywords: vec![],
                         members: vec![],
                         result_expr: None,
                         span,
@@ -505,6 +506,7 @@ fn extract_members(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        custom_keywords: vec![],
                         members: vec![],
                         result_expr: None,
                         span,
@@ -531,6 +533,7 @@ fn extract_members(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        custom_keywords: vec![],
                         members: vec![],
                         result_expr: None,
                         span,
@@ -565,6 +568,7 @@ fn extract_members(
                         locale: None,
                         language: Some(rep.language.clone()),
                         custom_keyword: None,
+                        custom_keywords: vec![],
                         members: vec![],
                         result_expr: None,
                         span,
@@ -676,7 +680,8 @@ fn extract_definition(
                                 }
                             }
                             UsageKind::Port => {
-                                if let Some(port) = build_port_usage(&def_id, usage, mspan, graph) {
+                                if let Some(port) = build_port_usage(&def_id, usage, mspan.clone(), graph) {
+                                    extract_prefix_metadata(&usage.prefix.metadata, &port.id, &mspan, graph);
                                     part_def.ports.push(port);
                                 }
                             }
@@ -688,7 +693,8 @@ fn extract_definition(
                                 }
                             }
                             UsageKind::Metadata => {
-                                extract_metadata_usage(&def_id, usage, mspan, graph);
+                                extract_metadata_usage(&def_id, usage, mspan.clone(), graph);
+                                insert_metadata_element_if_anchored(&def_id, usage, mspan, graph);
                             }
                             UsageKind::Item | UsageKind::Occurrence | UsageKind::Default => {
                                 extract_geometry_from_usage(file, &def_id, usage, mspan, graph);
@@ -708,12 +714,20 @@ fn extract_definition(
                             | UsageKind::Allocation
                             | UsageKind::Binding
                             | UsageKind::Extended => {
-                                let edges = build_connection_edges(&def_id, usage, mspan);
+                                let edges = build_connection_edges(&def_id, usage, mspan.clone());
                                 if edges.is_empty() && usage.kind == UsageKind::Extended {
                                     if let Some(lbl) = format_owned_part_feature(usage) {
                                         part_def.owned_features.push(lbl);
                                     }
                                 } else {
+                                    for edge in &edges {
+                                        extract_prefix_metadata(
+                                            &usage.prefix.metadata,
+                                            &edge.id,
+                                            &mspan,
+                                            graph,
+                                        );
+                                    }
                                     graph.connections.extend(edges);
                                 }
                             }
@@ -731,6 +745,8 @@ fn extract_definition(
                                 });
                                 if let Some(sname) = state_target {
                                     let sid = def_id.child(&sname);
+                                    extract_prefix_metadata(&usage.prefix.metadata, &sid, &mspan, graph);
+                                    extract_nested_metadata_from_body(&sid, usage.body.as_deref(), file, graph);
                                     let doc = extract_doc_from_members(usage.body.as_deref());
                                     let type_def = first_type_ref(usage)
                                         .map(|(id, _)| id)
@@ -819,7 +835,8 @@ fn extract_definition(
                     let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
                     if let MemberKind::Usage(usage) = &member.kind {
                         if usage.kind == UsageKind::Port {
-                            if let Some(np) = build_port_usage(&def_id, usage, mspan, graph) {
+                            if let Some(np) = build_port_usage(&def_id, usage, mspan.clone(), graph) {
+                                extract_prefix_metadata(&usage.prefix.metadata, &np.id, &mspan, graph);
                                 let conj = if np.is_conjugated { "~" } else { "" };
                                 let ty = np
                                     .port_def
@@ -871,6 +888,7 @@ fn extract_definition(
                     }
                 }
             }
+            extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             graph.port_defs.insert(
                 def_id.clone(),
                 PortDef {
@@ -911,6 +929,7 @@ fn extract_definition(
         }
         DefKind::Action => {
             let doc = extract_doc_from_members(def.body.as_deref());
+            extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             let (children, params, return_param) =
                 extract_action_body(file, &def_id, def.body.as_deref(), graph);
             graph.actions.insert(
@@ -932,6 +951,7 @@ fn extract_definition(
         }
         DefKind::State => {
             let doc = extract_doc_from_members(def.body.as_deref());
+            extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             let st_body = extract_state_body(file, &def_id, def.body.as_deref(), graph);
             graph.states.insert(
                 def_id.clone(),
@@ -951,6 +971,7 @@ fn extract_definition(
             );
         }
         DefKind::View => {
+            extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             let expose_patterns = extract_expose_patterns(def.body.as_deref());
             let element_filters = extract_view_filters(def.body.as_deref());
             let filter_exprs = extract_view_filter_exprs(def.body.as_deref());
@@ -988,7 +1009,9 @@ fn extract_definition(
                 .filter_map(target_ref_to_element_id)
                 .collect();
             let doc = extract_doc_from_members(def.body.as_deref());
-            let custom_keyword = first_custom_keyword(&def.prefix.metadata);
+            let custom_keywords = all_custom_keywords(&def.prefix.metadata);
+            let custom_keyword = custom_keywords.first().cloned();
+            extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             if let Some(body) = &def.body {
                 extract_body_verifications(file, &def_id, body, graph);
             }
@@ -1010,6 +1033,7 @@ fn extract_definition(
                     locale: None,
                     language: None,
                     custom_keyword,
+                    custom_keywords,
                     members,
                     result_expr,
                     span,
@@ -1025,6 +1049,8 @@ fn extract_definition(
                     .filter_map(target_ref_to_element_id)
                     .collect();
                 let doc = extract_doc_from_members(def.body.as_deref());
+                let custom_keywords = all_custom_keywords(&def.prefix.metadata);
+                let custom_keyword = custom_keywords.first().cloned();
                 if other_kind == DefKind::Metadata {
                     extract_semantic_metadata_def(
                         &def_id,
@@ -1036,6 +1062,7 @@ fn extract_definition(
                         graph,
                     );
                 }
+                extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
                 if let Some(body) = &def.body {
                     extract_body_verifications(file, &def_id, body, graph);
                     if matches!(other_kind, DefKind::Occurrence | DefKind::Individual) {
@@ -1097,7 +1124,8 @@ fn extract_definition(
                         annotated_elements: vec![],
                         locale: None,
                         language: None,
-                        custom_keyword: None,
+                        custom_keyword,
+                        custom_keywords,
                         members,
                         result_expr,
                         span,
@@ -1200,6 +1228,7 @@ fn extract_top_level_usage(
                 } else {
                     owner.child(&name)
                 };
+                extract_nested_metadata_from_body(&act_id, usage.body.as_deref(), file, graph);
                 let doc = extract_doc_from_members(usage.body.as_deref());
                 let type_def = first_type_ref(usage).map(|(id, _)| id);
                 let (children, params, return_param) =
@@ -1234,6 +1263,7 @@ fn extract_top_level_usage(
                 } else {
                     owner.child(&name)
                 };
+                extract_nested_metadata_from_body(&state_id, usage.body.as_deref(), file, graph);
                 let doc = extract_doc_from_members(usage.body.as_deref());
                 let type_def = first_type_ref(usage)
                     .map(|(id, _)| id)
@@ -1264,6 +1294,7 @@ fn extract_top_level_usage(
                 } else {
                     owner.child(&name)
                 };
+                extract_nested_metadata_from_body(&view_id, usage.body.as_deref(), file, graph);
                 let mut base_views = Vec::new();
                 if let Some((ty, _)) = first_type_ref(usage) {
                     base_views.push(ty);
@@ -1311,39 +1342,7 @@ fn extract_top_level_usage(
         }
         UsageKind::Metadata => {
             extract_metadata_usage(&owner, usage, span.clone(), graph);
-            if let Some(name) = usage_name(usage) {
-                let elem_id = if owner.as_str().is_empty() {
-                    ElementId::new(&name)
-                } else {
-                    owner.child(&name)
-                };
-                graph.generic_elements.insert(
-                    elem_id.clone(),
-                    SysmlElement {
-                        id: elem_id,
-                        name,
-                        kind: SysmlElementKind::Metadata,
-                        is_def: false,
-                        short_id: usage
-                            .declaration
-                            .id
-                            .short_name
-                            .as_ref()
-                            .map(|n| n.value.clone()),
-                        type_ref: first_type_ref(usage).map(|(t, _)| t),
-                        specializes: vec![],
-                        doc: extract_doc_from_members(usage.body.as_deref()),
-                        is_anonymous: false,
-                        annotated_elements: vec![],
-                        locale: None,
-                        language: None,
-                        custom_keyword: None,
-                        members: vec![],
-                        result_expr: None,
-                        span,
-                    },
-                );
-            }
+            insert_metadata_element_if_anchored(&owner, usage, span, graph);
         }
         UsageKind::Extended => {
             let edges = build_connection_edges(&owner, usage, span.clone());
@@ -1356,6 +1355,9 @@ fn extract_top_level_usage(
                     owner.child(&name)
                 };
                 let specializes = extract_usage_specializes(usage);
+                let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
+                let custom_keyword = custom_keywords.first().cloned();
+                extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
                 let (members, result_expr) =
                     extract_element_body_summary(SysmlElementKind::Occurrence, usage.body.as_deref());
                 graph.generic_elements.insert(
@@ -1378,7 +1380,8 @@ fn extract_top_level_usage(
                         annotated_elements: vec![],
                         locale: None,
                         language: None,
-                        custom_keyword: first_custom_keyword(&usage.prefix.metadata),
+                        custom_keyword,
+                        custom_keywords,
                         members,
                         result_expr,
                         span,
@@ -1402,6 +1405,7 @@ fn extract_top_level_usage(
                     } else {
                         owner.child(&name)
                     };
+                    extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
                     let (members, result_expr) =
                         extract_element_body_summary(elem_kind, usage.body.as_deref());
                     graph.generic_elements.insert(
@@ -1425,6 +1429,7 @@ fn extract_top_level_usage(
                             locale: None,
                             language: None,
                             custom_keyword: None,
+                            custom_keywords: vec![],
                             members,
                             result_expr,
                             span,
@@ -1507,11 +1512,14 @@ fn extract_top_level_usage(
                             extract_generic_body_members(file, &elem_id, body, graph);
                         }
                     }
+                    extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
                     let (members, mut result_expr) =
                         extract_element_body_summary(elem_kind, usage.body.as_deref());
                     if elem_kind == SysmlElementKind::AssertConstraint && result_expr.is_none() {
                         result_expr = format_owned_part_feature(usage);
                     }
+                    let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
+                    let custom_keyword = custom_keywords.first().cloned();
                     graph.generic_elements.insert(
                         elem_id.clone(),
                         SysmlElement {
@@ -1527,7 +1535,8 @@ fn extract_top_level_usage(
                             annotated_elements: vec![],
                             locale: None,
                             language: None,
-                            custom_keyword: None,
+                            custom_keyword,
+                            custom_keywords,
                             members,
                             result_expr,
                             span,
@@ -1557,7 +1566,10 @@ fn extract_generic_body_members(
         graph
             .element_modifiers
             .insert(child_id.clone(), usage_modifiers(m.visibility, u));
+        extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
         let (members, result_expr) = extract_element_body_summary(kind, u.body.as_deref());
+        let custom_keywords = all_custom_keywords(&u.prefix.metadata);
+        let custom_keyword = custom_keywords.first().cloned();
         graph.generic_elements.insert(
             child_id.clone(),
             SysmlElement {
@@ -1573,7 +1585,8 @@ fn extract_generic_body_members(
                 annotated_elements: vec![],
                 locale: None,
                 language: None,
-                custom_keyword: None,
+                custom_keyword,
+                custom_keywords,
                 members,
                 result_expr,
                 span: mspan,
@@ -2097,6 +2110,35 @@ fn extract_element_body_summary(
                         }
                     }
                 }
+                SysmlElementKind::Metadata => {
+                    if matches!(
+                        u.kind,
+                        UsageKind::Attribute
+                            | UsageKind::Ref
+                            | UsageKind::Default
+                            | UsageKind::Item
+                    ) {
+                        if let Some(lbl) = format_param_usage(u) {
+                            items.push(lbl);
+                        } else if let Some(redef) = u.declaration.specializations.iter().find_map(|s| match s {
+                            FeatureSpecialization::Redefines(t) => t
+                                .first()
+                                .and_then(target_ref_to_element_id)
+                                .map(|id| id.short_name().to_string()),
+                            _ => None,
+                        }) {
+                            let ty = first_type_ref(u)
+                                .map(|(t, _)| format!(" : {}", t.short_name()))
+                                .unwrap_or_default();
+                            let val = u
+                                .value
+                                .as_ref()
+                                .map(|v| format!(" = {}", format_expr(&v.expr)))
+                                .unwrap_or_default();
+                            items.push(format!(":>> {redef}{ty}{val}"));
+                        }
+                    }
+                }
                 _ => {}
             },
             _ => {}
@@ -2193,6 +2235,8 @@ fn extract_state_body(
                 if u.kind == UsageKind::State {
                     let name = usage_name(u).unwrap_or_else(|| "state".to_string());
                     let child_id = owner_state.child(&name);
+                    extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
+                    extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
                     let doc = extract_doc_from_members(u.body.as_deref());
                     let type_def = first_type_ref(u)
                         .map(|(id, _)| id)
@@ -2560,7 +2604,8 @@ fn extract_requirement_body(
                     }
                 }
                 UsageKind::Metadata => {
-                    extract_metadata_usage(owner_req, u, mspan, graph);
+                    extract_metadata_usage(owner_req, u, mspan.clone(), graph);
+                    insert_metadata_element_if_anchored(owner_req, u, mspan, graph);
                 }
                 UsageKind::Satisfy => {
                     extract_satisfy_usage(owner_req, u, mspan, graph);
@@ -2655,6 +2700,44 @@ fn extract_expose_patterns(body: Option<&[Member]>) -> Vec<String> {
     expose_patterns
 }
 
+fn unwrap_paren_expr(mut expr: &Expr) -> &Expr {
+    while let ExprKind::Sequence(items) = &expr.kind {
+        if items.len() == 1 {
+            expr = &items[0];
+        } else {
+            break;
+        }
+    }
+    expr
+}
+
+fn extract_chained_metadata_access(expr: &Expr) -> Option<(String, String, String)> {
+    let ExprKind::ChainStep { target, member } = &expr.kind else {
+        return None;
+    };
+    let prop = target_ref_display(member);
+    let inner = unwrap_paren_expr(target);
+    match &inner.kind {
+        ExprKind::Classification {
+            op:
+                ClassificationOp::AtType
+                | ClassificationOp::MetaAtType
+                | ClassificationOp::Meta
+                | ClassificationOp::As,
+            operand: Some(obj),
+            ty,
+        } => {
+            let target_str = match &unwrap_paren_expr(obj).kind {
+                ExprKind::MetadataAccess { target } => target.to_display_string(),
+                _ => format_expr(obj),
+            };
+            Some((target_str, target_ref_display(ty), prop))
+        }
+        ExprKind::MetadataAccess { target } => Some((target.to_display_string(), String::new(), prop)),
+        _ => None,
+    }
+}
+
 fn extract_property_path(expr: &Expr) -> Option<(Option<String>, String)> {
     match &expr.kind {
         ExprKind::Ref(qn) => {
@@ -2669,6 +2752,11 @@ fn extract_property_path(expr: &Expr) -> Option<(Option<String>, String)> {
             let prop = target_ref_display(member);
             let meta = match &target.kind {
                 ExprKind::Ref(qn) => Some(qn.to_display_string()),
+                ExprKind::Classification {
+                    op: ClassificationOp::AtType | ClassificationOp::MetaAtType | ClassificationOp::Meta,
+                    operand: None,
+                    ty,
+                } => Some(target_ref_display(ty)),
                 _ => None,
             };
             Some((meta, prop))
@@ -2678,7 +2766,15 @@ fn extract_property_path(expr: &Expr) -> Option<(Option<String>, String)> {
 }
 
 fn build_property_cmp(lhs: &Expr, op: FilterCmpOp, rhs: &Expr) -> FilterExpr {
-    if let Some((metaclass, property)) = extract_property_path(lhs) {
+    if let Some((target, metaclass, property)) = extract_chained_metadata_access(lhs) {
+        FilterExpr::ChainedPropertyCheck {
+            target,
+            metaclass,
+            property,
+            op: Some(op),
+            expected: Some(format_expr(rhs)),
+        }
+    } else if let Some((metaclass, property)) = extract_property_path(lhs) {
         FilterExpr::PropertyCheck {
             metaclass,
             property,
@@ -2725,7 +2821,15 @@ fn expr_to_filter_expr(expr: &Expr) -> FilterExpr {
             _ => FilterExpr::Raw(format_expr(expr)),
         },
         ExprKind::Ref(_) | ExprKind::ChainStep { .. } => {
-            if let Some((metaclass, property)) = extract_property_path(expr) {
+            if let Some((target, metaclass, property)) = extract_chained_metadata_access(expr) {
+                FilterExpr::ChainedPropertyCheck {
+                    target,
+                    metaclass,
+                    property,
+                    op: None,
+                    expected: None,
+                }
+            } else if let Some((metaclass, property)) = extract_property_path(expr) {
                 FilterExpr::PropertyCheck {
                     metaclass,
                     property,
@@ -2782,11 +2886,20 @@ fn extract_view_rendering(body: Option<&[Member]>) -> Option<String> {
     None
 }
 
+fn all_custom_keywords(metadata: &[QualifiedName]) -> Vec<String> {
+    metadata
+        .iter()
+        .filter_map(|qn| {
+            let s = qn.to_display_string();
+            let short = s.rsplit("::").next().unwrap_or(&s).trim().to_string();
+            (!short.is_empty()).then_some(short)
+        })
+        .collect()
+}
+
+#[allow(dead_code)]
 fn first_custom_keyword(metadata: &[QualifiedName]) -> Option<String> {
-    metadata.first().map(|qn| {
-        let s = qn.to_display_string();
-        s.rsplit("::").next().unwrap_or(&s).to_string()
-    })
+    all_custom_keywords(metadata).into_iter().next()
 }
 
 fn extract_usage_specializes(usage: &Usage) -> Vec<ElementId> {
@@ -2868,6 +2981,7 @@ fn extract_semantic_metadata_def(
         .iter()
         .any(|s| s.short_name().eq_ignore_ascii_case("SemanticMetadata"));
     let mut base_type: Option<String> = None;
+    let mut annotated_element_types: Vec<String> = Vec::new();
     if let Some(members) = body {
         for m in members {
             let MemberKind::Usage(u) = &m.kind else {
@@ -2882,20 +2996,61 @@ fn extract_semantic_metadata_def(
                     _ => None,
                 })
             });
-            if key.as_deref() == Some("baseType") {
-                if let Some(val) = &u.value {
-                    let extracted = match &val.expr.kind {
-                        ExprKind::Classification { ty, .. } => target_ref_display(ty),
-                        ExprKind::Ref(qn) => qn.to_display_string(),
-                        _ => format_expr(&val.expr),
-                    };
-                    base_type = Some(extracted);
-                    break;
+            match key.as_deref() {
+                Some("baseType") => {
+                    if let Some(val) = &u.value {
+                        let extracted = match &val.expr.kind {
+                            ExprKind::Classification { ty, .. } => target_ref_display(ty),
+                            ExprKind::Ref(qn) => qn.to_display_string(),
+                            _ => format_expr(&val.expr),
+                        };
+                        base_type = Some(extracted);
+                    }
                 }
+                Some("annotatedElement") => {
+                    for spec in &u.declaration.specializations {
+                        match spec {
+                            FeatureSpecialization::TypedBy(refs) => {
+                                for r in refs {
+                                    let disp = target_ref_display(&r.target);
+                                    if !disp.is_empty() && !annotated_element_types.contains(&disp) {
+                                        annotated_element_types.push(disp);
+                                    }
+                                }
+                            }
+                            FeatureSpecialization::Subsets(targets) => {
+                                for t in targets {
+                                    let disp = target_ref_display(t);
+                                    if !disp.is_empty() && !annotated_element_types.contains(&disp) {
+                                        annotated_element_types.push(disp);
+                                    }
+                                }
+                            }
+                            FeatureSpecialization::References(t) => {
+                                let disp = target_ref_display(t);
+                                if !disp.is_empty() && !annotated_element_types.contains(&disp) {
+                                    annotated_element_types.push(disp);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(val) = &u.value {
+                        let extracted = match &val.expr.kind {
+                            ExprKind::Classification { ty, .. } => target_ref_display(ty),
+                            ExprKind::Ref(qn) => qn.to_display_string(),
+                            _ => format_expr(&val.expr),
+                        };
+                        if !extracted.is_empty() && !annotated_element_types.contains(&extracted) {
+                            annotated_element_types.push(extracted);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
-    if !is_semantic && base_type.is_none() {
+    if !is_semantic && base_type.is_none() && annotated_element_types.is_empty() {
         return;
     }
     let inferred_kind = base_type.as_deref().and_then(infer_kind_from_base_type);
@@ -2906,6 +3061,7 @@ fn extract_semantic_metadata_def(
             name: name.to_string(),
             short_name,
             base_type,
+            annotated_element_types,
             inferred_kind,
             span,
         },
@@ -3208,31 +3364,38 @@ fn resolve_semantic_metadata_extensions(graph: &mut DefinitionGraph) {
     }
     let defs: Vec<SemanticMetadataDef> = graph.semantic_metadata_defs.values().cloned().collect();
     for elem in graph.generic_elements.values_mut() {
-        let Some(kw) = &elem.custom_keyword else {
+        let keywords: Vec<String> = if !elem.custom_keywords.is_empty() {
+            elem.custom_keywords.clone()
+        } else if let Some(kw) = &elem.custom_keyword {
+            vec![kw.clone()]
+        } else {
             continue;
         };
-        let matched = defs.iter().find(|def| {
-            def.name.eq_ignore_ascii_case(kw)
-                || def
-                    .short_name
-                    .as_deref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(kw))
-                || def.id.short_name().eq_ignore_ascii_case(kw)
-        });
-        let Some(def) = matched else {
-            continue;
-        };
-        if let Some(kind) = def.inferred_kind {
-            elem.kind = kind;
-        }
-        if let Some(base) = &def.base_type {
-            let base_id = ElementId::new(base.as_str());
-            if !elem
-                .specializes
-                .iter()
-                .any(|s| s == &base_id || s.short_name() == base_id.short_name())
-            {
-                elem.specializes.push(base_id);
+        for kw in &keywords {
+            let Some(def) = defs.iter().find(|def| {
+                def.name.eq_ignore_ascii_case(kw)
+                    || def
+                        .short_name
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(kw))
+                    || def.id.short_name().eq_ignore_ascii_case(kw)
+            }) else {
+                continue;
+            };
+            if elem.kind != SysmlElementKind::Metadata {
+                if let Some(kind) = def.inferred_kind {
+                    elem.kind = kind;
+                }
+            }
+            if let Some(base) = &def.base_type {
+                let base_id = ElementId::new(base.as_str());
+                if !elem
+                    .specializes
+                    .iter()
+                    .any(|s| s == &base_id || s.short_name() == base_id.short_name())
+                {
+                    elem.specializes.push(base_id);
+                }
             }
         }
     }
@@ -3411,7 +3574,7 @@ fn materialize_filtered_package_members(graph: &mut DefinitionGraph) {
                 || pkg
                     .filter_exprs
                     .iter()
-                    .all(|expr| expr.evaluate(Some(metaclass), &anns));
+                    .all(|expr| expr.evaluate_in_graph(graph, Some(metaclass), &anns));
 
             let is_owned = cand_id.as_str().starts_with(&pkg_prefix);
             let matches_import = pkg.import_entries.iter().any(|imp| {
@@ -3433,7 +3596,7 @@ fn materialize_filtered_package_members(graph: &mut DefinitionGraph) {
                 }
                 imp.filter_exprs
                     .iter()
-                    .all(|expr| expr.evaluate(Some(metaclass), &anns))
+                    .all(|expr| expr.evaluate_in_graph(graph, Some(metaclass), &anns))
             });
 
             if matches_import && pkg_ok {
@@ -3750,6 +3913,8 @@ fn extract_action_body(
                         .or_else(|| detail.clone())
                         .unwrap_or_else(|| format!("{nk:?}_{}", children.len()));
                     let child_id = owner_action.child(&name);
+                    extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
+                    extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
                     let doc = extract_doc_from_members(u.body.as_deref());
                     let type_def = if matches!(nk, ActionNodeKind::Action | ActionNodeKind::Perform)
                     {
@@ -3842,6 +4007,7 @@ fn extract_action_body(
                     )
                 {
                     if let Some(param) = build_port_usage(owner_action, u, mspan.clone(), graph) {
+                        extract_prefix_metadata(&u.prefix.metadata, &param.id, &mspan, graph);
                         params.push(param);
                         continue;
                     }
@@ -4078,8 +4244,10 @@ fn build_part_usage(
                 } else if child.kind == UsageKind::Port {
                     let pd = first_type_ref(child);
                     let pname = usage_name(child).unwrap_or_else(|| "port".into());
+                    let port_id = id.child(&pname);
+                    extract_prefix_metadata(&child.prefix.metadata, &port_id, &mspan, graph);
                     ports.push(PortUsage {
-                        id: id.child(&pname),
+                        id: port_id,
                         name: pname,
                         port_def: pd.as_ref().map(|(t, _)| t.clone()),
                         is_conjugated: pd.as_ref().is_some_and(|(_, conj)| *conj),
@@ -4097,7 +4265,8 @@ fn build_part_usage(
                         attributes.push(attr);
                     }
                 } else if child.kind == UsageKind::Metadata {
-                    extract_metadata_usage(&id, child, mspan, graph);
+                    extract_metadata_usage(&id, child, mspan.clone(), graph);
+                    insert_metadata_element_if_anchored(&id, child, mspan, graph);
                 } else if matches!(
                     child.kind,
                     UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
@@ -4289,6 +4458,94 @@ fn collect_metadata_properties(
             }
             if let Some(sub_body) = &u.body {
                 collect_metadata_properties(sub_body, &full_key, out);
+            }
+        }
+    }
+}
+
+fn insert_metadata_element_if_anchored(
+    owner: &ElementId,
+    usage: &Usage,
+    span: Span,
+    graph: &mut DefinitionGraph,
+) {
+    let annotated_elements: Vec<ElementId> = match &usage.detail {
+        UsageDetail::Metadata { about } => about
+            .iter()
+            .map(|qn| ElementId::new(qn.to_display_string()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let explicit_name = usage_name(usage);
+    if explicit_name.is_none() && annotated_elements.is_empty() {
+        return;
+    }
+    let type_ref = first_type_ref(usage).map(|(t, _)| t);
+    let is_anonymous = explicit_name.is_none();
+    let short_meta = type_ref
+        .as_ref()
+        .map(|t| t.short_name())
+        .unwrap_or("Metadata");
+    let name = explicit_name.unwrap_or_else(|| format!("{short_meta}_{}", span.start));
+    let elem_id = if owner.as_str().is_empty() {
+        ElementId::new(&name)
+    } else {
+        owner.child(&name)
+    };
+    let mut props = BTreeMap::new();
+    if let Some(body) = &usage.body {
+        collect_metadata_properties(body, "", &mut props);
+    }
+    let members: Vec<String> = props
+        .into_iter()
+        .map(|(k, v)| format!("{k} = {v}"))
+        .collect();
+    let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
+    let custom_keyword = custom_keywords.first().cloned();
+    graph.generic_elements.insert(
+        elem_id.clone(),
+        SysmlElement {
+            id: elem_id,
+            name,
+            kind: SysmlElementKind::Metadata,
+            is_def: false,
+            short_id: usage
+                .declaration
+                .id
+                .short_name
+                .as_ref()
+                .map(|n| n.value.clone()),
+            type_ref,
+            specializes: vec![],
+            doc: extract_doc_from_members(usage.body.as_deref()),
+            is_anonymous,
+            annotated_elements,
+            locale: None,
+            language: None,
+            custom_keyword,
+            custom_keywords,
+            members,
+            result_expr: None,
+            span,
+        },
+    );
+}
+
+fn extract_nested_metadata_from_body(
+    owner: &ElementId,
+    body: Option<&[Member]>,
+    file: &str,
+    graph: &mut DefinitionGraph,
+) {
+    let Some(members) = body else {
+        return;
+    };
+    for m in members {
+        if let MemberKind::Usage(u) = &m.kind {
+            if u.kind == UsageKind::Metadata {
+                let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+                extract_metadata_usage(owner, u, mspan.clone(), graph);
+                insert_metadata_element_if_anchored(owner, u, mspan, graph);
             }
         }
     }
@@ -6102,5 +6359,252 @@ package UserViews {
             comp.child_views,
             vec![ElementId::new("Ch7Full::compositeView::subView")]
         );
+    }
+
+    #[test]
+    fn extracts_ch8_metadata_bodies_about_targets_and_universal_annotations() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ch8.sysml".into(),
+            r#"package Ch8Meta {
+    abstract metadata def BaseRisk {
+        attribute totalRisk : Integer;
+    }
+    metadata def Risk :> BaseRisk {
+        attribute likelihood : Integer;
+    }
+    metadata def kw1 {
+        attribute level : Integer;
+    }
+    metadata def kw2 {
+        attribute tag : String;
+    }
+    metadata def CustomExt :> SemanticMetadata {
+        :>> baseType = ItemUsage meta SysML::ItemUsage;
+        :>> annotatedElement : SysML::ItemUsage;
+    }
+    #kw1 #kw2 metadata def TaggedMeta {
+        attribute weight : Real;
+    }
+    #CustomExt #kw2 item multiTagged;
+    part def Engine;
+    part engine : Engine;
+    @Risk about engine {
+        totalRisk = 3;
+        likelihood = 2;
+    }
+    metadata m : Risk about engine {
+        totalRisk = 4;
+    }
+    action act {
+        #kw1 action step {
+            @Risk { totalRisk = 1; }
+        }
+        @Risk { likelihood = 5; }
+    }
+    state st {
+        state sub {
+            @Risk { totalRisk = 2; }
+        }
+        @Risk { likelihood = 6; }
+    }
+    port def BusPort {
+        #kw1 port subPort;
+        @Risk { totalRisk = 7; }
+    }
+    view myView {
+        @Risk { totalRisk = 8; }
+    }
+    calc c {
+        @Risk { totalRisk = 9; }
+        in x : Real;
+        return y : Real;
+    }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let errors: Vec<_> = parsed
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+            .collect();
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let graph = &parsed.graph;
+
+        let base_risk = &graph.generic_elements[&ElementId::new("Ch8Meta::BaseRisk")];
+        assert!(base_risk.is_def);
+        assert!(graph
+            .element_modifiers
+            .get(&base_risk.id)
+            .is_some_and(|m| m.is_abstract));
+        assert!(
+            base_risk.members.iter().any(|m| m.contains("totalRisk : Integer")),
+            "BaseRisk members: {:?}",
+            base_risk.members
+        );
+        let risk = &graph.generic_elements[&ElementId::new("Ch8Meta::Risk")];
+        assert!(
+            risk.members.iter().any(|m| m.contains("likelihood : Integer")),
+            "Risk members: {:?}",
+            risk.members
+        );
+
+        let custom_ext = &graph.semantic_metadata_defs[&ElementId::new("Ch8Meta::CustomExt")];
+        assert!(
+            custom_ext
+                .annotated_element_types
+                .iter()
+                .any(|t| t.contains("ItemUsage")),
+            "annotated_element_types: {:?}",
+            custom_ext.annotated_element_types
+        );
+
+        let tagged_meta = &graph.generic_elements[&ElementId::new("Ch8Meta::TaggedMeta")];
+        assert_eq!(tagged_meta.kind, SysmlElementKind::Metadata);
+        assert_eq!(tagged_meta.custom_keywords, vec!["kw1", "kw2"]);
+        assert!(tagged_meta
+            .members
+            .iter()
+            .any(|m| m.contains("weight : Real")));
+
+        let multi = &graph.generic_elements[&ElementId::new("Ch8Meta::multiTagged")];
+        assert_eq!(multi.custom_keywords, vec!["CustomExt", "kw2"]);
+        assert_eq!(multi.kind, SysmlElementKind::Item);
+
+        let anon_risk = graph
+            .generic_elements
+            .values()
+            .find(|e| e.kind == SysmlElementKind::Metadata && !e.is_def && e.is_anonymous)
+            .expect("expected anonymous @Risk about engine element");
+        assert!(anon_risk
+            .annotated_elements
+            .iter()
+            .any(|t| t.short_name() == "engine"));
+        assert!(anon_risk.members.contains(&"totalRisk = 3".to_string()));
+        assert!(anon_risk.members.contains(&"likelihood = 2".to_string()));
+
+        let named_m = &graph.generic_elements[&ElementId::new("Ch8Meta::m")];
+        assert!(!named_m.is_anonymous);
+        assert!(named_m
+            .annotated_elements
+            .iter()
+            .any(|t| t.short_name() == "engine"));
+        assert!(named_m.members.contains(&"totalRisk = 4".to_string()));
+
+        for (target, key, expected) in [
+            ("Ch8Meta::act", "likelihood", "5"),
+            ("Ch8Meta::act::step", "totalRisk", "1"),
+            ("Ch8Meta::st", "likelihood", "6"),
+            ("Ch8Meta::st::sub", "totalRisk", "2"),
+            ("Ch8Meta::BusPort", "totalRisk", "7"),
+            ("Ch8Meta::myView", "totalRisk", "8"),
+            ("Ch8Meta::c", "totalRisk", "9"),
+        ] {
+            let tid = ElementId::new(target);
+            let anns: Vec<_> = graph
+                .metadata_annotations
+                .iter()
+                .filter(|a| a.target == tid && a.properties.get(key).map(String::as_str) == Some(expected))
+                .collect();
+            assert!(
+                !anns.is_empty(),
+                "expected @Risk({key}={expected}) on {target}, got: {:?}",
+                graph
+                    .metadata_annotations
+                    .iter()
+                    .filter(|a| a.target == tid)
+                    .collect::<Vec<_>>()
+            );
+        }
+
+        assert!(graph.metadata_annotations.iter().any(|a| {
+            a.target == ElementId::new("Ch8Meta::act::step") && a.is_prefix && a.metaclass == "kw1"
+        }));
+        assert!(graph.metadata_annotations.iter().any(|a| {
+            a.target == ElementId::new("Ch8Meta::BusPort::subPort")
+                && a.is_prefix
+                && a.metaclass == "kw1"
+        }));
+    }
+
+    #[test]
+    fn evaluates_chained_metadata_access_filter_expr() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ch8_filter.sysml".into(),
+            r#"package Ch8Filter {
+    metadata def Risk {
+        attribute totalRisk : Integer;
+    }
+    part engine {
+        @Risk { totalRisk = 3; }
+    }
+    part chassis {
+        @Risk { totalRisk = 1; }
+    }
+    view highRiskView {
+        expose Ch8Filter::*;
+        filter (engine @@ Risk).totalRisk == 3;
+    }
+    view wildcardRiskView {
+        expose Ch8Filter::*;
+        filter engine.metadata.totalRisk == 3;
+    }
+    view lowRiskView {
+        expose Ch8Filter::*;
+        filter (engine @@ Risk).totalRisk == 99;
+    }
+}"#
+            .into(),
+        );
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let errors: Vec<_> = parsed
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+            .collect();
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        let graph = &parsed.graph;
+
+        let high = &graph.views[&ElementId::new("Ch8Filter::highRiskView")];
+        assert!(
+            high.filter_exprs.iter().any(|fe| matches!(
+                fe,
+                FilterExpr::ChainedPropertyCheck {
+                    target,
+                    metaclass,
+                    property,
+                    op: Some(FilterCmpOp::Eq),
+                    expected: Some(exp),
+                } if target == "engine" && metaclass == "Risk" && property == "totalRisk" && exp == "3"
+            )),
+            "expected ChainedPropertyCheck on highRiskView, got: {:?}",
+            high.filter_exprs
+        );
+        let vf_high = ViewFilter {
+            expose_patterns: high.expose_patterns.clone(),
+            filter_exprs: high.filter_exprs.clone(),
+            ..ViewFilter::default()
+        };
+        assert!(vf_high.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
+
+        let wild = &graph.views[&ElementId::new("Ch8Filter::wildcardRiskView")];
+        let vf_wild = ViewFilter {
+            expose_patterns: wild.expose_patterns.clone(),
+            filter_exprs: wild.filter_exprs.clone(),
+            ..ViewFilter::default()
+        };
+        assert!(vf_wild.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
+
+        let low = &graph.views[&ElementId::new("Ch8Filter::lowRiskView")];
+        let vf_low = ViewFilter {
+            expose_patterns: low.expose_patterns.clone(),
+            filter_exprs: low.filter_exprs.clone(),
+            ..ViewFilter::default()
+        };
+        assert!(!vf_low.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
     }
 }

@@ -295,11 +295,25 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
         if !scope_matches_element(graph, scope, filter.as_ref(), &elem.id, mc) {
             continue;
         }
-        let kw = if let Some(custom) = &elem.custom_keyword {
-            if elem.is_def {
-                format!("#{custom} def")
+        let keywords: Vec<&str> = if !elem.custom_keywords.is_empty() {
+            elem.custom_keywords.iter().map(String::as_str).collect()
+        } else if let Some(ref custom) = elem.custom_keyword {
+            vec![custom.as_str()]
+        } else {
+            Vec::new()
+        };
+        let kw = if !keywords.is_empty() {
+            let kws = keywords
+                .iter()
+                .map(|k| format!("#{k}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if elem.kind == syssur_model::SysmlElementKind::Metadata && elem.is_def {
+                format!("{kws} metadata def")
+            } else if elem.is_def {
+                format!("{kws} def")
             } else {
-                format!("#{custom}")
+                kws
             }
         } else if elem.is_def {
             format!("{:?} def", elem.kind).to_ascii_lowercase()
@@ -317,10 +331,33 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             let s: Vec<_> = elem.specializes.iter().map(|t| t.short_name()).collect();
             format!(" :> {}", s.join(", "))
         };
-        if elem.members.is_empty() && elem.result_expr.is_none() {
-            lines.push(format!("{kw} {}{ty}{spec};", elem.id));
+        let about = if elem.kind == syssur_model::SysmlElementKind::Metadata
+            && !elem.annotated_elements.is_empty()
+        {
+            let ts: Vec<_> = elem
+                .annotated_elements
+                .iter()
+                .map(|t| t.short_name())
+                .collect();
+            format!(" about {}", ts.join(", "))
         } else {
-            lines.push(format!("{kw} {}{ty}{spec} {{", elem.id));
+            String::new()
+        };
+        let header = if elem.is_anonymous && elem.kind == syssur_model::SysmlElementKind::Metadata
+        {
+            let type_name = elem
+                .type_ref
+                .as_ref()
+                .map(|t| t.short_name())
+                .unwrap_or("Metadata");
+            format!("@{type_name}{about}")
+        } else {
+            format!("{kw} {}{ty}{spec}{about}", elem.id)
+        };
+        if elem.members.is_empty() && elem.result_expr.is_none() {
+            lines.push(format!("{header};"));
+        } else {
+            lines.push(format!("{header} {{"));
             for m in &elem.members {
                 lines.push(format!("    {m};"));
             }
