@@ -701,6 +701,8 @@ pub struct PortUsage {
     pub port_def: Option<ElementId>,
     pub is_conjugated: bool,
     pub direction: PortDirection,
+    #[serde(default)]
+    pub explicit_direction: Option<PortDirection>,
     pub origin: FeatureOrigin,
     pub span: Span,
 }
@@ -1243,7 +1245,8 @@ impl DefinitionGraph {
         }
         for local in &def.ports {
             let mut resolved = local.clone();
-            if resolved.direction == PortDirection::InOut {
+            if resolved.explicit_direction.is_none() && resolved.direction == PortDirection::InOut
+            {
                 if let Some(ref pd_id) = resolved.port_def {
                     if let Some(pd) = self.resolve_port_def(pd_id) {
                         resolved.direction = pd.direction.effective_direction(resolved.is_conjugated);
@@ -1263,7 +1266,9 @@ impl DefinitionGraph {
         let dst_type = dst.port_def.as_ref().map(|id| id.short_name());
 
         let resolve_dir = |p: &PortUsage| -> PortDirection {
-            if p.direction != PortDirection::InOut {
+            if let Some(explicit) = p.explicit_direction {
+                explicit
+            } else if p.direction != PortDirection::InOut {
                 p.direction
             } else {
                 p.port_def
@@ -1731,6 +1736,7 @@ mod tests {
             port_def: Some(power_def.clone()),
             is_conjugated: false,
             direction: PortDirection::Out,
+            explicit_direction: None,
             origin: FeatureOrigin::Owned,
             span: Span::default(),
         };
@@ -1740,12 +1746,14 @@ mod tests {
             port_def: Some(power_def.clone()),
             is_conjugated: true,
             direction: PortDirection::In,
+            explicit_direction: None,
             origin: FeatureOrigin::Owned,
             span: Span::default(),
         };
         let p_out_unconj = PortUsage {
             is_conjugated: false,
             direction: PortDirection::Out,
+            explicit_direction: None,
             ..p_in_conj.clone()
         };
         let torque_in = PortUsage {
@@ -1754,6 +1762,7 @@ mod tests {
             port_def: Some(torque_def),
             is_conjugated: true,
             direction: PortDirection::In,
+            explicit_direction: None,
             origin: FeatureOrigin::Owned,
             span: Span::default(),
         };
@@ -1775,6 +1784,43 @@ mod tests {
                 source_type: "PowerPort".into(),
                 target_type: "DriveTorquePort".into(),
             }
+        );
+
+        // Explicit `inout` on a PortUsage typed by an `out` PortDef must remain `InOut`.
+        let block_id = ElementId::new("Power::Block");
+        graph.part_defs.insert(
+            block_id.clone(),
+            PartDef {
+                id: block_id.clone(),
+                name: "Block".into(),
+                specializes: vec![],
+                ports: vec![PortUsage {
+                    id: block_id.child("bi"),
+                    name: "bi".into(),
+                    port_def: Some(power_def.clone()),
+                    is_conjugated: false,
+                    direction: PortDirection::InOut,
+                    explicit_direction: Some(PortDirection::InOut),
+                    origin: FeatureOrigin::Owned,
+                    span: Span::default(),
+                }],
+                parts: vec![],
+                attributes: vec![],
+                attribute_usages: vec![],
+                owned_features: vec![],
+                span: Span::default(),
+            },
+        );
+        let eff = graph.effective_ports_for_def(&block_id);
+        assert_eq!(eff[0].direction, PortDirection::InOut);
+        assert_eq!(eff[0].explicit_direction, Some(PortDirection::InOut));
+        assert_eq!(
+            graph.check_port_compatibility(&eff[0], &p_out),
+            PortCompatibility::Compatible
+        );
+        assert_eq!(
+            graph.check_port_compatibility(&eff[0], &p_in_conj),
+            PortCompatibility::Compatible
         );
     }
 

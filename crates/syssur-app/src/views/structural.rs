@@ -1763,7 +1763,7 @@ fn collect_layout_nodes_filtered(
                 .iter()
                 .map(|p| LayoutPortSpec {
                     name: p.name.clone(),
-                    direction: p.direction,
+                    direction: p.direction.effective_direction(p.is_conjugated),
                     is_conjugated: p.is_conjugated,
                     type_label: p.port_def.as_ref().map(|d| d.short_name().to_string()),
                     span: p.span.clone(),

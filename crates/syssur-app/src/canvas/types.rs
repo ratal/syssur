@@ -141,6 +141,15 @@ pub enum CanvasAction {
         port_name: String,
         placement: Option<PortPlacement>,
     },
+    SetPortDirection {
+        node_key: String,
+        port_name: String,
+        direction: Option<String>,
+    },
+    TogglePortConjugation {
+        node_key: String,
+        port_name: String,
+    },
     ResizeNode {
         node_key: String,
         width: f32,

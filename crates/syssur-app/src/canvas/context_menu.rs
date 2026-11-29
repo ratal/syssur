@@ -165,13 +165,28 @@ impl DiagramCanvas {
                     ui.close();
                 }
                 ui.separator();
+                ui.menu_button("Direction", |ui| {
+                    for (lbl, d) in [
+                        ("Inherit (none)", None),
+                        ("in", Some("in")),
+                        ("out", Some("out")),
+                        ("inout", Some("inout")),
+                    ] {
+                        if ui.button(lbl).clicked() {
+                            *action = Some(CanvasAction::SetPortDirection {
+                                node_key: node_key.clone(),
+                                port_name: port_name.clone(),
+                                direction: d.map(str::to_string),
+                            });
+                            ui.close();
+                        }
+                    }
+                });
                 if ui.button("Toggle Conjugation (~)").clicked() {
-                    *action = Some(CanvasAction::ApplyCommand(
-                        SyssurCommand::TogglePortConjugation {
-                            file: port_file.clone(),
-                            port_name: port_name.clone(),
-                        },
-                    ));
+                    *action = Some(CanvasAction::TogglePortConjugation {
+                        node_key: node_key.clone(),
+                        port_name: port_name.clone(),
+                    });
                     ui.close();
                 }
                 if ui
@@ -371,6 +386,7 @@ impl DiagramCanvas {
                                         *action = Some(CanvasAction::ApplyCommand(
                                             SyssurCommand::SetDirection {
                                                 file: file.clone(),
+                                                owner_name: None,
                                                 element_name: elem_name.clone(),
                                                 direction: d.map(str::to_string),
                                             },

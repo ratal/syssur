@@ -205,11 +205,15 @@ pub enum SyssurCommand {
     },
     SetDirection {
         file: String,
+        #[serde(default)]
+        owner_name: Option<String>,
         element_name: String,
         direction: Option<String>,
     },
     TogglePortConjugation {
         file: String,
+        #[serde(default)]
+        owner_name: Option<String>,
         port_name: String,
     },
     ToggleDefUsage {
@@ -894,13 +898,22 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
             ..
         } => set_visibility_edit(&file, current_text, element_name, visibility.as_deref()),
         SyssurCommand::SetDirection {
+            owner_name,
             element_name,
             direction,
             ..
-        } => set_direction_edit(&file, current_text, element_name, direction.as_deref()),
-        SyssurCommand::TogglePortConjugation { port_name, .. } => {
-            toggle_port_conjugation_edit(&file, current_text, port_name)
-        }
+        } => set_direction_edit(
+            &file,
+            current_text,
+            owner_name.as_deref(),
+            element_name,
+            direction.as_deref(),
+        ),
+        SyssurCommand::TogglePortConjugation {
+            owner_name,
+            port_name,
+            ..
+        } => toggle_port_conjugation_edit(&file, current_text, owner_name.as_deref(), port_name),
         SyssurCommand::ToggleDefUsage { element_name, .. } => {
             toggle_def_usage_edit(&file, current_text, element_name)
         }
@@ -1920,13 +1933,69 @@ fn set_visibility_edit(
     })
 }
 
+fn header_line_bounds_in_owner(
+    file: &str,
+    text: &str,
+    owner_name: Option<&str>,
+    element_name: &str,
+) -> Result<(usize, usize, usize), CommandError> {
+    if let Some(owner) = owner_name.map(str::trim).filter(|o| !o.is_empty()) {
+        if let Some(owner_idx) = find_header_index(text, ALL_CONTAINER_PREFIXES, owner) {
+            let rest = &text[owner_idx..];
+            let brace_rel = rest.find('{');
+            let semi_rel = rest.find(';');
+            let has_body = matches!((brace_rel, semi_rel), (Some(b), Some(s)) if b < s)
+                || matches!((brace_rel, semi_rel), (Some(_), None));
+            if has_body {
+                if let Some(open_rel) = brace_rel {
+                    let open_abs = owner_idx + open_rel;
+                    let mut depth = 0usize;
+                    let mut close_abs = None;
+                    for (rel, ch) in text[open_abs..].char_indices() {
+                        match ch {
+                            '{' => depth += 1,
+                            '}' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    close_abs = Some(open_abs + rel + 1);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(end_abs) = close_abs {
+                        if let Some(rel_idx) = find_header_index(
+                            &text[open_abs..end_abs],
+                            ALL_CONTAINER_PREFIXES,
+                            element_name,
+                        ) {
+                            let header_idx = open_abs + rel_idx;
+                            let line_start =
+                                text[..header_idx].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                            let line_end = text[header_idx..]
+                                .find('\n')
+                                .map(|n| header_idx + n)
+                                .unwrap_or(text.len());
+                            return Ok((line_start, header_idx, line_end));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    header_line_bounds(file, text, element_name)
+}
+
 fn set_direction_edit(
     file: &str,
     text: &str,
+    owner_name: Option<&str>,
     element_name: &str,
     direction: Option<&str>,
 ) -> Result<TextEdit, CommandError> {
-    let (line_start, _header_idx, line_end) = header_line_bounds(file, text, element_name)?;
+    let (line_start, _header_idx, line_end) =
+        header_line_bounds_in_owner(file, text, owner_name, element_name)?;
     let line = &text[line_start..line_end];
     let indent: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
     let mut tokens: Vec<&str> = line[indent.len()..]
@@ -1952,9 +2021,11 @@ fn set_direction_edit(
 fn toggle_port_conjugation_edit(
     file: &str,
     text: &str,
+    owner_name: Option<&str>,
     port_name: &str,
 ) -> Result<TextEdit, CommandError> {
-    let (line_start, _header_idx, line_end) = header_line_bounds(file, text, port_name)?;
+    let (line_start, _header_idx, line_end) =
+        header_line_bounds_in_owner(file, text, owner_name, port_name)?;
     let line = &text[line_start..line_end];
     let replacement = if let Some(pos) = line.find(": ~") {
         let mut s = line.to_string();
@@ -2609,6 +2680,7 @@ package PkgB {
 
         let conj_cmd = SyssurCommand::TogglePortConjugation {
             file: "m.sysml".into(),
+            owner_name: None,
             port_name: "pwr".into(),
         };
         let s2 = apply_text_edit(&s1, &plan_text_edit(&conj_cmd, &s1).unwrap());
@@ -2744,5 +2816,57 @@ package PkgB {
             edited.contains("flow from battery.powerOut to motor.powerIn;"),
             "expected unquoted dotted path, got:\n{edited}"
         );
+    }
+
+    #[test]
+    fn set_direction_cycles_in_out_inout_none_scoped_to_owner() {
+        let initial = r#"package P {
+    port def PowerPort;
+    part def Source {
+        port pwr : PowerPort;
+    }
+    part def Sink {
+        port pwr : PowerPort;
+    }
+}
+"#;
+        let to_in = SyssurCommand::SetDirection {
+            file: "p.sysml".into(),
+            owner_name: Some("Sink".into()),
+            element_name: "pwr".into(),
+            direction: Some("in".into()),
+        };
+        let s1 = apply_text_edit(initial, &plan_text_edit(&to_in, initial).unwrap());
+        let src_start = s1.find("part def Source").unwrap();
+        let sink_start = s1.find("part def Sink").unwrap();
+        assert!(s1[src_start..sink_start].contains("        port pwr : PowerPort;"));
+        assert!(s1[sink_start..].contains("in port pwr : PowerPort;"));
+
+        let to_out = SyssurCommand::SetDirection {
+            file: "p.sysml".into(),
+            owner_name: Some("Sink".into()),
+            element_name: "pwr".into(),
+            direction: Some("out".into()),
+        };
+        let s2 = apply_text_edit(&s1, &plan_text_edit(&to_out, &s1).unwrap());
+        assert!(s2[sink_start..].contains("out port pwr : PowerPort;"));
+
+        let to_inout = SyssurCommand::SetDirection {
+            file: "p.sysml".into(),
+            owner_name: Some("Sink".into()),
+            element_name: "pwr".into(),
+            direction: Some("inout".into()),
+        };
+        let s3 = apply_text_edit(&s2, &plan_text_edit(&to_inout, &s2).unwrap());
+        assert!(s3[sink_start..].contains("inout port pwr : PowerPort;"));
+
+        let to_none = SyssurCommand::SetDirection {
+            file: "p.sysml".into(),
+            owner_name: Some("Sink".into()),
+            element_name: "pwr".into(),
+            direction: None,
+        };
+        let s4 = apply_text_edit(&s3, &plan_text_edit(&to_none, &s3).unwrap());
+        assert!(s4[sink_start..].contains("        port pwr : PowerPort;"));
     }
 }

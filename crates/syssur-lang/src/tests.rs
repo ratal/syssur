@@ -366,6 +366,43 @@ part def InspectionRover {
         PortDirection::In,
         "explicit `in port` must keep PortDirection::In"
     );
+
+    let mut files2 = BTreeMap::new();
+    files2.insert(
+        "inout.sysml".into(),
+        r#"package PortDirPkg {
+port def PowerPort { out item power; }
+port def MixedPort {
+    in item cmd;
+    out item telemetry;
+}
+part def BiNode {
+    inout port bi : PowerPort;
+    port conjIn : ~PowerPort;
+}
+}"#
+        .into(),
+    );
+    let parsed2 = SysmlEngine::parse_workspace(&files2);
+    let mixed_def = parsed2
+        .graph
+        .resolve_port_def(&ElementId::new("PortDirPkg::MixedPort"))
+        .expect("MixedPort def");
+    assert_eq!(mixed_def.direction, PortDirection::InOut);
+
+    let bi_ports = parsed2
+        .graph
+        .effective_ports_for_def(&ElementId::new("PortDirPkg::BiNode"));
+    let bi = bi_ports.iter().find(|p| p.name == "bi").expect("bi port");
+    assert_eq!(bi.explicit_direction, Some(PortDirection::InOut));
+    assert_eq!(bi.direction, PortDirection::InOut);
+    let conj_in = bi_ports
+        .iter()
+        .find(|p| p.name == "conjIn")
+        .expect("conjIn port");
+    assert_eq!(conj_in.explicit_direction, None);
+    assert!(conj_in.is_conjugated);
+    assert_eq!(conj_in.direction, PortDirection::In);
 }
 
 #[test]

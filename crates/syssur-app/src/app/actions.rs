@@ -209,7 +209,7 @@ impl SyssurApp {
             } => {
                 self.inspector_tab = InspectorTab::Details;
                 let node_key = node_path.canonical_key();
-                let (port_type, direction, is_conjugated, side, file) = self
+                let (port_type, direction, is_conjugated, side, fallback_file, meta_type_def) = self
                     .view_tabs
                     .get(&tab_id)
                     .map(|tab| {
@@ -218,17 +218,18 @@ impl SyssurApp {
                             .nodes
                             .get(&node_key)
                             .and_then(|n| n.ports.iter().find(|p| p.name == port_name));
-                        let f = tab
-                            .node_meta
-                            .get(&node_key)
+                        let m = tab.node_meta.get(&node_key);
+                        let f = m
                             .map(|m| m.source_file.clone())
                             .unwrap_or_else(|| self.active_file.clone());
+                        let td = m.and_then(|m| m.type_def.clone());
                         (
                             p.and_then(|p| p.type_label.clone()),
                             p.map_or(syssur_model::PortDirection::InOut, |p| p.direction),
                             p.is_some_and(|p| p.is_conjugated),
                             p.map(|p| p.side),
                             f,
+                            td,
                         )
                     })
                     .unwrap_or_else(|| {
@@ -238,8 +239,18 @@ impl SyssurApp {
                             false,
                             None,
                             self.active_file.clone(),
+                            None,
                         )
                     });
+                let file = crate::views::resolve_port_usage(
+                    &self.graph,
+                    &node_key,
+                    meta_type_def.as_ref(),
+                    &port_name,
+                )
+                .map(|(pu, _)| pu.span.file)
+                .filter(|f| !f.is_empty())
+                .unwrap_or(fallback_file);
                 self.selected_target = SelectedTarget::Port {
                     node_key,
                     owner_label: node_label,
@@ -250,6 +261,66 @@ impl SyssurApp {
                     side,
                     file,
                 };
+            }
+            CanvasAction::SetPortDirection {
+                node_key,
+                port_name,
+                direction,
+            } => {
+                let (fallback_file, meta_type_def) = self
+                    .view_tabs
+                    .get(&tab_id)
+                    .and_then(|tab| tab.node_meta.get(&node_key))
+                    .map(|m| (m.source_file.clone(), m.type_def.clone()))
+                    .unwrap_or_else(|| (self.active_file.clone(), None));
+                let resolved = crate::views::resolve_port_usage(
+                    &self.graph,
+                    &node_key,
+                    meta_type_def.as_ref(),
+                    &port_name,
+                );
+                let decl_file = resolved
+                    .as_ref()
+                    .map(|(p, _)| p.span.file.as_str())
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or(&fallback_file)
+                    .to_string();
+                let owner_name = resolved.and_then(|(_, o)| o);
+                self.execute_command(SyssurCommand::SetDirection {
+                    file: decl_file,
+                    owner_name,
+                    element_name: port_name,
+                    direction,
+                });
+            }
+            CanvasAction::TogglePortConjugation {
+                node_key,
+                port_name,
+            } => {
+                let (fallback_file, meta_type_def) = self
+                    .view_tabs
+                    .get(&tab_id)
+                    .and_then(|tab| tab.node_meta.get(&node_key))
+                    .map(|m| (m.source_file.clone(), m.type_def.clone()))
+                    .unwrap_or_else(|| (self.active_file.clone(), None));
+                let resolved = crate::views::resolve_port_usage(
+                    &self.graph,
+                    &node_key,
+                    meta_type_def.as_ref(),
+                    &port_name,
+                );
+                let decl_file = resolved
+                    .as_ref()
+                    .map(|(p, _)| p.span.file.as_str())
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or(&fallback_file)
+                    .to_string();
+                let owner_name = resolved.and_then(|(_, o)| o);
+                self.execute_command(SyssurCommand::TogglePortConjugation {
+                    file: decl_file,
+                    owner_name,
+                    port_name,
+                });
             }
             CanvasAction::SelectEdge { index } => {
                 if let Some(target) = self.resolve_edge_target(tab_id, index) {

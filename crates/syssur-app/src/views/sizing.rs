@@ -28,11 +28,11 @@ pub(super) fn fit_action_box_size(
     let width = (text_len as f32 * 7.8 + 34.0).clamp(min_w, 420.0);
     let in_count = ports
         .iter()
-        .filter(|p| p.direction.effective_direction(p.is_conjugated) != PortDirection::Out)
+        .filter(|p| p.direction != PortDirection::Out)
         .count();
     let out_count = ports
         .iter()
-        .filter(|p| p.direction.effective_direction(p.is_conjugated) == PortDirection::Out)
+        .filter(|p| p.direction == PortDirection::Out)
         .count();
     let max_side = in_count.max(out_count);
     let pin_h = if max_side > 0 {

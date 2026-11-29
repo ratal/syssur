@@ -17,8 +17,8 @@ use crate::canvas::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};
 use syssur_model::{
-    DefinitionGraph, ElementId, MetadataAnnotation, SysmlElement, SysmlElementKind, ViewFilter,
-    ViewKind,
+    DefinitionGraph, ElementId, MetadataAnnotation, PartUsage, PortUsage, SysmlElement,
+    SysmlElementKind, ViewFilter, ViewKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +214,114 @@ pub(crate) fn badges_for_element(
         }
     }
     out
+}
+
+pub(crate) fn find_part_usage<'a>(
+    graph: &'a DefinitionGraph,
+    target: &ElementId,
+    exact_only: bool,
+) -> Option<&'a PartUsage> {
+    fn search_usage<'a>(
+        u: &'a PartUsage,
+        target: &ElementId,
+        short: &str,
+        exact_only: bool,
+    ) -> Option<&'a PartUsage> {
+        if &u.id == target || (!exact_only && u.name == short) {
+            return Some(u);
+        }
+        for child in &u.nested_parts {
+            if let Some(found) = search_usage(child, target, short, exact_only) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    let short = target.short_name();
+    for u in graph.top_level_parts.values() {
+        if let Some(found) = search_usage(u, target, short, exact_only) {
+            return Some(found);
+        }
+    }
+    for pd in graph.part_defs.values() {
+        for u in &pd.parts {
+            if let Some(found) = search_usage(u, target, short, exact_only) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn owner_short_from_port_id(id: &ElementId) -> Option<String> {
+    let (owner_full, _) = id.as_str().rsplit_once("::")?;
+    let owner_short = owner_full.rsplit("::").next().unwrap_or(owner_full);
+    (!owner_short.is_empty()).then(|| owner_short.to_string())
+}
+
+pub(crate) fn resolve_port_usage(
+    graph: &DefinitionGraph,
+    node_key: &str,
+    type_def: Option<&ElementId>,
+    port_name: &str,
+) -> Option<(PortUsage, Option<String>)> {
+    let leaf_raw = node_key.rsplit('/').next().unwrap_or(node_key);
+    let leaf_base = leaf_raw.split('#').next().unwrap_or(leaf_raw);
+    let leaf_id = ElementId::new(leaf_base);
+
+    if let Some(pu) =
+        find_part_usage(graph, &leaf_id, true).or_else(|| find_part_usage(graph, &leaf_id, false))
+    {
+        if let Some(p) = pu.ports.iter().find(|p| p.name == port_name) {
+            return Some((p.clone(), owner_short_from_port_id(&p.id)));
+        }
+        if pu.ports.is_empty() {
+            if let Some(ref td) = pu.type_def {
+                if let Some(p) = graph
+                    .effective_ports_for_def(td)
+                    .into_iter()
+                    .find(|p| p.name == port_name)
+                {
+                    return Some((p.clone(), owner_short_from_port_id(&p.id)));
+                }
+            }
+        }
+    }
+
+    if let Some(td) = type_def {
+        if let Some(p) = graph
+            .effective_ports_for_def(td)
+            .into_iter()
+            .find(|p| p.name == port_name)
+        {
+            return Some((p.clone(), owner_short_from_port_id(&p.id)));
+        }
+    }
+
+    if let Some(p) = graph
+        .effective_ports_for_def(&leaf_id)
+        .into_iter()
+        .find(|p| p.name == port_name)
+    {
+        return Some((p.clone(), owner_short_from_port_id(&p.id)));
+    }
+
+    if let Some(act) = graph.resolve_action(&leaf_id) {
+        let params = if !act.params.is_empty() {
+            Some(&act.params)
+        } else {
+            act.type_def
+                .as_ref()
+                .and_then(|td| graph.resolve_action(td))
+                .map(|def| &def.params)
+        };
+        if let Some(p) = params.and_then(|ps| ps.iter().find(|p| p.name == port_name)) {
+            return Some((p.clone(), owner_short_from_port_id(&p.id)));
+        }
+    }
+
+    None
 }
 
 pub(crate) fn default_direction_for_view(kind: ViewKind) -> LayoutDirection {

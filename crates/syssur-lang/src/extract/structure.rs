@@ -51,23 +51,10 @@ pub(crate) fn build_part_usage(
                         nested_parts.push(np);
                     }
                 } else if child.kind == UsageKind::Port {
-                    let pd = first_type_ref(child);
-                    let pname = usage_name(child).unwrap_or_else(|| "port".into());
-                    let port_id = id.child(&pname);
-                    extract_prefix_metadata(&child.prefix.metadata, &port_id, &mspan, graph);
-                    ports.push(PortUsage {
-                        id: port_id,
-                        name: pname,
-                        port_def: pd.as_ref().map(|(t, _)| t.clone()),
-                        is_conjugated: pd.as_ref().is_some_and(|(_, conj)| *conj),
-                        direction: child
-                            .prefix
-                            .direction
-                            .map(map_direction)
-                            .unwrap_or(PortDirection::InOut),
-                        origin: detect_feature_origin(child),
-                        span: mspan,
-                    });
+                    if let Some(port) = build_port_usage(&id, child, mspan.clone(), graph) {
+                        extract_prefix_metadata(&child.prefix.metadata, &port.id, &mspan, graph);
+                        ports.push(port);
+                    }
                 } else if child.kind == UsageKind::Attribute {
                     if let Some(attr) = build_attribute_usage(&id, child, mspan.clone()) {
                         extract_prefix_metadata(&child.prefix.metadata, &attr.id, &mspan, graph);
@@ -159,8 +146,9 @@ pub(crate) fn build_port_usage(
     let is_conjugated = type_info.as_ref().is_some_and(|(_, c)| *c);
     let port_def = type_info.map(|(id, _)| id);
 
-    let direction = if let Some(explicit_dir) = usage.prefix.direction {
-        map_direction(explicit_dir).effective_direction(is_conjugated)
+    let explicit_direction = usage.prefix.direction.map(map_direction);
+    let direction = if let Some(explicit_dir) = explicit_direction {
+        explicit_dir
     } else if let Some(ref pd_id) = port_def {
         if let Some(pd) = graph.resolve_port_def(pd_id) {
             pd.direction.effective_direction(is_conjugated)
@@ -177,6 +165,7 @@ pub(crate) fn build_port_usage(
         port_def,
         is_conjugated,
         direction,
+        explicit_direction,
         origin: detect_feature_origin(usage),
         span,
     })

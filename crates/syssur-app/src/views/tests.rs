@@ -2178,3 +2178,61 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             "textual view missing `@Risk about engine`: {text}"
         );
     }
+
+    #[test]
+    fn port_direction_explicit_inout_and_conjugated_effective_direction() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "ports.sysml".into(),
+            r#"package PortViewPkg {
+    port def PowerPort { out item power; }
+    part def Controller {
+        inout port bi : PowerPort;
+        port supplyIn : ~PowerPort;
+        out port supplyOut : PowerPort;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let (input, _) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("PortViewPkg")),
+            ViewKind::General,
+            LayoutDirection::LeftToRight,
+        );
+        let ctrl = input
+            .nodes
+            .iter()
+            .find(|n| n.label == "Controller")
+            .expect("Controller node");
+
+        let bi = ctrl.ports.iter().find(|p| p.name == "bi").expect("bi port");
+        assert_eq!(
+            bi.direction.effective_direction(bi.is_conjugated),
+            syssur_model::PortDirection::InOut
+        );
+
+        let supply_in = ctrl
+            .ports
+            .iter()
+            .find(|p| p.name == "supplyIn")
+            .expect("supplyIn port");
+        assert!(supply_in.is_conjugated);
+        assert_eq!(
+            supply_in.direction.effective_direction(supply_in.is_conjugated),
+            syssur_model::PortDirection::In
+        );
+
+        let supply_out = ctrl
+            .ports
+            .iter()
+            .find(|p| p.name == "supplyOut")
+            .expect("supplyOut port");
+        assert_eq!(
+            supply_out
+                .direction
+                .effective_direction(supply_out.is_conjugated),
+            syssur_model::PortDirection::Out
+        );
+    }

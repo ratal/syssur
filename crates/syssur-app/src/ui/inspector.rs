@@ -123,6 +123,9 @@ struct BlockPortSummary {
     type_name: Option<String>,
     is_conjugated: bool,
     direction: PortDirection,
+    explicit_direction: Option<PortDirection>,
+    decl_file: String,
+    decl_owner: Option<String>,
 }
 
 struct BlockEditContext {
@@ -536,17 +539,37 @@ fn show_details_tab(
                     let live_port = active_layout
                         .and_then(|l| l.nodes.get(node_key))
                         .and_then(|n| n.ports.iter().find(|p| p.name == *port_name));
-                    let eff_conj = live_port.map_or(*is_conjugated, |p| p.is_conjugated);
+                    let live_usage =
+                        crate::views::resolve_port_usage(graph, node_key, None, port_name);
+                    let eff_conj = live_usage
+                        .as_ref()
+                        .map_or_else(|| live_port.map_or(*is_conjugated, |p| p.is_conjugated), |(u, _)| u.is_conjugated);
+                    let explicit_dir = live_usage.as_ref().and_then(|(u, _)| u.explicit_direction);
                     let eff_base_dir = live_port.map_or(*direction, |p| p.direction);
                     let eff_type = live_port
                         .and_then(|p| p.type_label.clone())
+                        .or_else(|| {
+                            live_usage
+                                .as_ref()
+                                .and_then(|(u, _)| u.port_def.as_ref().map(|d| d.short_name().to_string()))
+                        })
                         .or_else(|| port_type.clone());
                     let eff_side = live_port.map(|p| p.side).or(*side);
-                    let eff_dir = eff_base_dir.effective_direction(eff_conj);
+                    let eff_dir = live_usage
+                        .as_ref()
+                        .map(|(u, _)| u.direction)
+                        .unwrap_or_else(|| eff_base_dir.effective_direction(eff_conj));
+                    let decl_file = live_usage
+                        .as_ref()
+                        .map(|(u, _)| u.span.file.as_str())
+                        .filter(|f| !f.is_empty())
+                        .unwrap_or(file.as_str())
+                        .to_string();
+                    let decl_owner = live_usage.as_ref().and_then(|(_, o)| o.clone());
 
                     let key = format!(
-                        "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}",
-                        eff_type, eff_dir, eff_side
+                        "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}:{:?}",
+                        eff_type, eff_dir, explicit_dir, eff_side
                     );
                     if draft.synced_key != key {
                         draft.synced_key = key;
@@ -643,6 +666,28 @@ fn show_details_tab(
                     });
 
                     ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Direction:");
+                        for (lbl, dir_opt) in [
+                            ("none", None),
+                            ("in", Some(PortDirection::In)),
+                            ("out", Some(PortDirection::Out)),
+                            ("inout", Some(PortDirection::InOut)),
+                        ] {
+                            if ui.selectable_label(explicit_dir == dir_opt, lbl).clicked() {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::SetDirection {
+                                        file: decl_file.clone(),
+                                        owner_name: decl_owner.clone(),
+                                        element_name: port_name.clone(),
+                                        direction: dir_opt.map(|_| lbl.to_string()),
+                                    },
+                                ));
+                            }
+                        }
+                    });
+
+                    ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Wire / Connect from Port...").clicked() {
                             action = Some(InspectorAction::ArmPortWire {
@@ -653,7 +698,8 @@ fn show_details_tab(
                         if ui.button("Toggle Conjugation (~)").clicked() {
                             action = Some(InspectorAction::ApplyCommand(
                                 SyssurCommand::TogglePortConjugation {
-                                    file: file.clone(),
+                                    file: decl_file.clone(),
+                                    owner_name: decl_owner.clone(),
                                     port_name: port_name.clone(),
                                 },
                             ));
@@ -1020,26 +1066,35 @@ fn render_element_details(
                 }
             });
 
-            ui.horizontal(|ui| {
-                ui.label("Direction:");
-                for (label, dir_opt) in [
-                    ("none", None),
-                    ("in", Some(PortDirection::In)),
-                    ("out", Some(PortDirection::Out)),
-                    ("inout", Some(PortDirection::InOut)),
-                ] {
-                    if ui
-                        .selectable_label(info.modifiers.direction == dir_opt, label)
-                        .clicked()
-                    {
-                        action = Some(InspectorAction::ApplyCommand(SyssurCommand::SetDirection {
-                            file: info.source_file.clone(),
-                            element_name: info.short_name.clone(),
-                            direction: dir_opt.map(|_| label.to_string()),
-                        }));
+            if !info
+                .kind_hint
+                .as_deref()
+                .is_some_and(|k| k.ends_with(" def"))
+            {
+                ui.horizontal(|ui| {
+                    ui.label("Direction:");
+                    for (label, dir_opt) in [
+                        ("none", None),
+                        ("in", Some(PortDirection::In)),
+                        ("out", Some(PortDirection::Out)),
+                        ("inout", Some(PortDirection::InOut)),
+                    ] {
+                        if ui
+                            .selectable_label(info.modifiers.direction == dir_opt, label)
+                            .clicked()
+                        {
+                            action = Some(InspectorAction::ApplyCommand(
+                                SyssurCommand::SetDirection {
+                                    file: info.source_file.clone(),
+                                    owner_name: None,
+                                    element_name: info.short_name.clone(),
+                                    direction: dir_opt.map(|_| label.to_string()),
+                                },
+                            ));
+                        }
                     }
-                }
-            });
+                });
+            }
 
             ui.horizontal_wrapped(|ui| {
                 for (kw, active) in [
@@ -1221,10 +1276,33 @@ fn render_element_details(
                                 None => format!("{} ({:?})", port.name, port.direction),
                             };
                             ui.label(RichText::new(title).monospace());
+                            for (lbl, dir) in [
+                                ("in", PortDirection::In),
+                                ("out", PortDirection::Out),
+                                ("inout", PortDirection::InOut),
+                            ] {
+                                let active = port.explicit_direction == Some(dir);
+                                if ui.selectable_label(active, lbl).clicked() {
+                                    let target_dir = if active {
+                                        None
+                                    } else {
+                                        Some(lbl.to_string())
+                                    };
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::SetDirection {
+                                            file: port.decl_file.clone(),
+                                            owner_name: port.decl_owner.clone(),
+                                            element_name: port.name.clone(),
+                                            direction: target_dir,
+                                        },
+                                    ));
+                                }
+                            }
                             if ui.small_button("~").on_hover_text("Toggle conjugation").clicked() {
                                 action = Some(InspectorAction::ApplyCommand(
                                     SyssurCommand::TogglePortConjugation {
-                                        file: info.source_file.clone(),
+                                        file: port.decl_file.clone(),
+                                        owner_name: port.decl_owner.clone(),
                                         port_name: port.name.clone(),
                                     },
                                 ));
@@ -1713,7 +1791,7 @@ fn resolve_details(
     if let Some(elem) = graph.generic_elements.get(element_id) {
         return Some(details_for_generic(elem, graph, mods));
     }
-    if let Some(pu) = find_part_usage(graph, element_id, true) {
+    if let Some(pu) = crate::views::find_part_usage(graph, element_id, true) {
         return Some(details_for_part_usage(
             graph,
             pu,
@@ -1727,7 +1805,7 @@ fn resolve_details(
     if let Some(pd) = graph.resolve_part_def(element_id) {
         return Some(details_for_part_def(graph, pd, mods, resolved_node_key));
     }
-    if let Some(pu) = find_part_usage(graph, element_id, false) {
+    if let Some(pu) = crate::views::find_part_usage(graph, element_id, false) {
         return Some(details_for_part_usage(
             graph,
             pu,
@@ -1988,10 +2066,18 @@ fn details_for_part_def(
         .effective_ports_for_def(&pd.id)
         .into_iter()
         .map(|p| BlockPortSummary {
+            decl_file: if p.span.file.is_empty() {
+                pd.span.file.clone()
+            } else {
+                p.span.file.clone()
+            },
+            decl_owner: crate::views::owner_short_from_port_id(&p.id)
+                .or_else(|| Some(pd.name.clone())),
             name: p.name,
             type_name: p.port_def.as_ref().map(|d| d.short_name().to_string()),
             is_conjugated: p.is_conjugated,
             direction: p.direction,
+            explicit_direction: p.explicit_direction,
         })
         .collect();
     let specializes_str = pd
@@ -2003,7 +2089,12 @@ fn details_for_part_def(
     let attr_sig: Vec<String> = eff_attrs.iter().map(|(a, _)| a.display_label()).collect();
     let port_sig: Vec<String> = eff_ports
         .iter()
-        .map(|p| format!("{}:{}", p.name, p.is_conjugated))
+        .map(|p| {
+            format!(
+                "{}:{}:{:?}:{:?}",
+                p.name, p.is_conjugated, p.direction, p.explicit_direction
+            )
+        })
         .collect();
     ResolvedDetails {
         key: format!(
@@ -2088,10 +2179,18 @@ fn details_for_part_usage(
     let eff_ports: Vec<BlockPortSummary> = eff_ports_raw
         .into_iter()
         .map(|p| BlockPortSummary {
+            decl_file: if p.span.file.is_empty() {
+                pu.span.file.clone()
+            } else {
+                p.span.file.clone()
+            },
+            decl_owner: crate::views::owner_short_from_port_id(&p.id)
+                .or_else(|| Some(pu.name.clone())),
             name: p.name,
             type_name: p.port_def.as_ref().map(|d| d.short_name().to_string()),
             is_conjugated: p.is_conjugated,
             direction: p.direction,
+            explicit_direction: p.explicit_direction,
         })
         .collect();
     let attr_sig: Vec<String> = merged_attrs
@@ -2100,7 +2199,12 @@ fn details_for_part_usage(
         .collect();
     let port_sig: Vec<String> = eff_ports
         .iter()
-        .map(|p| format!("{}:{}", p.name, p.is_conjugated))
+        .map(|p| {
+            format!(
+                "{}:{}:{:?}:{:?}",
+                p.name, p.is_conjugated, p.direction, p.explicit_direction
+            )
+        })
         .collect();
     ResolvedDetails {
         key: format!(
@@ -2244,44 +2348,6 @@ fn find_action_recursive<'a>(
         .actions
         .values()
         .find_map(|root| search(root, target, short, exact_only))
-}
-
-fn find_part_usage<'a>(
-    graph: &'a DefinitionGraph,
-    target: &ElementId,
-    exact_only: bool,
-) -> Option<&'a syssur_model::PartUsage> {
-    fn search_usage<'a>(
-        u: &'a syssur_model::PartUsage,
-        target: &ElementId,
-        short: &str,
-        exact_only: bool,
-    ) -> Option<&'a syssur_model::PartUsage> {
-        if &u.id == target || (!exact_only && u.name == short) {
-            return Some(u);
-        }
-        for child in &u.nested_parts {
-            if let Some(found) = search_usage(child, target, short, exact_only) {
-                return Some(found);
-            }
-        }
-        None
-    }
-
-    let short = target.short_name();
-    for u in graph.top_level_parts.values() {
-        if let Some(found) = search_usage(u, target, short, exact_only) {
-            return Some(found);
-        }
-    }
-    for pd in graph.part_defs.values() {
-        for u in &pd.parts {
-            if let Some(found) = search_usage(u, target, short, exact_only) {
-                return Some(found);
-            }
-        }
-    }
-    None
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -547,9 +547,12 @@ pub(crate) fn extract_definition(
                             })
                             .unwrap_or("");
                         if let Some(dir) = usage.prefix.direction {
+                            let mapped = map_direction(dir);
                             if !has_dir {
-                                direction = map_direction(dir);
+                                direction = mapped;
                                 has_dir = true;
+                            } else if direction != mapped {
+                                direction = PortDirection::InOut;
                             }
                         }
                         let ty_ref = first_type_ref(usage);
