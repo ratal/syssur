@@ -1,0 +1,1526 @@
+use super::*;
+use std::collections::BTreeMap;
+use syssur_model::*;
+
+#[test]
+fn parses_rover_system_example_cleanly() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "power.sysml".into(),
+        include_str!("../../../examples/rover-system/power.sysml").into(),
+    );
+    files.insert(
+        "chassis.sysml".into(),
+        include_str!("../../../examples/rover-system/chassis.sysml").into(),
+    );
+    files.insert(
+        "vehicle.sysml".into(),
+        include_str!("../../../examples/rover-system/vehicle.sysml").into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        include_str!("../../../examples/rover-system/views.sysml").into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == DiagnosticSeverity::Error)
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "unexpected error diagnostics: {:?}",
+        errors
+    );
+    assert!(parsed.graph.part_defs.contains_key(&ElementId::new("Power::Powertrain")));
+    assert!(parsed.graph.part_defs.contains_key(&ElementId::new("RoverSystem::HeavyDutyRover")));
+    assert!(parsed.graph.views.contains_key(&ElementId::new("RoverViews::StructuralBreakdown")));
+    assert_eq!(parsed.graph.trace_links.len(), 2);
+    assert!(
+        parsed
+            .graph
+            .verdicts
+            .iter()
+            .any(|v| v.status == VerificationStatus::Satisfied),
+        "expected at least one Satisfied requirement verdict, got: {:?}",
+        parsed.graph.verdicts
+    );
+
+    let rover_tree = InstanceNode::expand_from_graph(
+        &parsed.graph,
+        &ElementId::new("RoverSystem::Rover"),
+        4,
+    )
+    .expect("rover instance tree");
+    assert_eq!(rover_tree.children.len(), 2);
+}
+
+#[test]
+fn evaluates_violated_requirement_and_reports_semantic_diagnostics() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "power.sysml".into(),
+        include_str!("../../../examples/rover-system/power.sysml")
+            .replace("12.0", "8.0"),
+    );
+    files.insert(
+        "chassis.sysml".into(),
+        include_str!("../../../examples/rover-system/chassis.sysml").into(),
+    );
+    files.insert(
+        "vehicle.sysml".into(),
+        include_str!("../../../examples/rover-system/vehicle.sysml").into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    assert!(
+        parsed
+            .graph
+            .verdicts
+            .iter()
+            .any(|v| v.status == VerificationStatus::Violated),
+        "expected Violated verdict when maxPowerKW=8.0 < 10.0, got: {:?}",
+        parsed.graph.verdicts
+    );
+
+    let mut broken = BTreeMap::new();
+    broken.insert(
+        "bad.sysml".into(),
+        "package Bad { part x : NonExistentPartDef; }\n".into(),
+    );
+    let bad_parsed = SysmlEngine::parse_workspace(&broken);
+    assert!(
+        !bad_parsed.graph.diagnostics.is_empty(),
+        "expected semantic diagnostic for unresolved type"
+    );
+}
+
+#[test]
+fn parses_doorbell_system_example_cleanly() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "structure.sysml".into(),
+        include_str!("../../../examples/doorbell-system/structure.sysml").into(),
+    );
+    files.insert(
+        "behavior.sysml".into(),
+        include_str!("../../../examples/doorbell-system/behavior.sysml").into(),
+    );
+    files.insert(
+        "requirements.sysml".into(),
+        include_str!("../../../examples/doorbell-system/requirements.sysml").into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == DiagnosticSeverity::Error)
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "unexpected error diagnostics in doorbell-system: {:?}",
+        errors
+    );
+
+    let story = parsed
+        .graph
+        .resolve_action(&ElementId::new("System Behavior::Visitor Arrival Story"))
+        .expect("Visitor Arrival Story action");
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Start));
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Fork));
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Join));
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Decide));
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Merge));
+    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Done));
+
+    assert!(
+        parsed
+            .graph
+            .successions
+            .iter()
+            .any(|s| s.guard.as_deref() == Some("timeElapsed == false")),
+        "expected guarded succession, got: {:?}",
+        parsed.graph.successions
+    );
+
+    let ch02 = parsed
+        .graph
+        .requirements
+        .get(&ElementId::new("Requirements::Chime Cycle"))
+        .expect("CH-02 requirement");
+    assert_eq!(ch02.short_id.as_deref(), Some("CH-02"));
+    assert!(ch02.doc.as_deref().unwrap_or_default().contains("three chime tones"));
+
+    let arrival_view = parsed
+        .graph
+        .views
+        .get(&ElementId::new("System Behavior::Visitor Arrival"))
+        .expect("Visitor Arrival view");
+    assert_eq!(arrival_view.kind, ViewKind::ActionFlow);
+    assert_eq!(parsed.graph.trace_links.len(), 2);
+}
+
+#[test]
+fn parses_full_clause7_constructs_cleanly() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "clause7.sysml".into(),
+        r#"
+package Clause7Demo {
+import ScalarValues::*;
+import StandardViewDefinitions::*;
+
+item def SignalPacket;
+attribute def MassKG;
+enum def ModeEnum { enum idle; enum active; }
+
+abstract part def BaseController {
+    attribute mass : MassKG;
+}
+
+part controller : BaseController {
+    part subA {
+        out item sigOut : SignalPacket;
+    }
+    part subB {
+        in item sigIn : SignalPacket;
+    }
+    flow of SignalPacket from subA.sigOut to subB.sigIn;
+    bind subA = subB;
+}
+
+state def ControllerStates {
+    first Off;
+    state Off;
+    state Active;
+    transition first Off accept startCmd if true then Active;
+}
+
+requirement <'R-1'> SafetyReq {
+    doc /* Must stay safe. */
+}
+constraint def SafeMargin {
+    doc /* margin > 0 */
+}
+use case def OperateSystem;
+analysis def PowerAnalysis;
+verification def SafetyCheck {
+    objective {
+        verify SafetyReq;
+    }
+}
+
+dependency from controller to BaseController;
+allocate controller.subA to controller.subB;
+comment note1 /* Clause 7 note */
+view stateView : StateTransitionView {
+    expose Clause7Demo::**;
+}
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == DiagnosticSeverity::Error)
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {:?}", errors);
+    assert!(parsed.graph.resolve_state(&ElementId::new("ControllerStates")).is_some());
+    assert_eq!(parsed.graph.transitions.len(), 2);
+    assert!(parsed
+        .graph
+        .connections
+        .iter()
+        .any(|c| c.kind == RelationshipKind::Flow));
+    assert!(parsed
+        .graph
+        .connections
+        .iter()
+        .any(|c| c.kind == RelationshipKind::Allocate));
+    assert!(parsed
+        .graph
+        .connections
+        .iter()
+        .any(|c| c.kind == RelationshipKind::Dependency));
+    assert!(parsed
+        .graph
+        .trace_links
+        .iter()
+        .any(|l| l.kind == RelationshipKind::Verify));
+    assert!(parsed
+        .graph
+        .element_modifiers
+        .get(&ElementId::new("Clause7Demo::BaseController"))
+        .is_some_and(|m| m.is_abstract));
+    assert_eq!(
+        parsed
+            .graph
+            .views
+            .get(&ElementId::new("Clause7Demo::stateView"))
+            .map(|v| v.kind),
+        Some(ViewKind::StateTransition)
+    );
+}
+
+#[test]
+fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
+    let src = include_str!("../../../docs/ptc-25-04-31.sysml");
+    assert!(
+        parse_source(src).diagnostics.is_empty(),
+        "expected 0 syntax parse errors on ptc-25-04-31.sysml"
+    );
+    let mut files = BTreeMap::new();
+    files.insert("ptc-25-04-31.sysml".into(), src.into());
+    let parsed = SysmlEngine::parse_workspace(&files);
+    assert!(
+        parsed.graph.diagnostics.len() <= 30,
+        "expected <= 30 genuine model diagnostics after stdlib load (down from 252), got {}",
+        parsed.graph.diagnostics.len()
+    );
+    for pkg in [
+        "ISQ",
+        "SI",
+        "Quantities",
+        "Views",
+        "ModelingMetadata",
+        "ShapeItems",
+        "TradeStudies",
+        "VerificationCases",
+        "RiskMetadata",
+        "Time::DateTime",
+    ] {
+        let needle = format!("unresolved reference `{pkg}");
+        assert!(
+            !parsed
+                .graph
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(&needle)),
+            "unexpected unresolved stdlib reference to {pkg}"
+        );
+    }
+    assert!(!parsed.graph.part_defs.is_empty());
+    assert!(parsed.graph.top_level_parts.keys().any(|id| id.short_name() == "vehicle_b"));
+    assert!(parsed.graph.states.keys().any(|id| id.short_name() == "vehicleStates"));
+    assert!(parsed
+        .graph
+        .views
+        .keys()
+        .any(|id| id.short_name() == "vehiclePartsTree_Safety"));
+    assert!(!parsed.graph.requirements.is_empty());
+}
+
+#[test]
+fn extracts_nested_part_connections_and_explicit_port_directions() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "m.sysml".into(),
+        r#"package RoverPkg {
+port def PowerPort { out item power; }
+part def Battery {
+    out port supply : PowerPort;
+}
+part def Distribution {
+    in port input : PowerPort;
+}
+part def InspectionRover {
+    part energy {
+        part battery : Battery;
+        part distribution : Distribution;
+        connection batterySupply connect battery.supply to distribution.input;
+    }
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    assert!(
+        parsed
+            .graph
+            .connections
+            .iter()
+            .any(|c| c.name.as_deref() == Some("batterySupply")
+                && c.source_path == "battery.supply"
+                && c.target_path == "distribution.input"),
+        "expected nested batterySupply connection inside part energy, got {:?}",
+        parsed.graph.connections
+    );
+    let dist = parsed
+        .graph
+        .resolve_part_def(&ElementId::new("RoverPkg::Distribution"))
+        .expect("Distribution part def");
+    let input_port = dist
+        .ports
+        .iter()
+        .find(|p| p.name == "input")
+        .expect("input port");
+    assert_eq!(
+        input_port.direction,
+        PortDirection::In,
+        "explicit `in port` must keep PortDirection::In"
+    );
+}
+
+#[test]
+fn extracts_state_entry_initial_transition_and_transition_names() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "behavior.sysml".into(),
+        r#"package RoverBehavior {
+state def OperatingMode {
+    entry; then docked;
+    state docked;
+    state patrolling;
+    transition dispatch first docked then patrolling;
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    assert!(
+        parsed
+            .graph
+            .transitions
+            .iter()
+            .any(|t| t.source == "start" && t.target == "docked"),
+        "expected initial transition start -> docked from `entry; then docked;`, got {:?}",
+        parsed.graph.transitions
+    );
+    assert!(
+        parsed.graph.transitions.iter().any(|t| {
+            t.source == "docked"
+                && t.target == "patrolling"
+                && t.name.as_deref() == Some("dispatch")
+        }),
+        "expected named transition `dispatch`, got {:?}",
+        parsed.graph.transitions
+    );
+}
+
+#[test]
+fn resolves_custom_view_def_specialization_and_view_usage_typing() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "views.sysml".into(),
+        r#"package CompressorViews {
+private import StandardViewDefinitions::*;
+view overview : Structure { expose CompressorSystem::WorkshopContext; }
+view maintenance : Actions { expose CompressorBehavior::ServiceCompressor; }
+view states : States { expose CompressorBehavior::OperatingMode; }
+view def Structure :> InterconnectionView;
+view def Actions :> ActionFlowView;
+view def States :> StateTransitionView;
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    assert_eq!(
+        parsed.graph.views[&ElementId::new("CompressorViews::overview")].kind,
+        ViewKind::Interconnection
+    );
+    assert_eq!(
+        parsed.graph.views[&ElementId::new("CompressorViews::maintenance")].kind,
+        ViewKind::ActionFlow
+    );
+    assert_eq!(
+        parsed.graph.views[&ElementId::new("CompressorViews::states")].kind,
+        ViewKind::StateTransition
+    );
+    assert_eq!(
+        parsed.graph.views[&ElementId::new("CompressorViews::Structure")].kind,
+        ViewKind::Interconnection
+    );
+}
+
+#[test]
+fn extracts_action_def_params_typed_usages_and_item_flows() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "behavior.sysml".into(),
+        r#"package CompressorBehavior {
+item def PressureReading;
+item def ControlCommand;
+action def SensePressure {
+    out item reading : PressureReading;
+}
+action def ControlMotor {
+    in item reading : PressureReading;
+    out item command : ControlCommand;
+}
+action def CompressAir {
+    action sense : SensePressure;
+    action control : ControlMotor;
+    first start then sense;
+    first sense then control;
+    first control then done;
+    flow from sense.reading to control.reading;
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let sense_def = &parsed.graph.actions[&ElementId::new("CompressorBehavior::SensePressure")];
+    assert!(sense_def.is_def);
+    assert_eq!(sense_def.params.len(), 1);
+    assert_eq!(sense_def.params[0].name, "reading");
+    assert_eq!(sense_def.params[0].direction, PortDirection::Out);
+
+    let control_def = &parsed.graph.actions[&ElementId::new("CompressorBehavior::ControlMotor")];
+    assert_eq!(control_def.params.len(), 2);
+    assert_eq!(control_def.params[0].direction, PortDirection::In);
+    assert_eq!(control_def.params[1].direction, PortDirection::Out);
+
+    let compress = &parsed.graph.actions[&ElementId::new("CompressorBehavior::CompressAir")];
+    assert!(compress.is_def);
+    let sense_child = compress.children.iter().find(|c| c.name == "sense").unwrap();
+    assert!(!sense_child.is_def);
+    assert_eq!(
+        sense_child.type_def.as_ref().map(|t| t.as_str()),
+        Some("SensePressure")
+    );
+
+    let flows: Vec<_> = parsed
+        .graph
+        .connections
+        .iter()
+        .filter(|c| {
+            c.owner_scope == compress.id && c.kind == RelationshipKind::Flow
+        })
+        .collect();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].source_path, "sense.reading");
+    assert_eq!(flows[0].target_path, "control.reading");
+}
+
+#[test]
+fn extracts_nested_requirements_subjects_and_attributes() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "reqs.sysml".into(),
+        r#"package CompressorRequirements {
+private import ScalarValues::*;
+part def Tank;
+part def Compressor;
+requirement def <'COMP-001'> SafePressure {
+    doc /* Tank pressure shall not exceed 800000 Pa. */
+    subject tank : Tank;
+    attribute maximum : Real default = 800000.0;
+}
+requirement workshopSpecification {
+    doc /* Bounds and declared trace links. */
+    subject compressor : Compressor;
+    requirement pressure : SafePressure { subject tank = compressor; }
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let safe_p = &parsed.graph.requirements[&ElementId::new("CompressorRequirements::SafePressure")];
+    assert!(!safe_p.is_usage);
+    assert_eq!(safe_p.short_id.as_deref(), Some("COMP-001"));
+    assert_eq!(
+        safe_p.subject.as_ref().map(|s| s.name.as_str()),
+        Some("tank")
+    );
+    assert_eq!(
+        safe_p
+            .subject
+            .as_ref()
+            .and_then(|s| s.type_def.as_ref())
+            .map(|t| t.as_str()),
+        Some("Tank")
+    );
+    assert_eq!(safe_p.attributes.len(), 1);
+    assert_eq!(safe_p.attributes[0].name, "maximum");
+
+    let spec = &parsed.graph.requirements
+        [&ElementId::new("CompressorRequirements::workshopSpecification")];
+    assert_eq!(spec.children.len(), 1);
+    assert_eq!(
+        spec.children[0].as_str(),
+        "CompressorRequirements::workshopSpecification::pressure"
+    );
+    let nested_p = &parsed.graph.requirements[&spec.children[0]];
+    assert_eq!(nested_p.type_def.as_ref().map(|t| t.as_str()), Some("SafePressure"));
+    assert_eq!(
+        nested_p.subject.as_ref().and_then(|s| s.value_expr.as_deref()),
+        Some("compressor")
+    );
+}
+
+#[test]
+fn extracts_sequence_views_lifelines_messages_and_orders() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "seq_model.sysml".into(),
+        include_str!("../../../examples/sysml_view_editor/sequences/model.sysml").into(),
+    );
+    files.insert(
+        "seq_views.sysml".into(),
+        include_str!("../../../examples/sysml_view_editor/sequences/views.sysml").into(),
+    );
+    files.insert(
+        "ac_seq.sysml".into(),
+        include_str!("../../../examples/sysml_view_editor/air-compressor/sequence.sysml")
+            .into(),
+    );
+    files.insert(
+        "ac_views.sysml".into(),
+        include_str!("../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    assert_eq!(
+        parsed.views[&ElementId::new("InteractionViews::exchange")].kind,
+        ViewKind::Sequence
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("CompressorViews::startupSequence")].kind,
+        ViewKind::Sequence
+    );
+
+    let exchange = parsed
+        .sequences
+        .get(&ElementId::new("SequenceExample::Exchange"))
+        .expect("Exchange SequenceNode");
+    assert!(exchange.is_def);
+    assert_eq!(exchange.lifelines.len(), 2);
+    assert_eq!(exchange.lifelines[0].name, "client");
+    assert_eq!(exchange.lifelines[0].events.len(), 2);
+    assert_eq!(exchange.lifelines[1].name, "server");
+    assert_eq!(exchange.lifelines[1].events.len(), 2);
+    assert_eq!(exchange.messages.len(), 2);
+    assert_eq!(exchange.messages[0].name.as_deref(), Some("request"));
+    assert_eq!(exchange.messages[0].payload.as_deref(), Some("Request"));
+    assert_eq!(exchange.messages[0].source, "client.sent");
+    assert_eq!(exchange.messages[0].target, "server.received");
+    assert_eq!(exchange.messages[1].name.as_deref(), Some("reply"));
+    assert_eq!(exchange.messages[1].payload.as_deref(), Some("Reply"));
+    assert_eq!(exchange.orders.len(), 1);
+    assert_eq!(exchange.orders[0].before, "server.received");
+    assert_eq!(exchange.orders[0].after, "server.sent");
+
+    let startup = parsed
+        .sequences
+        .get(&ElementId::new("CompressorSequence::Startup"))
+        .expect("Startup SequenceNode");
+    assert_eq!(startup.lifelines.len(), 5);
+    assert_eq!(startup.messages.len(), 7);
+    assert!(
+        !startup.orders.is_empty(),
+        "expected then event occurrence ordering inside Startup lifelines"
+    );
+}
+
+#[test]
+fn extracts_library_package_flags_and_all_standard_view_definitions() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "libs.sysml".into(),
+        r#"library package CustomLib {
+private import StandardViewDefinitions::*;
+part def Sensor;
+}
+standard library package FakeStd {
+part def Actuator;
+}
+package UserViews {
+private import StandardViewDefinitions::*;
+view v1 : gv;
+view v2 : iv;
+view v3 : afv;
+view v4 : stv;
+view v5 : sv;
+view v6 : gev;
+view v7 : grv;
+view v8 : bv;
+view def TreeView :> GeneralView;
+view treeV : TreeView;
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let custom_lib = &parsed.packages[&ElementId::new("CustomLib")];
+    assert!(custom_lib.is_library);
+    assert!(!custom_lib.is_standard);
+    assert_eq!(custom_lib.stereotype(), "«library»");
+
+    let fake_std = &parsed.packages[&ElementId::new("FakeStd")];
+    assert!(fake_std.is_library);
+    assert!(fake_std.is_standard);
+    assert_eq!(fake_std.stereotype(), "«standard library»");
+
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v1")].kind, ViewKind::General);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v2")].kind, ViewKind::Interconnection);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v3")].kind, ViewKind::ActionFlow);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v4")].kind, ViewKind::StateTransition);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v5")].kind, ViewKind::Sequence);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v6")].kind, ViewKind::Geometry);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v7")].kind, ViewKind::Grid);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::v8")].kind, ViewKind::Browser);
+    assert_eq!(parsed.views[&ElementId::new("UserViews::treeV")].kind, ViewKind::General);
+}
+
+#[test]
+fn extracts_ptc_25_04_31_domain_libraries_and_causation() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ptc-25-04-31.sysml".into(),
+        include_str!("../../../docs/ptc-25-04-31.sysml").into(),
+    );
+    files.insert(
+        "cause.sysml".into(),
+        r#"package HazardModel {
+private import CauseAndEffect::*;
+occurrence powerLoss;
+occurrence controllerBrownout;
+#causation connection {
+    end #cause ::> powerLoss;
+    end #effect ::> controllerBrownout;
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+    // §9.7 Geometry (ShapeItems::Box on vehicle_b: 4800 x 1840 x 1350 mm)
+    let box_geom = parsed
+        .geometry_items
+        .values()
+        .find(|g| g.shape_kind == ShapeKind::Box && g.length_um == Some(4_800_000))
+        .expect("expected 4800 mm Box geometry on vehicle_b");
+    assert_eq!(box_geom.width_um, Some(1_840_000));
+    assert_eq!(box_geom.height_um, Some(1_350_000));
+
+    // §9.3 Metadata (@Risk, @StatusInfo, @Rationale, #mop, #moe)
+    assert!(
+        parsed
+            .metadata_annotations
+            .iter()
+            .any(|m| m.metaclass == "Risk" && !m.properties.is_empty()),
+        "expected @Risk metadata annotation with properties"
+    );
+    assert!(
+        parsed
+            .metadata_annotations
+            .iter()
+            .any(|m| m.metaclass == "StatusInfo" && m.properties.contains_key("status")),
+        "expected @StatusInfo metadata annotation"
+    );
+    assert!(
+        parsed
+            .metadata_annotations
+            .iter()
+            .any(|m| m.metaclass == "Rationale" && m.properties.contains_key("text")),
+        "expected @Rationale metadata annotation"
+    );
+    assert!(
+        parsed
+            .metadata_annotations
+            .iter()
+            .any(|m| m.is_prefix && m.metaclass == "mop"),
+        "expected #mop prefix metadata"
+    );
+
+    // §9.5 Cause & Effect + §9.6 Requirement Derivation + #refinement
+    assert!(
+        parsed
+            .connections
+            .iter()
+            .any(|c| c.kind == RelationshipKind::Derivation),
+        "expected #derivation connection in ptc-25-04-31"
+    );
+    assert!(
+        parsed
+            .connections
+            .iter()
+            .any(|c| c.kind == RelationshipKind::Refinement),
+        "expected #refinement dependency in ptc-25-04-31"
+    );
+    assert!(
+        parsed
+            .connections
+            .iter()
+            .any(|c| c.kind == RelationshipKind::Causation
+                && c.source_path == "powerLoss"
+                && c.target_path == "controllerBrownout"),
+        "expected #causation connection powerLoss -> controllerBrownout"
+    );
+
+    // §9.4 TradeStudies::TradeStudy
+    let ts = parsed
+        .trade_studies
+        .values()
+        .find(|t| t.name == "engineTradeOffAnalysis")
+        .expect("expected engineTradeOffAnalysis TradeStudy");
+    assert_eq!(ts.alternatives.len(), 2);
+    assert!(ts
+        .alternatives
+        .iter()
+        .any(|a| a.name == "vehicle_b_engine4cyl" && a.attributes.contains_key("engine.mass")));
+}
+
+#[test]
+fn stdlib_catalog_external_libs_units_and_interchange_round_trip() {
+    // Catalog covers all 94 files
+    let catalog = stdlib_catalog();
+    assert_eq!(catalog.len(), 94, "expected 94 bundled stdlib files");
+    let risk_src = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
+    let syms = parse_library_symbols("RiskMetadata", risk_src, LibraryCategory::Domain);
+    assert!(
+        syms.iter().any(|s| s.name == "Risk"
+            && s.normative_uuid
+                == interchange::normative_library_uuid("RiskMetadata::Risk", false)),
+        "expected normative OMG UUID v5 for RiskMetadata::Risk"
+    );
+
+    // External custom library mounting resolves user imports cleanly
+    let mut ext = BTreeMap::new();
+    ext.insert(
+        "company_lib.sysml".into(),
+        "library package CompanyLib { part def TelemetryRadio; }".into(),
+    );
+    let mut user = BTreeMap::new();
+    user.insert(
+        "robot.sysml".into(),
+        r#"package MyRobot {
+private import CompanyLib::*;
+part def Robot {
+    part radio : TelemetryRadio;
+}
+}"#
+        .into(),
+    );
+    let res = SysmlEngine::parse_workspace_with_libraries(&user, &ext);
+    let errors: Vec<_> = res
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == DiagnosticSeverity::Error)
+        .collect();
+    assert!(errors.is_empty(), "expected 0 errors with external lib: {errors:?}");
+
+    // §9.8 Unit conversion helpers
+    assert_eq!(units::parse_length_to_micrometers("4800 [mm]"), Some(4_800_000));
+    assert_eq!(units::parse_quantity_to_si_hint("4800 [mm]").as_deref(), Some("4.8 m"));
+    assert_eq!(units::parse_quantity_to_si_hint("100 [degC]").as_deref(), Some("373.15 K"));
+
+    // §9.1 Compact JSON, Full JSON, XMI, and .kpar ZIP round-trip
+    let compact = interchange::export_compact_json(&user, &ext).expect("compact json");
+    assert!(compact.contains("TelemetryRadio") || compact.contains("@type"));
+    let lifted = interchange::import_interchange_json(&compact).expect("import json");
+    assert!(!lifted.is_empty());
+
+    let full = interchange::export_full_json(&user, &ext).expect("full json");
+    assert!(full.contains("PartDefinition") || full.contains("@id"));
+
+    let xmi = interchange::export_xmi(&user, &ext).expect("xmi export");
+    assert!(xmi.contains("<xmi:XMI") && xmi.contains("xmi:id="));
+
+    let kpar_bytes = interchange::export_kpar("my-robot", &user, &ext).expect("kpar export");
+    let kpar_back = interchange::import_kpar(&kpar_bytes).expect("kpar import");
+    assert_eq!(kpar_back.project_name, "my-robot");
+    assert!(kpar_back.files.iter().any(|(n, _)| n == "robot.sysml"));
+    assert!(kpar_back.files.iter().any(|(n, _)| n == "company_lib.sysml"));
+    assert_eq!(
+        kpar_back.metadata_index.get("MyRobot").map(String::as_str),
+        Some("robot.sysml")
+    );
+}
+
+#[test]
+fn evaluates_ptc_25_04_31_package_and_view_metadata_filters() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ptc-25-04-31.sysml".into(),
+        include_str!("../../../docs/ptc-25-04-31.sysml").into(),
+    );
+    files.insert(
+        "bracketed.sysml".into(),
+        r#"package BracketedDemo {
+metadata def Safety { attribute isMandatory : ScalarValues::Boolean; }
+metadata def Security;
+package Src {
+    part fender { @Safety { isMandatory = true; } }
+    part lock { @Security; }
+}
+package OnlySafety {
+    import Src::**[@Safety];
+}
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let safety_group = graph
+        .packages
+        .iter()
+        .find(|(id, _)| id.short_name() == "SafetyGroup")
+        .map(|(_, p)| p)
+        .expect("SafetyGroup package");
+    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
+    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "seatBelt"));
+    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "driverAirBag"));
+    assert!(!safety_group.filtered_members.iter().any(|m| m.short_name() == "keylessEntry"));
+    assert!(!safety_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
+
+    let sec_group = graph
+        .packages
+        .iter()
+        .find(|(id, _)| id.short_name() == "SecurityGroup")
+        .map(|(_, p)| p)
+        .expect("SecurityGroup package");
+    assert!(sec_group.filtered_members.iter().any(|m| m.short_name() == "keylessEntry"));
+    assert!(sec_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
+    assert!(!sec_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
+
+    let both_group = graph
+        .packages
+        .iter()
+        .find(|(id, _)| id.short_name() == "SafetyandSecurityGroup")
+        .map(|(_, p)| p)
+        .expect("SafetyandSecurityGroup package");
+    for expected in ["bumper", "keylessEntry", "alarm", "seatBelt", "driverAirBag"] {
+        assert!(
+            both_group.filtered_members.iter().any(|m| m.short_name() == expected),
+            "expected {expected} in SafetyandSecurityGroup, got {:?}",
+            both_group.filtered_members
+        );
+    }
+
+    let mandatory_group = graph
+        .packages
+        .iter()
+        .find(|(id, _)| id.short_name() == "MandatorySafetyGroup")
+        .map(|(_, p)| p)
+        .expect("MandatorySafetyGroup package");
+    assert!(mandatory_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
+    assert!(mandatory_group.filtered_members.iter().any(|m| m.short_name() == "seatBelt"));
+    assert!(!mandatory_group.filtered_members.iter().any(|m| m.short_name() == "driverAirBag"));
+    assert!(!mandatory_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
+
+    let only_safety = graph
+        .packages
+        .get(&ElementId::new("BracketedDemo::OnlySafety"))
+        .expect("OnlySafety package");
+    assert!(only_safety.filtered_members.iter().any(|m| m.short_name() == "fender"));
+    assert!(!only_safety.filtered_members.iter().any(|m| m.short_name() == "lock"));
+
+    let safety_view = graph
+        .views
+        .values()
+        .find(|v| v.name == "vehiclePartsTree_Safety")
+        .expect("vehiclePartsTree_Safety view");
+    assert!(
+        safety_view.element_filters.iter().any(|f| f.contains("PartUsage")),
+        "expected inherited PartUsage filter: {:?}",
+        safety_view.element_filters
+    );
+    assert!(
+        safety_view.filter_exprs.len() >= 2,
+        "expected inherited PartUsage + @Safety filter_exprs: {:?}",
+        safety_view.filter_exprs
+    );
+}
+
+#[test]
+fn extracts_view_render_clauses_and_inherits_rendering() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ptc-25-04-31.sysml".into(),
+        include_str!("../../../docs/ptc-25-04-31.sysml").into(),
+    );
+    files.insert(
+        "render_views.sysml".into(),
+        r#"package RenderDemo {
+private import Views::*;
+view customIc {
+    render asInterconnectionDiagram;
+}
+view customTable {
+    render asElementTable;
+}
+view customText {
+    render asTextualNotation;
+}
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let tree_view = graph
+        .views
+        .values()
+        .find(|v| v.name == "TreeView")
+        .expect("TreeView");
+    assert_eq!(tree_view.kind, ViewKind::General);
+    assert!(tree_view
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asTreeDiagram")));
+
+    let parts_tree_view = graph
+        .views
+        .values()
+        .find(|v| v.name == "PartsTreeView")
+        .expect("PartsTreeView");
+    assert_eq!(parts_tree_view.kind, ViewKind::General);
+    assert!(parts_tree_view
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asTreeDiagram")));
+
+    let safety_view = graph
+        .views
+        .values()
+        .find(|v| v.name == "vehiclePartsTree_Safety")
+        .expect("vehiclePartsTree_Safety");
+    assert_eq!(safety_view.kind, ViewKind::General);
+    assert!(safety_view
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asTreeDiagram")));
+
+    let ic = &graph.views[&ElementId::new("RenderDemo::customIc")];
+    assert_eq!(ic.kind, ViewKind::Interconnection);
+    assert!(ic.rendering.as_deref().is_some_and(|r| r.ends_with("asInterconnectionDiagram")));
+
+    let tbl = &graph.views[&ElementId::new("RenderDemo::customTable")];
+    assert_eq!(tbl.kind, ViewKind::Grid);
+    assert!(tbl.rendering.as_deref().is_some_and(|r| r.ends_with("asElementTable")));
+
+    let txt = &graph.views[&ElementId::new("RenderDemo::customText")];
+    assert!(txt.rendering.as_deref().is_some_and(|r| r.ends_with("asTextualNotation")));
+}
+
+#[test]
+fn resolves_standalone_semantic_metadata_user_defined_keywords() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "sem.sysml".into(),
+        r#"package SituationPkg {
+private import Metaobjects::SemanticMetadata;
+occurrence situations[*] nonunique;
+metadata def situation :> SemanticMetadata {
+    :>> baseType = situations meta SysML::Usage;
+}
+#situation def Failure;
+#situation batteryLow : Failure;
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let sm = graph
+        .semantic_metadata_defs
+        .get(&ElementId::new("SituationPkg::situation"))
+        .expect("SemanticMetadataDef SituationPkg::situation");
+    assert!(
+        sm.base_type.as_deref().is_some_and(|b| b.contains("SysML::Usage")),
+        "expected base_type to include SysML::Usage, got {:?}",
+        sm.base_type
+    );
+
+    let failure = graph
+        .generic_elements
+        .get(&ElementId::new("SituationPkg::Failure"))
+        .expect("#situation def Failure");
+    assert!(failure.is_def);
+    assert_eq!(failure.custom_keyword.as_deref(), Some("situation"));
+
+    let bat = graph
+        .generic_elements
+        .get(&ElementId::new("SituationPkg::batteryLow"))
+        .expect("#situation batteryLow");
+    assert!(!bat.is_def);
+    assert_eq!(bat.custom_keyword.as_deref(), Some("situation"));
+    assert_eq!(
+        bat.type_ref.as_ref().map(|t| t.short_name()),
+        Some("Failure")
+    );
+}
+
+#[test]
+fn extracts_action_behavioral_nodes_and_succession_flows() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "actions_full.sysml".into(),
+        r#"package ActionFlowFull {
+private import ScalarValues::*;
+item def Ping;
+action def SubStep;
+action def Orchestrate {
+    in x : Integer;
+    perform sub : SubStep;
+    accept p : Ping;
+    send p to sub;
+    assign x := x + 1;
+    if x > 0 {
+        action posBranch;
+    } else {
+        action negBranch;
+    }
+    while x < 10 {
+        action stepLoop;
+    }
+    for i in (1, 2) {
+        action eachItem;
+    }
+    succession flow from sub to p;
+    return res : Integer;
+}
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let orch = graph
+        .actions
+        .get(&ElementId::new("ActionFlowFull::Orchestrate"))
+        .expect("Orchestrate action def");
+    let kinds: Vec<ActionNodeKind> = orch.children.iter().map(|c| c.kind).collect();
+    assert!(kinds.contains(&ActionNodeKind::Perform), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::Accept), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::Send), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::Assign), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::If), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::WhileLoop), "kinds: {kinds:?}");
+    assert!(kinds.contains(&ActionNodeKind::ForLoop), "kinds: {kinds:?}");
+
+    let assign_node = orch
+        .children
+        .iter()
+        .find(|c| c.kind == ActionNodeKind::Assign)
+        .expect("Assign node");
+    assert!(
+        assign_node
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.starts_with("assign ")),
+        "detail: {:?}",
+        assign_node.detail
+    );
+    let if_node = orch
+        .children
+        .iter()
+        .find(|c| c.kind == ActionNodeKind::If)
+        .expect("If node");
+    assert!(if_node.children.iter().any(|c| c.name == "posBranch"));
+    assert!(if_node.children.iter().any(|c| c.name == "negBranch"));
+    assert!(
+        orch.return_param
+            .as_deref()
+            .is_some_and(|r| r.contains("res")),
+        "return_param: {:?}",
+        orch.return_param
+    );
+    assert!(graph
+        .connections
+        .iter()
+        .any(|c| c.kind == RelationshipKind::SuccessionFlow));
+}
+
+#[test]
+fn extracts_state_subactions_parallel_regions_and_bodyless_exhibit() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "states_full.sysml".into(),
+        r#"package StateFull {
+state def Machine parallel {
+    state idle {
+        entry action boot;
+        do action monitor;
+        exit action shutdown;
+    }
+    state active;
+    transition first idle then active;
+}
+part controller {
+    exhibit state m : Machine;
+}
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let machine = graph
+        .states
+        .get(&ElementId::new("StateFull::Machine"))
+        .expect("Machine state def");
+    assert!(machine.is_parallel);
+    let idle = machine
+        .children
+        .iter()
+        .find(|c| c.name == "idle")
+        .expect("idle state");
+    assert!(idle.entry_action.as_deref().is_some_and(|s| s.contains("boot")));
+    assert!(idle.do_action.as_deref().is_some_and(|s| s.contains("monitor")));
+    assert!(idle.exit_action.as_deref().is_some_and(|s| s.contains("shutdown")));
+
+    let exhibited = graph
+        .states
+        .get(&ElementId::new("StateFull::controller::m"))
+        .expect("bodyless exhibited state");
+    assert_eq!(
+        exhibited.type_def.as_ref().map(|t| t.short_name()),
+        Some("Machine")
+    );
+}
+
+#[test]
+fn extracts_requirements_constraints_calcs_enums_ports_and_part_features() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "all_ch7.sysml".into(),
+        r#"package Ch7Full {
+private import ScalarValues::*;
+enum def Color { red; green; blue; }
+calc def TotalMass {
+    in m1 : Real;
+    in m2 : Real;
+    return sum : Real;
+    m1 + m2
+}
+constraint def MassLimit {
+    in m : Real;
+    m <= 1000
+}
+port def MultiBus {
+    in item cmd : Integer;
+    out item telemetry : Real;
+    attribute baudRate : Integer;
+}
+concern def SafetyConcern;
+part def Operator;
+requirement def <'R1'> MassReq {
+    actor op : Operator;
+    stakeholder eng : Operator;
+    frame sc : SafetyConcern;
+    assume constraint { 1 == 1 }
+    require constraint maxCheck : MassLimit;
+}
+part def Wheel;
+part def Chassis {
+    ref driver : Operator;
+    item payload : Real;
+    attribute count : Integer;
+    ref snapshot snap0 : Chassis;
+    variation part def WheelVar {
+        variant part heavyWheel : Wheel;
+    }
+    assert constraint limit : MassLimit;
+    part w1 : Wheel;
+    part w2 : Wheel;
+    part w3 : Wheel;
+    connect (w1, w2, w3);
+}
+alias ChassisAlias for Chassis;
+view compositeView {
+    view subView {
+        expose Ch7Full::ChassisAlias;
+    }
+}
+}"#
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let color = &graph.generic_elements[&ElementId::new("Ch7Full::Color")];
+    assert!(color.members.contains(&"red".to_string()));
+    assert!(color.members.contains(&"blue".to_string()));
+
+    let calc = &graph.generic_elements[&ElementId::new("Ch7Full::TotalMass")];
+    assert!(calc.members.iter().any(|m| m.contains("in m1")));
+    assert!(calc.members.iter().any(|m| m.starts_with("return ")));
+    assert!(calc.result_expr.as_deref().is_some_and(|r| r.contains("m1 + m2")));
+
+    let cstr = &graph.generic_elements[&ElementId::new("Ch7Full::MassLimit")];
+    assert!(cstr.members.iter().any(|m| m.contains("in m")));
+    assert!(cstr.result_expr.as_deref().is_some_and(|r| r.contains("1000")));
+
+    let bus = &graph.port_defs[&ElementId::new("Ch7Full::MultiBus")];
+    assert!(bus.features.len() >= 3, "port features: {:?}", bus.features);
+
+    let req = &graph.requirements[&ElementId::new("Ch7Full::MassReq")];
+    assert!(req.actors.iter().any(|a| a.contains("op")));
+    assert!(req.stakeholders.iter().any(|s| s.contains("eng")));
+    assert!(!req.framed_concerns.is_empty());
+    assert!(!req.assume_constraints.is_empty());
+    assert!(!req.require_constraints.is_empty());
+
+    let chassis = &graph.part_defs[&ElementId::new("Ch7Full::Chassis")];
+    assert!(chassis.owned_features.iter().any(|f| f.contains("driver")));
+    assert!(chassis.owned_features.iter().any(|f| f.contains("payload")));
+    assert!(chassis.owned_features.iter().any(|f| f.contains("assert constraint limit")));
+    let conn_edges: Vec<_> = graph
+        .connections
+        .iter()
+        .filter(|c| c.owner_scope == ElementId::new("Ch7Full::Chassis"))
+        .collect();
+    assert!(conn_edges.len() >= 2, "n-ary connector edges: {conn_edges:?}");
+
+    assert_eq!(
+        graph
+            .resolve_part_def(&ElementId::new("ChassisAlias"))
+            .map(|p| p.id.as_str()),
+        Some("Ch7Full::Chassis")
+    );
+
+    let comp = &graph.views[&ElementId::new("Ch7Full::compositeView")];
+    assert_eq!(
+        comp.child_views,
+        vec![ElementId::new("Ch7Full::compositeView::subView")]
+    );
+}
+
+#[test]
+fn extracts_ch8_metadata_bodies_about_targets_and_universal_annotations() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ch8.sysml".into(),
+        r#"package Ch8Meta {
+abstract metadata def BaseRisk {
+    attribute totalRisk : Integer;
+}
+metadata def Risk :> BaseRisk {
+    attribute likelihood : Integer;
+}
+metadata def kw1 {
+    attribute level : Integer;
+}
+metadata def kw2 {
+    attribute tag : String;
+}
+metadata def CustomExt :> SemanticMetadata {
+    :>> baseType = ItemUsage meta SysML::ItemUsage;
+    :>> annotatedElement : SysML::ItemUsage;
+}
+#kw1 #kw2 metadata def TaggedMeta {
+    attribute weight : Real;
+}
+#CustomExt #kw2 item multiTagged;
+part def Engine;
+part engine : Engine;
+@Risk about engine {
+    totalRisk = 3;
+    likelihood = 2;
+}
+metadata m : Risk about engine {
+    totalRisk = 4;
+}
+action act {
+    #kw1 action step {
+        @Risk { totalRisk = 1; }
+    }
+    @Risk { likelihood = 5; }
+}
+state st {
+    state sub {
+        @Risk { totalRisk = 2; }
+    }
+    @Risk { likelihood = 6; }
+}
+port def BusPort {
+    #kw1 port subPort;
+    @Risk { totalRisk = 7; }
+}
+view myView {
+    @Risk { totalRisk = 8; }
+}
+calc c {
+    @Risk { totalRisk = 9; }
+    in x : Real;
+    return y : Real;
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    let graph = &parsed.graph;
+
+    let base_risk = &graph.generic_elements[&ElementId::new("Ch8Meta::BaseRisk")];
+    assert!(base_risk.is_def);
+    assert!(graph
+        .element_modifiers
+        .get(&base_risk.id)
+        .is_some_and(|m| m.is_abstract));
+    assert!(
+        base_risk.members.iter().any(|m| m.contains("totalRisk : Integer")),
+        "BaseRisk members: {:?}",
+        base_risk.members
+    );
+    let risk = &graph.generic_elements[&ElementId::new("Ch8Meta::Risk")];
+    assert!(
+        risk.members.iter().any(|m| m.contains("likelihood : Integer")),
+        "Risk members: {:?}",
+        risk.members
+    );
+
+    let custom_ext = &graph.semantic_metadata_defs[&ElementId::new("Ch8Meta::CustomExt")];
+    assert!(
+        custom_ext
+            .annotated_element_types
+            .iter()
+            .any(|t| t.contains("ItemUsage")),
+        "annotated_element_types: {:?}",
+        custom_ext.annotated_element_types
+    );
+
+    let tagged_meta = &graph.generic_elements[&ElementId::new("Ch8Meta::TaggedMeta")];
+    assert_eq!(tagged_meta.kind, SysmlElementKind::Metadata);
+    assert_eq!(tagged_meta.custom_keywords, vec!["kw1", "kw2"]);
+    assert!(tagged_meta
+        .members
+        .iter()
+        .any(|m| m.contains("weight : Real")));
+
+    let multi = &graph.generic_elements[&ElementId::new("Ch8Meta::multiTagged")];
+    assert_eq!(multi.custom_keywords, vec!["CustomExt", "kw2"]);
+    assert_eq!(multi.kind, SysmlElementKind::Item);
+
+    let anon_risk = graph
+        .generic_elements
+        .values()
+        .find(|e| e.kind == SysmlElementKind::Metadata && !e.is_def && e.is_anonymous)
+        .expect("expected anonymous @Risk about engine element");
+    assert!(anon_risk
+        .annotated_elements
+        .iter()
+        .any(|t| t.short_name() == "engine"));
+    assert!(anon_risk.members.contains(&"totalRisk = 3".to_string()));
+    assert!(anon_risk.members.contains(&"likelihood = 2".to_string()));
+
+    let named_m = &graph.generic_elements[&ElementId::new("Ch8Meta::m")];
+    assert!(!named_m.is_anonymous);
+    assert!(named_m
+        .annotated_elements
+        .iter()
+        .any(|t| t.short_name() == "engine"));
+    assert!(named_m.members.contains(&"totalRisk = 4".to_string()));
+
+    for (target, key, expected) in [
+        ("Ch8Meta::act", "likelihood", "5"),
+        ("Ch8Meta::act::step", "totalRisk", "1"),
+        ("Ch8Meta::st", "likelihood", "6"),
+        ("Ch8Meta::st::sub", "totalRisk", "2"),
+        ("Ch8Meta::BusPort", "totalRisk", "7"),
+        ("Ch8Meta::myView", "totalRisk", "8"),
+        ("Ch8Meta::c", "totalRisk", "9"),
+    ] {
+        let tid = ElementId::new(target);
+        let anns: Vec<_> = graph
+            .metadata_annotations
+            .iter()
+            .filter(|a| a.target == tid && a.properties.get(key).map(String::as_str) == Some(expected))
+            .collect();
+        assert!(
+            !anns.is_empty(),
+            "expected @Risk({key}={expected}) on {target}, got: {:?}",
+            graph
+                .metadata_annotations
+                .iter()
+                .filter(|a| a.target == tid)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    assert!(graph.metadata_annotations.iter().any(|a| {
+        a.target == ElementId::new("Ch8Meta::act::step") && a.is_prefix && a.metaclass == "kw1"
+    }));
+    assert!(graph.metadata_annotations.iter().any(|a| {
+        a.target == ElementId::new("Ch8Meta::BusPort::subPort")
+            && a.is_prefix
+            && a.metaclass == "kw1"
+    }));
+}
+
+#[test]
+fn evaluates_chained_metadata_access_filter_expr() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ch8_filter.sysml".into(),
+        r#"package Ch8Filter {
+metadata def Risk {
+    attribute totalRisk : Integer;
+}
+part engine {
+    @Risk { totalRisk = 3; }
+}
+part chassis {
+    @Risk { totalRisk = 1; }
+}
+view highRiskView {
+    expose Ch8Filter::*;
+    filter (engine @@ Risk).totalRisk == 3;
+}
+view wildcardRiskView {
+    expose Ch8Filter::*;
+    filter engine.metadata.totalRisk == 3;
+}
+view lowRiskView {
+    expose Ch8Filter::*;
+    filter (engine @@ Risk).totalRisk == 99;
+}
+}"#
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    let graph = &parsed.graph;
+
+    let high = &graph.views[&ElementId::new("Ch8Filter::highRiskView")];
+    assert!(
+        high.filter_exprs.iter().any(|fe| matches!(
+            fe,
+            FilterExpr::ChainedPropertyCheck {
+                target,
+                metaclass,
+                property,
+                op: Some(FilterCmpOp::Eq),
+                expected: Some(exp),
+            } if target == "engine" && metaclass == "Risk" && property == "totalRisk" && exp == "3"
+        )),
+        "expected ChainedPropertyCheck on highRiskView, got: {:?}",
+        high.filter_exprs
+    );
+    let vf_high = ViewFilter {
+        expose_patterns: high.expose_patterns.clone(),
+        filter_exprs: high.filter_exprs.clone(),
+        ..ViewFilter::default()
+    };
+    assert!(vf_high.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
+
+    let wild = &graph.views[&ElementId::new("Ch8Filter::wildcardRiskView")];
+    let vf_wild = ViewFilter {
+        expose_patterns: wild.expose_patterns.clone(),
+        filter_exprs: wild.filter_exprs.clone(),
+        ..ViewFilter::default()
+    };
+    assert!(vf_wild.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
+
+    let low = &graph.views[&ElementId::new("Ch8Filter::lowRiskView")];
+    let vf_low = ViewFilter {
+        expose_patterns: low.expose_patterns.clone(),
+        filter_exprs: low.filter_exprs.clone(),
+        ..ViewFilter::default()
+    };
+    assert!(!vf_low.matches_filter_exprs_in_graph(graph, Some("PartUsage"), &[]));
+}

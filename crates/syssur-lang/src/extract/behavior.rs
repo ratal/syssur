@@ -1,0 +1,740 @@
+use crate::ast_util::{
+    extract_doc_from_members, extract_usage_ref_target, first_type_ref, format_expr,
+    format_param_usage, format_payload_part, target_ref_display,
+    target_ref_to_element_id, usage_name,
+};
+use crate::extract::metadata::{extract_nested_metadata_from_body, extract_prefix_metadata};
+use crate::extract::structure::{build_connection_edges, build_port_usage};
+use syssur_model::{
+    ActionNode, ActionNodeKind, DefinitionGraph, ElementId, PortDirection, PortUsage,
+    SequenceEvent, SequenceLifeline, SequenceMessage, SequenceOrder, Span, StateNode,
+    SuccessionEdge, TransitionEdge,
+};
+use sysmlv2_syntax::ast::{
+    FeatureSpecialization, Member, MemberKind, StateSubactionKind, TriggerKind, Usage,
+    UsageDetail, UsageKind,
+};
+
+pub(crate) struct ExtractedStateBody {
+    pub(crate) children: Vec<StateNode>,
+    pub(crate) entry_action: Option<String>,
+    pub(crate) do_action: Option<String>,
+    pub(crate) exit_action: Option<String>,
+}
+
+pub(crate) fn format_state_subaction(kind: StateSubactionKind, action: Option<&Usage>) -> Option<String> {
+    let Some(u) = action else {
+        return None;
+    };
+    let label = usage_name(u)
+        .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
+        .or_else(|| extract_usage_ref_target(u).map(|t| t.short_name().to_string()))
+        .or_else(|| format_action_usage_detail(u))
+        .unwrap_or_else(|| match kind {
+            StateSubactionKind::Entry => "entry".to_string(),
+            StateSubactionKind::Do => "do".to_string(),
+            StateSubactionKind::Exit => "exit".to_string(),
+        });
+    Some(label)
+}
+
+pub(crate) fn extract_state_body(
+    file: &str,
+    owner_state: &ElementId,
+    body: Option<&[Member]>,
+    graph: &mut DefinitionGraph,
+) -> ExtractedStateBody {
+    let Some(members) = body else {
+        return ExtractedStateBody {
+            children: Vec::new(),
+            entry_action: None,
+            do_action: None,
+            exit_action: None,
+        };
+    };
+    let mut children = Vec::new();
+    let mut entry_action = None;
+    let mut do_action = None;
+    let mut exit_action = None;
+    let mut prev_state: Option<String> = None;
+
+    for m in members {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        match &m.kind {
+            MemberKind::StateSubaction { kind, action } => {
+                let lbl = format_state_subaction(*kind, action.as_ref());
+                match kind {
+                    StateSubactionKind::Entry => {
+                        if lbl.is_some() {
+                            entry_action = lbl;
+                        }
+                        prev_state = Some("start".to_string());
+                    }
+                    StateSubactionKind::Do => {
+                        if lbl.is_some() {
+                            do_action = lbl;
+                        }
+                    }
+                    StateSubactionKind::Exit => {
+                        if lbl.is_some() {
+                            exit_action = lbl;
+                        }
+                    }
+                }
+            }
+            MemberKind::InitialNode(qn) => {
+                let target_name = qn.to_display_string();
+                if target_name != "start" {
+                    graph.transitions.push(TransitionEdge {
+                        id: owner_state.child(&format!("trans_{}", graph.transitions.len())),
+                        owner_scope: owner_state.clone(),
+                        name: None,
+                        source: "start".to_string(),
+                        target: target_name.clone(),
+                        trigger: None,
+                        guard: None,
+                        effect: None,
+                        span: mspan,
+                    });
+                }
+                prev_state = Some(target_name);
+            }
+            MemberKind::Usage(u) => {
+                if u.kind == UsageKind::State {
+                    let name = usage_name(u).unwrap_or_else(|| "state".to_string());
+                    let child_id = owner_state.child(&name);
+                    extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
+                    extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
+                    let doc = extract_doc_from_members(u.body.as_deref());
+                    let type_def = first_type_ref(u)
+                        .map(|(id, _)| id)
+                        .or_else(|| extract_usage_ref_target(u));
+                    let nested = extract_state_body(file, &child_id, u.body.as_deref(), graph);
+                    children.push(StateNode {
+                        id: child_id,
+                        name: name.clone(),
+                        is_def: false,
+                        type_def,
+                        is_parallel: u.is_parallel,
+                        entry_action: nested.entry_action,
+                        do_action: nested.do_action,
+                        exit_action: nested.exit_action,
+                        doc,
+                        children: nested.children,
+                        span: mspan.clone(),
+                    });
+                    if m.leading_then {
+                        if let Some(ref src) = prev_state {
+                            graph.transitions.push(TransitionEdge {
+                                id: owner_state.child(&format!("trans_{}", graph.transitions.len())),
+                                owner_scope: owner_state.clone(),
+                                name: None,
+                                source: src.clone(),
+                                target: name.clone(),
+                                trigger: None,
+                                guard: None,
+                                effect: None,
+                                span: mspan,
+                            });
+                        }
+                    }
+                    prev_state = Some(name);
+                } else if let UsageDetail::Succession { source, target } = &u.detail {
+                    let src_name = source
+                        .as_deref()
+                        .map(|s| target_ref_display(&s.target))
+                        .or_else(|| prev_state.clone());
+                    if let Some(src) = src_name {
+                        let dst_name = target_ref_display(&target.target);
+                        graph.transitions.push(TransitionEdge {
+                            id: owner_state.child(&format!("trans_{}", graph.transitions.len())),
+                            owner_scope: owner_state.clone(),
+                            name: usage_name(u),
+                            source: src,
+                            target: dst_name.clone(),
+                            trigger: None,
+                            guard: None,
+                            effect: None,
+                            span: mspan,
+                        });
+                        prev_state = Some(dst_name);
+                    }
+                } else if let UsageDetail::Transition {
+                    source,
+                    trigger,
+                    guard,
+                    effect,
+                    target,
+                    ..
+                } = &u.detail
+                {
+                    let src_name = source
+                        .as_ref()
+                        .map(target_ref_display)
+                        .or_else(|| prev_state.clone());
+                    if let (Some(src), Some(tgt)) = (src_name, target) {
+                        let dst_name = target_ref_display(&tgt.target);
+                        let trigger_str = trigger.as_deref().and_then(format_trigger_detail);
+                        let guard_str = guard.as_deref().map(format_expr);
+                        let effect_str = effect.as_deref().and_then(format_effect_usage);
+                        graph.transitions.push(TransitionEdge {
+                            id: owner_state.child(&format!("trans_{}", graph.transitions.len())),
+                            owner_scope: owner_state.clone(),
+                            name: usage_name(u),
+                            source: src,
+                            target: dst_name.clone(),
+                            trigger: trigger_str,
+                            guard: guard_str,
+                            effect: effect_str,
+                            span: mspan,
+                        });
+                        prev_state = Some(dst_name);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    ExtractedStateBody {
+        children,
+        entry_action,
+        do_action,
+        exit_action,
+    }
+}
+
+pub(crate) fn format_trigger_detail(detail: &UsageDetail) -> Option<String> {
+    let UsageDetail::Accept { payload, trigger, .. } = detail else {
+        return None;
+    };
+    if let Some(trig) = trigger {
+        let kw = match trig.kind {
+            TriggerKind::At => "at",
+            TriggerKind::After => "after",
+            TriggerKind::When => "when",
+        };
+        return Some(format!("{kw} {}", format_expr(&trig.expr)));
+    }
+    let name = payload
+        .id
+        .name
+        .as_ref()
+        .or(payload.id.short_name.as_ref())
+        .map(|n| n.value.clone());
+    let ty = payload.specializations.iter().find_map(|s| match s {
+        FeatureSpecialization::TypedBy(refs) => {
+            refs.first().and_then(|r| target_ref_to_element_id(&r.target))
+        }
+        _ => None,
+    });
+    match (name, ty) {
+        (Some(n), Some(t)) => Some(format!("{n} : {}", t.short_name())),
+        (Some(n), None) => Some(n),
+        (None, Some(t)) => Some(t.short_name().to_string()),
+        (None, None) => None,
+    }
+}
+
+pub(crate) fn format_effect_usage(u: &Usage) -> Option<String> {
+    usage_name(u).or_else(|| first_type_ref(u).map(|(id, _)| id.short_name().to_string()))
+}
+
+
+pub(crate) fn extract_sequence_body(
+    file: &str,
+    owner: &ElementId,
+    body: &[Member],
+) -> (Vec<SequenceLifeline>, Vec<SequenceMessage>, Vec<SequenceOrder>) {
+    let mut lifelines = Vec::new();
+    let mut messages = Vec::new();
+    let mut orders = Vec::new();
+
+    for m in body {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        let MemberKind::Usage(u) = &m.kind else {
+            continue;
+        };
+        match u.kind {
+            UsageKind::Part => {
+                let Some(name) = usage_name(u) else {
+                    continue;
+                };
+                let lifeline_id = owner.child(&name);
+                let type_def = first_type_ref(u).map(|(id, _)| id);
+                let mut events = Vec::new();
+                let mut prev_ev: Option<String> = None;
+
+                if let Some(part_body) = &u.body {
+                    for ev_member in part_body {
+                        let ev_span = Span::new(
+                            file,
+                            ev_member.span.start as usize,
+                            ev_member.span.end as usize,
+                        );
+                        let MemberKind::Usage(ev) = &ev_member.kind else {
+                            continue;
+                        };
+                        if ev.kind == UsageKind::Event {
+                            if let Some(ev_name) = usage_name(ev) {
+                                events.push(SequenceEvent {
+                                    id: lifeline_id.child(&ev_name),
+                                    name: ev_name.clone(),
+                                    span: ev_span.clone(),
+                                });
+                                if ev_member.leading_then {
+                                    if let Some(ref prev) = prev_ev {
+                                        orders.push(SequenceOrder {
+                                            before: format!("{name}.{prev}"),
+                                            after: format!("{name}.{ev_name}"),
+                                            span: ev_span,
+                                        });
+                                    }
+                                }
+                                prev_ev = Some(ev_name);
+                            }
+                        } else if let UsageDetail::Succession { source, target } = &ev.detail {
+                            let src_opt = source
+                                .as_ref()
+                                .map(|s| target_ref_display(&s.target))
+                                .or_else(|| prev_ev.clone());
+                            if let Some(src_raw) = src_opt {
+                                let dst_raw = target_ref_display(&target.target);
+                                let before = if src_raw.contains('.') {
+                                    src_raw
+                                } else {
+                                    format!("{name}.{src_raw}")
+                                };
+                                let after = if dst_raw.contains('.') {
+                                    dst_raw.clone()
+                                } else {
+                                    format!("{name}.{dst_raw}")
+                                };
+                                orders.push(SequenceOrder {
+                                    before,
+                                    after,
+                                    span: ev_span,
+                                });
+                                prev_ev = Some(dst_raw);
+                            }
+                        }
+                    }
+                }
+
+                lifelines.push(SequenceLifeline {
+                    id: lifeline_id,
+                    name,
+                    type_def,
+                    events,
+                    span: mspan,
+                });
+            }
+            UsageKind::Message => {
+                if let UsageDetail::Flow {
+                    payload,
+                    source,
+                    target,
+                } = &u.detail
+                {
+                    if let (Some(src), Some(dst)) = (
+                        source.as_ref().map(|fe| target_ref_display(&fe.target)),
+                        target.as_ref().map(|fe| target_ref_display(&fe.target)),
+                    ) {
+                        messages.push(SequenceMessage {
+                            id: owner.child(&format!("msg_{}", messages.len())),
+                            name: usage_name(u),
+                            payload: payload.as_deref().and_then(format_payload_part),
+                            source: src,
+                            target: dst,
+                            span: mspan,
+                        });
+                    }
+                }
+            }
+            _ => {
+                if let UsageDetail::Succession { source, target } = &u.detail {
+                    if let Some(src) = source {
+                        orders.push(SequenceOrder {
+                            before: target_ref_display(&src.target),
+                            after: target_ref_display(&target.target),
+                            span: mspan,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    (lifelines, messages, orders)
+}
+
+pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
+    match &usage.detail {
+        UsageDetail::Accept { payload, trigger, via } => {
+            let what = if let Some(trig) = trigger {
+                let kw = match trig.kind {
+                    TriggerKind::At => "at",
+                    TriggerKind::After => "after",
+                    TriggerKind::When => "when",
+                };
+                format!("{kw} {}", format_expr(&trig.expr))
+            } else {
+                format_trigger_detail(&usage.detail).unwrap_or_else(|| {
+                    payload
+                        .id
+                        .name
+                        .as_ref()
+                        .map(|n| n.value.clone())
+                        .unwrap_or_else(|| "signal".to_string())
+                })
+            };
+            let via_str = via
+                .as_deref()
+                .map(|v| format!(" via {}", format_expr(v)))
+                .unwrap_or_default();
+            Some(format!("accept {what}{via_str}"))
+        }
+        UsageDetail::Send { payload, via, to } => {
+            let p = payload
+                .as_deref()
+                .map(format_expr)
+                .unwrap_or_else(|| "signal".to_string());
+            let via_s = via
+                .as_deref()
+                .map(|v| format!(" via {}", format_expr(v)))
+                .unwrap_or_default();
+            let to_s = to
+                .as_deref()
+                .map(|t| format!(" to {}", format_expr(t)))
+                .unwrap_or_default();
+            Some(format!("send {p}{via_s}{to_s}"))
+        }
+        UsageDetail::Assign { target, value } => {
+            Some(format!("assign {} := {}", format_expr(target), format_expr(value)))
+        }
+        UsageDetail::IfNode { cond, .. } => Some(format!("if {}", format_expr(cond))),
+        UsageDetail::WhileLoop { cond, until, .. } => {
+            let head = cond
+                .as_deref()
+                .map(|c| format!("while {}", format_expr(c)))
+                .unwrap_or_else(|| "loop".to_string());
+            let tail = until
+                .as_deref()
+                .map(|u| format!(" until {}", format_expr(u)))
+                .unwrap_or_default();
+            Some(format!("{head}{tail}"))
+        }
+        UsageDetail::ForLoop { var, seq, .. } => {
+            let vname = var
+                .id
+                .name
+                .as_ref()
+                .or(var.id.short_name.as_ref())
+                .map(|n| n.value.as_str())
+                .unwrap_or("item");
+            Some(format!("for {vname} in {}", format_expr(seq)))
+        }
+        _ if usage.kind == UsageKind::Perform => {
+            let tgt = usage_name(usage)
+                .or_else(|| first_type_ref(usage).map(|(t, _)| t.short_name().to_string()))
+                .or_else(|| extract_usage_ref_target(usage).map(|t| t.short_name().to_string()))?;
+            Some(format!("perform {tgt}"))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn extract_action_body(
+    file: &str,
+    owner_action: &ElementId,
+    body: Option<&[Member]>,
+    graph: &mut DefinitionGraph,
+) -> (Vec<ActionNode>, Vec<PortUsage>, Option<String>) {
+    let Some(members) = body else {
+        return (Vec::new(), Vec::new(), None);
+    };
+    let mut children = Vec::new();
+    let mut params = Vec::new();
+    let mut return_param: Option<String> = None;
+    let mut prev_node: Option<String> = None;
+    let mut has_start = false;
+    let mut has_done = false;
+    let mut synthetic_start_span = Span::new(file, 0, 0);
+    let mut synthetic_done_span = Span::new(file, 0, 0);
+
+    for m in members {
+        let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+        match &m.kind {
+            MemberKind::Return(r) => {
+                if return_param.is_none() {
+                    return_param = format_param_usage(r);
+                }
+                if let Some(mut param) = build_port_usage(owner_action, r, mspan, graph) {
+                    param.direction = PortDirection::Out;
+                    params.push(param);
+                }
+            }
+            MemberKind::InitialNode(qn) => {
+                let target_name = qn.to_display_string();
+                if target_name == "start" {
+                    has_start = true;
+                    synthetic_start_span = mspan.clone();
+                    prev_node = Some("start".to_string());
+                } else {
+                    has_start = true;
+                    synthetic_start_span = mspan.clone();
+                    graph.successions.push(SuccessionEdge {
+                        id: owner_action.child(&format!("succ_start_{}", graph.successions.len())),
+                        owner_scope: owner_action.clone(),
+                        source: "start".to_string(),
+                        target: target_name.clone(),
+                        guard: None,
+                        span: mspan,
+                    });
+                    prev_node = Some(target_name);
+                }
+            }
+            MemberKind::Usage(u) => {
+                let kind_opt = match u.kind {
+                    UsageKind::Action => Some(ActionNodeKind::Action),
+                    UsageKind::Perform => Some(ActionNodeKind::Perform),
+                    UsageKind::Accept => Some(ActionNodeKind::Accept),
+                    UsageKind::Send => Some(ActionNodeKind::Send),
+                    UsageKind::Assign => Some(ActionNodeKind::Assign),
+                    UsageKind::IfNode => Some(ActionNodeKind::If),
+                    UsageKind::WhileLoop => Some(ActionNodeKind::WhileLoop),
+                    UsageKind::ForLoop => Some(ActionNodeKind::ForLoop),
+                    UsageKind::Fork => Some(ActionNodeKind::Fork),
+                    UsageKind::Join => Some(ActionNodeKind::Join),
+                    UsageKind::Decide => Some(ActionNodeKind::Decide),
+                    UsageKind::Merge => Some(ActionNodeKind::Merge),
+                    UsageKind::Terminate => Some(ActionNodeKind::Terminate),
+                    _ => None,
+                };
+                if let Some(nk) = kind_opt {
+                    let detail = format_action_usage_detail(u);
+                    let name = usage_name(u)
+                        .or_else(|| {
+                            if nk == ActionNodeKind::Perform {
+                                extract_usage_ref_target(u)
+                                    .or_else(|| first_type_ref(u).map(|(id, _)| id))
+                                    .map(|id| id.short_name().to_string())
+                            } else {
+                                None
+                            }
+                        })
+                        .or_else(|| detail.clone())
+                        .unwrap_or_else(|| format!("{nk:?}_{}", children.len()));
+                    let child_id = owner_action.child(&name);
+                    extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
+                    extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
+                    let doc = extract_doc_from_members(u.body.as_deref());
+                    let type_def = if matches!(nk, ActionNodeKind::Action | ActionNodeKind::Perform)
+                    {
+                        first_type_ref(u)
+                            .map(|(id, _)| id)
+                            .or_else(|| extract_usage_ref_target(u))
+                    } else {
+                        None
+                    };
+                    let (mut nested, mut child_params, child_ret) = match &u.detail {
+                        UsageDetail::IfNode {
+                            then_body,
+                            else_body,
+                            ..
+                        } => {
+                            let (mut then_nodes, then_params, then_ret) = extract_action_body(
+                                file,
+                                &child_id.child("then"),
+                                then_body.body.as_deref(),
+                                graph,
+                            );
+                            if let Some(eb) = else_body {
+                                let (else_nodes, _, _) = extract_action_body(
+                                    file,
+                                    &child_id.child("else"),
+                                    eb.body.as_deref(),
+                                    graph,
+                                );
+                                then_nodes.extend(else_nodes);
+                            }
+                            (then_nodes, then_params, then_ret)
+                        }
+                        UsageDetail::WhileLoop { body, .. }
+                        | UsageDetail::ForLoop { body, .. } => extract_action_body(
+                            file,
+                            &child_id,
+                            body.body.as_deref(),
+                            graph,
+                        ),
+                        _ => extract_action_body(file, &child_id, u.body.as_deref(), graph),
+                    };
+                    if let Some(ref b) = u.body {
+                        let (extra, extra_p, _) =
+                            extract_action_body(file, &child_id, Some(b), graph);
+                        if nested.is_empty() {
+                            nested = extra;
+                        }
+                        if child_params.is_empty() {
+                            child_params = extra_p;
+                        }
+                    }
+                    if m.leading_then {
+                        if let Some(ref prev) = prev_node {
+                            graph.successions.push(SuccessionEdge {
+                                id: owner_action
+                                    .child(&format!("succ_{}", graph.successions.len())),
+                                owner_scope: owner_action.clone(),
+                                source: prev.clone(),
+                                target: name.clone(),
+                                guard: None,
+                                span: mspan.clone(),
+                            });
+                        }
+                    }
+                    children.push(ActionNode {
+                        id: child_id,
+                        name: name.clone(),
+                        kind: nk,
+                        is_def: false,
+                        type_def,
+                        params: child_params,
+                        detail,
+                        return_param: child_ret,
+                        doc,
+                        children: nested,
+                        span: mspan,
+                    });
+                    prev_node = Some(name);
+                    continue;
+                }
+
+                if u.prefix.direction.is_some()
+                    && !matches!(
+                        &u.detail,
+                        UsageDetail::Flow { .. }
+                            | UsageDetail::Succession { .. }
+                            | UsageDetail::Transition { .. }
+                            | UsageDetail::Connector { .. }
+                            | UsageDetail::Binding { .. }
+                    )
+                {
+                    if let Some(param) = build_port_usage(owner_action, u, mspan.clone(), graph) {
+                        extract_prefix_metadata(&u.prefix.metadata, &param.id, &mspan, graph);
+                        params.push(param);
+                        continue;
+                    }
+                }
+
+                match &u.detail {
+                    UsageDetail::Succession { source, target } => {
+                        let src_name = source
+                            .as_ref()
+                            .map(|s| target_ref_display(&s.target))
+                            .or_else(|| prev_node.clone());
+                        let dst_name = target_ref_display(&target.target);
+                        if let Some(src) = src_name {
+                            if src == "start" {
+                                has_start = true;
+                                synthetic_start_span = mspan.clone();
+                            }
+                            if dst_name == "done" {
+                                has_done = true;
+                                synthetic_done_span = mspan.clone();
+                            }
+                            graph.successions.push(SuccessionEdge {
+                                id: owner_action
+                                    .child(&format!("succ_{}", graph.successions.len())),
+                                owner_scope: owner_action.clone(),
+                                source: src,
+                                target: dst_name.clone(),
+                                guard: None,
+                                span: mspan,
+                            });
+                            prev_node = Some(dst_name);
+                        }
+                    }
+                    UsageDetail::Transition {
+                        source,
+                        guard,
+                        target,
+                        ..
+                    } => {
+                        let src_name = source
+                            .as_ref()
+                            .map(target_ref_display)
+                            .or_else(|| prev_node.clone());
+                        if let (Some(src), Some(tgt)) = (src_name, target) {
+                            let dst_name = target_ref_display(&tgt.target);
+                            if src == "start" {
+                                has_start = true;
+                                synthetic_start_span = mspan.clone();
+                            }
+                            if dst_name == "done" {
+                                has_done = true;
+                                synthetic_done_span = mspan.clone();
+                            }
+                            let guard_text = guard.as_deref().map(format_expr);
+                            graph.successions.push(SuccessionEdge {
+                                id: owner_action
+                                    .child(&format!("succ_{}", graph.successions.len())),
+                                owner_scope: owner_action.clone(),
+                                source: src,
+                                target: dst_name.clone(),
+                                guard: guard_text,
+                                span: mspan,
+                            });
+                            prev_node = Some(dst_name);
+                        }
+                    }
+                    UsageDetail::Flow { .. }
+                    | UsageDetail::Connector { .. }
+                    | UsageDetail::Binding { .. } => {
+                        graph
+                            .connections
+                            .extend(build_connection_edges(owner_action, u, mspan));
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if has_start && !children.iter().any(|c| c.kind == ActionNodeKind::Start) {
+        children.insert(
+            0,
+            ActionNode {
+                id: owner_action.child("start"),
+                name: "start".to_string(),
+                kind: ActionNodeKind::Start,
+                is_def: false,
+                type_def: None,
+                params: Vec::new(),
+                detail: None,
+                return_param: None,
+                doc: None,
+                children: Vec::new(),
+                span: synthetic_start_span,
+            },
+        );
+    }
+    if has_done && !children.iter().any(|c| c.kind == ActionNodeKind::Done) {
+        children.push(ActionNode {
+            id: owner_action.child("done"),
+            name: "done".to_string(),
+            kind: ActionNodeKind::Done,
+            is_def: false,
+            type_def: None,
+            params: Vec::new(),
+            detail: None,
+            return_param: None,
+            doc: None,
+            children: Vec::new(),
+            span: synthetic_done_span,
+        });
+    }
+
+    (children, params, return_param)
+}
+
+

@@ -1,0 +1,1053 @@
+use super::*;
+use crate::routing::segment_intersects_rect;
+use syssur_model::{ElementId, InstancePath, PortDirection, RelationshipKind, Span};
+
+fn sample_input() -> LayoutInput {
+    let p1 = InstancePath::root(ElementId::new("Power::battery"));
+    let p2 = InstancePath::root(ElementId::new("Power::motor"));
+    let p3 = InstancePath::root(ElementId::new("Power::controller"));
+    LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: p1.clone(),
+                parent: None,
+                label: "battery".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "powerOut".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    type_label: Some("PowerPort".into()),
+                    span: Span::new("power.sysml", 10, 20),
+                }],
+                span: Span::new("power.sysml", 5, 30),
+            },
+            LayoutNodeSpec {
+                path: p2.clone(),
+                parent: None,
+                label: "motor".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "powerIn".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: true,
+                    type_label: Some("~PowerPort".into()),
+                    span: Span::new("power.sysml", 45, 55),
+                }],
+                span: Span::new("power.sysml", 40, 60),
+            },
+            LayoutNodeSpec {
+                path: p3.clone(),
+                parent: None,
+                label: "controller".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("power.sysml", 70, 90),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "powerBus".into(),
+            source_node: p1,
+            source_port: Some("powerOut".into()),
+            target_node: p2,
+            target_port: Some("powerIn".into()),
+            kind: RelationshipKind::Interface,
+            label: Some("PowerInterface".into()),
+            guard: None,
+            span: Span::new("power.sysml", 100, 120),
+        }],
+    }
+}
+
+#[test]
+fn layout_is_bit_for_bit_identical_regardless_of_input_order() {
+    let forward = sample_input();
+    let mut reversed = forward.clone();
+    reversed.nodes.reverse();
+    reversed.edges.reverse();
+
+    let out_a = compute_deterministic_layout(&forward);
+    let out_b = compute_deterministic_layout(&reversed);
+    assert_eq!(out_a, out_b);
+
+    for edge in &out_a.edges {
+        assert!(edge.waypoints.len() >= 2);
+        for w in edge.waypoints.windows(2) {
+            let dx = (w[0].x - w[1].x).abs();
+            let dy = (w[0].y - w[1].y).abs();
+            assert!(
+                dx < 0.1 || dy < 0.1,
+                "non-orthogonal segment: {:?} -> {:?}",
+                w[0],
+                w[1]
+            );
+        }
+    }
+}
+
+#[test]
+fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
+    let root = InstancePath::root(ElementId::new("Behavior::Story"));
+    let start = root.push(ElementId::new("start"));
+    let merge = root.push(ElementId::new("mergeChime"));
+    let act = root.push(ElementId::new("BeginChime"));
+    let decide = root.push(ElementId::new("decideChime"));
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: root.clone(),
+                parent: None,
+                label: "Story".into(),
+                shape: NodeShape::ActionBox,
+                width: 240.0,
+                height: 180.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("b.sysml", 1, 10),
+            },
+            LayoutNodeSpec {
+                path: start.clone(),
+                parent: Some(root.clone()),
+                label: "start".into(),
+                shape: NodeShape::StartCircle,
+                width: 28.0,
+                height: 28.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("b.sysml", 12, 20),
+            },
+            LayoutNodeSpec {
+                path: merge.clone(),
+                parent: Some(root.clone()),
+                label: "mergeChime".into(),
+                shape: NodeShape::MergeDiamond,
+                width: 36.0,
+                height: 36.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("b.sysml", 22, 30),
+            },
+            LayoutNodeSpec {
+                path: act.clone(),
+                parent: Some(root.clone()),
+                label: "BeginChime".into(),
+                shape: NodeShape::ActionBox,
+                width: 160.0,
+                height: 48.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("b.sysml", 32, 40),
+            },
+            LayoutNodeSpec {
+                path: decide.clone(),
+                parent: Some(root),
+                label: "decideChime".into(),
+                shape: NodeShape::DecideDiamond,
+                width: 36.0,
+                height: 36.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("b.sysml", 42, 50),
+            },
+        ],
+        edges: vec![
+            LayoutEdgeSpec {
+                id: "e1".into(),
+                source_node: start,
+                source_port: None,
+                target_node: merge.clone(),
+                target_port: None,
+                kind: RelationshipKind::Succession,
+                label: None,
+                guard: None,
+                span: Span::new("b.sysml", 60, 70),
+            },
+            LayoutEdgeSpec {
+                id: "e2".into(),
+                source_node: merge.clone(),
+                source_port: None,
+                target_node: act.clone(),
+                target_port: None,
+                kind: RelationshipKind::Succession,
+                label: None,
+                guard: None,
+                span: Span::new("b.sysml", 72, 80),
+            },
+            LayoutEdgeSpec {
+                id: "e3".into(),
+                source_node: act,
+                source_port: None,
+                target_node: decide.clone(),
+                target_port: None,
+                kind: RelationshipKind::Succession,
+                label: None,
+                guard: None,
+                span: Span::new("b.sysml", 82, 90),
+            },
+            LayoutEdgeSpec {
+                id: "e4_loop".into(),
+                source_node: decide,
+                source_port: None,
+                target_node: merge,
+                target_port: None,
+                kind: RelationshipKind::Succession,
+                label: None,
+                guard: Some("timeElapsed == false".into()),
+                span: Span::new("b.sysml", 92, 110),
+            },
+        ],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    assert_eq!(out.edges.len(), 4);
+    assert_eq!(out.edges[3].guard.as_deref(), Some("timeElapsed == false"));
+    for edge in &out.edges {
+        for w in edge.waypoints.windows(2) {
+            let dx = (w[0].x - w[1].x).abs();
+            let dy = (w[0].y - w[1].y).abs();
+            assert!(dx < 0.1 || dy < 0.1);
+        }
+    }
+}
+
+#[test]
+fn node_offsets_move_node_and_reroute_orthogonally_then_reset() {
+    let input = sample_input();
+    let baseline = compute_deterministic_layout(&input);
+    let key = "Power::battery".to_string();
+    let base_rect = baseline.nodes.get(&key).unwrap().rect;
+
+    let mut offsets = BTreeMap::new();
+    offsets.insert(key.clone(), Point2 { x: 80.0, y: 40.0 });
+    let moved = compute_layout_with_overrides(&input, &offsets);
+    let moved_rect = moved.nodes.get(&key).unwrap().rect;
+
+    assert!((moved_rect.x - (base_rect.x + 80.0)).abs() < 0.01);
+    assert!((moved_rect.y - (base_rect.y + 40.0)).abs() < 0.01);
+    for edge in &moved.edges {
+        assert!(edge.waypoints.len() >= 2);
+        for w in edge.waypoints.windows(2) {
+            let dx = (w[0].x - w[1].x).abs();
+            let dy = (w[0].y - w[1].y).abs();
+            assert!(dx < 0.1 || dy < 0.1);
+        }
+    }
+
+    let reset = compute_layout_with_overrides(&input, &BTreeMap::new());
+    assert_eq!(baseline, reset);
+}
+
+#[test]
+fn routed_edge_never_crosses_source_target_or_intermediate_blocks() {
+    let p_src = InstancePath::root(ElementId::new("Pkg::src"));
+    let p_mid = InstancePath::root(ElementId::new("Pkg::blocker"));
+    let p_dst = InstancePath::root(ElementId::new("Pkg::dst"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: p_src.clone(),
+                parent: None,
+                label: "src".into(),
+                shape: NodeShape::PartBlock,
+                width: 150.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "pOut".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 1, 5),
+                }],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: p_mid.clone(),
+                parent: None,
+                label: "blocker".into(),
+                shape: NodeShape::PartBlock,
+                width: 150.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 12, 20),
+            },
+            LayoutNodeSpec {
+                path: p_dst.clone(),
+                parent: None,
+                label: "dst".into(),
+                shape: NodeShape::PartBlock,
+                width: 150.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "pIn".into(),
+                    direction: PortDirection::In,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 22, 28),
+                }],
+                span: Span::new("m.sysml", 21, 30),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "link".into(),
+            source_node: p_src.clone(),
+            source_port: Some("pOut".into()),
+            target_node: p_dst.clone(),
+            target_port: Some("pIn".into()),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 40, 50),
+        }],
+    };
+
+    let mut base = compute_deterministic_layout(&input);
+    let src_r = base.nodes[&p_src.canonical_key()].rect;
+    let dst_r = base.nodes[&p_dst.canonical_key()].rect;
+    let mid_r = base.nodes[&p_mid.canonical_key()].rect;
+    let mut node_offsets = BTreeMap::new();
+    node_offsets.insert(
+        p_mid.canonical_key(),
+        Point2 {
+            x: (src_r.x + dst_r.x) * 0.5 - mid_r.x,
+            y: (src_r.y + dst_r.y) * 0.5 - mid_r.y,
+        },
+    );
+    let mut port_overrides = BTreeMap::new();
+    port_overrides.insert(
+        (p_src.canonical_key(), "pOut".into()),
+        PortPlacement {
+            side: PortSide::Left,
+            offset: 0.5,
+        },
+    );
+    port_overrides.insert(
+        (p_dst.canonical_key(), "pIn".into()),
+        PortPlacement {
+            side: PortSide::Right,
+            offset: 0.5,
+        },
+    );
+
+    base = compute_layout_with_port_overrides(&input, &node_offsets, &port_overrides);
+    let wps = &base.edges[0].waypoints;
+    assert!(wps.len() >= 4);
+    for seg in wps[1..wps.len() - 1].windows(2) {
+        for node in base.nodes.values() {
+            assert!(
+                !segment_intersects_rect(seg[0], seg[1], node.rect, -0.5),
+                "edge segment {:?} -> {:?} crossed block '{}' {:?}",
+                seg[0],
+                seg[1],
+                node.label,
+                node.rect
+            );
+        }
+    }
+}
+
+#[test]
+fn port_placement_faces_connected_neighbor_and_honors_user_override() {
+    let p_a = InstancePath::root(ElementId::new("Pkg::a"));
+    let p_b = InstancePath::root(ElementId::new("Pkg::b"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: p_a.clone(),
+                parent: None,
+                label: "a".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "ioPort".into(),
+                    direction: PortDirection::InOut,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 5, 10),
+                }],
+                span: Span::new("m.sysml", 1, 12),
+            },
+            LayoutNodeSpec {
+                path: p_b.clone(),
+                parent: None,
+                label: "b".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "ioIn".into(),
+                    direction: PortDirection::InOut,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 20, 25),
+                }],
+                span: Span::new("m.sysml", 15, 28),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "ab".into(),
+            source_node: p_a.clone(),
+            source_port: Some("ioPort".into()),
+            target_node: p_b.clone(),
+            target_port: Some("ioIn".into()),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 30, 40),
+        }],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let port_a = &out.nodes[&p_a.canonical_key()].ports[0];
+    let port_b = &out.nodes[&p_b.canonical_key()].ports[0];
+    assert_eq!(port_a.side, PortSide::Right);
+    assert_eq!(port_b.side, PortSide::Left);
+
+    let mut ovr = BTreeMap::new();
+    ovr.insert(
+        (p_a.canonical_key(), "ioPort".into()),
+        PortPlacement {
+            side: PortSide::Top,
+            offset: 0.3,
+        },
+    );
+    let out_ovr = compute_layout_with_port_overrides(&input, &BTreeMap::new(), &ovr);
+    let port_a_ovr = &out_ovr.nodes[&p_a.canonical_key()].ports[0];
+    assert_eq!(port_a_ovr.side, PortSide::Top);
+    assert!((port_a_ovr.offset - 0.3).abs() < 0.01);
+    let node_a_rect = out_ovr.nodes[&p_a.canonical_key()].rect;
+    assert!((port_a_ovr.anchor.x - (node_a_rect.x + node_a_rect.w * 0.3)).abs() < 0.5);
+    assert!((port_a_ovr.anchor.y - node_a_rect.y).abs() < 0.5);
+}
+
+#[test]
+fn three_level_compound_containers_enclose_descendants_bottom_up() {
+    let root = InstancePath::root(ElementId::new("RoverSystem::InspectionRover"));
+    let sub = root.push(ElementId::new("RoverSystem::InspectionRover::energy"));
+    let leaf_a = sub.push(ElementId::new("RoverSystem::InspectionRover::energy::battery"));
+    let leaf_b = sub.push(ElementId::new("RoverSystem::InspectionRover::energy::distribution"));
+
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: root.clone(),
+                parent: None,
+                label: "InspectionRover".into(),
+                shape: NodeShape::PartBlock,
+                width: 160.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("s.sysml", 1, 20),
+            },
+            LayoutNodeSpec {
+                path: sub.clone(),
+                parent: Some(root.clone()),
+                label: "energy".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("s.sysml", 25, 40),
+            },
+            LayoutNodeSpec {
+                path: leaf_a.clone(),
+                parent: Some(sub.clone()),
+                label: "battery".into(),
+                shape: NodeShape::PartBlock,
+                width: 160.0,
+                height: 90.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "supply".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    type_label: Some("PowerPort".into()),
+                    span: Span::new("s.sysml", 45, 50),
+                }],
+                span: Span::new("s.sysml", 42, 60),
+            },
+            LayoutNodeSpec {
+                path: leaf_b.clone(),
+                parent: Some(sub.clone()),
+                label: "distribution".into(),
+                shape: NodeShape::PartBlock,
+                width: 160.0,
+                height: 90.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "input".into(),
+                    direction: PortDirection::In,
+                    is_conjugated: false,
+                    type_label: Some("PowerPort".into()),
+                    span: Span::new("s.sysml", 65, 70),
+                }],
+                span: Span::new("s.sysml", 62, 80),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "batterySupply#0".into(),
+            source_node: leaf_a.clone(),
+            source_port: Some("supply".into()),
+            target_node: leaf_b.clone(),
+            target_port: Some("input".into()),
+            kind: RelationshipKind::Connection,
+            label: Some("batterySupply".into()),
+            guard: None,
+            span: Span::new("s.sysml", 82, 95),
+        }],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let r_root = out.nodes[&root.canonical_key()].rect;
+    let r_sub = out.nodes[&sub.canonical_key()].rect;
+    let r_a = out.nodes[&leaf_a.canonical_key()].rect;
+    let r_b = out.nodes[&leaf_b.canonical_key()].rect;
+
+    assert!(
+        r_sub.x <= r_a.x - 20.0 && r_sub.y <= r_a.y - 40.0,
+        "sub container must enclose leaf_a with header clearance: sub={r_sub:?}, a={r_a:?}"
+    );
+    assert!(
+        r_sub.x + r_sub.w >= r_b.x + r_b.w + 20.0
+            && r_sub.y + r_sub.h >= r_b.y + r_b.h + 18.0,
+        "sub container must enclose leaf_b: sub={r_sub:?}, b={r_b:?}"
+    );
+    assert!(
+        r_root.x <= r_sub.x - 20.0
+            && r_root.y <= r_sub.y - 40.0
+            && r_root.x + r_root.w >= r_sub.x + r_sub.w + 20.0
+            && r_root.y + r_root.h >= r_sub.y + r_sub.h + 18.0,
+        "root container must enclose sub container: root={r_root:?}, sub={r_sub:?}"
+    );
+    assert_eq!(out.edges.len(), 1);
+    assert!(out.edges[0].waypoints.len() >= 2);
+}
+
+#[test]
+fn compound_plus_disconnected_components_never_overlap() {
+    let comp = InstancePath::root(ElementId::new("Pkg::CoolingAssembly"));
+    let child_a = comp.push(ElementId::new("Pkg::CoolingAssembly::fan"));
+    let child_b = comp.push(ElementId::new("Pkg::CoolingAssembly::temp"));
+    let sensor = InstancePath::root(ElementId::new("Pkg::Sensor"));
+    let p_sensor = InstancePath::root(ElementId::new("Pkg::PressureSensor"));
+    let t_sensor = InstancePath::root(ElementId::new("Pkg::TemperatureSensor"));
+
+    let mut nodes = vec![
+        LayoutNodeSpec {
+            path: comp.clone(),
+            parent: None,
+            label: "CoolingAssembly".into(),
+            shape: NodeShape::PartBlock,
+            width: 180.0,
+            height: 86.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 10, 20),
+        },
+        LayoutNodeSpec {
+            path: child_a,
+            parent: Some(comp.clone()),
+            label: "fan".into(),
+            shape: NodeShape::PartBlock,
+            width: 150.0,
+            height: 60.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 21, 30),
+        },
+        LayoutNodeSpec {
+            path: child_b,
+            parent: Some(comp.clone()),
+            label: "temp".into(),
+            shape: NodeShape::PartBlock,
+            width: 150.0,
+            height: 60.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 31, 40),
+        },
+        LayoutNodeSpec {
+            path: sensor.clone(),
+            parent: None,
+            label: "Sensor".into(),
+            shape: NodeShape::PartBlock,
+            width: 160.0,
+            height: 70.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 41, 50),
+        },
+        LayoutNodeSpec {
+            path: p_sensor.clone(),
+            parent: None,
+            label: "PressureSensor".into(),
+            shape: NodeShape::PartBlock,
+            width: 190.0,
+            height: 70.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 51, 60),
+        },
+        LayoutNodeSpec {
+            path: t_sensor.clone(),
+            parent: None,
+            label: "TemperatureSensor".into(),
+            shape: NodeShape::PartBlock,
+            width: 210.0,
+            height: 70.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 61, 70),
+        },
+    ];
+    for i in 0..8 {
+        nodes.push(LayoutNodeSpec {
+            path: InstancePath::root(ElementId::new(format!("Pkg::Standalone{i}"))),
+            parent: None,
+            label: format!("Standalone{i}"),
+            shape: NodeShape::PartBlock,
+            width: 170.0,
+            height: 75.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("c.sysml", 100 + i * 10, 108 + i * 10),
+        });
+    }
+
+    let edges = vec![
+        LayoutEdgeSpec {
+            id: "s1".into(),
+            source_node: p_sensor,
+            source_port: None,
+            target_node: sensor.clone(),
+            target_port: None,
+            kind: RelationshipKind::Specialization,
+            label: Some(":>".into()),
+            guard: None,
+            span: Span::new("c.sysml", 51, 60),
+        },
+        LayoutEdgeSpec {
+            id: "s2".into(),
+            source_node: t_sensor,
+            source_port: None,
+            target_node: sensor,
+            target_port: None,
+            kind: RelationshipKind::Specialization,
+            label: Some(":>".into()),
+            guard: None,
+            span: Span::new("c.sysml", 61, 70),
+        },
+    ];
+
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 0.0,
+        nodes: nodes.clone(),
+        edges: edges.clone(),
+    };
+    let out = compute_deterministic_layout(&input);
+
+    let top_keys: Vec<_> = nodes
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.path.canonical_key())
+        .collect();
+    for i in 0..top_keys.len() {
+        for j in (i + 1)..top_keys.len() {
+            let a = out.nodes[&top_keys[i]].rect;
+            let b = out.nodes[&top_keys[j]].rect;
+            assert!(
+                a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y,
+                "nodes {} ({a:?}) and {} ({b:?}) must not overlap",
+                top_keys[i],
+                top_keys[j]
+            );
+        }
+    }
+
+    let mut edges = edges;
+    nodes.reverse();
+    edges.reverse();
+    let rev_out = compute_deterministic_layout(&LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 0.0,
+        nodes,
+        edges,
+    });
+    assert_eq!(out, rev_out);
+}
+
+#[test]
+fn compound_container_header_height_keeps_children_below_attributes_and_separates_siblings() {
+    let root = InstancePath::root(ElementId::new("Pkg::vehicle_a"));
+    let mid = root.push(ElementId::new("Pkg::vehicle_a::axleAssembly"));
+    let leaf = mid.push(ElementId::new("Pkg::vehicle_a::axleAssembly::wheel"));
+    let sib = root.push(ElementId::new("Pkg::vehicle_a::fuelTank"));
+
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: root.clone(),
+                parent: None,
+                label: "vehicle_a".into(),
+                shape: NodeShape::PartBlock,
+                width: 240.0,
+                height: 200.0,
+                header_height: 210.0,
+                ports: vec![],
+                span: Span::new("v.sysml", 1, 10),
+            },
+            LayoutNodeSpec {
+                path: mid.clone(),
+                parent: Some(root.clone()),
+                label: "axleAssembly".into(),
+                shape: NodeShape::PartBlock,
+                width: 180.0,
+                height: 110.0,
+                header_height: 110.0,
+                ports: vec![],
+                span: Span::new("v.sysml", 12, 20),
+            },
+            LayoutNodeSpec {
+                path: leaf.clone(),
+                parent: Some(mid.clone()),
+                label: "wheel".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 70.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("v.sysml", 22, 30),
+            },
+            LayoutNodeSpec {
+                path: sib.clone(),
+                parent: Some(root.clone()),
+                label: "fuelTank".into(),
+                shape: NodeShape::PartBlock,
+                width: 160.0,
+                height: 90.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("v.sysml", 32, 40),
+            },
+        ],
+        edges: vec![],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let r_root = out.nodes[&root.canonical_key()].rect;
+    let r_mid = out.nodes[&mid.canonical_key()].rect;
+    let r_leaf = out.nodes[&leaf.canonical_key()].rect;
+    let r_sib = out.nodes[&sib.canonical_key()].rect;
+
+    assert!(
+        r_mid.y >= r_root.y + 210.0 - 0.5,
+        "mid child must sit below root header/attributes: root={r_root:?}, mid={r_mid:?}"
+    );
+    assert!(
+        r_sib.y >= r_root.y + 210.0 - 0.5,
+        "sib child must sit below root header/attributes: root={r_root:?}, sib={r_sib:?}"
+    );
+    assert!(
+        r_leaf.y >= r_mid.y + 110.0 - 0.5,
+        "leaf must sit below mid header/attributes: mid={r_mid:?}, leaf={r_leaf:?}"
+    );
+    assert!(
+        r_mid.x + r_mid.w <= r_sib.x + 0.5
+            || r_sib.x + r_sib.w <= r_mid.x + 0.5
+            || r_mid.y + r_mid.h <= r_sib.y + 0.5
+            || r_sib.y + r_sib.h <= r_mid.y + 0.5,
+        "siblings mid ({r_mid:?}) and sib ({r_sib:?}) must not overlap"
+    );
+
+    let mut offsets = BTreeMap::new();
+    offsets.insert(mid.canonical_key(), Point2 { x: 0.0, y: -150.0 });
+    let moved = compute_layout_with_overrides(&input, &offsets);
+    let mr_root = moved.nodes[&root.canonical_key()].rect;
+    let mr_mid = moved.nodes[&mid.canonical_key()].rect;
+    assert!(
+        mr_root.y <= mr_mid.y - 210.0 + 0.5,
+        "dragged child must expand parent with header_height clearance: root={mr_root:?}, mid={mr_mid:?}"
+    );
+}
+
+#[test]
+fn sequence_lifelines_and_messages_lay_out_chronologically_and_horizontally() {
+    let frame = InstancePath::root(ElementId::new("SequenceExample::Exchange"));
+    let client = frame.push(ElementId::new("SequenceExample::Exchange::client"));
+    let server = frame.push(ElementId::new("SequenceExample::Exchange::server"));
+
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.0,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: frame.clone(),
+                parent: None,
+                label: "Exchange".into(),
+                shape: NodeShape::GenericElement,
+                width: 240.0,
+                height: 180.0,
+                header_height: 48.0,
+                ports: vec![],
+                span: Span::new("seq.sysml", 1, 100),
+            },
+            LayoutNodeSpec {
+                path: client.clone(),
+                parent: Some(frame.clone()),
+                label: "client".into(),
+                shape: NodeShape::Lifeline,
+                width: 130.0,
+                height: 160.0,
+                header_height: 0.0,
+                ports: vec![
+                    LayoutPortSpec {
+                        name: "sent".into(),
+                        direction: PortDirection::InOut,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("seq.sysml", 20, 30),
+                    },
+                    LayoutPortSpec {
+                        name: "received".into(),
+                        direction: PortDirection::InOut,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("seq.sysml", 32, 42),
+                    },
+                ],
+                span: Span::new("seq.sysml", 15, 45),
+            },
+            LayoutNodeSpec {
+                path: server.clone(),
+                parent: Some(frame.clone()),
+                label: "server".into(),
+                shape: NodeShape::Lifeline,
+                width: 130.0,
+                height: 160.0,
+                header_height: 0.0,
+                ports: vec![
+                    LayoutPortSpec {
+                        name: "received".into(),
+                        direction: PortDirection::InOut,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("seq.sysml", 52, 62),
+                    },
+                    LayoutPortSpec {
+                        name: "sent".into(),
+                        direction: PortDirection::InOut,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("seq.sysml", 64, 74),
+                    },
+                ],
+                span: Span::new("seq.sysml", 48, 76),
+            },
+        ],
+        edges: vec![
+            LayoutEdgeSpec {
+                id: "reply".into(),
+                source_node: server.clone(),
+                source_port: Some("sent".into()),
+                target_node: client.clone(),
+                target_port: Some("received".into()),
+                kind: RelationshipKind::Message,
+                label: Some("reply : Reply".into()),
+                guard: None,
+                span: Span::new("seq.sysml", 85, 92),
+            },
+            LayoutEdgeSpec {
+                id: "request".into(),
+                source_node: client.clone(),
+                source_port: Some("sent".into()),
+                target_node: server.clone(),
+                target_port: Some("received".into()),
+                kind: RelationshipKind::Message,
+                label: Some("request : Request".into()),
+                guard: None,
+                span: Span::new("seq.sysml", 78, 84),
+            },
+            LayoutEdgeSpec {
+                id: "ord_0".into(),
+                source_node: server.clone(),
+                source_port: Some("received".into()),
+                target_node: server.clone(),
+                target_port: Some("sent".into()),
+                kind: RelationshipKind::Succession,
+                label: None,
+                guard: None,
+                span: Span::new("seq.sysml", 93, 99),
+            },
+        ],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let r_frame = out.nodes[&frame.canonical_key()].rect;
+    let r_client = out.nodes[&client.canonical_key()].rect;
+    let r_server = out.nodes[&server.canonical_key()].rect;
+
+    assert!(
+        r_client.x + r_client.w < r_server.x,
+        "client and server lifelines must be side-by-side: client={r_client:?}, server={r_server:?}"
+    );
+    assert!(
+        r_frame.x <= r_client.x
+            && r_frame.y <= r_client.y - 44.0
+            && r_frame.x + r_frame.w >= r_server.x + r_server.w
+            && r_frame.y + r_frame.h >= r_server.y + r_server.h,
+        "interaction frame must enclose lifelines: frame={r_frame:?}"
+    );
+    assert_eq!(out.edges.len(), 2, "only Message edges should be emitted");
+    let e_req = out.edges.iter().find(|e| e.id == "request").unwrap();
+    let e_rep = out.edges.iter().find(|e| e.id == "reply").unwrap();
+    assert!((e_req.waypoints[0].y - e_req.waypoints[1].y).abs() < 0.1);
+    assert!((e_rep.waypoints[0].y - e_rep.waypoints[1].y).abs() < 0.1);
+    assert!(
+        e_req.waypoints[0].y < e_rep.waypoints[0].y,
+        "request must appear above reply chronologically: req={e_req:?}, rep={e_rep:?}"
+    );
+}
+
+#[test]
+fn compound_container_packs_isolated_children_for_screen_aspect_ratio() {
+    let root = InstancePath::root(ElementId::new("Pkg::vehicle_a"));
+    let mut nodes = vec![LayoutNodeSpec {
+        path: root.clone(),
+        parent: None,
+        label: "vehicle_a".into(),
+        shape: NodeShape::PartBlock,
+        width: 240.0,
+        height: 120.0,
+        header_height: 140.0,
+        ports: vec![],
+        span: Span::new("v.sysml", 1, 10),
+    }];
+    let mut child_paths = Vec::new();
+    for i in 0..4 {
+        let p = root.push(ElementId::new(format!("Pkg::vehicle_a::conn{i}")));
+        nodes.push(LayoutNodeSpec {
+            path: p.clone(),
+            parent: Some(root.clone()),
+            label: format!("conn{i}"),
+            shape: NodeShape::PartBlock,
+            width: 140.0,
+            height: 60.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("v.sysml", 20 + i * 10, 28 + i * 10),
+        });
+        child_paths.push(p);
+    }
+    for i in 0..20 {
+        let p = root.push(ElementId::new(format!("Pkg::vehicle_a::iso{i}")));
+        nodes.push(LayoutNodeSpec {
+            path: p.clone(),
+            parent: Some(root.clone()),
+            label: format!("iso{i}"),
+            shape: NodeShape::PartBlock,
+            width: 150.0,
+            height: 60.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("v.sysml", 100 + i * 10, 108 + i * 10),
+        });
+        child_paths.push(p);
+    }
+    let edges: Vec<LayoutEdgeSpec> = (0..3)
+        .map(|i| LayoutEdgeSpec {
+            id: format!("e{i}"),
+            source_node: child_paths[i].clone(),
+            source_port: None,
+            target_node: child_paths[i + 1].clone(),
+            target_port: None,
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("v.sysml", 500 + i * 10, 505 + i * 10),
+        })
+        .collect();
+
+    let wide_input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 16.0 / 9.0,
+        nodes: nodes.clone(),
+        edges: edges.clone(),
+    };
+    let wide_out = compute_deterministic_layout(&wide_input);
+    let wide_root = wide_out.nodes[&root.canonical_key()].rect;
+    let wide_ar = wide_root.w / wide_root.h;
+    assert!(
+        wide_ar <= 3.0,
+        "widescreen packed compound container should stay compact, got w={} h={} (AR={wide_ar})",
+        wide_root.w,
+        wide_root.h
+    );
+
+    for i in 0..child_paths.len() {
+        for j in (i + 1)..child_paths.len() {
+            let a = wide_out.nodes[&child_paths[i].canonical_key()].rect;
+            let b = wide_out.nodes[&child_paths[j].canonical_key()].rect;
+            assert!(
+                a.x + a.w <= b.x + 0.5
+                    || b.x + b.w <= a.x + 0.5
+                    || a.y + a.h <= b.y + 0.5
+                    || b.y + b.h <= a.y + 0.5,
+                "children {i} ({a:?}) and {j} ({b:?}) must not overlap"
+            );
+        }
+    }
+
+    let portrait_out = compute_deterministic_layout(&LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 0.8,
+        nodes: nodes.clone(),
+        edges: edges.clone(),
+    });
+    let port_root = portrait_out.nodes[&root.canonical_key()].rect;
+    let port_ar = port_root.w / port_root.h;
+    assert!(
+        port_ar < wide_ar,
+        "portrait target_aspect_ratio (0.8 -> AR={port_ar}) must pack narrower/taller than widescreen (AR={wide_ar})"
+    );
+
+    let mut rev_nodes = nodes;
+    let mut rev_edges = edges;
+    rev_nodes.reverse();
+    rev_edges.reverse();
+    let rev_out = compute_deterministic_layout(&LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 16.0 / 9.0,
+        nodes: rev_nodes,
+        edges: rev_edges,
+    });
+    assert_eq!(wide_out, rev_out);
+}
