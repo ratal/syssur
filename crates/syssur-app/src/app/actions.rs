@@ -35,6 +35,7 @@ impl SyssurApp {
                     RelationshipKind::Satisfy => "satisfy",
                     RelationshipKind::Verify => "verify",
                     RelationshipKind::Flow => "flow",
+                    RelationshipKind::SuccessionFlow => "succession flow",
                     RelationshipKind::Message => "message",
                     RelationshipKind::Allocate => "allocate",
                     RelationshipKind::Dependency => "dependency",

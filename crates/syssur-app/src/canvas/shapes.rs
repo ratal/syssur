@@ -287,6 +287,18 @@ impl DiagramCanvas {
                             FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                             Color32::from_rgb(225, 244, 242),
                         );
+                        if lod == RenderLod::Micro {
+                            if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty()) {
+                                self.paint_meta_compartment(
+                                    painter,
+                                    rect,
+                                    39.0,
+                                    Color32::from_rgba_unmultiplied(130, 210, 206, 80),
+                                    Color32::from_rgb(190, 232, 228),
+                                    attrs,
+                                );
+                            }
+                        }
                     }
                 }
                 if lod == RenderLod::Micro && paint_ports {
@@ -351,6 +363,27 @@ impl DiagramCanvas {
                         FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                         Color32::from_rgb(235, 225, 255),
                     );
+                    if stereo.contains("parallel") && is_container {
+                        let sep_y = rect.top() + rect.height() * 0.55;
+                        paint_dashed_line(
+                            painter,
+                            Pos2::new(rect.left() + 6.0 * self.zoom, sep_y),
+                            Pos2::new(rect.right() - 6.0 * self.zoom, sep_y),
+                            Stroke::new(1.1, Color32::from_rgba_unmultiplied(185, 150, 245, 140)),
+                        );
+                    }
+                    if lod == RenderLod::Micro {
+                        if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty()) {
+                            self.paint_meta_compartment(
+                                painter,
+                                rect,
+                                39.0,
+                                Color32::from_rgba_unmultiplied(185, 150, 245, 90),
+                                Color32::from_rgb(218, 200, 250),
+                                attrs,
+                            );
+                        }
+                    }
                 }
     }
 
@@ -945,8 +978,65 @@ impl DiagramCanvas {
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.0)),
                     Color32::from_gray(236),
                 );
+                if lod == RenderLod::Micro {
+                    if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty()) {
+                        self.paint_meta_compartment(
+                            painter,
+                            rect,
+                            39.0,
+                            Color32::from_rgba_unmultiplied(160, 185, 220, 80),
+                            Color32::from_rgb(198, 212, 232),
+                            attrs,
+                        );
+                    }
+                }
             }
             self.paint_node_badges(painter, meta, rect, lod);
+        }
+    }
+
+    fn paint_meta_compartment(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        top_offset: f32,
+        divider_col: Color32,
+        text_col: Color32,
+        attrs: &[String],
+    ) {
+        let mut y = rect.top() + top_offset * self.zoom;
+        if y + 10.0 * self.zoom > rect.bottom() {
+            return;
+        }
+        painter.line_segment(
+            [Pos2::new(rect.left() + 1.0, y), Pos2::new(rect.right() - 1.0, y)],
+            Stroke::new(1.0, divider_col),
+        );
+        y += 5.0 * self.zoom;
+        let row_h = 14.5 * self.zoom;
+        let font = FontId::proportional((10.5 * self.zoom).clamp(8.0, 13.0));
+        let max_show = 8usize;
+        for item in attrs.iter().take(max_show) {
+            if y + row_h > rect.bottom() {
+                break;
+            }
+            painter.text(
+                Pos2::new(rect.left() + 8.0 * self.zoom, y),
+                Align2::LEFT_TOP,
+                item,
+                font.clone(),
+                text_col,
+            );
+            y += row_h;
+        }
+        if attrs.len() > max_show && y + row_h <= rect.bottom() {
+            painter.text(
+                Pos2::new(rect.left() + 8.0 * self.zoom, y),
+                Align2::LEFT_TOP,
+                format!("+{} more", attrs.len() - max_show),
+                font,
+                Color32::from_gray(170),
+            );
         }
     }
 

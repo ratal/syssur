@@ -1125,6 +1125,13 @@ fn render_explorer_action(
     let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &act.id);
     let prefix = match act.kind {
         ActionNodeKind::Action => "action",
+        ActionNodeKind::Perform => "perform",
+        ActionNodeKind::Accept => "accept",
+        ActionNodeKind::Send => "send",
+        ActionNodeKind::Assign => "assign",
+        ActionNodeKind::If => "if",
+        ActionNodeKind::WhileLoop => "while",
+        ActionNodeKind::ForLoop => "for",
         ActionNodeKind::Start => "start",
         ActionNodeKind::Done => "done",
         ActionNodeKind::Fork => "fork",

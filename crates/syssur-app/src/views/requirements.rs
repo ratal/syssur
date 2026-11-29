@@ -278,6 +278,50 @@ pub(super) fn push_requirement_node_recursive(
         for attr in eff_attrs {
             display_attrs.push(attr.display_label());
         }
+        let eff_assumes = if req.assume_constraints.is_empty() {
+            type_def_node
+                .map(|d| d.assume_constraints.as_slice())
+                .unwrap_or(&[])
+        } else {
+            &req.assume_constraints
+        };
+        let eff_requires = if req.require_constraints.is_empty() {
+            type_def_node
+                .map(|d| d.require_constraints.as_slice())
+                .unwrap_or(&[])
+        } else {
+            &req.require_constraints
+        };
+        let eff_actors = if req.actors.is_empty() {
+            type_def_node.map(|d| d.actors.as_slice()).unwrap_or(&[])
+        } else {
+            &req.actors
+        };
+        let eff_stakeholders = if req.stakeholders.is_empty() {
+            type_def_node
+                .map(|d| d.stakeholders.as_slice())
+                .unwrap_or(&[])
+        } else {
+            &req.stakeholders
+        };
+        let eff_frames = if req.framed_concerns.is_empty() {
+            type_def_node
+                .map(|d| d.framed_concerns.as_slice())
+                .unwrap_or(&[])
+        } else {
+            &req.framed_concerns
+        };
+        display_attrs.extend(eff_assumes.iter().cloned());
+        display_attrs.extend(eff_requires.iter().cloned());
+        for a in eff_actors {
+            display_attrs.push(format!("actor {a}"));
+        }
+        for s in eff_stakeholders {
+            display_attrs.push(format!("stakeholder {s}"));
+        }
+        for fc in eff_frames {
+            display_attrs.push(format!("frame {}", fc.short_name()));
+        }
 
         let (width, height) = fit_requirement_card_size(
             stereo,

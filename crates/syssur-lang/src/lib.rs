@@ -33,8 +33,8 @@ use sysmlv2_model::prepared::PreparedLibrary;
 use sysmlv2_syntax::ast::{
     BinaryOp, ClassificationOp, DefKind, Definition, Expr, ExprKind, FeatureDirection,
     FeatureSpecialization, Literal, Member, MemberKind, Multiplicity, PayloadPart, PortionKind,
-    QualifiedName, SourceUnit, StateSubactionKind, TargetRef, TriggerKind, UnaryOp, Usage,
-    UsageDetail, UsageKind, Visibility,
+    QualifiedName, RequirementConstraintKind, SourceUnit, StateSubactionKind, TargetRef,
+    TriggerKind, UnaryOp, Usage, UsageDetail, UsageKind, Visibility,
 };
 use sysmlv2_syntax::diag::Severity;
 use sysmlv2_syntax::parser::parse_source;
@@ -472,6 +472,8 @@ fn extract_members(
                         locale: c.locale.clone(),
                         language: None,
                         custom_keyword: None,
+                        members: vec![],
+                        result_expr: None,
                         span,
                     },
                 );
@@ -503,6 +505,8 @@ fn extract_members(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        members: vec![],
+                        result_expr: None,
                         span,
                     },
                 );
@@ -527,6 +531,8 @@ fn extract_members(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        members: vec![],
+                        result_expr: None,
                         span,
                     },
                 );
@@ -559,6 +565,8 @@ fn extract_members(
                         locale: None,
                         language: Some(rep.language.clone()),
                         custom_keyword: None,
+                        members: vec![],
+                        result_expr: None,
                         span,
                     },
                 );
@@ -647,6 +655,7 @@ fn extract_definition(
                 parts: Vec::new(),
                 attributes: Vec::new(),
                 attribute_usages: Vec::new(),
+                owned_features: Vec::new(),
                 span,
             };
 
@@ -683,52 +692,83 @@ fn extract_definition(
                             }
                             UsageKind::Item | UsageKind::Occurrence | UsageKind::Default => {
                                 extract_geometry_from_usage(file, &def_id, usage, mspan, graph);
+                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                    part_def.owned_features.push(lbl);
+                                }
+                            }
+                            UsageKind::Ref | UsageKind::Event | UsageKind::AssertConstraint => {
+                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                    part_def.owned_features.push(lbl);
+                                }
                             }
                             UsageKind::Connection
                             | UsageKind::Interface
                             | UsageKind::Flow
+                            | UsageKind::SuccessionFlow
                             | UsageKind::Allocation
                             | UsageKind::Binding
                             | UsageKind::Extended => {
-                                graph
-                                    .connections
-                                    .extend(build_connection_edges(&def_id, usage, mspan));
+                                let edges = build_connection_edges(&def_id, usage, mspan);
+                                if edges.is_empty() && usage.kind == UsageKind::Extended {
+                                    if let Some(lbl) = format_owned_part_feature(usage) {
+                                        part_def.owned_features.push(lbl);
+                                    }
+                                } else {
+                                    graph.connections.extend(edges);
+                                }
                             }
                             UsageKind::Satisfy => {
                                 extract_satisfy_usage(&def_id, usage, mspan, graph);
                             }
                             UsageKind::Exhibit | UsageKind::State => {
-                                if usage.body.as_ref().is_some_and(|b| !b.is_empty()) {
-                                    if let Some(sname) = usage_name(usage) {
-                                        let sid = def_id.child(&sname);
-                                        let doc = extract_doc_from_members(usage.body.as_deref());
-                                        let children = extract_state_body(
-                                            file,
-                                            &sid,
-                                            usage.body.as_deref(),
-                                            graph,
-                                        );
-                                        graph.states.insert(
-                                            sid.clone(),
-                                            StateNode {
-                                                id: sid,
-                                                name: sname,
-                                                is_def: false,
-                                                doc,
-                                                children,
-                                                span: mspan,
-                                            },
-                                        );
-                                    }
+                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                    part_def.owned_features.push(lbl);
+                                }
+                                let state_target = usage_name(usage).or_else(|| {
+                                    first_type_ref(usage)
+                                        .map(|(id, _)| id.short_name().to_string())
+                                        .or_else(|| extract_usage_ref_target(usage).map(|id| id.short_name().to_string()))
+                                });
+                                if let Some(sname) = state_target {
+                                    let sid = def_id.child(&sname);
+                                    let doc = extract_doc_from_members(usage.body.as_deref());
+                                    let type_def = first_type_ref(usage)
+                                        .map(|(id, _)| id)
+                                        .or_else(|| extract_usage_ref_target(usage));
+                                    let st_body = extract_state_body(
+                                        file,
+                                        &sid,
+                                        usage.body.as_deref(),
+                                        graph,
+                                    );
+                                    graph.states.insert(
+                                        sid.clone(),
+                                        StateNode {
+                                            id: sid,
+                                            name: sname,
+                                            is_def: false,
+                                            type_def,
+                                            is_parallel: usage.is_parallel,
+                                            entry_action: st_body.entry_action,
+                                            do_action: st_body.do_action,
+                                            exit_action: st_body.exit_action,
+                                            doc,
+                                            children: st_body.children,
+                                            span: mspan,
+                                        },
+                                    );
                                 }
                             }
                             UsageKind::Perform | UsageKind::Action => {
+                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                    part_def.owned_features.push(lbl);
+                                }
                                 if usage.body.as_ref().is_some_and(|b| !b.is_empty()) {
                                     if let Some(aname) = usage_name(usage) {
                                         let aid = def_id.child(&aname);
                                         let doc = extract_doc_from_members(usage.body.as_deref());
                                         let type_def = first_type_ref(usage).map(|(id, _)| id);
-                                        let (children, params) = extract_action_body(
+                                        let (children, params, return_param) = extract_action_body(
                                             file,
                                             &aid,
                                             usage.body.as_deref(),
@@ -739,10 +779,16 @@ fn extract_definition(
                                             ActionNode {
                                                 id: aid,
                                                 name: aname,
-                                                kind: ActionNodeKind::Action,
+                                                kind: if usage.kind == UsageKind::Perform {
+                                                    ActionNodeKind::Perform
+                                                } else {
+                                                    ActionNodeKind::Action
+                                                },
                                                 is_def: false,
                                                 type_def,
                                                 params,
+                                                detail: None,
+                                                return_param,
                                                 doc,
                                                 children,
                                                 span: mspan,
@@ -765,13 +811,63 @@ fn extract_definition(
         DefKind::Port => {
             let mut direction = PortDirection::InOut;
             let mut item_type = None;
+            let mut has_dir = false;
+            let mut features = Vec::new();
+            let mut nested_ports = Vec::new();
             if let Some(body) = &def.body {
                 for member in body {
+                    let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
                     if let MemberKind::Usage(usage) = &member.kind {
-                        if let Some(dir) = usage.prefix.direction {
-                            direction = map_direction(dir);
+                        if usage.kind == UsageKind::Port {
+                            if let Some(np) = build_port_usage(&def_id, usage, mspan, graph) {
+                                let conj = if np.is_conjugated { "~" } else { "" };
+                                let ty = np
+                                    .port_def
+                                    .as_ref()
+                                    .map(|t| format!(" : {conj}{}", t.short_name()))
+                                    .unwrap_or_default();
+                                features.push(format!("port {}{ty}", np.name));
+                                nested_ports.push(np);
+                                continue;
+                            }
                         }
-                        item_type = first_type_ref(usage).map(|(id, _)| id.0);
+                        let dir_prefix = usage
+                            .prefix
+                            .direction
+                            .map(|d| match map_direction(d) {
+                                PortDirection::In => "in ",
+                                PortDirection::Out => "out ",
+                                PortDirection::InOut => "inout ",
+                            })
+                            .unwrap_or("");
+                        if let Some(dir) = usage.prefix.direction {
+                            if !has_dir {
+                                direction = map_direction(dir);
+                                has_dir = true;
+                            }
+                        }
+                        let ty_ref = first_type_ref(usage);
+                        if item_type.is_none() {
+                            item_type = ty_ref.as_ref().map(|(id, _)| id.0.clone());
+                        }
+                        let kw = match usage.kind {
+                            UsageKind::Attribute => "attribute ",
+                            UsageKind::Ref => "ref ",
+                            UsageKind::Item => "item ",
+                            _ => "",
+                        };
+                        let name = usage_name(usage).unwrap_or_else(|| "item".to_string());
+                        let ty_lbl = ty_ref
+                            .as_ref()
+                            .map(|(id, conj)| {
+                                format!(
+                                    " : {}{}",
+                                    if *conj { "~" } else { "" },
+                                    id.short_name()
+                                )
+                            })
+                            .unwrap_or_default();
+                        features.push(format!("{dir_prefix}{kw}{name}{ty_lbl}"));
                     }
                 }
             }
@@ -782,6 +878,8 @@ fn extract_definition(
                     name,
                     direction,
                     item_type,
+                    features,
+                    nested_ports,
                     span,
                 },
             );
@@ -789,8 +887,7 @@ fn extract_definition(
         DefKind::Requirement => {
             let short_id = def.id.short_name.as_ref().map(|n| n.value.clone());
             let doc = extract_doc_from_members(def.body.as_deref());
-            let (subject, attributes, children) =
-                extract_requirement_body(file, &def_id, def.body.as_deref(), graph);
+            let req_body = extract_requirement_body(file, &def_id, def.body.as_deref(), graph);
             graph.requirements.insert(
                 def_id.clone(),
                 RequirementNode {
@@ -798,9 +895,14 @@ fn extract_definition(
                     short_id,
                     name,
                     type_def: None,
-                    subject,
-                    attributes,
-                    children,
+                    subject: req_body.subject,
+                    attributes: req_body.attributes,
+                    assume_constraints: req_body.assume_constraints,
+                    require_constraints: req_body.require_constraints,
+                    actors: req_body.actors,
+                    stakeholders: req_body.stakeholders,
+                    framed_concerns: req_body.framed_concerns,
+                    children: req_body.children,
                     doc,
                     is_usage: false,
                     span,
@@ -809,7 +911,8 @@ fn extract_definition(
         }
         DefKind::Action => {
             let doc = extract_doc_from_members(def.body.as_deref());
-            let (children, params) = extract_action_body(file, &def_id, def.body.as_deref(), graph);
+            let (children, params, return_param) =
+                extract_action_body(file, &def_id, def.body.as_deref(), graph);
             graph.actions.insert(
                 def_id.clone(),
                 ActionNode {
@@ -819,6 +922,8 @@ fn extract_definition(
                     is_def: true,
                     type_def: None,
                     params,
+                    detail: None,
+                    return_param,
                     doc,
                     children,
                     span,
@@ -827,15 +932,20 @@ fn extract_definition(
         }
         DefKind::State => {
             let doc = extract_doc_from_members(def.body.as_deref());
-            let children = extract_state_body(file, &def_id, def.body.as_deref(), graph);
+            let st_body = extract_state_body(file, &def_id, def.body.as_deref(), graph);
             graph.states.insert(
                 def_id.clone(),
                 StateNode {
                     id: def_id,
                     name,
                     is_def: true,
+                    type_def: None,
+                    is_parallel: def.is_parallel,
+                    entry_action: st_body.entry_action,
+                    do_action: st_body.do_action,
+                    exit_action: st_body.exit_action,
                     doc,
-                    children,
+                    children: st_body.children,
                     span,
                 },
             );
@@ -845,6 +955,7 @@ fn extract_definition(
             let element_filters = extract_view_filters(def.body.as_deref());
             let filter_exprs = extract_view_filter_exprs(def.body.as_deref());
             let rendering = extract_view_rendering(def.body.as_deref());
+            let child_views = extract_child_views(file, &def_id, def.body.as_deref(), graph);
             let base_views: Vec<ElementId> = def
                 .specializes
                 .iter()
@@ -863,6 +974,7 @@ fn extract_definition(
                     element_filters,
                     filter_exprs,
                     rendering,
+                    child_views,
                     include_relationships: Vec::new(),
                     span,
                 },
@@ -880,6 +992,8 @@ fn extract_definition(
             if let Some(body) = &def.body {
                 extract_body_verifications(file, &def_id, body, graph);
             }
+            let (members, result_expr) =
+                extract_element_body_summary(SysmlElementKind::Occurrence, def.body.as_deref());
             graph.generic_elements.insert(
                 def_id.clone(),
                 SysmlElement {
@@ -896,6 +1010,8 @@ fn extract_definition(
                     locale: None,
                     language: None,
                     custom_keyword,
+                    members,
+                    result_expr,
                     span,
                 },
             );
@@ -964,6 +1080,8 @@ fn extract_definition(
                         extract_generic_body_members(file, &def_id, body, graph);
                     }
                 }
+                let (members, result_expr) =
+                    extract_element_body_summary(elem_kind, def.body.as_deref());
                 graph.generic_elements.insert(
                     def_id.clone(),
                     SysmlElement {
@@ -980,6 +1098,8 @@ fn extract_definition(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        members,
+                        result_expr,
                         span,
                     },
                 );
@@ -1049,7 +1169,7 @@ fn extract_top_level_usage(
                     .map(|n| n.value.clone());
                 let doc = extract_doc_from_members(usage.body.as_deref());
                 let type_def = first_type_ref(usage).map(|(id, _)| id);
-                let (subject, attributes, children) =
+                let req_body =
                     extract_requirement_body(file, &req_id, usage.body.as_deref(), graph);
                 graph.requirements.insert(
                     req_id.clone(),
@@ -1058,9 +1178,14 @@ fn extract_top_level_usage(
                         short_id,
                         name,
                         type_def,
-                        subject,
-                        attributes,
-                        children,
+                        subject: req_body.subject,
+                        attributes: req_body.attributes,
+                        assume_constraints: req_body.assume_constraints,
+                        require_constraints: req_body.require_constraints,
+                        actors: req_body.actors,
+                        stakeholders: req_body.stakeholders,
+                        framed_concerns: req_body.framed_concerns,
+                        children: req_body.children,
                         doc,
                         is_usage: true,
                         span,
@@ -1077,7 +1202,7 @@ fn extract_top_level_usage(
                 };
                 let doc = extract_doc_from_members(usage.body.as_deref());
                 let type_def = first_type_ref(usage).map(|(id, _)| id);
-                let (children, params) =
+                let (children, params, return_param) =
                     extract_action_body(file, &act_id, usage.body.as_deref(), graph);
                 graph.actions.insert(
                     act_id.clone(),
@@ -1088,6 +1213,8 @@ fn extract_top_level_usage(
                         is_def: false,
                         type_def,
                         params,
+                        detail: None,
+                        return_param,
                         doc,
                         children,
                         span,
@@ -1095,23 +1222,36 @@ fn extract_top_level_usage(
                 );
             }
         }
-        UsageKind::State => {
-            if let Some(name) = usage_name(usage) {
+        UsageKind::State | UsageKind::Exhibit => {
+            let state_name = usage_name(usage).or_else(|| {
+                first_type_ref(usage)
+                    .map(|(id, _)| id.short_name().to_string())
+                    .or_else(|| extract_usage_ref_target(usage).map(|id| id.short_name().to_string()))
+            });
+            if let Some(name) = state_name {
                 let state_id = if owner.as_str().is_empty() {
                     ElementId::new(&name)
                 } else {
                     owner.child(&name)
                 };
                 let doc = extract_doc_from_members(usage.body.as_deref());
-                let children = extract_state_body(file, &state_id, usage.body.as_deref(), graph);
+                let type_def = first_type_ref(usage)
+                    .map(|(id, _)| id)
+                    .or_else(|| extract_usage_ref_target(usage));
+                let st_body = extract_state_body(file, &state_id, usage.body.as_deref(), graph);
                 graph.states.insert(
                     state_id.clone(),
                     StateNode {
                         id: state_id,
                         name,
                         is_def: false,
+                        type_def,
+                        is_parallel: usage.is_parallel,
+                        entry_action: st_body.entry_action,
+                        do_action: st_body.do_action,
+                        exit_action: st_body.exit_action,
                         doc,
-                        children,
+                        children: st_body.children,
                         span,
                     },
                 );
@@ -1146,6 +1286,7 @@ fn extract_top_level_usage(
                 let element_filters = extract_view_filters(usage.body.as_deref());
                 let filter_exprs = extract_view_filter_exprs(usage.body.as_deref());
                 let rendering = extract_view_rendering(usage.body.as_deref());
+                let child_views = extract_child_views(file, &view_id, usage.body.as_deref(), graph);
                 graph.views.insert(
                     view_id.clone(),
                     ViewDef {
@@ -1158,6 +1299,7 @@ fn extract_top_level_usage(
                         element_filters,
                         filter_exprs,
                         rendering,
+                        child_views,
                         include_relationships: Vec::new(),
                         span,
                     },
@@ -1196,6 +1338,8 @@ fn extract_top_level_usage(
                         locale: None,
                         language: None,
                         custom_keyword: None,
+                        members: vec![],
+                        result_expr: None,
                         span,
                     },
                 );
@@ -1212,6 +1356,8 @@ fn extract_top_level_usage(
                     owner.child(&name)
                 };
                 let specializes = extract_usage_specializes(usage);
+                let (members, result_expr) =
+                    extract_element_body_summary(SysmlElementKind::Occurrence, usage.body.as_deref());
                 graph.generic_elements.insert(
                     elem_id.clone(),
                     SysmlElement {
@@ -1233,6 +1379,8 @@ fn extract_top_level_usage(
                         locale: None,
                         language: None,
                         custom_keyword: first_custom_keyword(&usage.prefix.metadata),
+                        members,
+                        result_expr,
                         span,
                     },
                 );
@@ -1241,6 +1389,7 @@ fn extract_top_level_usage(
         UsageKind::Connection
         | UsageKind::Interface
         | UsageKind::Flow
+        | UsageKind::SuccessionFlow
         | UsageKind::Allocation
         | UsageKind::Binding => {
             graph
@@ -1253,6 +1402,8 @@ fn extract_top_level_usage(
                     } else {
                         owner.child(&name)
                     };
+                    let (members, result_expr) =
+                        extract_element_body_summary(elem_kind, usage.body.as_deref());
                     graph.generic_elements.insert(
                         elem_id.clone(),
                         SysmlElement {
@@ -1274,6 +1425,8 @@ fn extract_top_level_usage(
                             locale: None,
                             language: None,
                             custom_keyword: None,
+                            members,
+                            result_expr,
                             span,
                         },
                     );
@@ -1285,7 +1438,17 @@ fn extract_top_level_usage(
                 extract_geometry_from_usage(file, &owner, usage, span.clone(), graph);
             }
             if let Some(elem_kind) = map_usage_kind(other_kind, usage.prefix.portion) {
-                if let Some(name) = usage_name(usage) {
+                let fallback_name = if elem_kind == SysmlElementKind::AssertConstraint {
+                    usage_name(usage)
+                        .or_else(|| first_type_ref(usage).map(|(t, _)| t.short_name().to_string()))
+                        .or_else(|| {
+                            extract_usage_ref_target(usage).map(|t| t.short_name().to_string())
+                        })
+                        .or_else(|| Some(format!("assert_{}", span.start)))
+                } else {
+                    usage_name(usage)
+                };
+                if let Some(name) = fallback_name {
                     let elem_id = if owner.as_str().is_empty() {
                         ElementId::new(&name)
                     } else {
@@ -1344,6 +1507,11 @@ fn extract_top_level_usage(
                             extract_generic_body_members(file, &elem_id, body, graph);
                         }
                     }
+                    let (members, mut result_expr) =
+                        extract_element_body_summary(elem_kind, usage.body.as_deref());
+                    if elem_kind == SysmlElementKind::AssertConstraint && result_expr.is_none() {
+                        result_expr = format_owned_part_feature(usage);
+                    }
                     graph.generic_elements.insert(
                         elem_id.clone(),
                         SysmlElement {
@@ -1360,6 +1528,8 @@ fn extract_top_level_usage(
                             locale: None,
                             language: None,
                             custom_keyword: None,
+                            members,
+                            result_expr,
                             span,
                         },
                     );
@@ -1387,6 +1557,7 @@ fn extract_generic_body_members(
         graph
             .element_modifiers
             .insert(child_id.clone(), usage_modifiers(m.visibility, u));
+        let (members, result_expr) = extract_element_body_summary(kind, u.body.as_deref());
         graph.generic_elements.insert(
             child_id.clone(),
             SysmlElement {
@@ -1403,6 +1574,8 @@ fn extract_generic_body_members(
                 locale: None,
                 language: None,
                 custom_keyword: None,
+                members,
+                result_expr,
                 span: mspan,
             },
         );
@@ -1613,7 +1786,7 @@ fn map_usage_kind(kind: UsageKind, portion: Option<PortionKind>) -> Option<Sysml
         UsageKind::Connection => SysmlElementKind::Connection,
         UsageKind::Interface => SysmlElementKind::Interface,
         UsageKind::Allocation => SysmlElementKind::Allocation,
-        UsageKind::Flow => SysmlElementKind::Flow,
+        UsageKind::Flow | UsageKind::SuccessionFlow => SysmlElementKind::Flow,
         UsageKind::Calc => SysmlElementKind::Calc,
         UsageKind::Constraint => SysmlElementKind::Constraint,
         UsageKind::Concern => SysmlElementKind::Concern,
@@ -1635,9 +1808,324 @@ fn map_usage_kind(kind: UsageKind, portion: Option<PortionKind>) -> Option<Sysml
         UsageKind::Include => SysmlElementKind::IncludeUseCase,
         UsageKind::AssertConstraint => SysmlElementKind::AssertConstraint,
         UsageKind::Event => SysmlElementKind::EventOccurrence,
-        UsageKind::Ref => SysmlElementKind::RefUsage,
+        UsageKind::Ref | UsageKind::Default => SysmlElementKind::RefUsage,
         _ => return None,
     })
+}
+
+fn extract_usage_ref_target(usage: &Usage) -> Option<ElementId> {
+    for spec in &usage.declaration.specializations {
+        match spec {
+            FeatureSpecialization::References(t) => {
+                if let Some(id) = target_ref_to_element_id(t) {
+                    return Some(id);
+                }
+            }
+            FeatureSpecialization::Subsets(ts) | FeatureSpecialization::Redefines(ts) => {
+                if let Some(id) = ts.first().and_then(target_ref_to_element_id) {
+                    return Some(id);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn extract_child_views(
+    file: &str,
+    owner_view: &ElementId,
+    body: Option<&[Member]>,
+    graph: &mut DefinitionGraph,
+) -> Vec<ElementId> {
+    let Some(members) = body else {
+        return Vec::new();
+    };
+    let mut children = Vec::new();
+    for m in members {
+        if let MemberKind::Usage(u) = &m.kind {
+            if u.kind == UsageKind::View {
+                if let Some(cname) = usage_name(u) {
+                    let child_id = owner_view.child(&cname);
+                    let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+                    let mut base_views = Vec::new();
+                    if let Some((ty, _)) = first_type_ref(u) {
+                        base_views.push(ty);
+                    }
+                    for spec in &u.declaration.specializations {
+                        if let FeatureSpecialization::Subsets(targets)
+                        | FeatureSpecialization::Redefines(targets) = spec
+                        {
+                            for t in targets {
+                                if let Some(id) = target_ref_to_element_id(t) {
+                                    if !base_views.contains(&id) {
+                                        base_views.push(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let kind = infer_view_kind(&cname, base_views.first());
+                    let expose_patterns = extract_expose_patterns(u.body.as_deref());
+                    let element_filters = extract_view_filters(u.body.as_deref());
+                    let filter_exprs = extract_view_filter_exprs(u.body.as_deref());
+                    let rendering = extract_view_rendering(u.body.as_deref());
+                    let sub_children = extract_child_views(file, &child_id, u.body.as_deref(), graph);
+                    graph.views.insert(
+                        child_id.clone(),
+                        ViewDef {
+                            id: child_id.clone(),
+                            name: cname,
+                            kind,
+                            base_views,
+                            is_usage: true,
+                            expose_patterns,
+                            element_filters,
+                            filter_exprs,
+                            rendering,
+                            child_views: sub_children,
+                            include_relationships: Vec::new(),
+                            span: mspan,
+                        },
+                    );
+                    children.push(child_id);
+                }
+            }
+        }
+    }
+    children
+}
+
+fn format_owned_part_feature(u: &Usage) -> Option<String> {
+    let prefix = if u.prefix.is_variant { "variant " } else { "" };
+    if let UsageDetail::Assert { negated } = &u.detail {
+        let neg = if *negated { "not " } else { "" };
+        let body_expr = u.body.as_deref().and_then(|ms| {
+            ms.iter().find_map(|m| match &m.kind {
+                MemberKind::Result(e) => Some(format_expr(e)),
+                _ => None,
+            })
+        });
+        let target = usage_name(u)
+            .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
+            .or_else(|| extract_usage_ref_target(u).map(|t| t.short_name().to_string()))
+            .or(body_expr)?;
+        return Some(format!("{prefix}assert {neg}constraint {target}"));
+    }
+    let kw = if let Some(p) = u.prefix.portion {
+        match p {
+            PortionKind::Timeslice => "timeslice ",
+            PortionKind::Snapshot => "snapshot ",
+        }
+    } else {
+        match u.kind {
+            UsageKind::Ref => "ref ",
+            UsageKind::Item => "item ",
+            UsageKind::Occurrence => "occurrence ",
+            UsageKind::Event => "event ",
+            UsageKind::Exhibit => "exhibit state ",
+            UsageKind::State => "state ",
+            UsageKind::Perform => "perform ",
+            UsageKind::Action => "action ",
+            UsageKind::Extended => {
+                return first_custom_keyword(&u.prefix.metadata).and_then(|ck| {
+                    let name = usage_name(u)?;
+                    let ty = first_type_ref(u)
+                        .map(|(t, _)| format!(" : {}", t.short_name()))
+                        .unwrap_or_default();
+                    Some(format!("#{ck} {name}{ty}"))
+                });
+            }
+            UsageKind::Default => "",
+            _ => return None,
+        }
+    };
+    let name = usage_name(u)
+        .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
+        .or_else(|| extract_usage_ref_target(u).map(|t| t.short_name().to_string()))?;
+    let ty = if usage_name(u).is_some() {
+        first_type_ref(u)
+            .map(|(t, _)| format!(" : {}", t.short_name()))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let val = u
+        .value
+        .as_ref()
+        .map(|v| format!(" = {}", format_expr(&v.expr)))
+        .unwrap_or_default();
+    Some(format!("{prefix}{kw}{name}{ty}{val}"))
+}
+
+fn format_param_usage(u: &Usage) -> Option<String> {
+    let dir = u
+        .prefix
+        .direction
+        .map(|d| match map_direction(d) {
+            PortDirection::In => "in ",
+            PortDirection::Out => "out ",
+            PortDirection::InOut => "inout ",
+        })
+        .unwrap_or("");
+    let name = usage_name(u)?;
+    let ty = first_type_ref(u)
+        .map(|(t, _)| format!(" : {}", t.short_name()))
+        .unwrap_or_default();
+    let val = u
+        .value
+        .as_ref()
+        .map(|v| format!(" = {}", format_expr(&v.expr)))
+        .unwrap_or_default();
+    Some(format!("{dir}{name}{ty}{val}"))
+}
+
+fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
+    if let Some(expr_str) = u.body.as_deref().and_then(|ms| {
+        ms.iter().find_map(|m| match &m.kind {
+            MemberKind::Result(e) => Some(format_expr(e)),
+            _ => None,
+        })
+    }) {
+        if let Some(n) = usage_name(u) {
+            return format!("{prefix} {n} {{ {expr_str} }}");
+        }
+        return format!("{prefix} {{ {expr_str} }}");
+    }
+    if let Some(n) = usage_name(u) {
+        let ty = first_type_ref(u)
+            .map(|(t, _)| format!(" : {}", t.short_name()))
+            .unwrap_or_default();
+        return format!("{prefix} {n}{ty}");
+    }
+    first_type_ref(u)
+        .map(|(t, _)| format!("{prefix} {}", t.short_name()))
+        .unwrap_or_else(|| format!("{prefix} constraint"))
+}
+
+fn extract_element_body_summary(
+    elem_kind: SysmlElementKind,
+    body: Option<&[Member]>,
+) -> (Vec<String>, Option<String>) {
+    let Some(members) = body else {
+        return (Vec::new(), None);
+    };
+    let mut items = Vec::new();
+    let mut result_expr = None;
+    for m in members {
+        match &m.kind {
+            MemberKind::Result(e) => {
+                result_expr = Some(format_expr(e));
+            }
+            MemberKind::Return(r) => {
+                if let Some(lbl) = format_param_usage(r) {
+                    items.push(format!("return {lbl}"));
+                }
+            }
+            MemberKind::Objective(obj) => {
+                if let Some(obj_members) = &obj.body {
+                    for om in obj_members {
+                        match &om.kind {
+                            MemberKind::RequirementConstraint { kind, usage } => {
+                                let kw = match kind {
+                                    RequirementConstraintKind::Assumption => "assume",
+                                    RequirementConstraintKind::Requirement => "require",
+                                };
+                                items.push(format_req_constraint_line(kw, usage));
+                            }
+                            MemberKind::Result(e) => {
+                                result_expr.get_or_insert_with(|| format_expr(e));
+                            }
+                            MemberKind::Usage(u) if u.kind == UsageKind::Attribute => {
+                                if let Some(lbl) = format_param_usage(u) {
+                                    items.push(format!("objective {lbl}"));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            MemberKind::Usage(u) => match elem_kind {
+                SysmlElementKind::Enum => {
+                    if let Some(n) = usage_name(u) {
+                        let val = u
+                            .value
+                            .as_ref()
+                            .map(|v| format!(" = {}", format_expr(&v.expr)))
+                            .unwrap_or_default();
+                        items.push(format!("{n}{val}"));
+                    }
+                }
+                SysmlElementKind::Calc | SysmlElementKind::Constraint => {
+                    if u.prefix.direction.is_some()
+                        || matches!(u.kind, UsageKind::Attribute | UsageKind::Default | UsageKind::Ref)
+                    {
+                        if let Some(lbl) = format_param_usage(u) {
+                            items.push(lbl);
+                        }
+                    }
+                }
+                SysmlElementKind::Connection
+                | SysmlElementKind::Interface
+                | SysmlElementKind::Allocation
+                | SysmlElementKind::Flow => {
+                    if u.prefix.is_end {
+                        if let Some(n) = usage_name(u)
+                            .or_else(|| end_target_display(u))
+                        {
+                            let ty = first_type_ref(u)
+                                .map(|(t, conj)| {
+                                    format!(
+                                        " : {}{}",
+                                        if conj { "~" } else { "" },
+                                        t.short_name()
+                                    )
+                                })
+                                .unwrap_or_default();
+                            items.push(format!("end {n}{ty}"));
+                        }
+                    }
+                }
+                SysmlElementKind::Case
+                | SysmlElementKind::AnalysisCase
+                | SysmlElementKind::VerificationCase
+                | SysmlElementKind::UseCase => {
+                    if u.prefix.direction.is_some() {
+                        if let Some(lbl) = format_param_usage(u) {
+                            items.push(lbl);
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    (items, result_expr)
+}
+
+struct ExtractedStateBody {
+    children: Vec<StateNode>,
+    entry_action: Option<String>,
+    do_action: Option<String>,
+    exit_action: Option<String>,
+}
+
+fn format_state_subaction(kind: StateSubactionKind, action: Option<&Usage>) -> Option<String> {
+    let Some(u) = action else {
+        return None;
+    };
+    let label = usage_name(u)
+        .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
+        .or_else(|| extract_usage_ref_target(u).map(|t| t.short_name().to_string()))
+        .or_else(|| format_action_usage_detail(u))
+        .unwrap_or_else(|| match kind {
+            StateSubactionKind::Entry => "entry".to_string(),
+            StateSubactionKind::Do => "do".to_string(),
+            StateSubactionKind::Exit => "exit".to_string(),
+        });
+    Some(label)
 }
 
 fn extract_state_body(
@@ -1645,21 +2133,44 @@ fn extract_state_body(
     owner_state: &ElementId,
     body: Option<&[Member]>,
     graph: &mut DefinitionGraph,
-) -> Vec<StateNode> {
+) -> ExtractedStateBody {
     let Some(members) = body else {
-        return Vec::new();
+        return ExtractedStateBody {
+            children: Vec::new(),
+            entry_action: None,
+            do_action: None,
+            exit_action: None,
+        };
     };
     let mut children = Vec::new();
+    let mut entry_action = None;
+    let mut do_action = None;
+    let mut exit_action = None;
     let mut prev_state: Option<String> = None;
 
     for m in members {
         let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
         match &m.kind {
-            MemberKind::StateSubaction {
-                kind: StateSubactionKind::Entry,
-                ..
-            } => {
-                prev_state = Some("start".to_string());
+            MemberKind::StateSubaction { kind, action } => {
+                let lbl = format_state_subaction(*kind, action.as_ref());
+                match kind {
+                    StateSubactionKind::Entry => {
+                        if lbl.is_some() {
+                            entry_action = lbl;
+                        }
+                        prev_state = Some("start".to_string());
+                    }
+                    StateSubactionKind::Do => {
+                        if lbl.is_some() {
+                            do_action = lbl;
+                        }
+                    }
+                    StateSubactionKind::Exit => {
+                        if lbl.is_some() {
+                            exit_action = lbl;
+                        }
+                    }
+                }
             }
             MemberKind::InitialNode(qn) => {
                 let target_name = qn.to_display_string();
@@ -1683,13 +2194,21 @@ fn extract_state_body(
                     let name = usage_name(u).unwrap_or_else(|| "state".to_string());
                     let child_id = owner_state.child(&name);
                     let doc = extract_doc_from_members(u.body.as_deref());
+                    let type_def = first_type_ref(u)
+                        .map(|(id, _)| id)
+                        .or_else(|| extract_usage_ref_target(u));
                     let nested = extract_state_body(file, &child_id, u.body.as_deref(), graph);
                     children.push(StateNode {
                         id: child_id,
                         name: name.clone(),
                         is_def: false,
+                        type_def,
+                        is_parallel: u.is_parallel,
+                        entry_action: nested.entry_action,
+                        do_action: nested.do_action,
+                        exit_action: nested.exit_action,
                         doc,
-                        children: nested,
+                        children: nested.children,
                         span: mspan.clone(),
                     });
                     if m.leading_then {
@@ -1764,7 +2283,12 @@ fn extract_state_body(
             _ => {}
         }
     }
-    children
+    ExtractedStateBody {
+        children,
+        entry_action,
+        do_action,
+        exit_action,
+    }
 }
 
 fn format_trigger_detail(detail: &UsageDetail) -> Option<String> {
@@ -1820,6 +2344,7 @@ fn collect_nested_part_satisfies(
                 UsageKind::Connection
                 | UsageKind::Interface
                 | UsageKind::Flow
+                | UsageKind::SuccessionFlow
                 | UsageKind::Allocation
                 | UsageKind::Binding
                 | UsageKind::Extended => {
@@ -1838,24 +2363,35 @@ fn collect_nested_part_satisfies(
                     }
                 }
                 UsageKind::Exhibit | UsageKind::State => {
-                    if u.body.as_ref().is_some_and(|b| !b.is_empty()) {
-                        if let Some(sname) = usage_name(u) {
-                            let sid = part_id.child(&sname);
-                            let doc = extract_doc_from_members(u.body.as_deref());
-                            let children =
-                                extract_state_body(file, &sid, u.body.as_deref(), graph);
-                            graph.states.insert(
-                                sid.clone(),
-                                StateNode {
-                                    id: sid,
-                                    name: sname,
-                                    is_def: false,
-                                    doc,
-                                    children,
-                                    span: mspan,
-                                },
-                            );
-                        }
+                    let sname = usage_name(u).or_else(|| {
+                        first_type_ref(u)
+                            .map(|(id, _)| id.short_name().to_string())
+                            .or_else(|| extract_usage_ref_target(u).map(|id| id.short_name().to_string()))
+                    });
+                    if let Some(sname) = sname {
+                        let sid = part_id.child(&sname);
+                        let doc = extract_doc_from_members(u.body.as_deref());
+                        let type_def = first_type_ref(u)
+                            .map(|(id, _)| id)
+                            .or_else(|| extract_usage_ref_target(u));
+                        let st_body =
+                            extract_state_body(file, &sid, u.body.as_deref(), graph);
+                        graph.states.insert(
+                            sid.clone(),
+                            StateNode {
+                                id: sid,
+                                name: sname,
+                                is_def: false,
+                                type_def,
+                                is_parallel: u.is_parallel,
+                                entry_action: st_body.entry_action,
+                                do_action: st_body.do_action,
+                                exit_action: st_body.exit_action,
+                                doc,
+                                children: st_body.children,
+                                span: mspan,
+                            },
+                        );
                     }
                 }
                 UsageKind::Perform | UsageKind::Action => {
@@ -1864,17 +2400,23 @@ fn collect_nested_part_satisfies(
                             let aid = part_id.child(&aname);
                             let doc = extract_doc_from_members(u.body.as_deref());
                             let type_def = first_type_ref(u).map(|(id, _)| id);
-                            let (children, params) =
+                            let (children, params, return_param) =
                                 extract_action_body(file, &aid, u.body.as_deref(), graph);
                             graph.actions.insert(
                                 aid.clone(),
                                 ActionNode {
                                     id: aid,
                                     name: aname,
-                                    kind: ActionNodeKind::Action,
+                                    kind: if u.kind == UsageKind::Perform {
+                                        ActionNodeKind::Perform
+                                    } else {
+                                        ActionNodeKind::Action
+                                    },
                                     is_def: false,
                                     type_def,
                                     params,
+                                    detail: None,
+                                    return_param,
                                     doc,
                                     children,
                                     span: mspan,
@@ -1889,21 +2431,42 @@ fn collect_nested_part_satisfies(
     }
 }
 
+struct ExtractedReqBody {
+    subject: Option<RequirementSubject>,
+    attributes: Vec<AttributeUsage>,
+    assume_constraints: Vec<String>,
+    require_constraints: Vec<String>,
+    actors: Vec<String>,
+    stakeholders: Vec<String>,
+    framed_concerns: Vec<ElementId>,
+    children: Vec<ElementId>,
+}
+
 fn extract_requirement_body(
     file: &str,
     owner_req: &ElementId,
     body: Option<&[Member]>,
     graph: &mut DefinitionGraph,
-) -> (
-    Option<RequirementSubject>,
-    Vec<AttributeUsage>,
-    Vec<ElementId>,
-) {
+) -> ExtractedReqBody {
     let Some(members) = body else {
-        return (None, Vec::new(), Vec::new());
+        return ExtractedReqBody {
+            subject: None,
+            attributes: Vec::new(),
+            assume_constraints: Vec::new(),
+            require_constraints: Vec::new(),
+            actors: Vec::new(),
+            stakeholders: Vec::new(),
+            framed_concerns: Vec::new(),
+            children: Vec::new(),
+        };
     };
     let mut subject: Option<RequirementSubject> = None;
     let mut attributes = Vec::new();
+    let mut assume_constraints = Vec::new();
+    let mut require_constraints = Vec::new();
+    let mut actors = Vec::new();
+    let mut stakeholders = Vec::new();
+    let mut framed_concerns = Vec::new();
     let mut children = Vec::new();
 
     for m in members {
@@ -1921,6 +2484,36 @@ fn extract_requirement_body(
                     }
                 }
             }
+            MemberKind::Actor(u) => {
+                if let Some(lbl) = format_param_usage(u) {
+                    actors.push(lbl);
+                }
+            }
+            MemberKind::Stakeholder(u) => {
+                if let Some(lbl) = format_param_usage(u) {
+                    stakeholders.push(lbl);
+                }
+            }
+            MemberKind::FramedConcern(u) => {
+                if let Some(cid) = first_type_ref(u)
+                    .map(|(id, _)| id)
+                    .or_else(|| extract_usage_ref_target(u))
+                    .or_else(|| usage_name(u).map(ElementId::new))
+                {
+                    framed_concerns.push(cid);
+                }
+            }
+            MemberKind::RequirementConstraint { kind, usage } => {
+                let prefix = match kind {
+                    RequirementConstraintKind::Assumption => "assume",
+                    RequirementConstraintKind::Requirement => "require",
+                };
+                let line = format_req_constraint_line(prefix, usage);
+                match kind {
+                    RequirementConstraintKind::Assumption => assume_constraints.push(line),
+                    RequirementConstraintKind::Requirement => require_constraints.push(line),
+                }
+            }
             MemberKind::Usage(u) => match u.kind {
                 UsageKind::Attribute => {
                     if let Some(attr) = build_attribute_usage(owner_req, u, mspan) {
@@ -1936,7 +2529,7 @@ fn extract_requirement_body(
                         graph
                             .element_modifiers
                             .insert(child_id.clone(), usage_modifiers(m.visibility, u));
-                        let (child_subj, child_attrs, child_children) =
+                        let child_body =
                             extract_requirement_body(file, &child_id, u.body.as_deref(), graph);
                         graph.requirements.insert(
                             child_id.clone(),
@@ -1945,15 +2538,25 @@ fn extract_requirement_body(
                                 short_id,
                                 name,
                                 type_def,
-                                subject: child_subj,
-                                attributes: child_attrs,
-                                children: child_children,
+                                subject: child_body.subject,
+                                attributes: child_body.attributes,
+                                assume_constraints: child_body.assume_constraints,
+                                require_constraints: child_body.require_constraints,
+                                actors: child_body.actors,
+                                stakeholders: child_body.stakeholders,
+                                framed_concerns: child_body.framed_concerns,
+                                children: child_body.children,
                                 doc,
                                 is_usage: true,
                                 span: mspan,
                             },
                         );
                         children.push(child_id);
+                    }
+                }
+                UsageKind::AssertConstraint => {
+                    if let Some(line) = format_owned_part_feature(u) {
+                        require_constraints.push(line);
                     }
                 }
                 UsageKind::Metadata => {
@@ -1968,7 +2571,16 @@ fn extract_requirement_body(
         }
     }
 
-    (subject, attributes, children)
+    ExtractedReqBody {
+        subject,
+        attributes,
+        assume_constraints,
+        require_constraints,
+        actors,
+        stakeholders,
+        framed_concerns,
+        children,
+    }
 }
 
 fn extract_satisfy_usage(
@@ -2980,17 +3592,94 @@ fn extract_sequence_body(
     (lifelines, messages, orders)
 }
 
+fn format_action_usage_detail(usage: &Usage) -> Option<String> {
+    match &usage.detail {
+        UsageDetail::Accept { payload, trigger, via } => {
+            let what = if let Some(trig) = trigger {
+                let kw = match trig.kind {
+                    TriggerKind::At => "at",
+                    TriggerKind::After => "after",
+                    TriggerKind::When => "when",
+                };
+                format!("{kw} {}", format_expr(&trig.expr))
+            } else {
+                format_trigger_detail(&usage.detail).unwrap_or_else(|| {
+                    payload
+                        .id
+                        .name
+                        .as_ref()
+                        .map(|n| n.value.clone())
+                        .unwrap_or_else(|| "signal".to_string())
+                })
+            };
+            let via_str = via
+                .as_deref()
+                .map(|v| format!(" via {}", format_expr(v)))
+                .unwrap_or_default();
+            Some(format!("accept {what}{via_str}"))
+        }
+        UsageDetail::Send { payload, via, to } => {
+            let p = payload
+                .as_deref()
+                .map(format_expr)
+                .unwrap_or_else(|| "signal".to_string());
+            let via_s = via
+                .as_deref()
+                .map(|v| format!(" via {}", format_expr(v)))
+                .unwrap_or_default();
+            let to_s = to
+                .as_deref()
+                .map(|t| format!(" to {}", format_expr(t)))
+                .unwrap_or_default();
+            Some(format!("send {p}{via_s}{to_s}"))
+        }
+        UsageDetail::Assign { target, value } => {
+            Some(format!("assign {} := {}", format_expr(target), format_expr(value)))
+        }
+        UsageDetail::IfNode { cond, .. } => Some(format!("if {}", format_expr(cond))),
+        UsageDetail::WhileLoop { cond, until, .. } => {
+            let head = cond
+                .as_deref()
+                .map(|c| format!("while {}", format_expr(c)))
+                .unwrap_or_else(|| "loop".to_string());
+            let tail = until
+                .as_deref()
+                .map(|u| format!(" until {}", format_expr(u)))
+                .unwrap_or_default();
+            Some(format!("{head}{tail}"))
+        }
+        UsageDetail::ForLoop { var, seq, .. } => {
+            let vname = var
+                .id
+                .name
+                .as_ref()
+                .or(var.id.short_name.as_ref())
+                .map(|n| n.value.as_str())
+                .unwrap_or("item");
+            Some(format!("for {vname} in {}", format_expr(seq)))
+        }
+        _ if usage.kind == UsageKind::Perform => {
+            let tgt = usage_name(usage)
+                .or_else(|| first_type_ref(usage).map(|(t, _)| t.short_name().to_string()))
+                .or_else(|| extract_usage_ref_target(usage).map(|t| t.short_name().to_string()))?;
+            Some(format!("perform {tgt}"))
+        }
+        _ => None,
+    }
+}
+
 fn extract_action_body(
     file: &str,
     owner_action: &ElementId,
     body: Option<&[Member]>,
     graph: &mut DefinitionGraph,
-) -> (Vec<ActionNode>, Vec<PortUsage>) {
+) -> (Vec<ActionNode>, Vec<PortUsage>, Option<String>) {
     let Some(members) = body else {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), None);
     };
     let mut children = Vec::new();
     let mut params = Vec::new();
+    let mut return_param: Option<String> = None;
     let mut prev_node: Option<String> = None;
     let mut has_start = false;
     let mut has_done = false;
@@ -3000,6 +3689,15 @@ fn extract_action_body(
     for m in members {
         let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
         match &m.kind {
+            MemberKind::Return(r) => {
+                if return_param.is_none() {
+                    return_param = format_param_usage(r);
+                }
+                if let Some(mut param) = build_port_usage(owner_action, r, mspan, graph) {
+                    param.direction = PortDirection::Out;
+                    params.push(param);
+                }
+            }
             MemberKind::InitialNode(qn) => {
                 let target_name = qn.to_display_string();
                 if target_name == "start" {
@@ -3023,6 +3721,13 @@ fn extract_action_body(
             MemberKind::Usage(u) => {
                 let kind_opt = match u.kind {
                     UsageKind::Action => Some(ActionNodeKind::Action),
+                    UsageKind::Perform => Some(ActionNodeKind::Perform),
+                    UsageKind::Accept => Some(ActionNodeKind::Accept),
+                    UsageKind::Send => Some(ActionNodeKind::Send),
+                    UsageKind::Assign => Some(ActionNodeKind::Assign),
+                    UsageKind::IfNode => Some(ActionNodeKind::If),
+                    UsageKind::WhileLoop => Some(ActionNodeKind::WhileLoop),
+                    UsageKind::ForLoop => Some(ActionNodeKind::ForLoop),
                     UsageKind::Fork => Some(ActionNodeKind::Fork),
                     UsageKind::Join => Some(ActionNodeKind::Join),
                     UsageKind::Decide => Some(ActionNodeKind::Decide),
@@ -3031,16 +3736,71 @@ fn extract_action_body(
                     _ => None,
                 };
                 if let Some(nk) = kind_opt {
-                    let name = usage_name(u).unwrap_or_else(|| format!("{nk:?}"));
+                    let detail = format_action_usage_detail(u);
+                    let name = usage_name(u)
+                        .or_else(|| {
+                            if nk == ActionNodeKind::Perform {
+                                extract_usage_ref_target(u)
+                                    .or_else(|| first_type_ref(u).map(|(id, _)| id))
+                                    .map(|id| id.short_name().to_string())
+                            } else {
+                                None
+                            }
+                        })
+                        .or_else(|| detail.clone())
+                        .unwrap_or_else(|| format!("{nk:?}_{}", children.len()));
                     let child_id = owner_action.child(&name);
                     let doc = extract_doc_from_members(u.body.as_deref());
-                    let type_def = if nk == ActionNodeKind::Action {
-                        first_type_ref(u).map(|(id, _)| id)
+                    let type_def = if matches!(nk, ActionNodeKind::Action | ActionNodeKind::Perform)
+                    {
+                        first_type_ref(u)
+                            .map(|(id, _)| id)
+                            .or_else(|| extract_usage_ref_target(u))
                     } else {
                         None
                     };
-                    let (nested, child_params) =
-                        extract_action_body(file, &child_id, u.body.as_deref(), graph);
+                    let (mut nested, mut child_params, child_ret) = match &u.detail {
+                        UsageDetail::IfNode {
+                            then_body,
+                            else_body,
+                            ..
+                        } => {
+                            let (mut then_nodes, then_params, then_ret) = extract_action_body(
+                                file,
+                                &child_id.child("then"),
+                                then_body.body.as_deref(),
+                                graph,
+                            );
+                            if let Some(eb) = else_body {
+                                let (else_nodes, _, _) = extract_action_body(
+                                    file,
+                                    &child_id.child("else"),
+                                    eb.body.as_deref(),
+                                    graph,
+                                );
+                                then_nodes.extend(else_nodes);
+                            }
+                            (then_nodes, then_params, then_ret)
+                        }
+                        UsageDetail::WhileLoop { body, .. }
+                        | UsageDetail::ForLoop { body, .. } => extract_action_body(
+                            file,
+                            &child_id,
+                            body.body.as_deref(),
+                            graph,
+                        ),
+                        _ => extract_action_body(file, &child_id, u.body.as_deref(), graph),
+                    };
+                    if let Some(ref b) = u.body {
+                        let (extra, extra_p, _) =
+                            extract_action_body(file, &child_id, Some(b), graph);
+                        if nested.is_empty() {
+                            nested = extra;
+                        }
+                        if child_params.is_empty() {
+                            child_params = extra_p;
+                        }
+                    }
                     if m.leading_then {
                         if let Some(ref prev) = prev_node {
                             graph.successions.push(SuccessionEdge {
@@ -3061,6 +3821,8 @@ fn extract_action_body(
                         is_def: false,
                         type_def,
                         params: child_params,
+                        detail,
+                        return_param: child_ret,
                         doc,
                         children: nested,
                         span: mspan,
@@ -3149,9 +3911,9 @@ fn extract_action_body(
                     UsageDetail::Flow { .. }
                     | UsageDetail::Connector { .. }
                     | UsageDetail::Binding { .. } => {
-                        if let Some(edge) = build_connection_edge(owner_action, u, mspan) {
-                            graph.connections.push(edge);
-                        }
+                        graph
+                            .connections
+                            .extend(build_connection_edges(owner_action, u, mspan));
                     }
                     _ => {}
                 }
@@ -3170,6 +3932,8 @@ fn extract_action_body(
                 is_def: false,
                 type_def: None,
                 params: Vec::new(),
+                detail: None,
+                return_param: None,
                 doc: None,
                 children: Vec::new(),
                 span: synthetic_start_span,
@@ -3184,13 +3948,15 @@ fn extract_action_body(
             is_def: false,
             type_def: None,
             params: Vec::new(),
+            detail: None,
+            return_param: None,
             doc: None,
             children: Vec::new(),
             span: synthetic_done_span,
         });
     }
 
-    (children, params)
+    (children, params, return_param)
 }
 
 fn format_expr(expr: &Expr) -> String {
@@ -3299,6 +4065,7 @@ fn build_part_usage(
     let mut nested_parts = Vec::new();
     let mut ports = Vec::new();
     let mut attributes = Vec::new();
+    let mut owned_features = Vec::new();
     if let Some(body) = &usage.body {
         for member in body {
             let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
@@ -3336,6 +4103,21 @@ fn build_part_usage(
                     UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
                 ) {
                     extract_geometry_from_usage(file, &id, child, mspan, graph);
+                    if let Some(lbl) = format_owned_part_feature(child) {
+                        owned_features.push(lbl);
+                    }
+                } else if matches!(
+                    child.kind,
+                    UsageKind::Ref
+                        | UsageKind::Event
+                        | UsageKind::AssertConstraint
+                        | UsageKind::Exhibit
+                        | UsageKind::Perform
+                        | UsageKind::Extended
+                ) {
+                    if let Some(lbl) = format_owned_part_feature(child) {
+                        owned_features.push(lbl);
+                    }
                 }
             }
         }
@@ -3350,6 +4132,7 @@ fn build_part_usage(
         ports,
         nested_parts,
         attributes,
+        owned_features,
         span,
     })
 }
@@ -3840,16 +4623,25 @@ fn build_connection_edges(
     match &usage.detail {
         UsageDetail::Connector { ends } if ends.len() >= 2 => {
             let kind = connection_kind_for_usage(usage, interface_def.as_ref());
-            vec![ConnectionEdge {
-                id,
-                name,
-                kind,
-                interface_def,
-                owner_scope: owner_scope.clone(),
-                source_path: target_ref_display(&ends[0].target),
-                target_path: target_ref_display(&ends[1].target),
-                span,
-            }]
+            let src = target_ref_display(&ends[0].target);
+            ends[1..]
+                .iter()
+                .enumerate()
+                .map(|(i, end)| ConnectionEdge {
+                    id: if i == 0 {
+                        id.clone()
+                    } else {
+                        ElementId::new(format!("{}_end{}", id, i + 1))
+                    },
+                    name: name.clone(),
+                    kind,
+                    interface_def: interface_def.clone(),
+                    owner_scope: owner_scope.clone(),
+                    source_path: src.clone(),
+                    target_path: target_ref_display(&end.target),
+                    span: span.clone(),
+                })
+                .collect()
         }
         UsageDetail::Binding { ends } if ends.len() >= 2 => vec![ConnectionEdge {
             id,
@@ -3875,10 +4667,15 @@ fn build_connection_edges(
                     _ => None,
                 })
             });
+            let kind = if usage.kind == UsageKind::SuccessionFlow {
+                RelationshipKind::SuccessionFlow
+            } else {
+                RelationshipKind::Flow
+            };
             vec![ConnectionEdge {
                 id,
                 name: name.or(payload_lbl),
-                kind: RelationshipKind::Flow,
+                kind,
                 interface_def,
                 owner_scope: owner_scope.clone(),
                 source_path: target_ref_display(&src.target),
@@ -3949,16 +4746,6 @@ fn build_connection_edges(
             edges
         }
     }
-}
-
-fn build_connection_edge(
-    owner_scope: &ElementId,
-    usage: &Usage,
-    span: Span,
-) -> Option<ConnectionEdge> {
-    build_connection_edges(owner_scope, usage, span)
-        .into_iter()
-        .next()
 }
 
 fn detect_feature_origin(usage: &Usage) -> FeatureOrigin {
@@ -5083,6 +5870,237 @@ package UserViews {
         assert_eq!(
             bat.type_ref.as_ref().map(|t| t.short_name()),
             Some("Failure")
+        );
+    }
+
+    #[test]
+    fn extracts_action_behavioral_nodes_and_succession_flows() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "actions_full.sysml".into(),
+            r#"package ActionFlowFull {
+    private import ScalarValues::*;
+    item def Ping;
+    action def SubStep;
+    action def Orchestrate {
+        in x : Integer;
+        perform sub : SubStep;
+        accept p : Ping;
+        send p to sub;
+        assign x := x + 1;
+        if x > 0 {
+            action posBranch;
+        } else {
+            action negBranch;
+        }
+        while x < 10 {
+            action stepLoop;
+        }
+        for i in (1, 2) {
+            action eachItem;
+        }
+        succession flow from sub to p;
+        return res : Integer;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let orch = graph
+            .actions
+            .get(&ElementId::new("ActionFlowFull::Orchestrate"))
+            .expect("Orchestrate action def");
+        let kinds: Vec<ActionNodeKind> = orch.children.iter().map(|c| c.kind).collect();
+        assert!(kinds.contains(&ActionNodeKind::Perform), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::Accept), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::Send), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::Assign), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::If), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::WhileLoop), "kinds: {kinds:?}");
+        assert!(kinds.contains(&ActionNodeKind::ForLoop), "kinds: {kinds:?}");
+
+        let assign_node = orch
+            .children
+            .iter()
+            .find(|c| c.kind == ActionNodeKind::Assign)
+            .expect("Assign node");
+        assert!(
+            assign_node
+                .detail
+                .as_deref()
+                .is_some_and(|d| d.starts_with("assign ")),
+            "detail: {:?}",
+            assign_node.detail
+        );
+        let if_node = orch
+            .children
+            .iter()
+            .find(|c| c.kind == ActionNodeKind::If)
+            .expect("If node");
+        assert!(if_node.children.iter().any(|c| c.name == "posBranch"));
+        assert!(if_node.children.iter().any(|c| c.name == "negBranch"));
+        assert!(
+            orch.return_param
+                .as_deref()
+                .is_some_and(|r| r.contains("res")),
+            "return_param: {:?}",
+            orch.return_param
+        );
+        assert!(graph
+            .connections
+            .iter()
+            .any(|c| c.kind == RelationshipKind::SuccessionFlow));
+    }
+
+    #[test]
+    fn extracts_state_subactions_parallel_regions_and_bodyless_exhibit() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "states_full.sysml".into(),
+            r#"package StateFull {
+    state def Machine parallel {
+        state idle {
+            entry action boot;
+            do action monitor;
+            exit action shutdown;
+        }
+        state active;
+        transition first idle then active;
+    }
+    part controller {
+        exhibit state m : Machine;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let machine = graph
+            .states
+            .get(&ElementId::new("StateFull::Machine"))
+            .expect("Machine state def");
+        assert!(machine.is_parallel);
+        let idle = machine
+            .children
+            .iter()
+            .find(|c| c.name == "idle")
+            .expect("idle state");
+        assert!(idle.entry_action.as_deref().is_some_and(|s| s.contains("boot")));
+        assert!(idle.do_action.as_deref().is_some_and(|s| s.contains("monitor")));
+        assert!(idle.exit_action.as_deref().is_some_and(|s| s.contains("shutdown")));
+
+        let exhibited = graph
+            .states
+            .get(&ElementId::new("StateFull::controller::m"))
+            .expect("bodyless exhibited state");
+        assert_eq!(
+            exhibited.type_def.as_ref().map(|t| t.short_name()),
+            Some("Machine")
+        );
+    }
+
+    #[test]
+    fn extracts_requirements_constraints_calcs_enums_ports_and_part_features() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "all_ch7.sysml".into(),
+            r#"package Ch7Full {
+    private import ScalarValues::*;
+    enum def Color { red; green; blue; }
+    calc def TotalMass {
+        in m1 : Real;
+        in m2 : Real;
+        return sum : Real;
+        m1 + m2
+    }
+    constraint def MassLimit {
+        in m : Real;
+        m <= 1000
+    }
+    port def MultiBus {
+        in item cmd : Integer;
+        out item telemetry : Real;
+        attribute baudRate : Integer;
+    }
+    concern def SafetyConcern;
+    part def Operator;
+    requirement def <'R1'> MassReq {
+        actor op : Operator;
+        stakeholder eng : Operator;
+        frame sc : SafetyConcern;
+        assume constraint { 1 == 1 }
+        require constraint maxCheck : MassLimit;
+    }
+    part def Wheel;
+    part def Chassis {
+        ref driver : Operator;
+        item payload : Real;
+        attribute count : Integer;
+        ref snapshot snap0 : Chassis;
+        variation part def WheelVar {
+            variant part heavyWheel : Wheel;
+        }
+        assert constraint limit : MassLimit;
+        part w1 : Wheel;
+        part w2 : Wheel;
+        part w3 : Wheel;
+        connect (w1, w2, w3);
+    }
+    alias ChassisAlias for Chassis;
+    view compositeView {
+        view subView {
+            expose Ch7Full::ChassisAlias;
+        }
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+
+        let color = &graph.generic_elements[&ElementId::new("Ch7Full::Color")];
+        assert!(color.members.contains(&"red".to_string()));
+        assert!(color.members.contains(&"blue".to_string()));
+
+        let calc = &graph.generic_elements[&ElementId::new("Ch7Full::TotalMass")];
+        assert!(calc.members.iter().any(|m| m.contains("in m1")));
+        assert!(calc.members.iter().any(|m| m.starts_with("return ")));
+        assert!(calc.result_expr.as_deref().is_some_and(|r| r.contains("m1 + m2")));
+
+        let cstr = &graph.generic_elements[&ElementId::new("Ch7Full::MassLimit")];
+        assert!(cstr.members.iter().any(|m| m.contains("in m")));
+        assert!(cstr.result_expr.as_deref().is_some_and(|r| r.contains("1000")));
+
+        let bus = &graph.port_defs[&ElementId::new("Ch7Full::MultiBus")];
+        assert!(bus.features.len() >= 3, "port features: {:?}", bus.features);
+
+        let req = &graph.requirements[&ElementId::new("Ch7Full::MassReq")];
+        assert!(req.actors.iter().any(|a| a.contains("op")));
+        assert!(req.stakeholders.iter().any(|s| s.contains("eng")));
+        assert!(!req.framed_concerns.is_empty());
+        assert!(!req.assume_constraints.is_empty());
+        assert!(!req.require_constraints.is_empty());
+
+        let chassis = &graph.part_defs[&ElementId::new("Ch7Full::Chassis")];
+        assert!(chassis.owned_features.iter().any(|f| f.contains("driver")));
+        assert!(chassis.owned_features.iter().any(|f| f.contains("payload")));
+        assert!(chassis.owned_features.iter().any(|f| f.contains("assert constraint limit")));
+        let conn_edges: Vec<_> = graph
+            .connections
+            .iter()
+            .filter(|c| c.owner_scope == ElementId::new("Ch7Full::Chassis"))
+            .collect();
+        assert!(conn_edges.len() >= 2, "n-ary connector edges: {conn_edges:?}");
+
+        assert_eq!(
+            graph
+                .resolve_part_def(&ElementId::new("ChassisAlias"))
+                .map(|p| p.id.as_str()),
+            Some("Ch7Full::Chassis")
+        );
+
+        let comp = &graph.views[&ElementId::new("Ch7Full::compositeView")];
+        assert_eq!(
+            comp.child_views,
+            vec![ElementId::new("Ch7Full::compositeView::subView")]
         );
     }
 }

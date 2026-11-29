@@ -75,7 +75,11 @@ pub(super) fn build_action_flow_layout(
     }
 
     for (idx, conn) in graph.connections.iter().enumerate() {
-        if conn.kind != RelationshipKind::Flow || !visible_scopes.contains(&conn.owner_scope) {
+        if !matches!(
+            conn.kind,
+            RelationshipKind::Flow | RelationshipKind::SuccessionFlow
+        ) || !visible_scopes.contains(&conn.owner_scope)
+        {
             continue;
         }
         let (src_part, src_port) = split_port_ref(&conn.source_path);
@@ -97,7 +101,7 @@ pub(super) fn build_action_flow_layout(
                 source_port: src_port.map(str::to_string),
                 target_node: dst.clone(),
                 target_port: dst_port.map(str::to_string),
-                kind: RelationshipKind::Flow,
+                kind: conn.kind,
                 label: flow_label,
                 guard: None,
                 span: conn.span.clone(),
@@ -125,9 +129,27 @@ fn collect_action_nodes_recursive(
     let stereotype = match (node.kind, node.is_def) {
         (ActionNodeKind::Action, true) => "«action def»".to_string(),
         (ActionNodeKind::Action, false) => "«action»".to_string(),
+        (ActionNodeKind::Perform, _) => "«perform action»".to_string(),
+        (ActionNodeKind::Accept, _) => "«accept action»".to_string(),
+        (ActionNodeKind::Send, _) => "«send action»".to_string(),
+        (ActionNodeKind::Assign, _) => "«assign»".to_string(),
+        (ActionNodeKind::If, _) => "«if»".to_string(),
+        (ActionNodeKind::WhileLoop, _) => "«while»".to_string(),
+        (ActionNodeKind::ForLoop, _) => "«for»".to_string(),
         _ => format!("«{:?}»", node.kind),
     };
-    let effective_params: Vec<PortUsage> = if node.kind != ActionNodeKind::Action {
+    let is_action_box = matches!(
+        node.kind,
+        ActionNodeKind::Action
+            | ActionNodeKind::Perform
+            | ActionNodeKind::Accept
+            | ActionNodeKind::Send
+            | ActionNodeKind::Assign
+            | ActionNodeKind::If
+            | ActionNodeKind::WhileLoop
+            | ActionNodeKind::ForLoop
+    );
+    let effective_params: Vec<PortUsage> = if !is_action_box {
         Vec::new()
     } else if !node.params.is_empty() {
         node.params.clone()
@@ -150,15 +172,40 @@ fn collect_action_nodes_recursive(
         })
         .collect();
 
+    let mut attrs = Vec::new();
+    if let Some(ref d) = node.detail {
+        if d != &node.name {
+            attrs.push(d.clone());
+        }
+    }
+    if let Some(ref r) = node.return_param {
+        attrs.push(format!("return {r}"));
+    }
+
     let (shape, width, height) = match node.kind {
-        ActionNodeKind::Action => {
-            let (w, h) = fit_action_box_size(
+        ActionNodeKind::Action
+        | ActionNodeKind::Perform
+        | ActionNodeKind::Accept
+        | ActionNodeKind::Send
+        | ActionNodeKind::Assign
+        | ActionNodeKind::If
+        | ActionNodeKind::WhileLoop
+        | ActionNodeKind::ForLoop => {
+            let (mut w, mut h) = fit_action_box_size(
                 &node.name,
                 type_name.as_deref(),
                 &stereotype,
                 &ports,
                 !node.children.is_empty(),
             );
+            if !attrs.is_empty() && node.children.is_empty() {
+                let attr_w = attrs
+                    .iter()
+                    .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
+                    .fold(0.0f32, f32::max);
+                w = w.max(attr_w).min(420.0);
+                h = h.max(46.0 + attrs.len() as f32 * 14.5 + 8.0);
+            }
             (NodeShape::ActionBox, w, h)
         }
         ActionNodeKind::Start => (NodeShape::StartCircle, 26.0, 26.0),
@@ -186,7 +233,7 @@ fn collect_action_nodes_recursive(
             multiplicity: None,
             source_file: node.span.file.clone(),
             origin: FeatureOrigin::Owned,
-            attributes: vec![],
+            attributes: attrs,
             short_id: None,
             doc: node.doc.clone(),
             stereotype,

@@ -103,7 +103,11 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             format!(" :> {}", s.join(", "))
         };
         let anns = format_annotations_block(graph, &pd.id, "    ");
-        if pd.attributes.is_empty() && pd.ports.is_empty() && anns.is_empty() {
+        if pd.attributes.is_empty()
+            && pd.ports.is_empty()
+            && pd.owned_features.is_empty()
+            && anns.is_empty()
+        {
             lines.push(format!("part def {}{spec};", pd.id));
         } else {
             lines.push(format!("part def {}{spec} {{", pd.id));
@@ -120,6 +124,24 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             }
             for attr in &pd.attribute_usages {
                 lines.push(format!("    attribute {};", attr.display_label()));
+            }
+            for feat in &pd.owned_features {
+                lines.push(format!("    {feat};"));
+            }
+            lines.push("}".to_string());
+        }
+    }
+
+    for pdef in graph.port_defs.values() {
+        if !scope_matches_element(graph, scope, filter.as_ref(), &pdef.id, "PortDefinition") {
+            continue;
+        }
+        if pdef.features.is_empty() {
+            lines.push(format!("port def {};", pdef.id));
+        } else {
+            lines.push(format!("port def {} {{", pdef.id));
+            for feat in &pdef.features {
+                lines.push(format!("    {feat};"));
             }
             lines.push("}".to_string());
         }
@@ -145,7 +167,7 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             .map(|m| format!("[{m}]"))
             .unwrap_or_default();
         let anns = format_annotations_block(graph, &pu.id, "    ");
-        if anns.is_empty() && pu.attributes.is_empty() {
+        if anns.is_empty() && pu.attributes.is_empty() && pu.owned_features.is_empty() {
             lines.push(format!("part {}{mult}{ty};", pu.id));
         } else {
             lines.push(format!("part {}{mult}{ty} {{", pu.id));
@@ -154,6 +176,9 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             }
             for attr in &pu.attributes {
                 lines.push(format!("    attribute {};", attr.display_label()));
+            }
+            for feat in &pu.owned_features {
+                lines.push(format!("    {feat};"));
             }
             lines.push("}".to_string());
         }
@@ -178,7 +203,32 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             .as_ref()
             .map(|t| format!(" : {}", t.short_name()))
             .unwrap_or_default();
-        lines.push(format!("{kw} {}{ty};", req.id));
+        if req.assume_constraints.is_empty()
+            && req.require_constraints.is_empty()
+            && req.actors.is_empty()
+            && req.stakeholders.is_empty()
+            && req.framed_concerns.is_empty()
+        {
+            lines.push(format!("{kw} {}{ty};", req.id));
+        } else {
+            lines.push(format!("{kw} {}{ty} {{", req.id));
+            for a in &req.actors {
+                lines.push(format!("    actor {a};"));
+            }
+            for s in &req.stakeholders {
+                lines.push(format!("    stakeholder {s};"));
+            }
+            for c in &req.assume_constraints {
+                lines.push(format!("    {c};"));
+            }
+            for c in &req.require_constraints {
+                lines.push(format!("    {c};"));
+            }
+            for f in &req.framed_concerns {
+                lines.push(format!("    frame {};", f.short_name()));
+            }
+            lines.push("}".to_string());
+        }
     }
 
     for act in graph.actions.values() {
@@ -191,7 +241,22 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             continue;
         }
         let kw = if act.is_def { "action def" } else { "action" };
-        lines.push(format!("{kw} {};", act.id));
+        if act.children.is_empty() && act.return_param.is_none() {
+            lines.push(format!("{kw} {};", act.id));
+        } else {
+            lines.push(format!("{kw} {} {{", act.id));
+            for c in &act.children {
+                if let Some(ref d) = c.detail {
+                    lines.push(format!("    {d};"));
+                } else {
+                    lines.push(format!("    action {};", c.name));
+                }
+            }
+            if let Some(ref ret) = act.return_param {
+                lines.push(format!("    return {ret};"));
+            }
+            lines.push("}".to_string());
+        }
     }
 
     for st in graph.states.values() {
@@ -204,7 +269,22 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             continue;
         }
         let kw = if st.is_def { "state def" } else { "state" };
-        lines.push(format!("{kw} {};", st.id));
+        let par = if st.is_parallel { " parallel" } else { "" };
+        if st.entry_action.is_none() && st.do_action.is_none() && st.exit_action.is_none() {
+            lines.push(format!("{kw} {}{par};", st.id));
+        } else {
+            lines.push(format!("{kw} {}{par} {{", st.id));
+            if let Some(ref e) = st.entry_action {
+                lines.push(format!("    entry {e};"));
+            }
+            if let Some(ref d) = st.do_action {
+                lines.push(format!("    do {d};"));
+            }
+            if let Some(ref x) = st.exit_action {
+                lines.push(format!("    exit {x};"));
+            }
+            lines.push("}".to_string());
+        }
     }
 
     for elem in graph.generic_elements.values() {
@@ -237,7 +317,18 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
             let s: Vec<_> = elem.specializes.iter().map(|t| t.short_name()).collect();
             format!(" :> {}", s.join(", "))
         };
-        lines.push(format!("{kw} {}{ty}{spec};", elem.id));
+        if elem.members.is_empty() && elem.result_expr.is_none() {
+            lines.push(format!("{kw} {}{ty}{spec};", elem.id));
+        } else {
+            lines.push(format!("{kw} {}{ty}{spec} {{", elem.id));
+            for m in &elem.members {
+                lines.push(format!("    {m};"));
+            }
+            if let Some(ref res) = elem.result_expr {
+                lines.push(format!("    {res}"));
+            }
+            lines.push("}".to_string());
+        }
     }
 
     if lines.is_empty() {

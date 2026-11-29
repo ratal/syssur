@@ -280,22 +280,26 @@ fn push_generic_element_node(
             .collect::<Vec<_>>()
             .join(", ")
     });
+    let mut display_attrs = elem.members.clone();
+    if let Some(ref res) = elem.result_expr {
+        display_attrs.push(format!("= {res}"));
+    }
     let (width, height) = if shape == NodeShape::ConstraintCard {
         fit_requirement_card_size(
             stereo,
             elem.short_id.as_deref(),
             &elem.name,
             type_name.as_deref(),
-            &[],
+            &display_attrs,
             elem.doc.as_deref(),
         )
-    } else if shape == NodeShape::CaseOval && elem.doc.is_some() {
+    } else if shape == NodeShape::CaseOval && (elem.doc.is_some() || !display_attrs.is_empty()) {
         let (w, h) = fit_requirement_card_size(
             stereo,
             elem.short_id.as_deref(),
             &elem.name,
             type_name.as_deref(),
-            &[],
+            &display_attrs,
             elem.doc.as_deref(),
         );
         (w, h + 16.0)
@@ -304,13 +308,24 @@ fn push_generic_element_node(
     } else if shape == NodeShape::TerminateCross {
         (28.0, 28.0)
     } else {
-        fit_generic_element_size(
+        let (mut w, mut h) = fit_generic_element_size(
             stereo,
             &elem.name,
             type_name.as_deref(),
             shape,
             elem.doc.is_some(),
-        )
+        );
+        if !display_attrs.is_empty() {
+            let attr_w = display_attrs
+                .iter()
+                .take(8)
+                .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
+                .fold(0.0f32, f32::max);
+            w = w.max(attr_w).min(420.0);
+            let shown = display_attrs.len().min(8) + usize::from(display_attrs.len() > 8);
+            h = h.max(44.0 + shown as f32 * 14.5 + 8.0);
+        }
+        (w, h)
     };
     input.nodes.push(LayoutNodeSpec {
         path: path.clone(),
@@ -333,7 +348,7 @@ fn push_generic_element_node(
             multiplicity: None,
             source_file: elem.span.file.clone(),
             origin: FeatureOrigin::Owned,
-            attributes: vec![],
+            attributes: display_attrs,
             short_id: elem.short_id.clone(),
             doc: elem.doc.clone(),
             stereotype: stereo_owned,
@@ -764,12 +779,32 @@ fn populate_filtered_structural_nodes(
             let path = InstancePath::root(st.id.clone());
             if expanded_keys.insert(path.canonical_key()) {
                 extra_count += 1;
-                let st_stereo = if st.is_def {
-                    "«state def»".to_string()
-                } else {
-                    "«state»".to_string()
+                let st_stereo = match (st.is_def, st.is_parallel) {
+                    (true, true) => "«parallel state def»".to_string(),
+                    (true, false) => "«state def»".to_string(),
+                    (false, true) => "«parallel state»".to_string(),
+                    (false, false) => "«state»".to_string(),
                 };
-                let (width, height) = fit_labeled_box_size(&st_stereo, &st.name, false, 130.0);
+                let mut st_attrs = Vec::new();
+                if let Some(ref e) = st.entry_action {
+                    st_attrs.push(format!("entry / {e}"));
+                }
+                if let Some(ref d) = st.do_action {
+                    st_attrs.push(format!("do / {d}"));
+                }
+                if let Some(ref x) = st.exit_action {
+                    st_attrs.push(format!("exit / {x}"));
+                }
+                let (mut width, mut height) =
+                    fit_labeled_box_size(&st_stereo, &st.name, false, 130.0);
+                if !st_attrs.is_empty() {
+                    let attr_w = st_attrs
+                        .iter()
+                        .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
+                        .fold(0.0f32, f32::max);
+                    width = width.max(attr_w).min(420.0);
+                    height = height.max(46.0 + st_attrs.len() as f32 * 14.5 + 8.0);
+                }
                 input.nodes.push(LayoutNodeSpec {
                     path: path.clone(),
                     parent: None,
@@ -785,13 +820,13 @@ fn populate_filtered_structural_nodes(
                     path.canonical_key(),
                     NodeMeta {
                         is_def: st.is_def,
-                        type_name: None,
-                        type_def: Some(st.id.clone()),
+                        type_name: st.type_def.as_ref().map(|t| t.short_name().to_string()),
+                        type_def: st.type_def.clone().or_else(|| Some(st.id.clone())),
                         specializes: None,
                         multiplicity: None,
                         source_file: st.span.file.clone(),
                         origin: FeatureOrigin::Owned,
-                        attributes: vec![],
+                        attributes: st_attrs,
                         short_id: None,
                         doc: st.doc.clone(),
                         stereotype: st_stereo,
@@ -1129,6 +1164,7 @@ pub(super) fn build_structural_layout(
                     (None, Some(idef)) => Some(format!(": {}", idef.short_name())),
                     (None, None) => match conn.kind {
                         RelationshipKind::Flow => Some("«flow»".into()),
+                        RelationshipKind::SuccessionFlow => Some("«succession flow»".into()),
                         RelationshipKind::Allocate => Some("«allocate»".into()),
                         RelationshipKind::Dependency => Some("«dependency»".into()),
                         RelationshipKind::Derivation => Some("«derivation»".into()),
@@ -1265,30 +1301,52 @@ pub(super) fn build_structural_layout(
         }
 
         for (idx, req) in graph.requirements.values().enumerate() {
-            if !req.is_usage {
-                continue;
-            }
             let src_path = InstancePath::root(req.id.clone());
             if !expanded_keys.contains(&src_path.canonical_key()) {
                 continue;
             }
-            if let Some(ref td) = req.type_def {
-                if let Some(def_req) = graph.resolve_requirement(td) {
-                    if def_req.id != req.id {
-                        let dst_path = InstancePath::root(def_req.id.clone());
-                        if expanded_keys.contains(&dst_path.canonical_key()) {
-                            input.edges.push(LayoutEdgeSpec {
-                                id: format!("req_type#{idx}"),
-                                source_node: src_path,
-                                source_port: None,
-                                target_node: dst_path,
-                                target_port: None,
-                                kind: RelationshipKind::Specialization,
-                                label: Some("typed by".to_string()),
-                                guard: None,
-                                span: req.span.clone(),
-                            });
+            if req.is_usage {
+                if let Some(ref td) = req.type_def {
+                    if let Some(def_req) = graph.resolve_requirement(td) {
+                        if def_req.id != req.id {
+                            let dst_path = InstancePath::root(def_req.id.clone());
+                            if expanded_keys.contains(&dst_path.canonical_key()) {
+                                input.edges.push(LayoutEdgeSpec {
+                                    id: format!("req_type#{idx}"),
+                                    source_node: src_path.clone(),
+                                    source_port: None,
+                                    target_node: dst_path,
+                                    target_port: None,
+                                    kind: RelationshipKind::Specialization,
+                                    label: Some("typed by".to_string()),
+                                    guard: None,
+                                    span: req.span.clone(),
+                                });
+                            }
                         }
+                    }
+                }
+            }
+            for (fidx, fc) in req.framed_concerns.iter().enumerate() {
+                let short = fc.short_name();
+                if let Some(target_elem) = graph
+                    .generic_elements
+                    .get(fc)
+                    .or_else(|| graph.generic_elements.values().find(|g| g.name == short))
+                {
+                    let concern_path = InstancePath::root(target_elem.id.clone());
+                    if expanded_keys.contains(&concern_path.canonical_key()) {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("req_frame#{idx}#{fidx}"),
+                            source_node: src_path.clone(),
+                            source_port: None,
+                            target_node: concern_path,
+                            target_port: None,
+                            kind: RelationshipKind::Frame,
+                            label: Some("«frame»".to_string()),
+                            guard: None,
+                            span: req.span.clone(),
+                        });
                     }
                 }
             }

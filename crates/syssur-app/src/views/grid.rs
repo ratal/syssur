@@ -230,7 +230,13 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
                 .element_modifiers
                 .get(&elem.id)
                 .and_then(|m| m.value_expr.clone())
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    let mut parts = elem.members.clone();
+                    if let Some(ref res) = elem.result_expr {
+                        parts.push(format!("= {res}"));
+                    }
+                    parts.join("; ")
+                });
             let si = parse_quantity_to_si_hint(&val).unwrap_or_default();
             let stereotype = if let Some(kw) = &elem.custom_keyword {
                 if elem.is_def {
@@ -266,6 +272,7 @@ fn rel_cell_badge(kind: RelationshipKind) -> (&'static str, Color32) {
         RelationshipKind::Connection => ("C", Color32::from_rgb(135, 175, 240)),
         RelationshipKind::Interface => ("I", Color32::from_rgb(100, 210, 175)),
         RelationshipKind::Flow => ("F", Color32::from_rgb(80, 220, 240)),
+        RelationshipKind::SuccessionFlow => ("SF", Color32::from_rgb(80, 220, 240)),
         RelationshipKind::Allocate => ("A", Color32::from_rgb(185, 145, 245)),
         RelationshipKind::Satisfy => ("S", Color32::from_rgb(235, 185, 80)),
         RelationshipKind::Verify => ("V", Color32::from_rgb(115, 225, 145)),

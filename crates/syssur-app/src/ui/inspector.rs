@@ -203,6 +203,11 @@ pub fn relationship_kind_info(
             "flow",
             "Transfer of items, energy, or signals between ports/features",
         ),
+        RelationshipKind::SuccessionFlow => (
+            "Succession Flow",
+            "succession flow",
+            "Sequential transfer of items across ordered behavioral steps",
+        ),
         RelationshipKind::Message => (
             "Message",
             "message",
@@ -1359,9 +1364,121 @@ fn render_element_details(
                 format!("Filters: {}", view.element_filters.join(", ")),
             );
         }
+        if !view.child_views.is_empty() {
+            wrapped_label(
+                ui,
+                format!(
+                    "Child Views: {}",
+                    view.child_views
+                        .iter()
+                        .map(|v| v.short_name())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            );
+        }
+    }
+
+    if let Some(st) = graph.resolve_state(&elem_id) {
+        if st.is_parallel
+            || st.entry_action.is_some()
+            || st.do_action.is_some()
+            || st.exit_action.is_some()
+        {
+            ui.separator();
+            if st.is_parallel {
+                ui.label(
+                    RichText::new("Parallel State Regions")
+                        .strong()
+                        .color(Color32::from_rgb(190, 155, 245)),
+                );
+            }
+            if let Some(ref e) = st.entry_action {
+                wrapped_label(ui, format!("entry / {e}"));
+            }
+            if let Some(ref d) = st.do_action {
+                wrapped_label(ui, format!("do / {d}"));
+            }
+            if let Some(ref x) = st.exit_action {
+                wrapped_label(ui, format!("exit / {x}"));
+            }
+        }
+    }
+
+    if let Some(act) = graph.resolve_action(&elem_id) {
+        if act.detail.is_some() || act.return_param.is_some() {
+            ui.separator();
+            if let Some(ref d) = act.detail {
+                wrapped_label(ui, format!("Behavior: {d}"));
+            }
+            if let Some(ref r) = act.return_param {
+                wrapped_label(ui, format!("Return: {r}"));
+            }
+        }
+    }
+
+    if let Some(req) = graph.resolve_requirement(&elem_id) {
+        if !req.assume_constraints.is_empty()
+            || !req.require_constraints.is_empty()
+            || !req.actors.is_empty()
+            || !req.stakeholders.is_empty()
+            || !req.framed_concerns.is_empty()
+        {
+            ui.separator();
+            for a in &req.actors {
+                wrapped_label(ui, format!("actor {a}"));
+            }
+            for s in &req.stakeholders {
+                wrapped_label(ui, format!("stakeholder {s}"));
+            }
+            for c in &req.assume_constraints {
+                wrapped_label(ui, c.clone());
+            }
+            for c in &req.require_constraints {
+                wrapped_label(ui, c.clone());
+            }
+            for fc in &req.framed_concerns {
+                wrapped_label(ui, format!("frame {}", fc.short_name()));
+            }
+        }
+    }
+
+    if let Some(pd) = graph.resolve_part_def(&elem_id) {
+        if !pd.owned_features.is_empty() {
+            ui.separator();
+            egui::CollapsingHeader::new(format!("Owned Features ({})", pd.owned_features.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for feat in &pd.owned_features {
+                        wrapped_label(ui, format!("  • {feat}"));
+                    }
+                });
+        }
+    }
+
+    if let Some(pdef) = graph.resolve_port_def(&elem_id) {
+        if !pdef.features.is_empty() {
+            ui.separator();
+            egui::CollapsingHeader::new(format!("Port Features ({})", pdef.features.len()))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for feat in &pdef.features {
+                        wrapped_label(ui, format!("  • {feat}"));
+                    }
+                });
+        }
     }
 
     if let Some(elem) = graph.generic_elements.get(&elem_id) {
+        if !elem.members.is_empty() || elem.result_expr.is_some() {
+            ui.separator();
+            for m in &elem.members {
+                wrapped_label(ui, format!("  • {m}"));
+            }
+            if let Some(ref res) = elem.result_expr {
+                wrapped_label(ui, format!("Result: {res}"));
+            }
+        }
         if let Some(ref kw) = elem.custom_keyword {
             ui.separator();
             ui.label(
@@ -1677,6 +1794,13 @@ fn details_for_action(
                 "Action"
             }
         }
+        ActionNodeKind::Perform => "Perform Action",
+        ActionNodeKind::Accept => "Accept Action",
+        ActionNodeKind::Send => "Send Action",
+        ActionNodeKind::Assign => "Assignment Action",
+        ActionNodeKind::If => "If Action",
+        ActionNodeKind::WhileLoop => "While / Loop Action",
+        ActionNodeKind::ForLoop => "For Loop Action",
         ActionNodeKind::Start => "Start Node",
         ActionNodeKind::Done => "Done Node",
         ActionNodeKind::Fork => "Fork Node",

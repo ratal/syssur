@@ -1913,3 +1913,158 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             input.edges
         );
     }
+
+    #[test]
+    fn action_flow_renders_accept_send_assign_if_loop_and_succession_flow() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "af_full.sysml".into(),
+            r#"package ActionFlowRender {
+    private import ScalarValues::*;
+    item def Msg;
+    action def Worker {
+        in x : Integer;
+        accept m : Msg;
+        send m to x;
+        assign x := 1;
+        if x > 0 {
+            action branchA;
+        }
+        while x < 5 {
+            action loopBody;
+        }
+        succession flow from m to x;
+        return doneFlag : Integer;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let (input, meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("ActionFlowRender::Worker")),
+            ViewKind::ActionFlow,
+            LayoutDirection::TopToBottom,
+        );
+        let stereos: Vec<&str> = meta.values().map(|m| m.stereotype.as_str()).collect();
+        assert!(stereos.contains(&"«accept action»"), "stereos: {stereos:?}");
+        assert!(stereos.contains(&"«send action»"), "stereos: {stereos:?}");
+        assert!(stereos.contains(&"«assign»"), "stereos: {stereos:?}");
+        assert!(stereos.contains(&"«if»"), "stereos: {stereos:?}");
+        assert!(stereos.contains(&"«while»"), "stereos: {stereos:?}");
+        let worker_meta = &meta["ActionFlowRender::Worker"];
+        assert!(worker_meta
+            .attributes
+            .iter()
+            .any(|a| a.contains("return") && a.contains("doneFlag")));
+        assert!(!input.nodes.is_empty());
+    }
+
+    #[test]
+    fn state_machine_renders_entry_do_exit_and_parallel_stereotype() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "sm_full.sysml".into(),
+            r#"package StateRender {
+    state def DeviceModes parallel {
+        state ready {
+            entry action initHw;
+            do action poll;
+            exit action sleepHw;
+        }
+        state fault;
+        transition first ready then fault;
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let (_input, meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("StateRender::DeviceModes")),
+            ViewKind::StateTransition,
+            LayoutDirection::TopToBottom,
+        );
+        assert_eq!(
+            meta["StateRender::DeviceModes"].stereotype,
+            "«parallel state def»"
+        );
+        let ready_key = meta
+            .keys()
+            .find(|k| k.ends_with("ready"))
+            .expect("ready state key");
+        let ready_attrs = &meta[ready_key].attributes;
+        assert!(ready_attrs.iter().any(|a| a == "entry / initHw"), "{ready_attrs:?}");
+        assert!(ready_attrs.iter().any(|a| a == "do / poll"), "{ready_attrs:?}");
+        assert!(ready_attrs.iter().any(|a| a == "exit / sleepHw"), "{ready_attrs:?}");
+    }
+
+    #[test]
+    fn requirements_calcs_enums_and_nested_views_render_compartments_and_aliases() {
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(
+            "req_enum_view.sysml".into(),
+            r#"package ViewAndComp {
+    private import ScalarValues::*;
+    enum def Mode { auto; manual; }
+    calc def PowerCalc {
+        in v : Real;
+        return w : Real;
+        v * 2
+    }
+    concern def Safety;
+    part def Driver;
+    part def Vehicle {
+        ref pilot : Driver;
+    }
+    alias CarAlias for Vehicle;
+    requirement def StopReq {
+        actor pilot : Driver;
+        frame sc : Safety;
+        assume constraint { 1 == 1 }
+        require constraint { 2 > 1 }
+    }
+    view parentView {
+        view innerView {
+            expose ViewAndComp::CarAlias;
+        }
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+
+        let (gen_input, gen_meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new("ViewAndComp")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(gen_meta["ViewAndComp::Mode"]
+            .attributes
+            .contains(&"auto".to_string()));
+        assert!(gen_meta["ViewAndComp::PowerCalc"]
+            .attributes
+            .iter()
+            .any(|a| a.starts_with("= v * 2")));
+        let stop_attrs = &gen_meta["ViewAndComp::StopReq"].attributes;
+        assert!(stop_attrs.iter().any(|a| a.starts_with("actor ")));
+        assert!(stop_attrs.iter().any(|a| a.starts_with("assume ")));
+        assert!(stop_attrs.iter().any(|a| a.starts_with("require ")));
+        assert!(
+            gen_input.edges.iter().any(|e| e.kind == RelationshipKind::Frame),
+            "expected frame edge in General view"
+        );
+
+        let (view_input, _) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::SysmlView(ElementId::new("ViewAndComp::parentView")),
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(
+            view_input.nodes.iter().any(|n| n.label == "Vehicle"),
+            "expected CarAlias in child view to resolve to Vehicle: {:?}",
+            view_input.nodes.iter().map(|n| &n.label).collect::<Vec<_>>()
+        );
+    }

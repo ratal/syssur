@@ -31,12 +31,55 @@ pub(crate) fn view_filter_for_scope(
     graph: &DefinitionGraph,
     scope: &ViewScope,
 ) -> Option<ViewFilter> {
+    fn collect_view_patterns(
+        graph: &DefinitionGraph,
+        vid: &ElementId,
+        out_expose: &mut Vec<String>,
+        visited: &mut std::collections::BTreeSet<ElementId>,
+    ) {
+        if !visited.insert(vid.clone()) {
+            return;
+        }
+        let Some(v) = graph.views.get(vid) else {
+            return;
+        };
+        for pat in &v.expose_patterns {
+            let (base, suffix) = if let Some(p) = pat.strip_suffix("::**") {
+                (p, "::**")
+            } else if let Some(p) = pat.strip_suffix("::*") {
+                (p, "::*")
+            } else {
+                (pat.as_str(), "")
+            };
+            if !out_expose.contains(pat) {
+                out_expose.push(pat.clone());
+            }
+            let resolved = graph.resolve_alias(&ElementId::new(base));
+            if resolved.as_str() != base {
+                let aliased = format!("{resolved}{suffix}");
+                if !out_expose.contains(&aliased) {
+                    out_expose.push(aliased);
+                }
+            }
+        }
+        if v.expose_patterns.is_empty() && !v.child_views.is_empty() {
+            for cv in &v.child_views {
+                collect_view_patterns(graph, cv, out_expose, visited);
+            }
+        }
+    }
+
     match scope {
-        ViewScope::SysmlView(vid) => graph.views.get(vid).map(|v| ViewFilter {
-            expose_patterns: v.expose_patterns.clone(),
-            element_filters: v.element_filters.clone(),
-            filter_exprs: v.filter_exprs.clone(),
-            include_relationships: v.include_relationships.clone(),
+        ViewScope::SysmlView(vid) => graph.views.get(vid).map(|v| {
+            let mut expose_patterns = Vec::new();
+            let mut visited = std::collections::BTreeSet::new();
+            collect_view_patterns(graph, vid, &mut expose_patterns, &mut visited);
+            ViewFilter {
+                expose_patterns,
+                element_filters: v.element_filters.clone(),
+                filter_exprs: v.filter_exprs.clone(),
+                include_relationships: v.include_relationships.clone(),
+            }
         }),
         ViewScope::AdHocRoot(_) => None,
     }

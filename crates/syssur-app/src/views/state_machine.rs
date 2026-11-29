@@ -31,8 +31,17 @@ pub(super) fn build_state_transition_layout(
     }
 
     let mut path_by_name: BTreeMap<String, InstancePath> = BTreeMap::new();
+    let mut visited_defs = std::collections::BTreeSet::new();
     for root in roots {
-        collect_state_nodes_recursive(root, None, &mut path_by_name, input, meta);
+        collect_state_nodes_recursive(
+            graph,
+            root,
+            None,
+            &mut visited_defs,
+            &mut path_by_name,
+            input,
+            meta,
+        );
     }
 
     for (idx, tr) in graph.transitions.iter().enumerate() {
@@ -115,8 +124,10 @@ pub(super) fn build_state_transition_layout(
 }
 
 fn collect_state_nodes_recursive(
+    graph: &DefinitionGraph,
     node: &StateNode,
     parent: Option<&InstancePath>,
+    visited_defs: &mut std::collections::BTreeSet<syssur_model::ElementId>,
     path_by_name: &mut BTreeMap<String, InstancePath>,
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
@@ -125,26 +136,74 @@ fn collect_state_nodes_recursive(
         Some(p) => p.push(node.id.clone()),
         None => InstancePath::root(node.id.clone()),
     };
-    let (w, h) = fit_labeled_box_size("«state» ", &node.name, !node.children.is_empty(), 130.0);
+    let type_def_node = node
+        .type_def
+        .as_ref()
+        .and_then(|td| graph.resolve_state(td));
+    let eff_children: Vec<StateNode> = if !node.children.is_empty() {
+        node.children.clone()
+    } else if let Some(def) = type_def_node {
+        if visited_defs.insert(def.id.clone()) {
+            def.children.clone()
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+    let is_parallel = node.is_parallel || type_def_node.is_some_and(|d| d.is_parallel);
+    let stereotype = match (node.is_def, is_parallel) {
+        (true, true) => "«parallel state def»".to_string(),
+        (true, false) => "«state def»".to_string(),
+        (false, true) => "«parallel state»".to_string(),
+        (false, false) => "«state»".to_string(),
+    };
+    let mut attributes = Vec::new();
+    if let Some(ref entry) = node
+        .entry_action
+        .as_ref()
+        .or_else(|| type_def_node.and_then(|d| d.entry_action.as_ref()))
+    {
+        attributes.push(format!("entry / {entry}"));
+    }
+    if let Some(ref do_act) = node
+        .do_action
+        .as_ref()
+        .or_else(|| type_def_node.and_then(|d| d.do_action.as_ref()))
+    {
+        attributes.push(format!("do / {do_act}"));
+    }
+    if let Some(ref exit) = node
+        .exit_action
+        .as_ref()
+        .or_else(|| type_def_node.and_then(|d| d.exit_action.as_ref()))
+    {
+        attributes.push(format!("exit / {exit}"));
+    }
+    let (mut w, mut h) = fit_labeled_box_size(&stereotype, &node.name, !eff_children.is_empty(), 130.0);
+    if !attributes.is_empty() && eff_children.is_empty() {
+        let attr_w = attributes
+            .iter()
+            .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
+            .fold(0.0f32, f32::max);
+        w = w.max(attr_w).min(420.0);
+        h = h.max(46.0 + attributes.len() as f32 * 14.5 + 8.0);
+    }
     path_by_name.insert(node.name.clone(), path.clone());
     meta.insert(
         path.canonical_key(),
         NodeMeta {
             is_def: node.is_def,
-            type_name: None,
-            type_def: Some(node.id.clone()),
+            type_name: node.type_def.as_ref().map(|d| d.short_name().to_string()),
+            type_def: node.type_def.clone().or_else(|| Some(node.id.clone())),
             specializes: None,
             multiplicity: None,
             source_file: node.span.file.clone(),
             origin: FeatureOrigin::Owned,
-            attributes: vec![],
+            attributes,
             short_id: None,
             doc: node.doc.clone(),
-            stereotype: if node.is_def {
-                "«state def»".to_string()
-            } else {
-                "«state»".to_string()
-            },
+            stereotype,
             badges: Vec::new(),
         },
     );
@@ -159,7 +218,15 @@ fn collect_state_nodes_recursive(
         ports: vec![],
         span: node.span.clone(),
     });
-    for child in &node.children {
-        collect_state_nodes_recursive(child, Some(&path), path_by_name, input, meta);
+    for child in &eff_children {
+        collect_state_nodes_recursive(
+            graph,
+            child,
+            Some(&path),
+            visited_defs,
+            path_by_name,
+            input,
+            meta,
+        );
     }
 }

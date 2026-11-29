@@ -8,7 +8,9 @@ impl DiagramCanvas {
         let base_color = match kind {
             RelationshipKind::Interface => Color32::from_rgb(100, 210, 175),
             RelationshipKind::Connection => Color32::from_rgb(135, 175, 240),
-            RelationshipKind::Flow => Color32::from_rgb(80, 220, 240),
+            RelationshipKind::Flow | RelationshipKind::SuccessionFlow => {
+                Color32::from_rgb(80, 220, 240)
+            }
             RelationshipKind::Message => Color32::from_rgb(130, 210, 245),
             RelationshipKind::Binding => Color32::from_rgb(120, 205, 165),
             RelationshipKind::Succession => Color32::from_rgb(175, 225, 245),
@@ -49,6 +51,7 @@ impl DiagramCanvas {
         let is_dashed = matches!(
             kind,
             RelationshipKind::Succession
+                | RelationshipKind::SuccessionFlow
                 | RelationshipKind::Dependency
                 | RelationshipKind::Annotation
                 | RelationshipKind::Import
@@ -60,7 +63,10 @@ impl DiagramCanvas {
             | RelationshipKind::Interface
             | RelationshipKind::Binding
             | RelationshipKind::Annotation => ArrowStyle::None,
-            RelationshipKind::Flow | RelationshipKind::Message | RelationshipKind::Causation => {
+            RelationshipKind::Flow
+            | RelationshipKind::SuccessionFlow
+            | RelationshipKind::Message
+            | RelationshipKind::Causation => {
                 ArrowStyle::FilledTriangle
             }
             RelationshipKind::Specialization => ArrowStyle::HollowTriangle,

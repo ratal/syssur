@@ -149,6 +149,7 @@ pub enum RelationshipKind {
     Connection,
     Interface,
     Flow,
+    SuccessionFlow,
     Succession,
     Transition,
     ReferenceSubsetting,
@@ -184,6 +185,13 @@ pub enum ViewKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ActionNodeKind {
     Action,
+    Perform,
+    Accept,
+    Send,
+    Assign,
+    If,
+    WhileLoop,
+    ForLoop,
     Start,
     Done,
     Fork,
@@ -204,6 +212,10 @@ pub struct ActionNode {
     pub type_def: Option<ElementId>,
     #[serde(default)]
     pub params: Vec<PortUsage>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub return_param: Option<String>,
     pub doc: Option<String>,
     pub children: Vec<ActionNode>,
     pub span: Span,
@@ -224,6 +236,16 @@ pub struct StateNode {
     pub id: ElementId,
     pub name: String,
     pub is_def: bool,
+    #[serde(default)]
+    pub type_def: Option<ElementId>,
+    #[serde(default)]
+    pub is_parallel: bool,
+    #[serde(default)]
+    pub entry_action: Option<String>,
+    #[serde(default)]
+    pub do_action: Option<String>,
+    #[serde(default)]
+    pub exit_action: Option<String>,
     pub doc: Option<String>,
     pub children: Vec<StateNode>,
     pub span: Span,
@@ -367,6 +389,12 @@ pub struct SysmlElement {
     /// User-defined keyword (e.g. `situation` from `#situation`) for semantic metadata extensions (§7.27).
     #[serde(default)]
     pub custom_keyword: Option<String>,
+    /// Extracted owned members (enum literals, calc/constraint params, end features, case returns/objectives).
+    #[serde(default)]
+    pub members: Vec<String>,
+    /// Trailing calculation / constraint / case result expression (§7.19, §7.20, §7.22).
+    #[serde(default)]
+    pub result_expr: Option<String>,
     pub span: Span,
 }
 
@@ -568,6 +596,10 @@ pub struct PortDef {
     pub name: String,
     pub direction: PortDirection,
     pub item_type: Option<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub nested_ports: Vec<PortUsage>,
     pub span: Span,
 }
 
@@ -628,6 +660,8 @@ pub struct PartUsage {
     pub nested_parts: Vec<PartUsage>,
     #[serde(default)]
     pub attributes: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub owned_features: Vec<String>,
     pub span: Span,
 }
 
@@ -641,6 +675,8 @@ pub struct PartDef {
     pub attributes: Vec<String>,
     #[serde(default)]
     pub attribute_usages: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub owned_features: Vec<String>,
     pub span: Span,
 }
 
@@ -678,6 +714,16 @@ pub struct RequirementNode {
     #[serde(default)]
     pub attributes: Vec<AttributeUsage>,
     #[serde(default)]
+    pub assume_constraints: Vec<String>,
+    #[serde(default)]
+    pub require_constraints: Vec<String>,
+    #[serde(default)]
+    pub actors: Vec<String>,
+    #[serde(default)]
+    pub stakeholders: Vec<String>,
+    #[serde(default)]
+    pub framed_concerns: Vec<ElementId>,
+    #[serde(default)]
     pub children: Vec<ElementId>,
     pub doc: Option<String>,
     pub is_usage: bool,
@@ -711,6 +757,8 @@ pub struct ViewDef {
     pub filter_exprs: Vec<FilterExpr>,
     #[serde(default)]
     pub rendering: Option<String>,
+    #[serde(default)]
+    pub child_views: Vec<ElementId>,
     pub include_relationships: Vec<RelationshipKind>,
     pub span: Span,
 }
@@ -880,65 +928,12 @@ pub struct DefinitionGraph {
 }
 
 impl DefinitionGraph {
-    /// Looks up a `PartDef` by exact `ElementId` or unique short name across packages.
-    pub fn resolve_part_def(&self, target: &ElementId) -> Option<&PartDef> {
-        if let Some(found) = self.part_defs.get(target) {
-            return Some(found);
-        }
-        let short = target.short_name();
-        self.part_defs
-            .values()
-            .find(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")))
-    }
-
-    /// Looks up a top-level `ActionNode` by exact `ElementId` or unique short name.
-    pub fn resolve_action(&self, target: &ElementId) -> Option<&ActionNode> {
-        if let Some(found) = self.actions.get(target) {
-            return Some(found);
-        }
-        let short = target.short_name();
-        self.actions
-            .values()
-            .find(|act| act.name == short || act.id.as_str().ends_with(&format!("::{short}")))
-    }
-
-    /// Looks up a top-level `StateNode` by exact `ElementId` or unique short name.
-    pub fn resolve_state(&self, target: &ElementId) -> Option<&StateNode> {
-        if let Some(found) = self.states.get(target) {
-            return Some(found);
-        }
-        let short = target.short_name();
-        self.states
-            .values()
-            .find(|st| st.name == short || st.id.as_str().ends_with(&format!("::{short}")))
-    }
-
-    /// Looks up a top-level `SequenceNode` by exact `ElementId` or unique short name.
-    pub fn resolve_sequence(&self, target: &ElementId) -> Option<&SequenceNode> {
-        if let Some(found) = self.sequences.get(target) {
-            return Some(found);
-        }
-        let short = target.short_name();
-        self.sequences
-            .values()
-            .find(|seq| seq.name == short || seq.id.as_str().ends_with(&format!("::{short}")))
-    }
-
-    /// Looks up a `RequirementNode` by exact `ElementId`, unique short name, or alias.
-    pub fn resolve_requirement(&self, target: &ElementId) -> Option<&RequirementNode> {
+    /// Follows `SysmlElementKind::Alias` (`type_ref`) chains with cycle detection (§7.5.2).
+    pub fn resolve_alias(&self, target: &ElementId) -> ElementId {
         let mut cur = target.clone();
-        for _ in 0..4 {
-            if let Some(found) = self.requirements.get(&cur) {
-                return Some(found);
-            }
+        let mut visited = BTreeSet::new();
+        while visited.insert(cur.clone()) {
             let short = cur.short_name();
-            if let Some(found) = self
-                .requirements
-                .values()
-                .find(|req| req.name == short || req.id.as_str().ends_with(&format!("::{short}")))
-            {
-                return Some(found);
-            }
             let next_alias = self
                 .generic_elements
                 .get(&cur)
@@ -956,15 +951,76 @@ impl DefinitionGraph {
                 _ => break,
             }
         }
-        None
+        cur
     }
 
-    /// Looks up a `PortDef` by exact `ElementId` or unique short name.
-    pub fn resolve_port_def(&self, target: &ElementId) -> Option<&PortDef> {
-        if let Some(found) = self.port_defs.get(target) {
+    /// Looks up a `PartDef` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_part_def(&self, target: &ElementId) -> Option<&PartDef> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.part_defs.get(&resolved) {
             return Some(found);
         }
-        let short = target.short_name();
+        let short = resolved.short_name();
+        self.part_defs
+            .values()
+            .find(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a top-level `ActionNode` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_action(&self, target: &ElementId) -> Option<&ActionNode> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.actions.get(&resolved) {
+            return Some(found);
+        }
+        let short = resolved.short_name();
+        self.actions
+            .values()
+            .find(|act| act.name == short || act.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a top-level `StateNode` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_state(&self, target: &ElementId) -> Option<&StateNode> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.states.get(&resolved) {
+            return Some(found);
+        }
+        let short = resolved.short_name();
+        self.states
+            .values()
+            .find(|st| st.name == short || st.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a top-level `SequenceNode` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_sequence(&self, target: &ElementId) -> Option<&SequenceNode> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.sequences.get(&resolved) {
+            return Some(found);
+        }
+        let short = resolved.short_name();
+        self.sequences
+            .values()
+            .find(|seq| seq.name == short || seq.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a `RequirementNode` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_requirement(&self, target: &ElementId) -> Option<&RequirementNode> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.requirements.get(&resolved) {
+            return Some(found);
+        }
+        let short = resolved.short_name();
+        self.requirements
+            .values()
+            .find(|req| req.name == short || req.id.as_str().ends_with(&format!("::{short}")))
+    }
+
+    /// Looks up a `PortDef` by exact `ElementId`, unique short name, or alias.
+    pub fn resolve_port_def(&self, target: &ElementId) -> Option<&PortDef> {
+        let resolved = self.resolve_alias(target);
+        if let Some(found) = self.port_defs.get(&resolved) {
+            return Some(found);
+        }
+        let short = resolved.short_name();
         self.port_defs
             .values()
             .find(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")))
@@ -1454,6 +1510,7 @@ mod tests {
                 parts: vec![],
                 attributes: vec![],
                 attribute_usages: vec![],
+                owned_features: vec![],
                 span: Span::new("chassis.sysml", 10, 40),
             },
         );
@@ -1474,10 +1531,12 @@ mod tests {
                     ports: vec![],
                     nested_parts: vec![],
                     attributes: vec![],
+                    owned_features: vec![],
                     span: Span::new("chassis.sysml", 60, 85),
                 }],
                 attributes: vec![],
                 attribute_usages: vec![],
+                owned_features: vec![],
                 span: Span::new("chassis.sysml", 50, 100),
             },
         );
@@ -1541,6 +1600,8 @@ mod tests {
                 name: "PowerPort".into(),
                 direction: PortDirection::Out,
                 item_type: Some("PowerFlow".into()),
+                features: vec![],
+                nested_ports: vec![],
                 span: Span::default(),
             },
         );
@@ -1551,6 +1612,8 @@ mod tests {
                 name: "DriveTorquePort".into(),
                 direction: PortDirection::Out,
                 item_type: Some("Real".into()),
+                features: vec![],
+                nested_ports: vec![],
                 span: Span::default(),
             },
         );
@@ -1621,6 +1684,8 @@ mod tests {
                 is_def: false,
                 type_def: None,
                 params: vec![],
+                detail: None,
+                return_param: None,
                 doc: None,
                 children: vec![],
                 span: Span::new("behavior.sysml", 0, 20),
