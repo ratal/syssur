@@ -17,7 +17,7 @@ use crate::canvas::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};
 use syssur_model::{
-    DefinitionGraph, ElementId, MetadataAnnotation, PartUsage, PortUsage, SysmlElement,
+    ActionNode, DefinitionGraph, ElementId, MetadataAnnotation, PartUsage, PortUsage, SysmlElement,
     SysmlElementKind, ViewFilter, ViewKind,
 };
 
@@ -254,6 +254,34 @@ pub(crate) fn find_part_usage<'a>(
     None
 }
 
+pub(crate) fn find_action_recursive<'a>(
+    graph: &'a DefinitionGraph,
+    target: &ElementId,
+    exact_only: bool,
+) -> Option<&'a ActionNode> {
+    fn search<'a>(
+        node: &'a ActionNode,
+        target: &ElementId,
+        short: &str,
+        exact_only: bool,
+    ) -> Option<&'a ActionNode> {
+        if &node.id == target || (!exact_only && node.name == short) {
+            return Some(node);
+        }
+        for child in &node.children {
+            if let Some(found) = search(child, target, short, exact_only) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    let short = target.short_name();
+    graph
+        .actions
+        .values()
+        .find_map(|root| search(root, target, short, exact_only))
+}
+
 pub(crate) fn owner_short_from_port_id(id: &ElementId) -> Option<String> {
     let (owner_full, _) = id.as_str().rsplit_once("::")?;
     let owner_short = owner_full.rsplit("::").next().unwrap_or(owner_full);
@@ -276,15 +304,13 @@ pub(crate) fn resolve_port_usage(
         if let Some(p) = pu.ports.iter().find(|p| p.name == port_name) {
             return Some((p.clone(), owner_short_from_port_id(&p.id)));
         }
-        if pu.ports.is_empty() {
-            if let Some(ref td) = pu.type_def {
-                if let Some(p) = graph
-                    .effective_ports_for_def(td)
-                    .into_iter()
-                    .find(|p| p.name == port_name)
-                {
-                    return Some((p.clone(), owner_short_from_port_id(&p.id)));
-                }
+        if let Some(ref td) = pu.type_def {
+            if let Some(p) = graph
+                .effective_ports_for_def(td)
+                .into_iter()
+                .find(|p| p.name == port_name)
+            {
+                return Some((p.clone(), owner_short_from_port_id(&p.id)));
             }
         }
     }
@@ -307,7 +333,15 @@ pub(crate) fn resolve_port_usage(
         return Some((p.clone(), owner_short_from_port_id(&p.id)));
     }
 
-    if let Some(act) = graph.resolve_action(&leaf_id) {
+    if let Some(pd) = graph.resolve_port_def(&leaf_id) {
+        if let Some(p) = pd.nested_ports.iter().find(|p| p.name == port_name) {
+            return Some((p.clone(), owner_short_from_port_id(&p.id)));
+        }
+    }
+
+    if let Some(act) =
+        find_action_recursive(graph, &leaf_id, true).or_else(|| find_action_recursive(graph, &leaf_id, false))
+    {
         let params = if !act.params.is_empty() {
             Some(&act.params)
         } else {

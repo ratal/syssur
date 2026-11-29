@@ -618,7 +618,14 @@ fn show_details_tab(
                             }
 
                             ui.label(RichText::new("Declared Dir:").weak());
-                            wrapped_label(ui, format!("{eff_base_dir:?}"));
+                            let declared_label = match explicit_dir {
+                                Some(d) => format!("{d:?} (explicit)"),
+                                None if eff_type.is_some() => {
+                                    format!("{eff_base_dir:?} (from PortDef)")
+                                }
+                                None => "InOut (default)".to_string(),
+                            };
+                            wrapped_label(ui, declared_label);
                             ui.end_row();
 
                             ui.label(RichText::new("Effective Dir:").weak());
@@ -641,7 +648,7 @@ fn show_details_tab(
                                 RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile)))
                                     .weak(),
                             );
-                            wrapped_label(ui, file);
+                            wrapped_label(ui, &decl_file);
                             ui.end_row();
                         });
 
@@ -658,7 +665,7 @@ fn show_details_tab(
                         {
                             action =
                                 Some(InspectorAction::ApplyCommand(SyssurCommand::RenameElement {
-                                    file: file.clone(),
+                                    file: decl_file.clone(),
                                     old_name: port_name.clone(),
                                     new_name: draft.name.trim().to_string(),
                                 }));
@@ -668,19 +675,34 @@ fn show_details_tab(
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.label("Direction:");
-                        for (lbl, dir_opt) in [
-                            ("none", None),
-                            ("in", Some(PortDirection::In)),
-                            ("out", Some(PortDirection::Out)),
-                            ("inout", Some(PortDirection::InOut)),
+                        for (lbl, dir) in [
+                            ("in", PortDirection::In),
+                            ("out", PortDirection::Out),
+                            ("inout", PortDirection::InOut),
                         ] {
-                            if ui.selectable_label(explicit_dir == dir_opt, lbl).clicked() {
+                            if ui.selectable_label(eff_dir == dir, lbl).clicked() {
                                 action = Some(InspectorAction::ApplyCommand(
                                     SyssurCommand::SetDirection {
                                         file: decl_file.clone(),
                                         owner_name: decl_owner.clone(),
                                         element_name: port_name.clone(),
-                                        direction: dir_opt.map(|_| lbl.to_string()),
+                                        direction: Some(lbl.to_string()),
+                                    },
+                                ));
+                            }
+                        }
+                        if explicit_dir.is_some() && eff_type.is_some() {
+                            if ui
+                                .small_button("Inherit")
+                                .on_hover_text("Inherit direction from PortDef")
+                                .clicked()
+                            {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::SetDirection {
+                                        file: decl_file.clone(),
+                                        owner_name: decl_owner.clone(),
+                                        element_name: port_name.clone(),
+                                        direction: None,
                                     },
                                 ));
                             }
@@ -737,7 +759,7 @@ fn show_details_tab(
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
                         if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                            action = Some(InspectorAction::JumpToCode(file.clone()));
+                            action = Some(InspectorAction::JumpToCode(decl_file.clone()));
                         }
                         if ui
                             .button(
@@ -748,7 +770,7 @@ fn show_details_tab(
                         {
                             action =
                                 Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
-                                    file: file.clone(),
+                                    file: decl_file.clone(),
                                     kind_hint: Some("port".to_string()),
                                     name: port_name.clone(),
                                 }));
@@ -1281,19 +1303,30 @@ fn render_element_details(
                                 ("out", PortDirection::Out),
                                 ("inout", PortDirection::InOut),
                             ] {
-                                let active = port.explicit_direction == Some(dir);
+                                let active = port.direction == dir;
                                 if ui.selectable_label(active, lbl).clicked() {
-                                    let target_dir = if active {
-                                        None
-                                    } else {
-                                        Some(lbl.to_string())
-                                    };
                                     action = Some(InspectorAction::ApplyCommand(
                                         SyssurCommand::SetDirection {
                                             file: port.decl_file.clone(),
                                             owner_name: port.decl_owner.clone(),
                                             element_name: port.name.clone(),
-                                            direction: target_dir,
+                                            direction: Some(lbl.to_string()),
+                                        },
+                                    ));
+                                }
+                            }
+                            if port.explicit_direction.is_some() && port.type_name.is_some() {
+                                if ui
+                                    .small_button("↺")
+                                    .on_hover_text("Inherit direction from PortDef")
+                                    .clicked()
+                                {
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::SetDirection {
+                                            file: port.decl_file.clone(),
+                                            owner_name: port.decl_owner.clone(),
+                                            element_name: port.name.clone(),
+                                            direction: None,
                                         },
                                     ));
                                 }
@@ -1785,7 +1818,7 @@ fn resolve_details(
     if let Some(st) = find_state_recursive(graph, element_id, true) {
         return Some(details_for_state(st, graph, mods));
     }
-    if let Some(act) = find_action_recursive(graph, element_id, true) {
+    if let Some(act) = crate::views::find_action_recursive(graph, element_id, true) {
         return Some(details_for_action(act, graph, mods));
     }
     if let Some(elem) = graph.generic_elements.get(element_id) {
@@ -1823,7 +1856,7 @@ fn resolve_details(
     if let Some(st) = find_state_recursive(graph, element_id, false) {
         return Some(details_for_state(st, graph, mods));
     }
-    if let Some(act) = find_action_recursive(graph, element_id, false) {
+    if let Some(act) = crate::views::find_action_recursive(graph, element_id, false) {
         return Some(details_for_action(act, graph, mods));
     }
     if let Some(elem) = graph.generic_elements.values().find(|e| e.name == short) {
@@ -2318,34 +2351,6 @@ fn find_state_recursive<'a>(
     let short = target.short_name();
     graph
         .states
-        .values()
-        .find_map(|root| search(root, target, short, exact_only))
-}
-
-fn find_action_recursive<'a>(
-    graph: &'a DefinitionGraph,
-    target: &ElementId,
-    exact_only: bool,
-) -> Option<&'a ActionNode> {
-    fn search<'a>(
-        node: &'a ActionNode,
-        target: &ElementId,
-        short: &str,
-        exact_only: bool,
-    ) -> Option<&'a ActionNode> {
-        if &node.id == target || (!exact_only && node.name == short) {
-            return Some(node);
-        }
-        for child in &node.children {
-            if let Some(found) = search(child, target, short, exact_only) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    let short = target.short_name();
-    graph
-        .actions
         .values()
         .find_map(|root| search(root, target, short, exact_only))
 }

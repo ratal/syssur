@@ -2236,3 +2236,71 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
             syssur_model::PortDirection::Out
         );
     }
+
+    #[test]
+    fn resolve_port_usage_finds_inherited_nested_portdef_and_nested_action_ports() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "resolve.sysml".into(),
+            r#"package ResolvePkg {
+    port def PowerPort { out item power; }
+    port def BusPort {
+        in port cmd : ~PowerPort;
+        out port pwr : PowerPort;
+    }
+    part def Controller {
+        out port inheritedPwr : PowerPort;
+    }
+    part def System {
+        part ctrl : Controller {
+            in port localIn : ~PowerPort;
+        }
+    }
+    action def RootAct {
+        action childAct {
+            in item req;
+            out item resp;
+        }
+    }
+}"#
+            .into(),
+        );
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+
+        let (inherited, inh_owner) = super::resolve_port_usage(
+            &graph,
+            "ResolvePkg::System::ctrl",
+            None,
+            "inheritedPwr",
+        )
+        .expect("inherited port on PartUsage with local ports");
+        assert_eq!(inherited.direction, syssur_model::PortDirection::Out);
+        assert_eq!(inh_owner.as_deref(), Some("Controller"));
+
+        let (local, local_owner) = super::resolve_port_usage(
+            &graph,
+            "ResolvePkg::System::ctrl",
+            None,
+            "localIn",
+        )
+        .expect("local port on PartUsage");
+        assert_eq!(local.direction, syssur_model::PortDirection::In);
+        assert_eq!(local.explicit_direction, Some(syssur_model::PortDirection::In));
+        assert_eq!(local_owner.as_deref(), Some("ctrl"));
+
+        let (nested_pd, pd_owner) =
+            super::resolve_port_usage(&graph, "ResolvePkg::BusPort", None, "cmd")
+                .expect("nested port inside PortDef");
+        assert_eq!(nested_pd.direction, syssur_model::PortDirection::In);
+        assert_eq!(pd_owner.as_deref(), Some("BusPort"));
+
+        let (act_out, act_owner) = super::resolve_port_usage(
+            &graph,
+            "ResolvePkg::RootAct/ResolvePkg::RootAct::childAct",
+            None,
+            "resp",
+        )
+        .expect("pin on nested ActionNode");
+        assert_eq!(act_out.direction, syssur_model::PortDirection::Out);
+        assert_eq!(act_owner.as_deref(), Some("childAct"));
+    }
