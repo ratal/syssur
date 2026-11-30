@@ -1,0 +1,531 @@
+use clap::{Parser, Subcommand, ValueEnum};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use syssur_cli::analysis::{
+    impact_analysis, lint_report, to_sarif, traceability_report, verify_report, LintReport,
+    TraceabilityReport, VerifyReport,
+};
+use syssur_cli::code_mode::{execute_script, CodeModeLimits};
+use syssur_cli::policy::file_read_visibility;
+use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
+use syssur_lang::interchange::{export_compact_json, export_full_json, export_kpar, export_xmi};
+use syssur_lang::SysmlEngine;
+
+#[derive(Parser)]
+#[command(
+    name = "syssur",
+    version,
+    about = "Headless SysML v2 CI/CD checker, Rhai Code Mode runner, and MCP server"
+)]
+struct Cli {
+    #[command(flatten)]
+    ws: WorkspaceCliArgs,
+
+    #[command(subcommand)]
+    cmd: Command,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum ReportFormat {
+    Human,
+    Json,
+    Sarif,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum SimpleFormat {
+    Human,
+    Json,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum ExportFormat {
+    Kpar,
+    CompactJson,
+    FullJson,
+    Xmi,
+    Sysml,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run all CI/CD checks (lint + traceability + constraint verification)
+    Check {
+        #[arg(long, value_enum, default_value_t = ReportFormat::Human)]
+        format: ReportFormat,
+        #[arg(long)]
+        deny_warnings: bool,
+        #[arg(long)]
+        min_satisfy_coverage: Option<f64>,
+        #[arg(long)]
+        min_verify_coverage: Option<f64>,
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Run SysML v2 syntax and semantic diagnostics
+    Lint {
+        #[arg(long, value_enum, default_value_t = ReportFormat::Human)]
+        format: ReportFormat,
+        #[arg(long)]
+        deny_warnings: bool,
+    },
+    /// Check cross-package traceability links and coverage thresholds
+    Trace {
+        #[arg(long, value_enum, default_value_t = ReportFormat::Human)]
+        format: ReportFormat,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long)]
+        min_satisfy_coverage: Option<f64>,
+        #[arg(long)]
+        min_verify_coverage: Option<f64>,
+    },
+    /// Evaluate SysML v2 requirements and constraints
+    Verify {
+        #[arg(long, value_enum, default_value_t = ReportFormat::Human)]
+        format: ReportFormat,
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Run upstream/downstream impact analysis for an ElementId or short name
+    Impact {
+        target: String,
+        #[arg(long, default_value_t = 4)]
+        depth: usize,
+        #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
+        format: SimpleFormat,
+    },
+    /// Export workspace in SysML v2 interchange formats (.kpar, JSON, XMI, .sysml)
+    Export {
+        #[arg(long, value_enum, default_value_t = ExportFormat::CompactJson)]
+        format: ExportFormat,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = "syssur-project")]
+        name: String,
+    },
+    /// Format .sysml/.kerml files (or verify formatting in CI with --check)
+    Fmt {
+        #[arg(long)]
+        check: bool,
+    },
+    /// Execute a sandboxed Rhai Code Mode script against the workspace
+    Exec {
+        /// Inline Rhai script
+        #[arg(short = 'e', long = "eval", conflicts_with = "file")]
+        code: Option<String>,
+        /// Path to .rhai script file
+        #[arg(short = 'f', long = "file")]
+        file: Option<PathBuf>,
+        /// Stage and return diffs + diagnostics without committing changes
+        #[arg(long)]
+        dry_run: bool,
+        /// Commit edits even if new SysML diagnostics were introduced
+        #[arg(long)]
+        allow_errors: bool,
+        #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
+        format: SimpleFormat,
+    },
+    /// Start the SysML v2 MCP server (Code Mode by default)
+    Mcp(McpArgs),
+}
+
+fn print_lint_human(rep: &LintReport) {
+    println!(
+        "Lint: {} ({} error(s), {} warning(s), {} info)",
+        if rep.passed { "PASSED" } else { "FAILED" },
+        rep.error_count,
+        rep.warning_count,
+        rep.info_count
+    );
+    for d in &rep.diagnostics {
+        println!(
+            "  [{}:{}] {}:{}:{} — {}",
+            d.severity, d.file, d.line, d.column, d.severity, d.message
+        );
+    }
+}
+
+fn print_trace_human(rep: &TraceabilityReport) {
+    println!(
+        "Traceability: {} (reqs={}, satisfy={:.1}% ({}/{}), verify={:.1}% ({}/{}), cross_pkg_links={})",
+        if rep.passed { "PASSED" } else { "FAILED" },
+        rep.total_requirements,
+        rep.satisfy_coverage_pct,
+        rep.satisfied_count,
+        rep.total_requirements,
+        rep.verify_coverage_pct,
+        rep.verified_count,
+        rep.total_requirements,
+        rep.cross_package_links
+    );
+    if !rep.uncovered_requirements.is_empty() {
+        println!(
+            "  Uncovered requirements: {}",
+            rep.uncovered_requirements.join(", ")
+        );
+    }
+}
+
+fn print_verify_human(rep: &VerifyReport) {
+    println!(
+        "Verify: {} (total={}, satisfied={}, violated={}, undecided={})",
+        if rep.passed { "PASSED" } else { "FAILED" },
+        rep.total,
+        rep.satisfied,
+        rep.violated,
+        rep.undecided
+    );
+    for v in &rep.verdicts {
+        let extra = v
+            .reason
+            .as_ref()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        println!(
+            "  [{}] {} ({}:{}){}",
+            v.status, v.name, v.file, v.line, extra
+        );
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    init_stderr_tracing();
+    let cli = Cli::parse();
+
+    if let Command::Mcp(ref mcp_args) = cli.cmd {
+        return match launch_mcp(&cli.ws, mcp_args).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    let (mut session, policy) = match cli.ws.open_session().await {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("Error loading workspace: {e}");
+            return ExitCode::from(2);
+        }
+    };
+
+    match cli.cmd {
+        Command::Lint {
+            format,
+            deny_warnings,
+        } => {
+            let rep = lint_report(&session.files, &session.graph, &*policy, deny_warnings);
+            match format {
+                ReportFormat::Human => print_lint_human(&rep),
+                ReportFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                }
+                ReportFormat::Sarif => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_sarif(Some(&rep), None, None))
+                        .unwrap_or_default()
+                ),
+            }
+            if rep.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Command::Trace {
+            format,
+            kind,
+            min_satisfy_coverage,
+            min_verify_coverage,
+        } => {
+            let rep = traceability_report(
+                &session.graph,
+                &*policy,
+                kind.as_deref(),
+                min_satisfy_coverage,
+                min_verify_coverage,
+            );
+            match format {
+                ReportFormat::Human => print_trace_human(&rep),
+                ReportFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                }
+                ReportFormat::Sarif => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_sarif(None, None, Some(&rep)))
+                        .unwrap_or_default()
+                ),
+            }
+            if rep.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Command::Verify { format, strict } => {
+            let rep = verify_report(&session.files, &session.graph, &*policy, strict);
+            match format {
+                ReportFormat::Human => print_verify_human(&rep),
+                ReportFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                }
+                ReportFormat::Sarif => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&to_sarif(None, Some(&rep), None))
+                        .unwrap_or_default()
+                ),
+            }
+            if rep.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Command::Check {
+            format,
+            deny_warnings,
+            min_satisfy_coverage,
+            min_verify_coverage,
+            strict,
+        } => {
+            let l = lint_report(&session.files, &session.graph, &*policy, deny_warnings);
+            let t = traceability_report(
+                &session.graph,
+                &*policy,
+                None,
+                min_satisfy_coverage,
+                min_verify_coverage,
+            );
+            let v = verify_report(&session.files, &session.graph, &*policy, strict);
+            let passed = l.passed && t.passed && v.passed;
+
+            match format {
+                ReportFormat::Human => {
+                    print_lint_human(&l);
+                    print_trace_human(&t);
+                    print_verify_human(&v);
+                }
+                ReportFormat::Json => {
+                    let combined = json!({
+                        "passed": passed,
+                        "lint": l,
+                        "trace": t,
+                        "verify": v,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&combined).unwrap_or_default()
+                    );
+                }
+                ReportFormat::Sarif => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&to_sarif(Some(&l), Some(&v), Some(&t)))
+                            .unwrap_or_default()
+                    );
+                }
+            }
+            if passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        Command::Impact {
+            target,
+            depth,
+            format,
+        } => match impact_analysis(&session.graph, &*policy, &target, depth) {
+            Ok(rep) => {
+                match format {
+                    SimpleFormat::Human => {
+                        println!("Impact root: {} (depth <= {})", rep.root, rep.max_depth);
+                        println!("  Upstream: {}", rep.upstream.join(", "));
+                        println!("  Downstream: {}", rep.downstream.join(", "));
+                        if !rep.affected_requirements.is_empty() {
+                            println!(
+                                "  Affected requirements: {}",
+                                rep.affected_requirements.join(", ")
+                            );
+                        }
+                        if !rep.affected_views.is_empty() {
+                            println!("  Affected views: {}", rep.affected_views.join(", "));
+                        }
+                    }
+                    SimpleFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::from(2)
+            }
+        },
+        Command::Export { format, out, name } => {
+            let readable: BTreeMap<String, String> = session
+                .files
+                .iter()
+                .filter(|(f, _)| file_read_visibility(&*policy, &session.graph, f).is_ok())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            let result: Result<(), String> = (|| match format {
+                ExportFormat::Kpar => {
+                    let bytes = export_kpar(&name, &readable, &session.external_libraries)?;
+                    let dest = out.ok_or_else(|| "--out <PATH> is required for --format kpar".to_string())?;
+                    std::fs::write(&dest, bytes).map_err(|e| format!("Write error: {e}"))?;
+                    println!("Exported {}", dest.display());
+                    Ok(())
+                }
+                ExportFormat::CompactJson => {
+                    let s = export_compact_json(&readable, &session.external_libraries)?;
+                    write_text_out(out.as_ref(), &s)
+                }
+                ExportFormat::FullJson => {
+                    let s = export_full_json(&readable, &session.external_libraries)?;
+                    write_text_out(out.as_ref(), &s)
+                }
+                ExportFormat::Xmi => {
+                    let s = export_xmi(&readable, &session.external_libraries)?;
+                    write_text_out(out.as_ref(), &s)
+                }
+                ExportFormat::Sysml => {
+                    let mut bundled = String::new();
+                    for (fname, src) in &readable {
+                        bundled.push_str(&format!("// === {fname} ===\n{src}\n"));
+                    }
+                    write_text_out(out.as_ref(), &bundled)
+                }
+            })();
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("Export failed: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Command::Fmt { check } => {
+            let mut changed = Vec::new();
+            let mut next_files = session.files.clone();
+            for (fname, src) in &session.files {
+                let fmt = SysmlEngine::format_source(src);
+                if &fmt != src {
+                    changed.push(fname.clone());
+                    next_files.insert(fname.clone(), fmt);
+                }
+            }
+            if check {
+                if changed.is_empty() {
+                    println!("All {} file(s) properly formatted.", session.files.len());
+                    ExitCode::SUCCESS
+                } else {
+                    eprintln!("Unformatted files: {}", changed.join(", "));
+                    ExitCode::from(1)
+                }
+            } else if changed.is_empty() {
+                println!("All {} file(s) already formatted.", session.files.len());
+                ExitCode::SUCCESS
+            } else {
+                match session.commit_files(next_files, &changed).await {
+                    Ok(()) => {
+                        println!("Formatted {} file(s): {}", changed.len(), changed.join(", "));
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("Format failed: {e}");
+                        ExitCode::from(2)
+                    }
+                }
+            }
+        }
+        Command::Exec {
+            code,
+            file,
+            dry_run,
+            allow_errors,
+            format,
+        } => {
+            let script = match (code, file) {
+                (Some(c), _) => c,
+                (None, Some(path)) => match std::fs::read_to_string(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Failed to read script {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                },
+                (None, None) => {
+                    eprintln!("Either -e <CODE> or -f <FILE> must be provided");
+                    return ExitCode::from(2);
+                }
+            };
+            let limits = CodeModeLimits::default();
+            match execute_script(
+                &mut session,
+                policy,
+                &script,
+                dry_run,
+                allow_errors,
+                &limits,
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    match format {
+                        SimpleFormat::Json => {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&outcome).unwrap_or_default()
+                            );
+                        }
+                        SimpleFormat::Human => {
+                            for line in &outcome.logs {
+                                println!("{line}");
+                            }
+                            if outcome.value != serde_json::Value::Null {
+                                println!(
+                                    "{}",
+                                    serde_json::to_string_pretty(&outcome.value)
+                                        .unwrap_or_default()
+                                );
+                            }
+                            for d in &outcome.diffs {
+                                println!("{}", d.unified_diff);
+                            }
+                            if let Some(ref err) = outcome.error {
+                                eprintln!("Transaction rolled back: {err}");
+                            }
+                        }
+                    }
+                    if outcome.rolled_back || outcome.error.is_some() {
+                        ExitCode::from(1)
+                    } else {
+                        ExitCode::SUCCESS
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Command::Mcp(_) => unreachable!(),
+    }
+}
+
+fn write_text_out(out: Option<&PathBuf>, content: &str) -> Result<(), String> {
+    if let Some(dest) = out {
+        std::fs::write(dest, content).map_err(|e| format!("Write error: {e}"))?;
+        println!("Exported {}", dest.display());
+    } else {
+        println!("{content}");
+    }
+    Ok(())
+}

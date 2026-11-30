@@ -1,0 +1,38 @@
+[package]
+name = "syssur-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "syssur_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "syssur"
+path = "src/main.rs"
+
+[[bin]]
+name = "syssur-mcp"
+path = "src/bin/syssur_mcp.rs"
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-lang = { workspace = true }
+syssur-cmd = { workspace = true }
+syssur-collab = { workspace = true }
+syssur-store = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+futures-util = { workspace = true }
+rhai = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+tower = "0.5"

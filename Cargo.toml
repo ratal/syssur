@@ -9,6 +9,7 @@ members = [
     "crates/syssur-store",
     "crates/syssur-server",
     "crates/syssur-app",
+    "crates/syssur-cli",
 ]
 
 [workspace.package]
@@ -44,3 +45,6 @@ egui_dock = "0.22"
 ewebsock = "0.8"
 axum = { version = "0.8", features = ["ws"] }
 sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
+clap = { version = "4", features = ["derive", "env"] }
+rhai = { version = "1.21", features = ["sync", "serde"] }
+tokio-tungstenite = "0.29"

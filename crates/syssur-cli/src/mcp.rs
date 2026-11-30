@@ -1,0 +1,701 @@
+use crate::analysis::{
+    black_box_package_summary, impact_analysis, lint_report, traceability_report,
+};
+use crate::code_mode::{
+    execute_script, parse_command_from_json, search_api, CodeModeLimits, FileDiffEntry,
+};
+use crate::policy::{
+    check_command_policy, check_file_write_policy, file_read_visibility, packages_in_file,
+    AccessPolicy, PackageVisibility,
+};
+use crate::workspace::{unified_diff, WorkspaceSession};
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use syssur_cmd::{apply_text_edit, plan_text_edit};
+use syssur_model::DiagnosticSeverity;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::Mutex;
+use tracing::{info, warn};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpMode {
+    #[default]
+    Code,
+    Hybrid,
+}
+
+pub struct McpServerState {
+    pub session: Mutex<WorkspaceSession>,
+    pub policy: Arc<dyn AccessPolicy>,
+    pub mode: McpMode,
+    pub limits: CodeModeLimits,
+    pub session_id: String,
+}
+
+impl McpServerState {
+    pub fn new(
+        session: WorkspaceSession,
+        policy: Arc<dyn AccessPolicy>,
+        mode: McpMode,
+        limits: CodeModeLimits,
+    ) -> Self {
+        Self {
+            session: Mutex::new(session),
+            policy,
+            mode,
+            limits,
+            session_id: format!("syssur-{}", std::process::id()),
+        }
+    }
+}
+
+fn jsonrpc_ok(id: Value, result: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result
+    })
+}
+
+fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": code,
+            "message": message.into()
+        }
+    })
+}
+
+fn tool_ok(payload: Value) -> Value {
+    let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "isError": false
+    })
+}
+
+fn tool_err(message: impl Into<String>) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": message.into() }],
+        "isError": true
+    })
+}
+
+pub async fn handle_jsonrpc(state: &McpServerState, req: Value) -> Option<Value> {
+    let id = req.get("id").cloned();
+    let Some(method) = req.get("method").and_then(Value::as_str) else {
+        return id.map(|req_id| jsonrpc_err(req_id, -32600, "Invalid JSON-RPC request: missing method"));
+    };
+
+    // Notifications (no id) require no response.
+    let Some(req_id) = id else {
+        return None;
+    };
+
+    let params = req.get("params").cloned().unwrap_or(Value::Null);
+
+    let resp = match method {
+        "initialize" => jsonrpc_ok(
+            req_id,
+            json!({
+                "protocolVersion": "2025-03-26",
+                "capabilities": {
+                    "tools": { "listChanged": false },
+                    "resources": { "subscribe": false, "listChanged": false }
+                },
+                "serverInfo": {
+                    "name": "syssur-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                },
+                "instructions": "Syssur SysML v2 MCP server (Code Mode). Call search_api to discover the sandboxed Rhai `syssur.*` SDK and SyssurCommand schemas, then call execute with a Rhai script to query, analyze, or transactionally mutate SysML v2 models."
+            }),
+        ),
+        "ping" => jsonrpc_ok(req_id, json!({})),
+        "tools/list" => jsonrpc_ok(req_id, json!({ "tools": build_tools_list(state.mode) })),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let res = call_tool(state, name, args).await;
+            jsonrpc_ok(req_id, res)
+        }
+        "resources/list" => {
+            let resources = list_resources(state).await;
+            jsonrpc_ok(req_id, json!({ "resources": resources }))
+        }
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            match read_resource(state, uri).await {
+                Ok(contents) => jsonrpc_ok(req_id, json!({ "contents": contents })),
+                Err(msg) => jsonrpc_err(req_id, -32602, msg),
+            }
+        }
+        other => jsonrpc_err(req_id, -32601, format!("Method not found: {other}")),
+    };
+
+    Some(resp)
+}
+
+fn build_tools_list(mode: McpMode) -> Vec<Value> {
+    let mut tools = vec![
+        json!({
+            "name": "search_api",
+            "description": "Search the Rhai Code Mode `syssur.*` API methods, syntax tips, and SyssurCommand schemas before calling execute.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Optional substring filter (e.g. 'part', 'trace', 'command', 'diff'). Omit to list all APIs."
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "execute",
+            "description": "Execute a sandboxed Rhai script with a prebound `syssur` API object for batch queries, verification, impact analysis, and transactional SysML v2 model mutations.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["code"],
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "Rhai script using `syssur.*` methods. Final expression value is returned as JSON."
+                    },
+                    "dry_run": {
+                        "type": "boolean",
+                        "description": "If true, stages edits and returns diffs + diagnostics without committing.",
+                        "default": false
+                    },
+                    "allow_errors": {
+                        "type": "boolean",
+                        "description": "If true, allows committing even if new SysML diagnostics were introduced.",
+                        "default": false
+                    }
+                }
+            }
+        }),
+    ];
+
+    if mode == McpMode::Hybrid {
+        tools.extend([
+            json!({
+                "name": "list_packages",
+                "description": "List readable SysML v2 packages and their visibility.",
+                "inputSchema": { "type": "object", "properties": {} }
+            }),
+            json!({
+                "name": "get_sysml_source",
+                "description": "Read .sysml source for a workspace file (black-box projection if restricted by policy).",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {
+                        "file": { "type": "string" }
+                    }
+                }
+            }),
+            json!({
+                "name": "query_traceability",
+                "description": "Query requirement satisfaction and verification traceability links and coverage.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "kind": { "type": "string" }
+                    }
+                }
+            }),
+            json!({
+                "name": "get_diagnostics",
+                "description": "Run SysML v2 syntax and semantic diagnostics across visible files.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "deny_warnings": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "impact_analysis",
+                "description": "Compute transitive upstream/downstream impact graph from a target element.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["target"],
+                    "properties": {
+                        "target": { "type": "string" },
+                        "max_depth": { "type": "integer", "default": 4 }
+                    }
+                }
+            }),
+            json!({
+                "name": "apply_command",
+                "description": "Apply a single typed SyssurCommand atomically to the workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["command"],
+                    "properties": {
+                        "command": { "type": "object" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "propose_sysml_edit",
+                "description": "Replace file content transactionally and return unified diff + diagnostics (optional dry_run).",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["file", "content"],
+                    "properties": {
+                        "file": { "type": "string" },
+                        "content": { "type": "string" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+        ]);
+    }
+
+    tools
+}
+
+async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
+    match name {
+        "search_api" => {
+            let query = args.get("query").and_then(Value::as_str);
+            tool_ok(search_api(query))
+        }
+        "execute" => {
+            let Some(code) = args.get("code").and_then(Value::as_str) else {
+                return tool_err("Missing required string argument 'code'");
+            };
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let allow_errors = args
+                .get("allow_errors")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut session = state.session.lock().await;
+            match execute_script(
+                &mut session,
+                state.policy.clone(),
+                code,
+                dry_run,
+                allow_errors,
+                &state.limits,
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    let is_err = outcome.rolled_back || outcome.error.is_some();
+                    let val = serde_json::to_value(&outcome).unwrap_or(Value::Null);
+                    if is_err {
+                        let text = serde_json::to_string_pretty(&val).unwrap_or_default();
+                        json!({ "content": [{ "type": "text", "text": text }], "isError": true })
+                    } else {
+                        tool_ok(val)
+                    }
+                }
+                Err(err) => tool_err(err),
+            }
+        }
+        other if state.mode == McpMode::Hybrid => call_hybrid_tool(state, other, args).await,
+        other => tool_err(format!("Unknown tool '{other}' in {:?} mode", state.mode)),
+    }
+}
+
+async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Value {
+    let mut session = state.session.lock().await;
+    match name {
+        "list_packages" => {
+            let mut pkgs = Vec::new();
+            for p in session.graph.packages.values() {
+                let vis = state.policy.package_visibility(p.id.as_str());
+                if vis == PackageVisibility::Deny {
+                    continue;
+                }
+                pkgs.push(json!({
+                    "id": p.id.as_str(),
+                    "name": p.name,
+                    "is_library": p.is_library,
+                    "file": p.span.file,
+                    "visibility": match vis {
+                        PackageVisibility::WhiteBox => "white-box",
+                        PackageVisibility::BlackBox => "black-box",
+                        PackageVisibility::Deny => "deny",
+                    }
+                }));
+            }
+            tool_ok(json!({ "packages": pkgs }))
+        }
+        "get_sysml_source" => {
+            let Some(file) = args.get("file").and_then(Value::as_str) else {
+                return tool_err("Missing required 'file'");
+            };
+            if !session.files.contains_key(file) {
+                return tool_err(format!("File '{file}' not found"));
+            }
+            match file_read_visibility(&*state.policy, &session.graph, file) {
+                Ok(PackageVisibility::WhiteBox) => {
+                    tool_ok(json!({ "file": file, "visibility": "white-box", "content": session.files[file] }))
+                }
+                Ok(PackageVisibility::BlackBox) => {
+                    let mut text = String::new();
+                    for pkg_id in packages_in_file(&session.graph, file) {
+                        if state.policy.can_read_package(&pkg_id) {
+                            text.push_str(&black_box_package_summary(&session.graph, &pkg_id));
+                            text.push('\n');
+                        }
+                    }
+                    tool_ok(json!({ "file": file, "visibility": "black-box", "content": text }))
+                }
+                Ok(PackageVisibility::Deny) => tool_err(format!("Permission denied reading '{file}'")),
+                Err(e) => tool_err(e),
+            }
+        }
+        "query_traceability" => {
+            let kind = args.get("kind").and_then(Value::as_str);
+            let rep = traceability_report(&session.graph, &*state.policy, kind, None, None);
+            tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null))
+        }
+        "get_diagnostics" => {
+            let deny_warnings = args
+                .get("deny_warnings")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let rep = lint_report(&session.files, &session.graph, &*state.policy, deny_warnings);
+            tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null))
+        }
+        "impact_analysis" => {
+            let Some(target) = args.get("target").and_then(Value::as_str) else {
+                return tool_err("Missing required 'target'");
+            };
+            let depth = args.get("max_depth").and_then(Value::as_u64).unwrap_or(4) as usize;
+            match impact_analysis(&session.graph, &*state.policy, target, depth) {
+                Ok(rep) => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+                Err(e) => tool_err(e),
+            }
+        }
+        "apply_command" => {
+            let Some(cmd_val) = args.get("command").cloned() else {
+                return tool_err("Missing required 'command' object");
+            };
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let cmd = match parse_command_from_json(cmd_val) {
+                Ok(c) => c,
+                Err(e) => return tool_err(e),
+            };
+            if let Err(e) = check_command_policy(&*state.policy, &session.graph, &cmd) {
+                return tool_err(e);
+            }
+            let file = cmd.target_file().to_string();
+            let Some(before) = session.files.get(&file).cloned() else {
+                return tool_err(format!("File '{file}' not found"));
+            };
+            let edit = match plan_text_edit(&cmd, &before) {
+                Ok(e) => e,
+                Err(e) => return tool_err(e.to_string()),
+            };
+            let after = apply_text_edit(&before, &edit);
+            commit_or_preview_single_file(
+                &mut session,
+                &*state.policy,
+                file,
+                before,
+                after,
+                dry_run,
+            )
+            .await
+        }
+        "propose_sysml_edit" => {
+            let Some(file) = args.get("file").and_then(Value::as_str) else {
+                return tool_err("Missing required 'file'");
+            };
+            let Some(content) = args.get("content").and_then(Value::as_str) else {
+                return tool_err("Missing required 'content'");
+            };
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !session.files.contains_key(file) {
+                return tool_err(format!("File '{file}' not found"));
+            }
+            if let Err(e) = check_file_write_policy(&*state.policy, &session.graph, file) {
+                return tool_err(e);
+            }
+            let before = session.files[file].clone();
+            commit_or_preview_single_file(
+                &mut session,
+                &*state.policy,
+                file.to_string(),
+                before,
+                content.to_string(),
+                dry_run,
+            )
+            .await
+        }
+        _ => tool_err(format!("Unknown tool '{name}'")),
+    }
+}
+
+async fn commit_or_preview_single_file(
+    session: &mut WorkspaceSession,
+    policy: &dyn AccessPolicy,
+    file: String,
+    before: String,
+    after: String,
+    dry_run: bool,
+) -> Value {
+    let diff = unified_diff(&file, &before, &after);
+    let mut staged = session.files.clone();
+    staged.insert(file.clone(), after);
+    let next_graph = session.parse_files(&staged);
+    let diag_report = lint_report(&staged, &next_graph, policy, false);
+
+    let before_errs = session
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error) && d.span.file == file)
+        .count();
+    let after_errs = next_graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error) && d.span.file == file)
+        .count();
+
+    if dry_run {
+        return tool_ok(json!({
+            "committed": false,
+            "dry_run": true,
+            "diffs": [FileDiffEntry { file, unified_diff: diff }],
+            "diagnostics": diag_report,
+        }));
+    }
+    if after_errs > before_errs {
+        return tool_err(
+            serde_json::to_string_pretty(&json!({
+                "committed": false,
+                "rolled_back": true,
+                "error": "Edit introduced SysML syntax/semantic errors and was rolled back",
+                "diffs": [FileDiffEntry { file, unified_diff: diff }],
+                "diagnostics": diag_report,
+            }))
+            .unwrap_or_default(),
+        );
+    }
+    if let Err(e) = session.commit_files(staged, &[file.clone()]).await {
+        return tool_err(e);
+    }
+    tool_ok(json!({
+        "committed": true,
+        "dry_run": false,
+        "diffs": [FileDiffEntry { file, unified_diff: diff }],
+        "diagnostics": diag_report,
+    }))
+}
+
+async fn list_resources(state: &McpServerState) -> Vec<Value> {
+    let session = state.session.lock().await;
+    let mut out = vec![
+        json!({
+            "uri": "sysml://files",
+            "name": "Workspace Files",
+            "mimeType": "application/json",
+            "description": "Readable .sysml/.kerml files in workspace"
+        }),
+        json!({
+            "uri": "sysml://diagnostics",
+            "name": "Workspace Diagnostics",
+            "mimeType": "application/json",
+            "description": "Current SysML v2 syntax & semantic diagnostics"
+        }),
+        json!({
+            "uri": "sysml://api-docs",
+            "name": "Code Mode API Reference",
+            "mimeType": "application/json",
+            "description": "Rhai `syssur.*` API methods and SyssurCommand documentation"
+        }),
+    ];
+    for file in session.files.keys() {
+        if file_read_visibility(&*state.policy, &session.graph, file).is_ok() {
+            out.push(json!({
+                "uri": format!("sysml://file/{file}"),
+                "name": file,
+                "mimeType": "text/plain",
+                "description": format!("SysML v2 source for {file}")
+            }));
+        }
+    }
+    out
+}
+
+async fn read_resource(state: &McpServerState, uri: &str) -> Result<Vec<Value>, String> {
+    let session = state.session.lock().await;
+    if uri == "sysml://files" {
+        let mut readable = BTreeSet::new();
+        for f in session.files.keys() {
+            if file_read_visibility(&*state.policy, &session.graph, f).is_ok() {
+                readable.insert(f.clone());
+            }
+        }
+        return Ok(vec![json!({
+            "uri": uri,
+            "mimeType": "application/json",
+            "text": serde_json::to_string_pretty(&readable).unwrap_or_default()
+        })]);
+    }
+    if uri == "sysml://diagnostics" {
+        let rep = lint_report(&session.files, &session.graph, &*state.policy, false);
+        return Ok(vec![json!({
+            "uri": uri,
+            "mimeType": "application/json",
+            "text": serde_json::to_string_pretty(&rep).unwrap_or_default()
+        })]);
+    }
+    if uri == "sysml://api-docs" {
+        return Ok(vec![json!({
+            "uri": uri,
+            "mimeType": "application/json",
+            "text": serde_json::to_string_pretty(&search_api(None)).unwrap_or_default()
+        })]);
+    }
+    if let Some(file) = uri.strip_prefix("sysml://file/") {
+        if !session.files.contains_key(file) {
+            return Err(format!("Resource file not found: {file}"));
+        }
+        let text = match file_read_visibility(&*state.policy, &session.graph, file)? {
+            PackageVisibility::WhiteBox => session.files[file].clone(),
+            PackageVisibility::BlackBox => {
+                let mut combined = String::new();
+                for pkg_id in packages_in_file(&session.graph, file) {
+                    if state.policy.can_read_package(&pkg_id) {
+                        combined.push_str(&black_box_package_summary(&session.graph, &pkg_id));
+                        combined.push('\n');
+                    }
+                }
+                combined
+            }
+            PackageVisibility::Deny => return Err(format!("Permission denied for {file}")),
+        };
+        return Ok(vec![json!({
+            "uri": uri,
+            "mimeType": "text/plain",
+            "text": text
+        })]);
+    }
+    Err(format!("Unknown resource URI: {uri}"))
+}
+
+/// Runs MCP server over NDJSON stdin/stdout (logs go exclusively to stderr).
+pub async fn run_stdio(state: Arc<McpServerState>) -> Result<(), String> {
+    let stdin = tokio::io::stdin();
+    let mut lines = BufReader::new(stdin).lines();
+    let mut stdout = tokio::io::stdout();
+
+    while let Some(line) = lines
+        .next_line()
+        .await
+        .map_err(|e| format!("MCP stdin read error: {e}"))?
+    {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let val: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err_resp = jsonrpc_err(Value::Null, -32700, format!("Parse error: {e}"));
+                let out_line = serde_json::to_string(&err_resp).unwrap_or_default();
+                stdout
+                    .write_all(out_line.as_bytes())
+                    .await
+                    .map_err(|err| format!("MCP stdout write error: {err}"))?;
+                stdout
+                    .write_all(b"\n")
+                    .await
+                    .map_err(|err| format!("MCP stdout write error: {err}"))?;
+                stdout
+                    .flush()
+                    .await
+                    .map_err(|err| format!("MCP stdout flush error: {err}"))?;
+                continue;
+            }
+        };
+
+        if let Some(resp) = handle_jsonrpc(&state, val).await {
+            let out_line = serde_json::to_string(&resp).unwrap_or_default();
+            stdout
+                .write_all(out_line.as_bytes())
+                .await
+                .map_err(|e| format!("MCP stdout write error: {e}"))?;
+            stdout
+                .write_all(b"\n")
+                .await
+                .map_err(|e| format!("MCP stdout write error: {e}"))?;
+            stdout
+                .flush()
+                .await
+                .map_err(|e| format!("MCP stdout flush error: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn mcp_http_router(state: Arc<McpServerState>) -> Router {
+    Router::new()
+        .route("/health", get(http_health))
+        .route("/mcp", post(http_mcp_post))
+        .with_state(state)
+}
+
+async fn http_health() -> Json<Value> {
+    Json(json!({ "status": "ok", "service": "syssur-mcp" }))
+}
+
+async fn http_mcp_post(
+    State(state): State<Arc<McpServerState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let mut headers = HeaderMap::new();
+    if let Ok(hv) = HeaderValue::from_str(&state.session_id) {
+        headers.insert("mcp-session-id", hv);
+    }
+
+    match handle_jsonrpc(&state, body).await {
+        Some(resp) => (StatusCode::OK, headers, Json(resp)).into_response(),
+        None => (StatusCode::ACCEPTED, headers).into_response(),
+    }
+}
+
+pub async fn run_http(state: Arc<McpServerState>, addr: &str) -> Result<(), String> {
+    let sock: SocketAddr = addr
+        .parse()
+        .map_err(|e| format!("Invalid bind address '{addr}': {e}"))?;
+    let listener = tokio::net::TcpListener::bind(sock)
+        .await
+        .map_err(|e| format!("Failed to bind {addr}: {e}"))?;
+    let local = listener.local_addr().map_err(|e| e.to_string())?;
+    info!("syssur-mcp listening on http://{local}/mcp");
+    if let Err(e) = axum::serve(listener, mcp_http_router(state)).await {
+        warn!("MCP HTTP server exited with error: {e}");
+        return Err(e.to_string());
+    }
+    Ok(())
+}

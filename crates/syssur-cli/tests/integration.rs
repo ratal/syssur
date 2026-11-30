@@ -1,0 +1,487 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use syssur_cli::analysis::{
+    impact_analysis, lint_report, to_sarif, traceability_report, verify_report,
+};
+use syssur_cli::code_mode::{execute_script, search_api, CodeModeLimits};
+use syssur_cli::mcp::{handle_jsonrpc, mcp_http_router, McpMode, McpServerState};
+use syssur_cli::policy::{LocalPolicy, PackageVisibility, Role};
+use syssur_cli::workspace::{WorkspaceSession, WorkspaceSource};
+use tower::util::ServiceExt;
+
+fn rover_files() -> BTreeMap<String, String> {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "power.sysml".into(),
+        include_str!("../../../examples/rover-system/power.sysml").into(),
+    );
+    files.insert(
+        "chassis.sysml".into(),
+        include_str!("../../../examples/rover-system/chassis.sysml").into(),
+    );
+    files.insert(
+        "vehicle.sysml".into(),
+        include_str!("../../../examples/rover-system/vehicle.sysml").into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        include_str!("../../../examples/rover-system/views.sysml").into(),
+    );
+    files
+}
+
+fn temp_workspace_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("syssur_cli_test_{tag}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp workspace dir");
+    dir
+}
+
+#[tokio::test]
+async fn code_mode_rhai_batch_query_and_search_api() {
+    let api = search_api(Some("trace"));
+    assert!(
+        !api["methods"].as_array().unwrap().is_empty(),
+        "search_api('trace') should match traceability method"
+    );
+
+    let mut session = WorkspaceSession::from_in_memory(rover_files());
+    let policy = Arc::new(LocalPolicy::default());
+    let limits = CodeModeLimits::default();
+
+    let script = r#"
+        let files = syssur.list_files();
+        let pkgs = syssur.list_packages().map(|p| p.name);
+        let parts = syssur.list_elements("part_def").map(|d| d.name);
+        let trace = syssur.query_traceability();
+        let ver = syssur.verify_constraints();
+        let imp = syssur.impact_analysis("Rover", 3);
+        print("inspected " + files.len().to_string() + " files");
+        #{
+            file_count: files.len(),
+            pkg_count: pkgs.len(),
+            part_count: parts.len(),
+            total_reqs: trace.total_requirements,
+            violated: ver.violated,
+            downstream_count: imp.downstream.len() + imp.upstream.len()
+        }
+    "#;
+
+    let outcome = execute_script(&mut session, policy, script, false, false, &limits)
+        .await
+        .expect("execute batch script");
+
+    assert!(!outcome.committed);
+    assert!(!outcome.rolled_back);
+    assert_eq!(outcome.logs, vec!["inspected 4 files"]);
+    assert_eq!(outcome.value["file_count"], 4);
+    assert!(outcome.value["pkg_count"].as_u64().unwrap() >= 3);
+    assert!(outcome.value["part_count"].as_u64().unwrap() >= 3);
+    assert_eq!(outcome.value["violated"], 0);
+}
+
+#[tokio::test]
+async fn code_mode_transactional_dry_run_rollback_and_atomic_disk_commit() {
+    let dir = temp_workspace_dir("tx_commit");
+    let model_path = dir.join("model.sysml");
+    let initial = "package Demo {\n    part def Chassis;\n}\n";
+    std::fs::write(&model_path, initial).unwrap();
+
+    let mut session = WorkspaceSession::load(
+        WorkspaceSource::DiskDir(dir.clone()),
+        BTreeMap::new(),
+    )
+    .await
+    .expect("load disk dir");
+    let policy = Arc::new(LocalPolicy::default());
+    let limits = CodeModeLimits::default();
+
+    // 1. dry_run stages diff without modifying disk (using `pkg` alias in Rhai map)
+    let dry_script = r#"
+        syssur.apply_command(#{
+            kind: "CreatePartDef",
+            file: "model.sysml",
+            pkg: "Demo",
+            name: "Lidar",
+            specializes: ()
+        })
+    "#;
+    let dry_res = execute_script(&mut session, policy.clone(), dry_script, true, false, &limits)
+        .await
+        .expect("dry run succeeds");
+    assert!(!dry_res.committed);
+    assert!(dry_res.dry_run);
+    assert_eq!(dry_res.diffs.len(), 1);
+    assert!(dry_res.diffs[0].unified_diff.contains("+    part def Lidar {"));
+    assert_eq!(std::fs::read_to_string(&model_path).unwrap(), initial);
+
+    // 2. Syntax error causes rollback when allow_errors = false
+    let bad_script = r#"
+        syssur.propose_edit("model.sysml", "package Demo { part def Broken { !!! }")
+    "#;
+    let bad_res = execute_script(&mut session, policy.clone(), bad_script, false, false, &limits)
+        .await
+        .expect("returns rollback outcome");
+    assert!(!bad_res.committed);
+    assert!(bad_res.rolled_back);
+    assert!(bad_res.error.is_some());
+    assert!(bad_res.diagnostics.error_count > 0);
+    assert_eq!(std::fs::read_to_string(&model_path).unwrap(), initial);
+
+    // 3. Valid multi-step mutation commits atomically to disk and graph
+    let good_script = r#"
+        syssur.apply_command(#{
+            kind: "CreatePartDef",
+            file: "model.sysml",
+            pkg: "Demo",
+            name: "Lidar",
+            specializes: ()
+        });
+        syssur.apply_command(#{
+            kind: "CreateAttribute",
+            file: "model.sysml",
+            owner_name: "Lidar",
+            name: "rangeMeters",
+            type_name: "Real",
+            value_expr: "120.0"
+        });
+        #{ added: "Lidar" }
+    "#;
+    let ok_res = execute_script(&mut session, policy, good_script, false, false, &limits)
+        .await
+        .expect("valid commit succeeds");
+    assert!(ok_res.committed);
+    assert!(!ok_res.rolled_back);
+    assert!(ok_res.diagnostics.passed);
+    assert_eq!(ok_res.diffs.len(), 1);
+    let saved = std::fs::read_to_string(&model_path).unwrap();
+    assert!(saved.contains("part def Lidar"));
+    assert!(saved.contains("attribute rangeMeters : Real = 120.0;"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn code_mode_sandbox_stops_infinite_loops_and_disables_eval() {
+    let mut session = WorkspaceSession::from_in_memory(rover_files());
+    let policy = Arc::new(LocalPolicy::default());
+    let limits = CodeModeLimits {
+        max_operations: 5_000,
+        timeout_ms: 1_000,
+        ..CodeModeLimits::default()
+    };
+
+    let loop_err = execute_script(&mut session, policy.clone(), "loop { }", false, false, &limits)
+        .await
+        .expect_err("infinite loop must abort");
+    assert!(
+        loop_err.to_ascii_lowercase().contains("operations")
+            || loop_err.to_ascii_lowercase().contains("timed out"),
+        "unexpected sandbox error: {loop_err}"
+    );
+
+    let eval_err = execute_script(&mut session, policy, "eval(\"1 + 1\")", false, false, &limits)
+        .await
+        .expect_err("eval must be disabled");
+    assert!(eval_err.contains("eval"), "unexpected eval error: {eval_err}");
+}
+
+#[tokio::test]
+async fn rbac_roles_and_package_visibility_enforce_boundaries() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "public.sysml".into(),
+        r#"package PublicPkg {
+    port def PowerPort;
+    part def PublicHub {
+        out port pwr : PowerPort;
+    }
+    requirement def MaxPowerReq;
+    requirement maxPwr : MaxPowerReq;
+}
+"#
+        .into(),
+    );
+    files.insert(
+        "secret.sysml".into(),
+        r#"package SecretPkg {
+    port def CtrlPort;
+    part def HiddenDrive {
+        in port ctrl : CtrlPort;
+        part internalGearbox;
+        attribute secretRatio = 42;
+    }
+}
+"#
+        .into(),
+    );
+    files.insert(
+        "restricted.sysml".into(),
+        r#"package TopSecretPkg {
+    part def ClassifiedModule;
+}
+"#
+        .into(),
+    );
+
+    let limits = CodeModeLimits::default();
+
+    // Viewer cannot mutate anything
+    let mut viewer_sess = WorkspaceSession::from_in_memory(files.clone());
+    let viewer_policy = Arc::new(LocalPolicy::new(Role::Viewer, PackageVisibility::WhiteBox));
+    let err = execute_script(
+        &mut viewer_sess,
+        viewer_policy,
+        r#"syssur.apply_command(#{ kind: "CreatePartDef", file: "public.sysml", "package": "PublicPkg", name: "X" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("viewer write must fail");
+    assert!(err.contains("Permission denied"));
+
+    // Verifier can link satisfy, cannot create part def
+    let mut ver_sess = WorkspaceSession::from_in_memory(files.clone());
+    let ver_policy = Arc::new(LocalPolicy::new(Role::Verifier, PackageVisibility::WhiteBox));
+    execute_script(
+        &mut ver_sess,
+        ver_policy.clone(),
+        r#"syssur.apply_command(#{ kind: "LinkSatisfy", file: "public.sysml", pkg: "PublicPkg", requirement: "maxPwr", by_target: "PublicHub" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("verifier LinkSatisfy allowed");
+    let err = execute_script(
+        &mut ver_sess,
+        ver_policy,
+        r#"syssur.apply_command(#{ kind: "CreatePartDef", file: "public.sysml", pkg: "PublicPkg", name: "X" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("verifier CreatePartDef must fail");
+    assert!(err.contains("Permission denied"));
+
+    // BlackBox & Deny visibility enforcement
+    let mut bb_sess = WorkspaceSession::from_in_memory(files);
+    let bb_policy = Arc::new(
+        LocalPolicy::new(Role::Editor, PackageVisibility::WhiteBox)
+            .with_package_rule("SecretPkg", PackageVisibility::BlackBox)
+            .with_package_rule("TopSecretPkg", PackageVisibility::Deny),
+    );
+    let out = execute_script(
+        &mut bb_sess,
+        bb_policy.clone(),
+        r#"
+        let pkgs = syssur.list_packages().map(|p| p.id);
+        let bb_src = syssur.get_source("secret.sysml");
+        #{ pkgs: pkgs, bb_src: bb_src }
+        "#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("black-box read succeeds");
+
+    let pkgs = out.value["pkgs"].as_array().unwrap();
+    assert!(!pkgs.iter().any(|v| v == "TopSecretPkg"));
+    assert!(pkgs.iter().any(|v| v == "SecretPkg"));
+
+    let bb_src = out.value["bb_src"].as_str().unwrap();
+    assert!(bb_src.contains("[BLACK-BOX INTERFACE PROJECTION]"));
+    assert!(bb_src.contains("part def HiddenDrive"));
+    assert!(bb_src.contains("in port ctrl : CtrlPort;"));
+    assert!(!bb_src.contains("secretRatio"));
+    assert!(!bb_src.contains("internalGearbox"));
+
+    let deny_err = execute_script(
+        &mut bb_sess,
+        bb_policy.clone(),
+        r#"syssur.get_source("restricted.sysml")"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("denied package source must fail");
+    assert!(deny_err.contains("Permission denied"));
+
+    // Editor cannot write into BlackBox package
+    let bb_write_err = execute_script(
+        &mut bb_sess,
+        bb_policy,
+        r#"syssur.apply_command(#{ kind: "CreatePartDef", file: "secret.sysml", pkg: "SecretPkg", name: "Intruder" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("black-box write by non-admin must fail");
+    assert!(bb_write_err.contains("black-box"));
+}
+
+#[tokio::test]
+async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
+    let policy = Arc::new(LocalPolicy::default());
+
+    // 1. Code Mode (2 tools)
+    let state_code = Arc::new(McpServerState::new(
+        WorkspaceSession::from_in_memory(rover_files()),
+        policy.clone(),
+        McpMode::Code,
+        CodeModeLimits::default(),
+    ));
+
+    let init = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
+        .await
+        .expect("init resp");
+    assert_eq!(init["result"]["serverInfo"]["name"], "syssur-mcp");
+
+    assert!(
+        handle_jsonrpc(
+            &state_code,
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+        )
+        .await
+        .is_none()
+    );
+
+    let list_code = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
+        .await
+        .unwrap();
+    let code_tools = list_code["result"]["tools"].as_array().unwrap();
+    assert_eq!(code_tools.len(), 2);
+    assert_eq!(code_tools[0]["name"], "search_api");
+    assert_eq!(code_tools[1]["name"], "execute");
+
+    let call_exec = handle_jsonrpc(
+        &state_code,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "execute",
+                "arguments": { "code": "syssur.list_files().len()" }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(call_exec["result"]["isError"], false);
+    let body_txt = call_exec["result"]["content"][0]["text"].as_str().unwrap();
+    let parsed_txt: Value = serde_json::from_str(body_txt).unwrap();
+    assert_eq!(parsed_txt["value"], 4);
+
+    // 2. Resources + Streamable HTTP endpoint test via tower oneshot
+    let res_list = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }))
+        .await
+        .unwrap();
+    assert!(res_list["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["uri"] == "sysml://file/power.sysml"));
+
+    let router = mcp_http_router(state_code.clone());
+    let req = Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "resources/read",
+                "params": { "uri": "sysml://files" }
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let http_resp = router.oneshot(req).await.unwrap();
+    assert_eq!(http_resp.status(), StatusCode::OK);
+    assert!(http_resp.headers().contains_key("mcp-session-id"));
+
+    // 3. Hybrid Mode (2 + 7 = 9 tools)
+    let state_hybrid = McpServerState::new(
+        WorkspaceSession::from_in_memory(rover_files()),
+        policy,
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    );
+    let list_hyb = handle_jsonrpc(&state_hybrid, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }))
+        .await
+        .unwrap();
+    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 9);
+}
+
+#[tokio::test]
+async fn ci_checks_sarif_and_sqlite_backend_work_end_to_end() {
+    let mut files = rover_files();
+    // Lower battery power below requirement threshold to trigger a real Violated verdict
+    files.insert(
+        "power.sysml".into(),
+        files["power.sysml"].replace("12.0", "8.0"),
+    );
+
+    let session = WorkspaceSession::from_in_memory(files);
+    let policy = LocalPolicy::default();
+
+    let lint = lint_report(&session.files, &session.graph, &policy, false);
+    assert!(lint.passed);
+
+    let verify = verify_report(&session.files, &session.graph, &policy, false);
+    assert!(!verify.passed, "violated requirement must fail verify");
+    assert!(verify.violated >= 1);
+
+    let trace = traceability_report(&session.graph, &policy, None, Some(0.0), None);
+    let sarif = to_sarif(Some(&lint), Some(&verify), Some(&trace));
+    assert_eq!(sarif["version"], "2.1.0");
+    assert!(sarif["runs"][0]["results"].as_array().unwrap().iter().any(|r| r["ruleId"] == "SYSSUR-VERIFY"));
+
+    let imp = impact_analysis(&session.graph, &policy, "BatteryPack", 3).expect("impact on BatteryPack");
+    assert!(!imp.downstream.is_empty());
+
+    // SQLite backend round-trip
+    let dir = temp_workspace_dir("sqlite");
+    let db_path = dir.join("cli_test.db");
+    let db_url = format!("sqlite://{}", db_path.display());
+
+    let mut init_files = BTreeMap::new();
+    init_files.insert("main.sysml".into(), "package SqlPkg { part def Alpha; }\n".into());
+    let mut mem_sess = WorkspaceSession::load(
+        WorkspaceSource::Sqlite {
+            db_url: db_url.clone(),
+            project_id: "proj1".into(),
+        },
+        BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    mem_sess
+        .commit_files(init_files, &["main.sysml".into()])
+        .await
+        .expect("seed sqlite project");
+
+    let reloaded = WorkspaceSession::load(
+        WorkspaceSource::Sqlite {
+            db_url,
+            project_id: "proj1".into(),
+        },
+        BTreeMap::new(),
+    )
+    .await
+    .expect("reload sqlite project");
+    assert!(reloaded.graph.part_defs.keys().any(|k| k.short_name() == "Alpha"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
