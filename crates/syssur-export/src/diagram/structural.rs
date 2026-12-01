@@ -8,7 +8,7 @@ use super::sizing::{
     part_block_container_top_inset, PACKAGE_CONTAINER_HEADER_H,
 };
 use super::ViewScope;
-use crate::canvas::NodeMeta;
+use super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
@@ -2338,7 +2338,7 @@ fn resolve_connection_node_path(
     visible_by_short.get(short).cloned()
 }
 
-pub(crate) fn split_port_ref(path: &str) -> (&str, Option<&str>) {
+pub fn split_port_ref(path: &str) -> (&str, Option<&str>) {
     match path.rsplit_once('.') {
         Some((part, port)) => (part, Some(port)),
         None => (path, None),

@@ -22,6 +22,7 @@ syssur-lang = { workspace = true }
 syssur-cmd = { workspace = true }
 syssur-collab = { workspace = true }
 syssur-store = { workspace = true }
+syssur-export = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }

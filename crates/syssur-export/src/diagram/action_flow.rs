@@ -1,7 +1,7 @@
 use super::sizing::fit_action_box_size;
 use super::structural::split_port_ref;
 use super::ViewScope;
-use crate::canvas::NodeMeta;
+use super::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{

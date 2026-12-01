@@ -84,6 +84,8 @@ pub struct IoModalState {
     pub paste_content: String,
     pub replace_workspace: bool,
     pub mount_as_library: bool,
+    pub diagram_theme: syssur_export::ExportTheme,
+    pub png_scale: f32,
 }
 
 impl Default for IoModalState {
@@ -95,7 +97,28 @@ impl Default for IoModalState {
             paste_content: String::new(),
             replace_workspace: true,
             mount_as_library: false,
+            diagram_theme: syssur_export::ExportTheme::Light,
+            png_scale: 2.0,
         }
+    }
+}
+
+pub(crate) fn safe_diagram_stem(title: &str) -> String {
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = clean.trim_matches('_');
+    if trimmed.is_empty() {
+        "diagram".to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 
@@ -149,6 +172,7 @@ pub fn show_io_modal(
     active_file: &str,
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
+    active_scene: Option<&syssur_export::DiagramScene>,
     locale: Locale,
 ) -> Option<IoAction> {
     if !state.open {
@@ -338,6 +362,119 @@ pub fn show_io_modal(
                             result = Some(IoAction::Status(status));
                         }
                     });
+
+                    ui.separator();
+                    ui.label(
+                        RichText::new("Diagram Export (Active View)")
+                            .strong(),
+                    );
+                    if let Some(scene) = active_scene {
+                        let stem = safe_diagram_stem(&scene.title);
+                        ui.horizontal(|ui| {
+                            ui.label("Theme:");
+                            ui.selectable_value(
+                                &mut state.diagram_theme,
+                                syssur_export::ExportTheme::Light,
+                                "Light",
+                            );
+                            ui.selectable_value(
+                                &mut state.diagram_theme,
+                                syssur_export::ExportTheme::Dark,
+                                "Dark",
+                            );
+                            ui.separator();
+                            ui.label("PNG Scale:");
+                            for sc in [1.0f32, 2.0, 3.0] {
+                                ui.selectable_value(
+                                    &mut state.png_scale,
+                                    sc,
+                                    format!("{}x", sc as u32),
+                                );
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Export SVG").clicked() {
+                                let svg = syssur_export::export_svg(
+                                    scene,
+                                    &syssur_export::SvgOptions {
+                                        theme: state.diagram_theme,
+                                        ..Default::default()
+                                    },
+                                );
+                                result = Some(IoAction::Status(export_text_ext(
+                                    &format!("{stem}.svg"),
+                                    "svg",
+                                    &svg,
+                                )));
+                            }
+                            if ui.button("Export PNG").clicked() {
+                                let status = match syssur_export::export_png(
+                                    scene,
+                                    &syssur_export::PngOptions {
+                                        theme: state.diagram_theme,
+                                        scale: state.png_scale,
+                                        ..Default::default()
+                                    },
+                                ) {
+                                    Ok(bytes) => export_binary_file(
+                                        &format!("{stem}.png"),
+                                        "png",
+                                        &bytes,
+                                    ),
+                                    Err(err) => format!("Export PNG failed: {err}"),
+                                };
+                                result = Some(IoAction::Status(status));
+                            }
+                            if ui.button("Export PlantUML (.puml)").clicked() {
+                                let puml = syssur_export::export_plantuml(scene);
+                                result = Some(IoAction::Status(export_text_ext(
+                                    &format!("{stem}.puml"),
+                                    "puml",
+                                    &puml,
+                                )));
+                            }
+                            if ui.button("Export Mermaid (.mmd)").clicked() {
+                                let mmd = syssur_export::export_mermaid(scene);
+                                result = Some(IoAction::Status(export_text_ext(
+                                    &format!("{stem}.mmd"),
+                                    "mmd",
+                                    &mmd,
+                                )));
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.small_button("Copy SVG").clicked() {
+                                let svg = syssur_export::export_svg(
+                                    scene,
+                                    &syssur_export::SvgOptions {
+                                        theme: state.diagram_theme,
+                                        ..Default::default()
+                                    },
+                                );
+                                ctx.copy_text(svg);
+                                result = Some(IoAction::Status(
+                                    "Copied diagram SVG to clipboard".to_string(),
+                                ));
+                            }
+                            if ui.small_button("Copy PlantUML").clicked() {
+                                ctx.copy_text(syssur_export::export_plantuml(scene));
+                                result = Some(IoAction::Status(
+                                    "Copied PlantUML diagram to clipboard".to_string(),
+                                ));
+                            }
+                            if ui.small_button("Copy Mermaid").clicked() {
+                                ctx.copy_text(syssur_export::export_mermaid(scene));
+                                result = Some(IoAction::Status(
+                                    "Copied Mermaid diagram to clipboard".to_string(),
+                                ));
+                            }
+                        });
+                    } else {
+                        ui.label(
+                            RichText::new("Focus a diagram tab to export SVG, PNG, PlantUML, or Mermaid.")
+                                .weak(),
+                        );
+                    }
 
                     ui.separator();
                     if let Some(content) = files.get(active_file) {
@@ -663,7 +800,7 @@ fn export_single_file(name: &str, content: &str) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn export_text_ext(name: &str, ext: &str, content: &str) -> String {
+pub(crate) fn export_text_ext(name: &str, ext: &str, content: &str) -> String {
     if let Some(path) = rfd::FileDialog::new()
         .set_file_name(name)
         .add_filter(ext, &[ext])
@@ -679,7 +816,7 @@ fn export_text_ext(name: &str, ext: &str, content: &str) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn export_binary_file(name: &str, ext: &str, bytes: &[u8]) -> String {
+pub(crate) fn export_binary_file(name: &str, ext: &str, bytes: &[u8]) -> String {
     if let Some(path) = rfd::FileDialog::new()
         .set_file_name(name)
         .add_filter(ext, &[ext])
@@ -725,7 +862,7 @@ fn export_single_file(name: &str, content: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn export_text_ext(name: &str, _ext: &str, content: &str) -> String {
+pub(crate) fn export_text_ext(name: &str, _ext: &str, content: &str) -> String {
     match trigger_browser_download(name, content) {
         Ok(()) => format!("Downloaded {name}"),
         Err(err) => format!("Download error: {err}"),
@@ -733,7 +870,7 @@ fn export_text_ext(name: &str, _ext: &str, content: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn export_binary_file(name: &str, _ext: &str, bytes: &[u8]) -> String {
+pub(crate) fn export_binary_file(name: &str, _ext: &str, bytes: &[u8]) -> String {
     match trigger_browser_download_bytes(name, bytes) {
         Ok(()) => format!("Downloaded {name}"),
         Err(err) => format!("Download error: {err}"),

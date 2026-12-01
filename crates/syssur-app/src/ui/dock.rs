@@ -22,6 +22,16 @@ pub(crate) struct CenterTabViewer<'a> {
     pub(crate) app: &'a mut SyssurApp,
 }
 
+enum ToolbarExport {
+    SaveSvg,
+    SavePng,
+    SavePlantUml,
+    SaveMermaid,
+    CopySvg,
+    CopyPlantUml,
+    CopyMermaid,
+}
+
 impl TabViewer for CenterTabViewer<'_> {
     type Tab = CenterTab;
 
@@ -62,6 +72,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 let mut relayout_needed = false;
                 let mut auto_layout_clicked = false;
                 let mut fit_needed = false;
+                let mut export_req: Option<ToolbarExport> = None;
 
                 if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
                     ui.horizontal(|ui| {
@@ -127,6 +138,63 @@ impl TabViewer for CenterTabViewer<'_> {
 
                             ui.toggle_value(&mut vtab.palette_open, tr(locale, TextKey::Palette));
 
+                            ui.separator();
+                            ui.menu_button("Export...", |ui| {
+                                if ui.button("Save SVG...").clicked() {
+                                    export_req = Some(ToolbarExport::SaveSvg);
+                                    ui.close();
+                                }
+                                if ui.button("Save PNG...").clicked() {
+                                    export_req = Some(ToolbarExport::SavePng);
+                                    ui.close();
+                                }
+                                if ui.button("Save PlantUML (.puml)...").clicked() {
+                                    export_req = Some(ToolbarExport::SavePlantUml);
+                                    ui.close();
+                                }
+                                if ui.button("Save Mermaid (.mmd)...").clicked() {
+                                    export_req = Some(ToolbarExport::SaveMermaid);
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.button("Copy SVG").clicked() {
+                                    export_req = Some(ToolbarExport::CopySvg);
+                                    ui.close();
+                                }
+                                if ui.button("Copy PlantUML").clicked() {
+                                    export_req = Some(ToolbarExport::CopyPlantUml);
+                                    ui.close();
+                                }
+                                if ui.button("Copy Mermaid").clicked() {
+                                    export_req = Some(ToolbarExport::CopyMermaid);
+                                    ui.close();
+                                }
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.label("Theme:");
+                                    ui.selectable_value(
+                                        &mut self.app.io_modal.diagram_theme,
+                                        syssur_export::ExportTheme::Light,
+                                        "Light",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.app.io_modal.diagram_theme,
+                                        syssur_export::ExportTheme::Dark,
+                                        "Dark",
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("PNG:");
+                                    for sc in [1.0f32, 2.0, 3.0] {
+                                        ui.selectable_value(
+                                            &mut self.app.io_modal.png_scale,
+                                            sc,
+                                            format!("{}x", sc as u32),
+                                        );
+                                    }
+                                });
+                            });
+
                             if vtab.view_kind == ViewKind::Interconnection {
                                 ui.separator();
                                 ui.label(tr(locale, TextKey::Wire));
@@ -144,6 +212,70 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
                     });
                     ui.separator();
+                }
+
+                if let Some(req) = export_req {
+                    if let Some(scene) = self.app.scene_for_tab(tab_id) {
+                        let stem = crate::io::safe_diagram_stem(&scene.title);
+                        let theme = self.app.io_modal.diagram_theme;
+                        let scale = self.app.io_modal.png_scale;
+                        self.app.status_line = match req {
+                            ToolbarExport::SaveSvg => {
+                                let s = syssur_export::export_svg(
+                                    &scene,
+                                    &syssur_export::SvgOptions {
+                                        theme,
+                                        ..Default::default()
+                                    },
+                                );
+                                crate::io::export_text_ext(&format!("{stem}.svg"), "svg", &s)
+                            }
+                            ToolbarExport::SavePng => {
+                                match syssur_export::export_png(
+                                    &scene,
+                                    &syssur_export::PngOptions {
+                                        theme,
+                                        scale,
+                                        ..Default::default()
+                                    },
+                                ) {
+                                    Ok(bytes) => crate::io::export_binary_file(
+                                        &format!("{stem}.png"),
+                                        "png",
+                                        &bytes,
+                                    ),
+                                    Err(err) => format!("Export PNG failed: {err}"),
+                                }
+                            }
+                            ToolbarExport::SavePlantUml => {
+                                let p = syssur_export::export_plantuml(&scene);
+                                crate::io::export_text_ext(&format!("{stem}.puml"), "puml", &p)
+                            }
+                            ToolbarExport::SaveMermaid => {
+                                let m = syssur_export::export_mermaid(&scene);
+                                crate::io::export_text_ext(&format!("{stem}.mmd"), "mmd", &m)
+                            }
+                            ToolbarExport::CopySvg => {
+                                let s = syssur_export::export_svg(
+                                    &scene,
+                                    &syssur_export::SvgOptions {
+                                        theme,
+                                        ..Default::default()
+                                    },
+                                );
+                                ui.ctx().copy_text(s);
+                                "Copied diagram SVG to clipboard".to_string()
+                            }
+                            ToolbarExport::CopyPlantUml => {
+                                ui.ctx().copy_text(syssur_export::export_plantuml(&scene));
+                                "Copied PlantUML diagram to clipboard".to_string()
+                            }
+                            ToolbarExport::CopyMermaid => {
+                                ui.ctx().copy_text(syssur_export::export_mermaid(&scene));
+                                "Copied Mermaid diagram to clipboard".to_string()
+                            }
+                        };
+                    }
                 }
 
                 if self

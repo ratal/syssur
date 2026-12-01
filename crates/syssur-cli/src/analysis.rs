@@ -1,4 +1,6 @@
-use crate::policy::{file_read_visibility, package_for_element_id, AccessPolicy};
+use crate::policy::{
+    file_read_visibility, package_for_element_id, packages_in_file, AccessPolicy, PackageVisibility,
+};
 use crate::workspace::byte_offset_to_line_col;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -768,4 +770,49 @@ pub fn count_file_errors(diagnostics: &[DiagnosticItem], modified_files: &BTreeS
                 && (modified_files.is_empty() || modified_files.contains(&d.span.file))
         })
         .count()
+}
+
+/// Builds a policy-filtered `DefinitionGraph` for diagram exports (black-boxing restricted packages
+/// to their public interfaces and omitting denied packages).
+pub fn policy_filtered_graph<'a>(
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+    graph: &'a DefinitionGraph,
+    policy: &dyn AccessPolicy,
+) -> std::borrow::Cow<'a, DefinitionGraph> {
+    let mut all_white_box = true;
+    let mut filtered_files = BTreeMap::new();
+    for (file, content) in files {
+        match file_read_visibility(policy, graph, file) {
+            Ok(PackageVisibility::WhiteBox) => {
+                filtered_files.insert(file.clone(), content.clone());
+            }
+            Ok(PackageVisibility::BlackBox) => {
+                all_white_box = false;
+                let mut combined = String::new();
+                for pkg_id in packages_in_file(graph, file) {
+                    let vis = policy.package_visibility(&pkg_id);
+                    if vis == PackageVisibility::WhiteBox || vis == PackageVisibility::BlackBox {
+                        combined.push_str(&black_box_package_summary(graph, &pkg_id));
+                        combined.push('\n');
+                    }
+                }
+                filtered_files.insert(file.clone(), combined);
+            }
+            Ok(PackageVisibility::Deny) | Err(_) => {
+                all_white_box = false;
+            }
+        }
+    }
+    if all_white_box {
+        std::borrow::Cow::Borrowed(graph)
+    } else {
+        std::borrow::Cow::Owned(
+            syssur_lang::SysmlEngine::parse_workspace_with_libraries(
+                &filtered_files,
+                external_libraries,
+            )
+            .graph,
+        )
+    }
 }

@@ -402,6 +402,32 @@ impl Default for SyssurApp {
     }
 }
 
+impl SyssurApp {
+    pub(crate) fn scene_for_tab(&self, tab_id: usize) -> Option<syssur_export::DiagramScene> {
+        let tab = self.view_tabs.get(&tab_id)?;
+        if tab.render_as_textual
+            || matches!(
+                tab.view_kind,
+                ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
+            )
+        {
+            return None;
+        }
+        Some(syssur_export::DiagramScene {
+            title: tab.title.clone(),
+            view_kind: tab.view_kind,
+            direction: tab.direction,
+            input: tab.base_input.clone(),
+            layout: tab.layout.clone(),
+            meta: tab.node_meta.clone(),
+        })
+    }
+
+    pub(crate) fn active_diagram_scene(&self) -> Option<syssur_export::DiagramScene> {
+        self.active_view_tab.and_then(|id| self.scene_for_tab(id))
+    }
+}
+
 impl eframe::App for SyssurApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -423,6 +449,7 @@ impl eframe::App for SyssurApp {
         self.show_settings_window(&ctx);
         self.show_rename_window(&ctx);
         let texts = self.collab.snapshot_texts();
+        let active_scene = self.active_diagram_scene();
         if let Some(io_act) = show_io_modal(
             &ctx,
             &mut self.io_modal,
@@ -430,6 +457,7 @@ impl eframe::App for SyssurApp {
             &self.active_file,
             &texts,
             &self.external_libraries,
+            active_scene.as_ref(),
             self.settings.locale,
         ) {
             match io_act {

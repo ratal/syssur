@@ -1,6 +1,6 @@
 use super::sizing::fit_labeled_box_size;
 use super::ViewScope;
-use crate::canvas::NodeMeta;
+use super::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
 use syssur_model::{

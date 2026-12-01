@@ -4,12 +4,17 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use syssur_cli::analysis::{
-    impact_analysis, lint_report, to_sarif, traceability_report, verify_report, LintReport,
-    TraceabilityReport, VerifyReport,
+    impact_analysis, lint_report, policy_filtered_graph, to_sarif, traceability_report,
+    verify_report, LintReport, TraceabilityReport, VerifyReport,
 };
 use syssur_cli::code_mode::{execute_script, CodeModeLimits};
 use syssur_cli::policy::file_read_visibility;
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
+use syssur_export::{
+    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
+    export_svg, list_exportable_views, resolve_view_scope, DiagramScene, ExportTheme,
+    LayoutDirection, PngOptions, SvgOptions,
+};
 use syssur_lang::interchange::{export_compact_json, export_full_json, export_kpar, export_xmi};
 use syssur_lang::SysmlEngine;
 
@@ -47,6 +52,41 @@ enum ExportFormat {
     FullJson,
     Xmi,
     Sysml,
+    Svg,
+    Png,
+    Plantuml,
+    Mermaid,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum CliTheme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl From<CliTheme> for ExportTheme {
+    fn from(value: CliTheme) -> Self {
+        match value {
+            CliTheme::Light => ExportTheme::Light,
+            CliTheme::Dark => ExportTheme::Dark,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum CliDirection {
+    Tb,
+    Lr,
+}
+
+impl From<CliDirection> for LayoutDirection {
+    fn from(value: CliDirection) -> Self {
+        match value {
+            CliDirection::Tb => LayoutDirection::TopToBottom,
+            CliDirection::Lr => LayoutDirection::LeftToRight,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -97,7 +137,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
         format: SimpleFormat,
     },
-    /// Export workspace in SysML v2 interchange formats (.kpar, JSON, XMI, .sysml)
+    /// Export workspace in SysML v2 interchange (.kpar, JSON, XMI, .sysml) or diagram (SVG, PNG, PlantUML, Mermaid) formats
     Export {
         #[arg(long, value_enum, default_value_t = ExportFormat::CompactJson)]
         format: ExportFormat,
@@ -105,6 +145,21 @@ enum Command {
         out: Option<PathBuf>,
         #[arg(long, default_value = "syssur-project")]
         name: String,
+        /// Target view name, ElementId, or package for diagram exports
+        #[arg(long)]
+        view: Option<String>,
+        /// Export all visible views and packages into the `--out` directory
+        #[arg(long, conflicts_with = "view")]
+        all_views: bool,
+        /// Diagram color theme for SVG/PNG export
+        #[arg(long, value_enum, default_value_t = CliTheme::Light)]
+        theme: CliTheme,
+        /// PNG rasterization scale factor (0.5..=4.0)
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
+        /// Override diagram layout direction
+        #[arg(long, value_enum)]
+        direction: Option<CliDirection>,
     },
     /// Format .sysml/.kerml files (or verify formatting in CI with --check)
     Fmt {
@@ -368,39 +423,81 @@ async fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Command::Export { format, out, name } => {
-            let readable: BTreeMap<String, String> = session
-                .files
-                .iter()
-                .filter(|(f, _)| file_read_visibility(&*policy, &session.graph, f).is_ok())
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
+        Command::Export {
+            format,
+            out,
+            name,
+            view,
+            all_views,
+            theme,
+            scale,
+            direction,
+        } => {
             let result: Result<(), String> = (|| match format {
-                ExportFormat::Kpar => {
-                    let bytes = export_kpar(&name, &readable, &session.external_libraries)?;
-                    let dest = out.ok_or_else(|| "--out <PATH> is required for --format kpar".to_string())?;
-                    std::fs::write(&dest, bytes).map_err(|e| format!("Write error: {e}"))?;
-                    println!("Exported {}", dest.display());
-                    Ok(())
-                }
-                ExportFormat::CompactJson => {
-                    let s = export_compact_json(&readable, &session.external_libraries)?;
-                    write_text_out(out.as_ref(), &s)
-                }
-                ExportFormat::FullJson => {
-                    let s = export_full_json(&readable, &session.external_libraries)?;
-                    write_text_out(out.as_ref(), &s)
-                }
-                ExportFormat::Xmi => {
-                    let s = export_xmi(&readable, &session.external_libraries)?;
-                    write_text_out(out.as_ref(), &s)
-                }
-                ExportFormat::Sysml => {
-                    let mut bundled = String::new();
-                    for (fname, src) in &readable {
-                        bundled.push_str(&format!("// === {fname} ===\n{src}\n"));
+                ExportFormat::Kpar
+                | ExportFormat::CompactJson
+                | ExportFormat::FullJson
+                | ExportFormat::Xmi
+                | ExportFormat::Sysml => {
+                    let readable: BTreeMap<String, String> = session
+                        .files
+                        .iter()
+                        .filter(|(f, _)| file_read_visibility(&*policy, &session.graph, f).is_ok())
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                    match format {
+                        ExportFormat::Kpar => {
+                            let bytes = export_kpar(&name, &readable, &session.external_libraries)?;
+                            let dest = out.ok_or_else(|| {
+                                "--out <PATH> is required for --format kpar".to_string()
+                            })?;
+                            std::fs::write(&dest, bytes)
+                                .map_err(|e| format!("Write error: {e}"))?;
+                            println!("Exported {}", dest.display());
+                            Ok(())
+                        }
+                        ExportFormat::CompactJson => {
+                            let s = export_compact_json(&readable, &session.external_libraries)?;
+                            write_text_out(out.as_ref(), &s)
+                        }
+                        ExportFormat::FullJson => {
+                            let s = export_full_json(&readable, &session.external_libraries)?;
+                            write_text_out(out.as_ref(), &s)
+                        }
+                        ExportFormat::Xmi => {
+                            let s = export_xmi(&readable, &session.external_libraries)?;
+                            write_text_out(out.as_ref(), &s)
+                        }
+                        ExportFormat::Sysml => {
+                            let mut bundled = String::new();
+                            for (fname, src) in &readable {
+                                bundled.push_str(&format!("// === {fname} ===\n{src}\n"));
+                            }
+                            write_text_out(out.as_ref(), &bundled)
+                        }
+                        _ => unreachable!(),
                     }
-                    write_text_out(out.as_ref(), &bundled)
+                }
+                ExportFormat::Svg
+                | ExportFormat::Png
+                | ExportFormat::Plantuml
+                | ExportFormat::Mermaid => {
+                    let filtered_graph = policy_filtered_graph(
+                        &session.files,
+                        &session.external_libraries,
+                        &session.graph,
+                        &*policy,
+                    );
+                    export_diagram_cli(
+                        filtered_graph.as_ref(),
+                        format,
+                        out.as_ref(),
+                        view.as_deref(),
+                        all_views,
+                        theme.into(),
+                        scale,
+                        direction.map(Into::into),
+                    )
                 }
             })();
             match result {
@@ -528,4 +625,119 @@ fn write_text_out(out: Option<&PathBuf>, content: &str) -> Result<(), String> {
         println!("{content}");
     }
     Ok(())
+}
+
+fn sanitize_diagram_stem(title: &str) -> String {
+    let raw: String = title
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = raw.trim_matches('_');
+    if trimmed.is_empty() {
+        "diagram".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn diagram_extension(format: ExportFormat) -> &'static str {
+    match format {
+        ExportFormat::Svg => "svg",
+        ExportFormat::Png => "png",
+        ExportFormat::Plantuml => "puml",
+        ExportFormat::Mermaid => "mmd",
+        _ => "txt",
+    }
+}
+
+fn render_diagram_payload(
+    scene: &DiagramScene,
+    format: ExportFormat,
+    theme: ExportTheme,
+    scale: f32,
+) -> Result<Vec<u8>, String> {
+    match format {
+        ExportFormat::Svg => Ok(export_svg(
+            scene,
+            &SvgOptions {
+                theme,
+                ..SvgOptions::default()
+            },
+        )
+        .into_bytes()),
+        ExportFormat::Png => export_png(
+            scene,
+            &PngOptions {
+                theme,
+                scale,
+                ..PngOptions::default()
+            },
+        ),
+        ExportFormat::Plantuml => Ok(export_plantuml(scene).into_bytes()),
+        ExportFormat::Mermaid => Ok(export_mermaid(scene).into_bytes()),
+        _ => Err("Unsupported diagram format".to_string()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn export_diagram_cli(
+    graph: &syssur_model::DefinitionGraph,
+    format: ExportFormat,
+    out: Option<&PathBuf>,
+    view: Option<&str>,
+    all_views: bool,
+    theme: ExportTheme,
+    scale: f32,
+    direction_override: Option<LayoutDirection>,
+) -> Result<(), String> {
+    if all_views {
+        let dir = out
+            .ok_or_else(|| "--out <DIR> is required when using --all-views".to_string())?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Failed to create output directory {}: {e}", dir.display()))?;
+        let views = list_exportable_views(graph);
+        if views.is_empty() {
+            return Err("No exportable views or packages found in visible workspace".to_string());
+        }
+        let ext = diagram_extension(format);
+        let mut used_stems = std::collections::BTreeMap::<String, usize>::new();
+        for (title, scope, view_kind) in views {
+            let layout_dir =
+                direction_override.unwrap_or_else(|| default_direction_for_view(view_kind));
+            let scene = build_scene_for_scope(graph, &scope, view_kind, layout_dir, &title);
+            let bytes = render_diagram_payload(&scene, format, theme, scale)?;
+            let base = sanitize_diagram_stem(&title);
+            let count = used_stems.entry(base.clone()).or_insert(0);
+            let stem = if *count == 0 {
+                base
+            } else {
+                format!("{base}_{}", *count)
+            };
+            *count += 1;
+            let dest = dir.join(format!("{stem}.{ext}"));
+            std::fs::write(&dest, bytes).map_err(|e| format!("Write error: {e}"))?;
+            println!("Exported {}", dest.display());
+        }
+        return Ok(());
+    }
+
+    let (scope, view_kind, title) = resolve_view_scope(graph, view)?;
+    let layout_dir = direction_override.unwrap_or_else(|| default_direction_for_view(view_kind));
+    let scene = build_scene_for_scope(graph, &scope, view_kind, layout_dir, title);
+    let bytes = render_diagram_payload(&scene, format, theme, scale)?;
+    if format == ExportFormat::Png {
+        let dest = out.ok_or_else(|| "--out <PATH> is required for --format png".to_string())?;
+        std::fs::write(dest, bytes).map_err(|e| format!("Write error: {e}"))?;
+        println!("Exported {}", dest.display());
+        Ok(())
+    } else {
+        let text = String::from_utf8(bytes).map_err(|e| format!("UTF-8 error: {e}"))?;
+        write_text_out(out, &text)
+    }
 }

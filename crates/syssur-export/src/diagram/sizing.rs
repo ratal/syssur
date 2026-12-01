@@ -1,17 +1,17 @@
 use syssur_layout::{LayoutPortSpec, NodeShape};
 use syssur_model::{FeatureOrigin, PortDirection};
 
-pub(crate) const MAX_VISIBLE_BLOCK_ATTRS: usize = 8;
-pub(crate) const PART_NAME_COMP_H: f32 = 38.0;
-pub(crate) const PART_NAME_COMP_SUB_H: f32 = 52.0;
-pub(crate) const PART_ATTR_HEADER_H: f32 = 18.0;
-pub(crate) const PART_ATTR_ROW_H: f32 = 15.0;
-pub(crate) const PART_PARTS_DIV_PAD: f32 = 6.0;
-pub(crate) const PART_PARTS_HEADER_CLEARANCE: f32 = 26.0;
-pub(crate) const PACKAGE_TAB_H: f32 = 22.0;
-pub(crate) const PACKAGE_CONTAINER_HEADER_H: f32 = 34.0;
+pub const MAX_VISIBLE_BLOCK_ATTRS: usize = 8;
+pub const PART_NAME_COMP_H: f32 = 38.0;
+pub const PART_NAME_COMP_SUB_H: f32 = 52.0;
+pub const PART_ATTR_HEADER_H: f32 = 18.0;
+pub const PART_ATTR_ROW_H: f32 = 15.0;
+pub const PART_PARTS_DIV_PAD: f32 = 6.0;
+pub const PART_PARTS_HEADER_CLEARANCE: f32 = 26.0;
+pub const PACKAGE_TAB_H: f32 = 22.0;
+pub const PACKAGE_CONTAINER_HEADER_H: f32 = 34.0;
 
-pub(super) fn fit_action_box_size(
+pub fn fit_action_box_size(
     label: &str,
     type_name: Option<&str>,
     stereotype: &str,
@@ -44,7 +44,7 @@ pub(super) fn fit_action_box_size(
     (width, height)
 }
 
-pub(super) fn fit_part_block_size(
+pub fn fit_part_block_size(
     stereotype: &str,
     label: &str,
     type_name: Option<&str>,
@@ -103,7 +103,7 @@ pub(super) fn fit_part_block_size(
     (width, height)
 }
 
-pub(super) fn part_block_container_top_inset(
+pub fn part_block_container_top_inset(
     origin: &FeatureOrigin,
     attributes: &[String],
 ) -> f32 {
@@ -123,7 +123,7 @@ pub(super) fn part_block_container_top_inset(
         + PART_PARTS_HEADER_CLEARANCE
 }
 
-pub(super) fn fit_requirement_card_size(
+pub fn fit_requirement_card_size(
     stereo: &str,
     short_id: Option<&str>,
     label: &str,
@@ -169,14 +169,14 @@ pub(super) fn fit_requirement_card_size(
     (width, height)
 }
 
-pub(super) fn fit_labeled_box_size(prefix: &str, label: &str, has_children: bool, min_w: f32) -> (f32, f32) {
+pub fn fit_labeled_box_size(prefix: &str, label: &str, has_children: bool, min_w: f32) -> (f32, f32) {
     let text_len = prefix.chars().count() + label.chars().count();
     let width = (text_len as f32 * 8.0 + 28.0).clamp(min_w, 420.0);
     let height = if has_children { 86.0 } else { 44.0 };
     (width, height)
 }
 
-pub(super) fn fit_generic_element_size(
+pub fn fit_generic_element_size(
     stereo: &str,
     label: &str,
     type_name: Option<&str>,
@@ -195,7 +195,7 @@ pub(super) fn fit_generic_element_size(
     (width, height)
 }
 
-pub(super) fn fit_comment_note_size(
+pub fn fit_comment_note_size(
     stereo: &str,
     header_line: Option<&str>,
     extra_lines: &[String],
@@ -252,7 +252,7 @@ pub(super) fn fit_comment_note_size(
     (width, h.max(46.0))
 }
 
-pub(super) fn fit_package_folder_size(
+pub fn fit_package_folder_size(
     label: &str,
     members: &[String],
     has_children: bool,
@@ -274,7 +274,7 @@ pub(super) fn fit_package_folder_size(
     (width, height)
 }
 
-pub(super) fn fit_actor_stick_figure_size(label: &str, type_name: Option<&str>) -> (f32, f32) {
+pub fn fit_actor_stick_figure_size(label: &str, type_name: Option<&str>) -> (f32, f32) {
     let title_len = label.chars().count() + type_name.map_or(0, |t| t.chars().count() + 3);
     let width = (title_len as f32 * 7.6 + 24.0).clamp(88.0, 240.0);
     (width, 74.0)

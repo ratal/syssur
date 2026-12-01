@@ -1,5 +1,5 @@
 use super::sizing::fit_requirement_card_size;
-use crate::canvas::NodeMeta;
+use super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
 use syssur_model::{

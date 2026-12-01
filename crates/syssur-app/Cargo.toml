@@ -10,6 +10,7 @@ syssur-lang = { workspace = true }
 syssur-layout = { workspace = true }
 syssur-cmd = { workspace = true }
 syssur-collab = { workspace = true }
+syssur-export = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 egui_dock = { workspace = true }

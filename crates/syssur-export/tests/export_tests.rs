@@ -1,0 +1,267 @@
+use std::collections::BTreeMap;
+use syssur_export::{
+    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
+    export_svg, list_exportable_views, resolve_view_scope, ExportTheme, LayoutDirection, PngOptions,
+    SvgOptions, ViewScope,
+};
+use syssur_lang::SysmlEngine;
+use syssur_model::{DefinitionGraph, ViewKind};
+
+fn parse_test_model() -> DefinitionGraph {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "model.sysml".to_string(),
+        r#"
+package RoverModel {
+    import StandardViewDefinitions::*;
+
+    attribute def MassValue;
+    port def PowerPort {
+        out item energy : MassValue;
+    }
+
+    part def Battery {
+        attribute capacityWh : Real = 450.0;
+        out port powerOut : PowerPort;
+    }
+
+    part def Motor {
+        in port powerIn : ~PowerPort;
+    }
+
+    part def Rover {
+        part battery : Battery;
+        part motor : Motor;
+        interface : PowerPort connect battery.powerOut to motor.powerIn;
+    }
+
+    state def OperatingMode {
+        entry; then idle;
+        state idle;
+        state running;
+        transition wake first idle then running;
+        transition rest first running then idle;
+    }
+
+    action def Mission {
+        first start;
+        action sense;
+        action drive;
+        done;
+        succession first start then sense;
+        succession first sense then drive;
+        succession first drive then done;
+    }
+
+    occurrence def TelemetryExchange {
+        part controller {
+            event occurrence sent;
+            event occurrence received;
+        }
+        part radio {
+            event occurrence received;
+            event occurrence sent;
+        }
+        message cmd from controller.sent to radio.received;
+        message ack from radio.sent to controller.received;
+        succession first radio.received then radio.sent;
+    }
+
+    requirement def MaxMassReq {
+        doc /* Rover mass shall be below 20 kg. */
+    }
+
+    view generalView : GeneralView {
+        expose RoverModel::**;
+    }
+
+    view interconnView : InterconnectionView {
+        expose RoverModel::Rover;
+    }
+
+    view stateView : StateTransitionView {
+        expose RoverModel::OperatingMode;
+    }
+
+    view actionView : ActionFlowView {
+        expose RoverModel::Mission;
+    }
+
+    view seqView : SequenceView {
+        expose RoverModel::TelemetryExchange;
+    }
+}
+"#
+        .to_string(),
+    );
+    SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph
+}
+
+fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
+    assert!(bytes.len() > 24, "PNG too short");
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "missing PNG signature");
+    assert_eq!(&bytes[12..16], b"IHDR", "missing IHDR chunk");
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    (w, h)
+}
+
+#[test]
+fn svg_export_supports_light_and_dark_themes_and_all_view_kinds() {
+    let graph = parse_test_model();
+
+    let (scope_gen, kind_gen, title_gen) =
+        resolve_view_scope(&graph, Some("generalView")).expect("generalView");
+    assert_eq!(kind_gen, ViewKind::General);
+    let scene_gen = build_scene_for_scope(
+        &graph,
+        &scope_gen,
+        kind_gen,
+        default_direction_for_view(kind_gen),
+        title_gen,
+    );
+    assert!(!scene_gen.layout.nodes.is_empty());
+
+    let svg_light = export_svg(
+        &scene_gen,
+        &SvgOptions {
+            theme: ExportTheme::Light,
+            padding: 24.0,
+        },
+    );
+    assert!(svg_light.starts_with("<svg "));
+    assert!(svg_light.contains("#ffffff"));
+    assert!(svg_light.contains("Battery"));
+    assert!(svg_light.contains("capacityWh"));
+    assert!(svg_light.ends_with("</svg>\n"));
+
+    let svg_dark = export_svg(
+        &scene_gen,
+        &SvgOptions {
+            theme: ExportTheme::Dark,
+            padding: 24.0,
+        },
+    );
+    assert!(svg_dark.contains("#14181e"));
+    assert!(svg_dark.contains("Battery"));
+
+    for view_name in ["interconnView", "stateView", "actionView", "seqView"] {
+        let (scope, kind, title) =
+            resolve_view_scope(&graph, Some(view_name)).expect(view_name);
+        let scene = build_scene_for_scope(
+            &graph,
+            &scope,
+            kind,
+            default_direction_for_view(kind),
+            title,
+        );
+        let svg = export_svg(&scene, &SvgOptions::default());
+        assert!(svg.starts_with("<svg "), "{view_name} should produce svg");
+        assert!(svg.contains("<polyline "), "{view_name} should contain routed edges");
+    }
+}
+
+#[test]
+fn png_export_scales_dimensions_and_rasterizes_content() {
+    let graph = parse_test_model();
+    let (scope, kind, title) =
+        resolve_view_scope(&graph, Some("interconnView")).expect("interconnView");
+    let scene = build_scene_for_scope(&graph, &scope, kind, LayoutDirection::LeftToRight, title);
+
+    let png_1x = export_png(
+        &scene,
+        &PngOptions {
+            theme: ExportTheme::Light,
+            padding: 24.0,
+            scale: 1.0,
+        },
+    )
+    .expect("1x png");
+    let (w1, h1) = png_dimensions(&png_1x);
+    assert!(w1 > 50 && h1 > 50);
+
+    let png_2x = export_png(
+        &scene,
+        &PngOptions {
+            theme: ExportTheme::Dark,
+            padding: 24.0,
+            scale: 2.0,
+        },
+    )
+    .expect("2x dark png");
+    let (w2, h2) = png_dimensions(&png_2x);
+    assert!(w2 >= w1 * 2 - 2 && w2 <= w1 * 2 + 2, "w1={w1}, w2={w2}");
+    assert!(h2 >= h1 * 2 - 2 && h2 <= h1 * 2 + 2, "h1={h1}, h2={h2}");
+    assert_ne!(png_1x, png_2x);
+}
+
+#[test]
+fn mermaid_and_plantuml_adapt_syntax_per_view_kind() {
+    let graph = parse_test_model();
+
+    // 1. General & Interconnection views -> flowchart / package+class with compartments
+    let (sg, kg, tg) = resolve_view_scope(&graph, Some("generalView")).unwrap();
+    let scene_g = build_scene_for_scope(&graph, &sg, kg, LayoutDirection::TopToBottom, tg);
+    let mmd_g = export_mermaid(&scene_g);
+    assert!(mmd_g.starts_with("flowchart TB\n"), "got:\n{mmd_g}");
+    assert!(mmd_g.contains("subgraph "), "got:\n{mmd_g}");
+    assert!(mmd_g.contains("Battery"), "got:\n{mmd_g}");
+
+    let puml_g = export_plantuml(&scene_g);
+    assert!(puml_g.starts_with("@startuml\n"), "got:\n{puml_g}");
+    assert!(puml_g.ends_with("@enduml\n"), "got:\n{puml_g}");
+    assert!(
+        (puml_g.contains("package ") || puml_g.contains("rectangle ")) && puml_g.contains("class "),
+        "got:\n{puml_g}"
+    );
+    assert!(
+        puml_g.contains("capacityWh : Real = 450.0"),
+        "expected attribute compartment in:\n{puml_g}"
+    );
+    assert!(puml_g.contains("-- "), "expected compartment separator in:\n{puml_g}");
+
+    // 2. StateTransition -> stateDiagram-v2 / PlantUML state
+    let (ss, ks, ts) = resolve_view_scope(&graph, Some("stateView")).unwrap();
+    let scene_s = build_scene_for_scope(&graph, &ss, ks, default_direction_for_view(ks), ts);
+    let mmd_s = export_mermaid(&scene_s);
+    assert!(mmd_s.starts_with("stateDiagram-v2\n"), "got:\n{mmd_s}");
+    assert!(mmd_s.contains("idle") && mmd_s.contains("running"), "got:\n{mmd_s}");
+    let puml_s = export_plantuml(&scene_s);
+    assert!(puml_s.contains("state "), "got:\n{puml_s}");
+    assert!(puml_s.contains("-->"), "got:\n{puml_s}");
+
+    // 3. ActionFlow -> flowchart / PlantUML actions
+    let (sa, ka, ta) = resolve_view_scope(&graph, Some("actionView")).unwrap();
+    let scene_a = build_scene_for_scope(&graph, &sa, ka, LayoutDirection::TopToBottom, ta);
+    let mmd_a = export_mermaid(&scene_a);
+    assert!(
+        mmd_a.starts_with("flowchart TD\n") || mmd_a.starts_with("flowchart TB\n"),
+        "got:\n{mmd_a}"
+    );
+    assert!(mmd_a.contains("sense") && mmd_a.contains("drive"), "got:\n{mmd_a}");
+    let puml_a = export_plantuml(&scene_a);
+    assert!(puml_a.contains("@startuml\n") && puml_a.contains("sense"), "got:\n{puml_a}");
+
+    // 4. Sequence -> sequenceDiagram / PlantUML participants
+    let (sq, kq, tq) = resolve_view_scope(&graph, Some("seqView")).unwrap();
+    let scene_q = build_scene_for_scope(&graph, &sq, kq, default_direction_for_view(kq), tq);
+    let mmd_q = export_mermaid(&scene_q);
+    assert!(mmd_q.starts_with("sequenceDiagram\n"), "got:\n{mmd_q}");
+    assert!(mmd_q.contains("participant ") && mmd_q.contains("controller"), "got:\n{mmd_q}");
+    let puml_q = export_plantuml(&scene_q);
+    assert!(puml_q.contains("participant ") && puml_q.contains("controller"), "got:\n{puml_q}");
+}
+
+#[test]
+fn list_and_resolve_views_handle_table24_25_and_fallbacks() {
+    let graph = parse_test_model();
+    let views = list_exportable_views(&graph);
+    assert!(views.len() >= 5, "expected 5 explicit views, got {views:?}");
+
+    // Explicit element lookup by short name works
+    let (scope, kind, title) =
+        resolve_view_scope(&graph, Some("Rover")).expect("resolve part def");
+    assert_eq!(kind, ViewKind::Interconnection);
+    assert_eq!(title, "Rover");
+    assert!(matches!(scope, ViewScope::AdHocRoot(_)));
+}

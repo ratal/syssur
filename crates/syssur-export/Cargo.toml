@@ -1,0 +1,16 @@
+[package]
+name = "syssur-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-layout = { workspace = true }
+serde = { workspace = true }
+epaint_default_fonts = { workspace = true }
+resvg = { workspace = true }
+tiny-skia = { workspace = true }
+
+[dev-dependencies]
+syssur-lang = { workspace = true }

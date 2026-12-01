@@ -485,3 +485,114 @@ async fn ci_checks_sarif_and_sqlite_backend_work_end_to_end() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn code_mode_export_diagram_supports_all_formats_and_enforces_policy() {
+    let api_doc = search_api(Some("export_diagram"));
+    assert!(
+        api_doc["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["signature"]
+                .as_str()
+                .is_some_and(|s| s.contains("export_diagram"))),
+        "search_api must document syssur.export_diagram: {api_doc}"
+    );
+
+    let limits = CodeModeLimits::default();
+    let policy = Arc::new(LocalPolicy::default());
+    let mut sess = WorkspaceSession::from_in_memory(rover_files());
+
+    let res = execute_script(
+        &mut sess,
+        policy,
+        r#"
+        let svg = syssur.export_diagram("svg");
+        let mmd = syssur.export_diagram("mermaid", #{ direction: "lr" });
+        let puml = syssur.export_diagram("plantuml");
+        let png = syssur.export_diagram("png", #{ theme: "dark", scale: 1.5 });
+        #{ svg: svg, mmd: mmd, puml: puml, png: png }
+        "#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("code mode export_diagram script succeeds");
+
+    let svg = res.value["svg"].as_str().unwrap();
+    assert!(svg.contains("<svg ") && svg.contains("</svg>"));
+
+    let mmd = res.value["mmd"].as_str().unwrap();
+    assert!(mmd.starts_with("flowchart LR\n"), "got:\n{mmd}");
+
+    let puml = res.value["puml"].as_str().unwrap();
+    assert!(puml.starts_with("@startuml\n") && puml.trim_end().ends_with("@enduml"));
+
+    let png = &res.value["png"];
+    assert_eq!(png["format"], "png");
+    assert!(png["byte_len"].as_u64().unwrap() > 100);
+    assert!(png["base64"].as_str().unwrap().starts_with("iVBORw0KGgo"));
+
+    // RBAC BlackBox & Deny enforcement on diagram export
+    let mut bb_files = BTreeMap::new();
+    bb_files.insert(
+        "secret.sysml".into(),
+        r#"package SecretPkg {
+    port def CtrlPort;
+    part def HiddenDrive {
+        in port ctrl : CtrlPort;
+        part internalGearbox;
+        attribute secretRatio = 42;
+    }
+}
+"#
+        .into(),
+    );
+    bb_files.insert(
+        "restricted.sysml".into(),
+        r#"package TopSecretPkg {
+    part def ClassifiedModule;
+}
+"#
+        .into(),
+    );
+
+    let mut bb_sess = WorkspaceSession::from_in_memory(bb_files);
+    let bb_policy = Arc::new(
+        LocalPolicy::new(Role::Editor, PackageVisibility::WhiteBox)
+            .with_package_rule("SecretPkg", PackageVisibility::BlackBox)
+            .with_package_rule("TopSecretPkg", PackageVisibility::Deny),
+    );
+
+    let bb_out = execute_script(
+        &mut bb_sess,
+        bb_policy.clone(),
+        r#"syssur.export_diagram("plantuml", #{ view: "SecretPkg" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("black-box diagram export succeeds");
+    let bb_puml = bb_out.value.as_str().unwrap();
+    assert!(bb_puml.contains("HiddenDrive"), "got:\n{bb_puml}");
+    assert!(!bb_puml.contains("secretRatio"), "black-box leaked secretRatio:\n{bb_puml}");
+    assert!(
+        !bb_puml.contains("internalGearbox"),
+        "black-box leaked internalGearbox:\n{bb_puml}"
+    );
+
+    let deny_err = execute_script(
+        &mut bb_sess,
+        bb_policy,
+        r#"syssur.export_diagram("plantuml", #{ view: "TopSecretPkg" })"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("denied package diagram export must fail");
+    assert!(deny_err.contains("not found"), "unexpected err: {deny_err}");
+}

@@ -1,26 +1,11 @@
 use crate::catalog::SysmlCatalogItem;
 use egui::Pos2;
 use syssur_cmd::SyssurCommand;
+pub use syssur_export::NodeMeta;
 use syssur_layout::{NodeShape, PortPlacement, Rect2};
 use syssur_model::{
-    ElementId, FeatureOrigin, InstancePath, PortCompatibility, PortDirection, RelationshipKind,
+    ElementId, InstancePath, PortCompatibility, PortDirection, RelationshipKind,
 };
-
-#[derive(Clone, Debug)]
-pub struct NodeMeta {
-    pub is_def: bool,
-    pub type_name: Option<String>,
-    pub type_def: Option<ElementId>,
-    pub specializes: Option<String>,
-    pub multiplicity: Option<u32>,
-    pub source_file: String,
-    pub origin: FeatureOrigin,
-    pub attributes: Vec<String>,
-    pub short_id: Option<String>,
-    pub doc: Option<String>,
-    pub stereotype: String,
-    pub badges: Vec<(String, [u8; 3])>,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortEndpoint {

@@ -1,5 +1,6 @@
 use crate::analysis::{
-    black_box_package_summary, impact_analysis, lint_report, traceability_report, verify_report,
+    black_box_package_summary, impact_analysis, lint_report, policy_filtered_graph,
+    traceability_report, verify_report,
 };
 use crate::policy::{
     check_command_policy, check_file_write_policy, file_read_visibility, packages_in_file,
@@ -14,6 +15,10 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use syssur_cmd::{apply_text_edit, plan_text_edit, SyssurCommand};
+use syssur_export::{
+    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
+    export_svg, resolve_view_scope, ExportTheme, LayoutDirection, PngOptions, SvgOptions,
+};
 use syssur_lang::interchange::{export_compact_json, export_full_json, export_xmi};
 use syssur_lang::SysmlEngine;
 use syssur_model::{DefinitionGraph, DiagnosticSeverity};
@@ -366,6 +371,123 @@ impl SyssurApiHandle {
         }
     }
 
+    fn export_diagram(
+        &mut self,
+        format: &str,
+        opts: Option<Map>,
+    ) -> Result<Dynamic, Box<EvalAltResult>> {
+        let mut st = self.state.lock().expect("tx lock");
+        st.ensure_graph();
+        let filtered_graph = policy_filtered_graph(
+            &st.files,
+            &st.external_libraries,
+            &st.graph,
+            &*st.policy,
+        );
+
+        let opts = opts.unwrap_or_default();
+        let view_query = opts
+            .get("view")
+            .and_then(|v| {
+                if v.is_unit() {
+                    None
+                } else {
+                    v.clone().into_string().ok()
+                }
+            });
+        let theme = match opts
+            .get("theme")
+            .and_then(|v| v.clone().into_string().ok())
+            .unwrap_or_else(|| "light".to_string())
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "light" | "" => ExportTheme::Light,
+            "dark" => ExportTheme::Dark,
+            other => {
+                return Err(rhai_err(format!(
+                    "Unsupported theme '{other}' (expected 'light' or 'dark')"
+                )));
+            }
+        };
+        let scale: f32 = if let Some(val) = opts.get("scale") {
+            if let Ok(f) = val.as_float() {
+                f as f32
+            } else if let Ok(i) = val.as_int() {
+                i as f32
+            } else {
+                return Err(rhai_err("Invalid 'scale' option (expected number)"));
+            }
+        } else {
+            2.0
+        };
+        let dir_override = if let Some(val) = opts.get("direction") {
+            if val.is_unit() {
+                None
+            } else {
+                let s = val
+                    .clone()
+                    .into_string()
+                    .map_err(|_| rhai_err("Invalid 'direction' option (expected string)"))?;
+                match s.trim().to_ascii_lowercase().as_str() {
+                    "tb" | "top-to-bottom" | "top_to_bottom" => {
+                        Some(LayoutDirection::TopToBottom)
+                    }
+                    "lr" | "left-to-right" | "left_to_right" => {
+                        Some(LayoutDirection::LeftToRight)
+                    }
+                    other => {
+                        return Err(rhai_err(format!(
+                            "Unsupported direction '{other}' (expected 'tb' or 'lr')"
+                        )));
+                    }
+                }
+            }
+        } else {
+            None
+        };
+
+        let (scope, view_kind, title) =
+            resolve_view_scope(filtered_graph.as_ref(), view_query.as_deref())
+                .map_err(rhai_err)?;
+        let direction = dir_override.unwrap_or_else(|| default_direction_for_view(view_kind));
+        let scene =
+            build_scene_for_scope(filtered_graph.as_ref(), &scope, view_kind, direction, title);
+
+        match format.trim().to_ascii_lowercase().as_str() {
+            "svg" => Ok(Dynamic::from(export_svg(
+                &scene,
+                &SvgOptions {
+                    theme,
+                    ..SvgOptions::default()
+                },
+            ))),
+            "mermaid" | "mmd" => Ok(Dynamic::from(export_mermaid(&scene))),
+            "plantuml" | "puml" => Ok(Dynamic::from(export_plantuml(&scene))),
+            "png" => {
+                let bytes = export_png(
+                    &scene,
+                    &PngOptions {
+                        theme,
+                        scale,
+                        ..PngOptions::default()
+                    },
+                )
+                .map_err(rhai_err)?;
+                to_dynamic(json!({
+                    "format": "png",
+                    "byte_len": bytes.len(),
+                    "base64": encode_base64(&bytes),
+                }))
+                .map_err(|e| rhai_err(e.to_string()))
+            }
+            other => Err(rhai_err(format!(
+                "Unsupported diagram format '{other}' (expected svg, png, plantuml, or mermaid)"
+            ))),
+        }
+    }
+
     fn apply_command(&mut self, cmd_map: Map) -> Result<Dynamic, Box<EvalAltResult>> {
         let cmd = parse_command_from_rhai_map(cmd_map).map_err(rhai_err)?;
         let mut st = self.state.lock().expect("tx lock");
@@ -573,6 +695,16 @@ fn build_sandboxed_rhai_engine(
         .register_fn(
             "export_interchange",
             |api: &mut SyssurApiHandle, format: &str| api.export_interchange(format),
+        )
+        .register_fn(
+            "export_diagram",
+            |api: &mut SyssurApiHandle, format: &str| api.export_diagram(format, None),
+        )
+        .register_fn(
+            "export_diagram",
+            |api: &mut SyssurApiHandle, format: &str, opts: Map| {
+                api.export_diagram(format, Some(opts))
+            },
         )
         .register_fn(
             "apply_command",
@@ -814,6 +946,12 @@ pub fn search_api(query: Option<&str>) -> Value {
             "example": "syssur.export_interchange(\"compact-json\")"
         }),
         json!({
+            "signature": "syssur.export_diagram(format, [opts])",
+            "returns": "String (svg/mermaid/plantuml) or { format: \"png\", byte_len, base64 }",
+            "description": "Renders a visible view or package as 'svg', 'png', 'plantuml', or 'mermaid'. Optional `opts` map accepts `{ view, theme: \"light\"|\"dark\", scale: 2.0, direction: \"tb\"|\"lr\" }`.",
+            "example": "syssur.export_diagram(\"mermaid\", #{ view: \"RoverSystem\", direction: \"lr\" })"
+        }),
+        json!({
             "signature": "syssur.apply_command(cmd_map)",
             "returns": "{ summary, file, diff }",
             "description": "Executes a typed SyssurCommand atomically in the transaction. Pass #{ kind: \"Variant\", ...fields }. Use `pkg` (or quoted `\"package\"`) because `package` is a Rhai reserved keyword.",
@@ -888,4 +1026,28 @@ pub fn search_api(query: Option<&str>) -> Value {
         "methods": methods,
         "commands": commands
     })
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
 }

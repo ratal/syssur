@@ -1,6 +1,6 @@
 use super::sizing::fit_generic_element_size;
 use super::ViewScope;
-use crate::canvas::NodeMeta;
+use super::NodeMeta;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
