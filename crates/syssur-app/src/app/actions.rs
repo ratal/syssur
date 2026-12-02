@@ -168,6 +168,26 @@ impl SyssurApp {
                     tab.recompute_layout_only();
                 }
             }
+            CanvasAction::SetEdgeWaypoints {
+                canonical_key,
+                waypoints,
+            } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    if waypoints.is_empty() {
+                        tab.edge_overrides.remove(&canonical_key);
+                    } else {
+                        tab.edge_overrides.insert(canonical_key, waypoints);
+                    }
+                    tab.recompute_layout_only();
+                }
+            }
+            CanvasAction::ResetEdgeWaypoints { canonical_key } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.edge_overrides.remove(&canonical_key);
+                    tab.recompute_layout_only();
+                }
+            }
             CanvasAction::ApplyCommand(cmd) => {
                 self.execute_command(cmd);
             }
@@ -373,6 +393,8 @@ impl SyssurApp {
                     tab.node_offsets.clear();
                     tab.node_size_overrides.clear();
                     tab.port_overrides.clear();
+                    tab.edge_overrides.clear();
+                    tab.saved_aspect_ratio = None;
                     tab.recompute_layout_only();
                     tab.needs_fit = true;
                 }

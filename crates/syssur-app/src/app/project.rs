@@ -5,7 +5,7 @@ use crate::ui::inspector::SelectedTarget;
 use crate::views::{build_layout_input_for_view, default_direction_for_view, ViewScope};
 use egui_dock::DockState;
 use std::collections::BTreeSet;
-use syssur_cmd::CommandHistory;
+use syssur_cmd::{format_sysml_name, CommandHistory, SyssurCommand};
 use syssur_collab::{ProjectCollab, SyncMessage};
 use syssur_lang::SysmlEngine;
 use syssur_model::{ElementId, InstanceNode, ViewKind};
@@ -93,8 +93,13 @@ impl SyssurApp {
     fn allocate_view_tab(&mut self, title: String, scope: ViewScope, kind: ViewKind) -> usize {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
-        self.view_tabs
-            .insert(id, ViewTabState::new(title, scope, kind));
+        let mut tab = ViewTabState::new(title, scope.clone(), kind);
+        if let ViewScope::SysmlView(ref vid) = scope {
+            if let Some(v) = self.graph.views.get(vid) {
+                tab.hydrate_from_saved_layout(v.layout_data.as_deref());
+            }
+        }
+        self.view_tabs.insert(id, tab);
         id
     }
 
@@ -451,6 +456,15 @@ impl SyssurApp {
                 Some(tab_id) == self.active_view_tab || tab.layout.nodes.is_empty()
             });
             if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
+                if let ViewScope::SysmlView(ref vid) = tab_mut.scope {
+                    if let Some(v) = self.graph.views.get(vid) {
+                        if v.layout_data != tab_mut.source_layout_raw
+                            && !tab_mut.has_unsaved_layout_changes()
+                        {
+                            tab_mut.hydrate_from_saved_layout(v.layout_data.as_deref());
+                        }
+                    }
+                }
                 tab_mut.layout_dirty = true;
             }
             if needs_immediate {
@@ -627,4 +641,193 @@ impl SyssurApp {
         }
     }
 
+    pub(crate) fn save_tab_layout(&mut self, tab_id: usize) {
+        let Some((scope, view_kind, ar, overrides, dsl)) = self.view_tabs.get(&tab_id).map(|t| {
+            let default_dir = default_direction_for_view(t.view_kind);
+            let overrides = t.current_layout_overrides();
+            let dsl = overrides.to_dsl(default_dir);
+            (
+                t.scope.clone(),
+                t.view_kind,
+                t.effective_aspect_ratio(),
+                overrides,
+                dsl,
+            )
+        }) else {
+            return;
+        };
+
+        match scope {
+            ViewScope::SysmlView(vid) => {
+                let Some((file, view_name)) = self
+                    .graph
+                    .views
+                    .get(&vid)
+                    .map(|v| (v.span.file.clone(), v.name.clone()))
+                else {
+                    self.status_line = "Save layout failed: view no longer exists".to_string();
+                    return;
+                };
+                self.execute_command(SyssurCommand::SetViewLayout {
+                    file,
+                    view_name: view_name.clone(),
+                    layout_data: dsl.clone(),
+                });
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.saved_aspect_ratio = dsl.as_ref().map(|_| ar);
+                    tab.source_layout_raw = dsl.clone();
+                    tab.saved_layout_snapshot = dsl.clone();
+                    tab.startup_autolayout_pending = false;
+                }
+                self.status_line = if dsl.is_some() {
+                    format!("Saved layout in view '{view_name}'")
+                } else {
+                    format!("Cleared saved layout in view '{view_name}'")
+                };
+            }
+            ViewScope::AdHocRoot(root_id) => {
+                let Some((package, file, expose)) = self.resolve_view_target_for_root(&root_id) else {
+                    self.status_line =
+                        "Save layout failed: could not locate target package/file".to_string();
+                    return;
+                };
+                let view_name = self.unique_view_name(root_id.short_name());
+                let view_kind_name = standard_view_def_name(view_kind).to_string();
+                self.execute_command(SyssurCommand::CreateView {
+                    file: file.clone(),
+                    package,
+                    name: view_name.clone(),
+                    view_kind: view_kind_name,
+                    expose: vec![expose],
+                });
+                if dsl.is_some() {
+                    self.execute_command(SyssurCommand::SetViewLayout {
+                        file: file.clone(),
+                        view_name: view_name.clone(),
+                        layout_data: dsl.clone(),
+                    });
+                }
+                if let Some(new_vid) = self
+                    .graph
+                    .views
+                    .values()
+                    .find(|v| v.name == view_name && v.span.file == file)
+                    .map(|v| v.id.clone())
+                {
+                    if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                        tab.title = view_name.clone();
+                        tab.scope = ViewScope::SysmlView(new_vid);
+                        tab.hydrate_from_saved_layout(dsl.as_deref());
+                        if dsl.is_none() {
+                            tab.direction =
+                                overrides.direction.unwrap_or_else(|| default_direction_for_view(view_kind));
+                        }
+                        tab.startup_autolayout_pending = false;
+                    }
+                    self.rebuild_tab_layout(tab_id);
+                }
+                self.status_line = format!("Created view '{view_name}' with saved layout");
+            }
+        }
+    }
+
+    fn resolve_view_target_for_root(&self, root_id: &ElementId) -> Option<(String, String, String)> {
+        let format_path = |raw: &str| -> String {
+            raw.split("::")
+                .map(format_sysml_name)
+                .collect::<Vec<_>>()
+                .join("::")
+        };
+        if let Some(pkg) = self.graph.packages.get(root_id) {
+            return Some((
+                pkg.name.clone(),
+                pkg.span.file.clone(),
+                format!("{}::**", format_path(pkg.id.as_str())),
+            ));
+        }
+
+        let elem_file = self
+            .graph
+            .resolve_part_def(root_id)
+            .map(|e| e.span.file.clone())
+            .or_else(|| {
+                self.graph
+                    .top_level_parts
+                    .get(root_id)
+                    .map(|e| e.span.file.clone())
+            })
+            .or_else(|| self.graph.states.get(root_id).map(|e| e.span.file.clone()))
+            .or_else(|| self.graph.actions.get(root_id).map(|e| e.span.file.clone()))
+            .or_else(|| self.graph.sequences.get(root_id).map(|e| e.span.file.clone()))
+            .or_else(|| {
+                self.graph
+                    .requirements
+                    .get(root_id)
+                    .map(|e| e.span.file.clone())
+            })
+            .or_else(|| {
+                self.graph
+                    .generic_elements
+                    .get(root_id)
+                    .map(|e| e.span.file.clone())
+            })
+            .unwrap_or_else(|| self.active_file.clone());
+
+        let root_pkg_prefix = root_id.as_str().split("::").next().unwrap_or("");
+        let pkg = self
+            .graph
+            .packages
+            .values()
+            .find(|p| !p.is_library && p.span.file == elem_file && p.id.as_str() == root_pkg_prefix)
+            .or_else(|| {
+                self.graph
+                    .packages
+                    .values()
+                    .find(|p| !p.is_library && p.span.file == elem_file)
+            })
+            .or_else(|| self.graph.packages.values().find(|p| !p.is_library))?;
+
+        Some((
+            pkg.name.clone(),
+            pkg.span.file.clone(),
+            format_path(root_id.as_str()),
+        ))
+    }
+
+    fn unique_view_name(&self, short_name: &str) -> String {
+        let cleaned: String = short_name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let stem = if cleaned.is_empty() {
+            "Diagram".to_string()
+        } else {
+            cleaned
+        };
+        let base = format!("{stem}View");
+        if !self.graph.views.values().any(|v| v.name == base) {
+            return base;
+        }
+        for i in 2..1000 {
+            let cand = format!("{base}{i}");
+            if !self.graph.views.values().any(|v| v.name == cand) {
+                return cand;
+            }
+        }
+        format!("{base}_{}", self.graph.views.len() + 1)
+    }
+
+}
+
+fn standard_view_def_name(kind: ViewKind) -> &'static str {
+    match kind {
+        ViewKind::General => "GeneralView",
+        ViewKind::Interconnection => "InterconnectionView",
+        ViewKind::ActionFlow => "ActionFlowView",
+        ViewKind::StateTransition => "StateTransitionView",
+        ViewKind::Sequence => "SequenceView",
+        ViewKind::Geometry => "GeometryView",
+        ViewKind::Grid => "GridView",
+        ViewKind::Browser => "BrowserView",
+    }
 }

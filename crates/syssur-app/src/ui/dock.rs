@@ -71,6 +71,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 self.app.ensure_tab_layout(tab_id);
                 let mut relayout_needed = false;
                 let mut auto_layout_clicked = false;
+                let mut save_layout_clicked = false;
                 let mut fit_needed = false;
                 let mut export_req: Option<ToolbarExport> = None;
 
@@ -131,6 +132,19 @@ impl TabViewer for CenterTabViewer<'_> {
 
                             if ui.button(tr(locale, TextKey::AutoLayout)).clicked() {
                                 auto_layout_clicked = true;
+                            }
+                            let dirty_layout = vtab.has_unsaved_layout_changes();
+                            let save_lbl = if dirty_layout {
+                                format!("{} *", tr(locale, TextKey::SaveLayout))
+                            } else {
+                                tr(locale, TextKey::SaveLayout).to_string()
+                            };
+                            let save_hint = match &vtab.scope {
+                                ViewScope::SysmlView(_) => "Save node positions, sizes, ports, and wiring as @DiagramLayout inside this view in .sysml",
+                                ViewScope::AdHocRoot(_) => "Create a new SysML view block exposing this root and save @DiagramLayout into .sysml",
+                            };
+                            if ui.button(save_lbl).on_hover_text(save_hint).clicked() {
+                                save_layout_clicked = true;
                             }
                             if ui.button(tr(locale, TextKey::Fit)).clicked() {
                                 vtab.needs_fit = true;
@@ -335,6 +349,8 @@ impl TabViewer for CenterTabViewer<'_> {
                         vtab.node_offsets.clear();
                         vtab.node_size_overrides.clear();
                         vtab.port_overrides.clear();
+                        vtab.edge_overrides.clear();
+                        vtab.saved_aspect_ratio = None;
                         if avail_for_layout.x > 64.0 && avail_for_layout.y > 64.0 {
                             vtab.last_fit_viewport = avail_for_layout;
                         }
@@ -343,6 +359,9 @@ impl TabViewer for CenterTabViewer<'_> {
                     }
                 } else if relayout_needed {
                     self.app.reparse_and_relayout();
+                }
+                if save_layout_clicked {
+                    self.app.save_tab_layout(tab_id);
                 }
                 if fit_needed {
                     if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
@@ -363,10 +382,18 @@ impl TabViewer for CenterTabViewer<'_> {
                     let avail = ui.available_size();
                     if avail.x > 64.0 && avail.y > 64.0 {
                         if vtab.startup_autolayout_pending {
-                            if (avail - vtab.last_fit_viewport).length() > 4.0 {
+                            let has_overrides = vtab.saved_layout_snapshot.is_some()
+                                || !vtab.node_offsets.is_empty()
+                                || !vtab.node_size_overrides.is_empty()
+                                || !vtab.port_overrides.is_empty()
+                                || !vtab.edge_overrides.is_empty();
+                            if has_overrides {
+                                vtab.startup_autolayout_pending = false;
+                            } else if (avail - vtab.last_fit_viewport).length() > 4.0 {
                                 vtab.node_offsets.clear();
                                 vtab.node_size_overrides.clear();
                                 vtab.port_overrides.clear();
+                                vtab.edge_overrides.clear();
                                 vtab.last_fit_viewport = avail;
                                 vtab.recompute_layout_only();
                                 vtab.canvas.fit_to_bounds(&vtab.layout, avail);

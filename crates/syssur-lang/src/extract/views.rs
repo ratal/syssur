@@ -50,6 +50,7 @@ pub(crate) fn insert_view_def(
     let filter_expressions_raw = extract_view_filter_strings(body);
     let filter_exprs = extract_view_filter_exprs(body);
     let rendering = extract_view_rendering(body);
+    let layout_data = extract_view_layout_data(body);
     let child_views = extract_child_views(file, &view_id, body, graph);
     graph.views.insert(
         view_id.clone(),
@@ -66,6 +67,7 @@ pub(crate) fn insert_view_def(
             filter_expressions_raw,
             filter_exprs,
             rendering,
+            layout_data,
             child_views,
             include_relationships: Vec::new(),
             span,
@@ -303,6 +305,73 @@ pub(crate) fn extract_view_rendering(body: Option<&[Member]>) -> Option<String> 
     None
 }
 
+
+pub(crate) fn extract_view_layout_data(body: Option<&[Member]>) -> Option<String> {
+    let members = body?;
+    for m in members {
+        if let MemberKind::Usage(u) = &m.kind {
+            if u.kind != UsageKind::Metadata {
+                continue;
+            }
+            let metaclass = first_type_ref(u)
+                .map(|(id, _)| id.0)
+                .or_else(|| usage_name(u))
+                .unwrap_or_default();
+            let short = metaclass.rsplit("::").next().unwrap_or(&metaclass);
+            if !short.eq_ignore_ascii_case("DiagramLayout") {
+                continue;
+            }
+            if let Some(sub) = &u.body {
+                for sm in sub {
+                    if let MemberKind::Usage(su) = &sm.kind {
+                        if usage_name(su).as_deref() == Some("data") {
+                            if let Some(val) = &su.value {
+                                match &val.expr.kind {
+                                    ExprKind::Literal(Literal::String(raw)) => {
+                                        return Some(unescape_sysml_string(raw));
+                                    }
+                                    _ => {
+                                        let formatted = format_expr(&val.expr);
+                                        let stripped = formatted
+                                            .trim()
+                                            .strip_prefix('"')
+                                            .and_then(|s| s.strip_suffix('"'))
+                                            .unwrap_or(formatted.trim());
+                                        return Some(unescape_sysml_string(stripped));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn unescape_sysml_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 pub(crate) fn extract_view_filter_strings(body: Option<&[Member]>) -> Vec<String> {
     let mut filters = Vec::new();

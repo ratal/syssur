@@ -900,4 +900,163 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base_dir);
     }
+
+    #[test]
+    fn save_layout_persists_overrides_rehydrates_resets_and_handles_adhoc_views() {
+        let mut app = SyssurApp::default();
+        let ctx = egui::Context::default();
+        let src = r#"package RoverLayoutPkg {
+    port def PwrPort;
+    part def Source {
+        out port pOut : PwrPort;
+    }
+    part def Sink {
+        in port pIn : ~PwrPort;
+    }
+    part def Rig {
+        part src : Source;
+        part snk : Sink;
+        connect src.pOut to snk.pIn;
+    }
+    view RigView : InterconnectionView {
+        expose RoverLayoutPkg::Rig;
+    }
+}
+"#;
+        app.open_imported_files(vec![("rover.sysml".into(), src.to_string())], true);
+        let rig_view_id = syssur_model::ElementId::new("RoverLayoutPkg::RigView");
+        app.open_or_focus_view(&rig_view_id);
+        let tab_id = app.active_view_tab.expect("active view tab");
+        app.ensure_tab_layout(tab_id);
+
+        let src_key = "RoverLayoutPkg::Rig/RoverLayoutPkg::Rig::src".to_string();
+        let edge_key = app.view_tabs[&tab_id].layout.edges[0].canonical_key.clone();
+        assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
+
+        // Move node, resize, pin port, and adjust manual wire bends
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::MoveNodes {
+                deltas: vec![(src_key.clone(), 48.0, 24.0)],
+            },
+            &ctx,
+        );
+        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+        let moved_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::ResizeNode {
+                node_key: src_key.clone(),
+                width: 220.0,
+                height: 112.0,
+                anchor_x: moved_rect.x,
+                anchor_y: moved_rect.y,
+                anchor_right: false,
+                anchor_bottom: false,
+            },
+            &ctx,
+        );
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::MovePort {
+                node_key: src_key.clone(),
+                port_name: "pOut".into(),
+                placement: Some(syssur_layout::PortPlacement {
+                    side: syssur_layout::PortSide::Bottom,
+                    offset: 0.45,
+                }),
+            },
+            &ctx,
+        );
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::SetEdgeWaypoints {
+                canonical_key: edge_key.clone(),
+                waypoints: vec![Point2 { x: 180.0, y: 312.0 }, Point2 { x: 340.0, y: 312.0 }],
+            },
+            &ctx,
+        );
+
+        assert!(app.view_tabs[&tab_id].has_unsaved_layout_changes());
+        let saved_src_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
+        let text_before_save = app.collab.snapshot_texts()["rover.sysml"].clone();
+        assert!(
+            !text_before_save.contains("@DiagramLayout"),
+            "exploratory drags must not write .sysml before Save Layout"
+        );
+
+        // Save Layout writes compact single-line @DiagramLayout into RigView
+        app.save_tab_layout(tab_id);
+        assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
+        let persisted_text = app.collab.snapshot_texts()["rover.sysml"].clone();
+        assert!(
+            persisted_text.contains("@DiagramLayout { data = \"v1;"),
+            "expected compact @DiagramLayout line:\n{persisted_text}"
+        );
+
+        // Re-opening from the saved .sysml text hydrates exact layout without startup wipe
+        let mut reopened = SyssurApp::default();
+        reopened.open_imported_files(vec![("rover.sysml".into(), persisted_text.clone())], true);
+        reopened.open_or_focus_view(&rig_view_id);
+        let rt_id = reopened.active_view_tab.expect("reopened tab");
+        reopened.ensure_tab_layout(rt_id);
+        assert!(!reopened.view_tabs[&rt_id].startup_autolayout_pending);
+        assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+        let rt_rect = reopened.view_tabs[&rt_id].layout.nodes[&src_key].rect;
+        assert_eq!(rt_rect.w, 220.0);
+        assert_eq!(rt_rect.h, 112.0);
+        assert!(
+            (rt_rect.x - saved_src_rect.x).abs() <= 1.0
+                && (rt_rect.y - saved_src_rect.y).abs() <= 1.0,
+            "reopened rect {rt_rect:?} should match saved {saved_src_rect:?}"
+        );
+        assert!(
+            reopened.view_tabs[&rt_id].layout.edges[0]
+                .waypoints
+                .windows(2)
+                .any(|w| (w[0].y - 312.0).abs() < 0.5 && (w[1].y - 312.0).abs() < 0.5),
+            "reopened wire must keep saved y=312 segment"
+        );
+
+        // Auto-Layout clears overrides in-memory only; Save Layout afterwards removes @DiagramLayout
+        reopened.handle_canvas_action(rt_id, CanvasAction::AutoLayout, &ctx);
+        assert!(reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+        assert!(
+            reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
+            "Auto-Layout alone must not mutate .sysml"
+        );
+        reopened.save_tab_layout(rt_id);
+        assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+        assert!(
+            !reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
+            "Save Layout after Auto-Layout must remove @DiagramLayout:\n{}",
+            reopened.collab.snapshot_texts()["rover.sysml"]
+        );
+
+        // Ad-hoc tab Save Layout auto-creates a matching view block and switches tab scope
+        let rig_id = syssur_model::ElementId::new("RoverLayoutPkg::Rig");
+        reopened.open_or_focus_root(&rig_id, ViewKind::Interconnection);
+        let adhoc_tid = reopened.active_view_tab.expect("adhoc tab");
+        reopened.ensure_tab_layout(adhoc_tid);
+        reopened.handle_canvas_action(
+            adhoc_tid,
+            CanvasAction::MoveNodes {
+                deltas: vec![(src_key.clone(), 20.0, 12.0)],
+            },
+            &ctx,
+        );
+        reopened.handle_canvas_action(adhoc_tid, CanvasAction::FinishNodeMove, &ctx);
+        reopened.save_tab_layout(adhoc_tid);
+        assert!(matches!(
+            reopened.view_tabs[&adhoc_tid].scope,
+            crate::views::ViewScope::SysmlView(_)
+        ));
+        let after_adhoc = &reopened.collab.snapshot_texts()["rover.sysml"];
+        assert!(
+            after_adhoc.contains("view RigView2 : InterconnectionView")
+                && after_adhoc.contains("expose RoverLayoutPkg::Rig;")
+                && after_adhoc.contains("@DiagramLayout"),
+            "expected auto-created view with expose + @DiagramLayout:\n{after_adhoc}"
+        );
+    }
 }

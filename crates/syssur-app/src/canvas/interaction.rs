@@ -1,14 +1,15 @@
 use super::spatial::project_point_to_border;
 use super::types::{
-    CanvasAction, InteractionMode, NodeDragState, NodeHandleDrag, NodeMeta, NodeResizeState,
-    PendingConnectChoice, PortDragState, RelationshipPickState, ResizeCorner, WireDraft,
+    CanvasAction, EdgeDragState, InteractionMode, NodeDragState, NodeHandleDrag, NodeMeta,
+    NodeResizeState, PendingConnectChoice, PortDragState, RelationshipPickState, ResizeCorner,
+    WireDraft,
 };
 use super::DiagramCanvas;
 use crate::catalog::SysmlCatalogItem;
 use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 use rstar::AABB;
 use std::collections::BTreeMap;
-use syssur_layout::{LayoutOutput, NodeShape, PositionedNode};
+use syssur_layout::{simplify_orthogonal_waypoints, LayoutOutput, NodeShape, Point2, PositionedNode};
 use syssur_model::{ElementId, InstancePath, PortCompatibility, RelationshipKind, ViewKind};
 
 impl DiagramCanvas {
@@ -161,6 +162,17 @@ impl DiagramCanvas {
                         current_world: world_pos,
                         hovered_target: None,
                     });
+                } else if let Some((canonical_key, segment_index, is_horizontal, base_waypoints)) =
+                    self.hit_test_selected_edge_segment(layout, press_pos, origin)
+                {
+                    self.mode = InteractionMode::EdgeDrag(EdgeDragState {
+                        canonical_key,
+                        segment_index,
+                        is_horizontal,
+                        base_waypoints,
+                        press_screen: press_pos,
+                        activated: false,
+                    });
                 } else if active_tool.is_none()
                     && self.rel_pick.is_none()
                     && self.wire_armed_port.is_none()
@@ -215,6 +227,13 @@ impl DiagramCanvas {
             InteractionMode::PortDrag(d) if d.activated => {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
+            InteractionMode::EdgeDrag(ed) => {
+                ui.ctx().set_cursor_icon(if ed.is_horizontal {
+                    egui::CursorIcon::ResizeVertical
+                } else {
+                    egui::CursorIcon::ResizeHorizontal
+                });
+            }
             _ if response.hovered() => {
                 if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
                     if let Some((_, corner)) = self.hit_test_resize_handle(layout, ptr, origin) {
@@ -229,6 +248,14 @@ impl DiagramCanvas {
                         ui.ctx().set_cursor_icon(icon);
                     } else if Self::hit_test_port_static(pan, zoom, visible_nodes, ptr, origin).is_some() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    } else if let Some((_, _, is_horiz, _)) =
+                        self.hit_test_selected_edge_segment(layout, ptr, origin)
+                    {
+                        ui.ctx().set_cursor_icon(if is_horiz {
+                            egui::CursorIcon::ResizeVertical
+                        } else {
+                            egui::CursorIcon::ResizeHorizontal
+                        });
                     }
                 }
             }
@@ -458,6 +485,34 @@ impl DiagramCanvas {
                     InteractionMode::Idle
                 } else {
                     InteractionMode::NodeDrag(ndrag)
+                }
+            }
+            InteractionMode::EdgeDrag(mut edrag) => {
+                if let Some(screen_ptr) = pointer_interact {
+                    if !edrag.activated
+                        && screen_ptr.distance(edrag.press_screen) >= DRAG_DEADZONE_PX
+                    {
+                        edrag.activated = true;
+                    }
+                    if edrag.activated {
+                        if let Some(world_ptr) = pointer_world {
+                            let interior = shift_edge_segment_interior(
+                                &edrag.base_waypoints,
+                                edrag.segment_index,
+                                edrag.is_horizontal,
+                                world_ptr,
+                            );
+                            *action = Some(CanvasAction::SetEdgeWaypoints {
+                                canonical_key: edrag.canonical_key.clone(),
+                                waypoints: interior,
+                            });
+                        }
+                    }
+                }
+                if released {
+                    InteractionMode::Idle
+                } else {
+                    InteractionMode::EdgeDrag(edrag)
                 }
             }
             other => {
@@ -795,4 +850,73 @@ pub(super) fn infer_unambiguous_link(
         return Some(RelationshipKind::Verify);
     }
     None
+}
+
+fn shift_edge_segment_interior(
+    base: &[Point2],
+    seg_idx: usize,
+    is_horizontal: bool,
+    world_ptr: Pos2,
+) -> Vec<Point2> {
+    let n = base.len();
+    if n < 2 || seg_idx + 1 >= n {
+        return Vec::new();
+    }
+    let snap = |v: f32| (v / 4.0).round() * 4.0;
+    let coord = if is_horizontal {
+        snap(world_ptr.y)
+    } else {
+        snap(world_ptr.x)
+    };
+    let mut wps = base.to_vec();
+    if seg_idx == 0 && n == 2 {
+        let p0 = wps[0];
+        let p1 = wps[1];
+        wps = if is_horizontal {
+            vec![
+                p0,
+                Point2 { x: p0.x, y: coord },
+                Point2 { x: p1.x, y: coord },
+                p1,
+            ]
+        } else {
+            vec![
+                p0,
+                Point2 { x: coord, y: p0.y },
+                Point2 { x: coord, y: p1.y },
+                p1,
+            ]
+        };
+    } else if seg_idx == 0 {
+        let p0 = wps[0];
+        if is_horizontal {
+            wps[1].y = coord;
+            wps.insert(1, Point2 { x: p0.x, y: coord });
+        } else {
+            wps[1].x = coord;
+            wps.insert(1, Point2 { x: coord, y: p0.y });
+        }
+    } else if seg_idx + 1 == n - 1 {
+        let last = wps[n - 1];
+        if is_horizontal {
+            wps[n - 2].y = coord;
+            wps.insert(n - 1, Point2 { x: last.x, y: coord });
+        } else {
+            wps[n - 2].x = coord;
+            wps.insert(n - 1, Point2 { x: coord, y: last.y });
+        }
+    } else if is_horizontal {
+        wps[seg_idx].y = coord;
+        wps[seg_idx + 1].y = coord;
+    } else {
+        wps[seg_idx].x = coord;
+        wps[seg_idx + 1].x = coord;
+    }
+
+    let simplified = simplify_orthogonal_waypoints(wps);
+    if simplified.len() > 2 {
+        simplified[1..simplified.len() - 1].to_vec()
+    } else {
+        Vec::new()
+    }
 }

@@ -282,7 +282,7 @@ fn astar_grid(
     None
 }
 
-pub(crate) fn simplify_orthogonal(points: Vec<Point2>) -> Vec<Point2> {
+pub fn simplify_orthogonal_waypoints(points: Vec<Point2>) -> Vec<Point2> {
     if points.len() <= 2 {
         return points;
     }
@@ -309,4 +309,72 @@ pub(crate) fn simplify_orthogonal(points: Vec<Point2>) -> Vec<Point2> {
         }
     }
     out
+}
+
+pub(crate) fn simplify_orthogonal(points: Vec<Point2>) -> Vec<Point2> {
+    simplify_orthogonal_waypoints(points)
+}
+
+fn push_orthogonal_target(pts: &mut Vec<Point2>, target: Point2, prefer_horiz: bool) {
+    if let Some(&last) = pts.last() {
+        let dx = (last.x - target.x).abs();
+        let dy = (last.y - target.y).abs();
+        if dx > 0.5 && dy > 0.5 {
+            let corner = if prefer_horiz {
+                Point2 {
+                    x: target.x,
+                    y: last.y,
+                }
+            } else {
+                Point2 {
+                    x: last.x,
+                    y: target.y,
+                }
+            };
+            pts.push(corner);
+        }
+    }
+    pts.push(target);
+}
+
+pub(crate) fn route_manual_orthogonal(
+    start: Point2,
+    start_dir: Point2,
+    end: Point2,
+    end_dir: Point2,
+    interior_bends: &[Point2],
+) -> Vec<Point2> {
+    if interior_bends.is_empty() {
+        let mut pts = vec![start];
+        push_orthogonal_target(&mut pts, end, start_dir.x.abs() >= start_dir.y.abs());
+        return simplify_orthogonal_waypoints(pts);
+    }
+
+    let pick_manual_stub = |anchor: Point2, dir: Point2, bend: Point2| -> Point2 {
+        let proj = (bend.x - anchor.x) * dir.x + (bend.y - anchor.y) * dir.y;
+        let len = if proj > 2.0 { proj.min(14.0) } else { 14.0 };
+        Point2 {
+            x: anchor.x + dir.x * len,
+            y: anchor.y + dir.y * len,
+        }
+    };
+    let p_start = pick_manual_stub(start, start_dir, interior_bends[0]);
+    let p_end = pick_manual_stub(
+        end,
+        end_dir,
+        interior_bends[interior_bends.len() - 1],
+    );
+
+    let mut pts = vec![start, p_start];
+    let first_horiz = start_dir.x.abs() >= start_dir.y.abs();
+    push_orthogonal_target(&mut pts, interior_bends[0], first_horiz);
+    for bend in &interior_bends[1..] {
+        let last = *pts.last().unwrap_or(&p_start);
+        let horiz = (last.x - bend.x).abs() >= (last.y - bend.y).abs();
+        push_orthogonal_target(&mut pts, *bend, horiz);
+    }
+    let end_horiz = end_dir.x.abs() >= end_dir.y.abs();
+    push_orthogonal_target(&mut pts, p_end, end_horiz);
+    pts.push(end);
+    simplify_orthogonal_waypoints(pts)
 }

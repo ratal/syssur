@@ -24,8 +24,8 @@ use syssur_cmd::CommandHistory;
 use syssur_collab::ProjectCollab;
 use syssur_lang::LibrarySymbol;
 use syssur_layout::{
-    compute_layout_with_port_overrides, LayoutDirection, LayoutInput, LayoutOutput, Point2,
-    PortPlacement,
+    compute_layout_with_full_overrides, LayoutDirection, LayoutInput, LayoutOutput,
+    LayoutOverrides, Point2, PortPlacement,
 };
 use syssur_model::{DefinitionGraph, ElementId, ViewKind};
 
@@ -92,6 +92,10 @@ pub(crate) struct ViewTabState {
     pub(crate) node_offsets: BTreeMap<String, Point2>,
     pub(crate) node_size_overrides: BTreeMap<String, (f32, f32)>,
     pub(crate) port_overrides: BTreeMap<(String, String), PortPlacement>,
+    pub(crate) edge_overrides: BTreeMap<String, Vec<Point2>>,
+    pub(crate) saved_aspect_ratio: Option<f32>,
+    pub(crate) saved_layout_snapshot: Option<String>,
+    pub(crate) source_layout_raw: Option<String>,
     pub(crate) layout: LayoutOutput,
     pub(crate) node_meta: BTreeMap<String, NodeMeta>,
     pub(crate) canvas: DiagramCanvas,
@@ -121,6 +125,10 @@ impl ViewTabState {
             node_offsets: BTreeMap::new(),
             node_size_overrides: BTreeMap::new(),
             port_overrides: BTreeMap::new(),
+            edge_overrides: BTreeMap::new(),
+            saved_aspect_ratio: None,
+            saved_layout_snapshot: None,
+            source_layout_raw: None,
             layout: LayoutOutput::default(),
             node_meta: BTreeMap::new(),
             canvas: DiagramCanvas::default(),
@@ -136,31 +144,67 @@ impl ViewTabState {
         }
     }
 
+    pub(crate) fn effective_aspect_ratio(&self) -> f32 {
+        self.saved_aspect_ratio.unwrap_or_else(|| {
+            if self.last_fit_viewport.x > 64.0 && self.last_fit_viewport.y > 64.0 {
+                (self.last_fit_viewport.x / self.last_fit_viewport.y).clamp(0.75, 2.5)
+            } else {
+                1.5
+            }
+        })
+    }
+
+    pub(crate) fn current_layout_overrides(&self) -> LayoutOverrides {
+        LayoutOverrides {
+            direction: Some(self.direction),
+            aspect_ratio: Some(self.effective_aspect_ratio()),
+            node_offsets: self.node_offsets.clone(),
+            node_sizes: self.node_size_overrides.clone(),
+            port_overrides: self.port_overrides.clone(),
+            edge_waypoints: self.edge_overrides.clone(),
+        }
+    }
+
+    pub(crate) fn has_unsaved_layout_changes(&self) -> bool {
+        let default_dir = default_direction_for_view(self.view_kind);
+        self.current_layout_overrides().to_dsl(default_dir) != self.saved_layout_snapshot
+    }
+
+    pub(crate) fn hydrate_from_saved_layout(&mut self, raw_dsl: Option<&str>) {
+        self.source_layout_raw = raw_dsl.map(str::to_string);
+        self.node_offsets.clear();
+        self.node_size_overrides.clear();
+        self.port_overrides.clear();
+        self.edge_overrides.clear();
+        self.saved_aspect_ratio = None;
+        self.direction = default_direction_for_view(self.view_kind);
+        if let Some(raw) = raw_dsl.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Ok(ov) = LayoutOverrides::parse_dsl(raw) {
+                if let Some(dir) = ov.direction {
+                    self.direction = dir;
+                }
+                self.saved_aspect_ratio = ov.aspect_ratio;
+                self.node_offsets = ov.node_offsets;
+                self.node_size_overrides = ov.node_sizes;
+                self.port_overrides = ov.port_overrides;
+                self.edge_overrides = ov.edge_waypoints;
+                self.startup_autolayout_pending = false;
+            }
+        }
+        let default_dir = default_direction_for_view(self.view_kind);
+        self.saved_layout_snapshot = self.current_layout_overrides().to_dsl(default_dir);
+    }
+
     pub(crate) fn recompute_layout_only(&mut self) {
-        if self.last_fit_viewport.x > 64.0 && self.last_fit_viewport.y > 64.0 {
+        if self.saved_aspect_ratio.is_none()
+            && self.last_fit_viewport.x > 64.0
+            && self.last_fit_viewport.y > 64.0
+        {
             self.base_input.target_aspect_ratio =
                 (self.last_fit_viewport.x / self.last_fit_viewport.y).clamp(0.75, 2.5);
         }
-        if self.node_size_overrides.is_empty() {
-            self.layout = compute_layout_with_port_overrides(
-                &self.base_input,
-                &self.node_offsets,
-                &self.port_overrides,
-            );
-        } else {
-            let mut input = self.base_input.clone();
-            for node in &mut input.nodes {
-                if let Some(&(w, h)) = self.node_size_overrides.get(&node.path.canonical_key()) {
-                    node.width = w;
-                    node.height = h;
-                }
-            }
-            self.layout = compute_layout_with_port_overrides(
-                &input,
-                &self.node_offsets,
-                &self.port_overrides,
-            );
-        }
+        let overrides = self.current_layout_overrides();
+        self.layout = compute_layout_with_full_overrides(&self.base_input, &overrides);
         self.layout_dirty = false;
         self.canvas.rebuild_spatial_index(&self.layout);
     }
@@ -214,6 +258,12 @@ impl ViewTabState {
                     for wp in &mut edge.waypoints {
                         wp.x += sdx;
                         wp.y += sdy;
+                    }
+                    if let Some(ov_wps) = self.edge_overrides.get_mut(&edge.canonical_key) {
+                        for wp in ov_wps {
+                            wp.x += sdx;
+                            wp.y += sdy;
+                        }
                     }
                 }
                 (Some((dx, dy)), None) => {

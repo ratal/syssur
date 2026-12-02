@@ -11,9 +11,9 @@ use syssur_cli::code_mode::{execute_script, CodeModeLimits};
 use syssur_cli::policy::file_read_visibility;
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
 use syssur_export::{
-    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
-    export_svg, list_exportable_views, resolve_view_scope, DiagramScene, ExportTheme,
-    LayoutDirection, PngOptions, SvgOptions,
+    build_scene_for_scope_with_direction, export_mermaid, export_plantuml, export_png, export_svg,
+    list_exportable_views, resolve_view_scope, DiagramScene, ExportTheme, LayoutDirection,
+    PngOptions, SvgOptions,
 };
 use syssur_lang::interchange::{export_compact_json, export_full_json, export_kpar, export_xmi};
 use syssur_lang::SysmlEngine;
@@ -708,9 +708,13 @@ fn export_diagram_cli(
         let ext = diagram_extension(format);
         let mut used_stems = std::collections::BTreeMap::<String, usize>::new();
         for (title, scope, view_kind) in views {
-            let layout_dir =
-                direction_override.unwrap_or_else(|| default_direction_for_view(view_kind));
-            let scene = build_scene_for_scope(graph, &scope, view_kind, layout_dir, &title);
+            let scene = build_scene_for_scope_with_direction(
+                graph,
+                &scope,
+                view_kind,
+                direction_override,
+                &title,
+            );
             let bytes = render_diagram_payload(&scene, format, theme, scale)?;
             let base = sanitize_diagram_stem(&title);
             let count = used_stems.entry(base.clone()).or_insert(0);
@@ -728,8 +732,13 @@ fn export_diagram_cli(
     }
 
     let (scope, view_kind, title) = resolve_view_scope(graph, view)?;
-    let layout_dir = direction_override.unwrap_or_else(|| default_direction_for_view(view_kind));
-    let scene = build_scene_for_scope(graph, &scope, view_kind, layout_dir, title);
+    let scene = build_scene_for_scope_with_direction(
+        graph,
+        &scope,
+        view_kind,
+        direction_override,
+        title,
+    );
     let bytes = render_diagram_payload(&scene, format, theme, scale)?;
     if format == ExportFormat::Png {
         let dest = out.ok_or_else(|| "--out <PATH> is required for --format png".to_string())?;

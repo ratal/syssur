@@ -1051,3 +1051,175 @@ fn compound_container_packs_isolated_children_for_screen_aspect_ratio() {
     });
     assert_eq!(wide_out, rev_out);
 }
+
+#[test]
+fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
+    let empty = LayoutOverrides::default();
+    assert_eq!(empty.to_dsl(LayoutDirection::LeftToRight), None);
+
+    let mut overrides = LayoutOverrides {
+        direction: Some(LayoutDirection::TopToBottom),
+        aspect_ratio: Some(1.62),
+        ..LayoutOverrides::default()
+    };
+    overrides
+        .node_offsets
+        .insert("Pkg::Rover;Main/battery".into(), Point2 { x: 40.2, y: -19.8 });
+    overrides
+        .node_sizes
+        .insert("Pkg::Rover;Main/battery".into(), (220.4, 110.1));
+    overrides.port_overrides.insert(
+        ("Pkg::Rover;Main/battery".into(), "powerOut".into()),
+        PortPlacement {
+            side: PortSide::Right,
+            offset: 0.35,
+        },
+    );
+    overrides.edge_waypoints.insert(
+        "Pkg::Rover;Main/battery.powerOut->Pkg::Motor.powerIn".into(),
+        vec![
+            Point2 { x: 210.0, y: 80.0 },
+            Point2 { x: 210.0, y: 140.0 },
+        ],
+    );
+
+    let dsl = overrides
+        .to_dsl(LayoutDirection::LeftToRight)
+        .expect("non-empty DSL");
+    assert!(dsl.starts_with("v1;dir=TB;ar=1.62;"), "got {dsl}");
+    assert!(!dsl.contains('\n') && !dsl.contains('"'));
+
+    let parsed = LayoutOverrides::parse_dsl(&dsl).expect("parse DSL");
+    assert_eq!(parsed.direction, Some(LayoutDirection::TopToBottom));
+    assert!((parsed.aspect_ratio.unwrap() - 1.62).abs() < 0.01);
+    assert_eq!(
+        parsed.node_offsets["Pkg::Rover;Main/battery"],
+        Point2 { x: 40.0, y: -20.0 }
+    );
+    assert_eq!(
+        parsed.node_sizes["Pkg::Rover;Main/battery"],
+        (220.0, 110.0)
+    );
+    assert_eq!(
+        parsed.port_overrides[&("Pkg::Rover;Main/battery".into(), "powerOut".into())],
+        PortPlacement {
+            side: PortSide::Right,
+            offset: 0.35
+        }
+    );
+    assert_eq!(
+        parsed.edge_waypoints["Pkg::Rover;Main/battery.powerOut->Pkg::Motor.powerIn"],
+        vec![Point2 { x: 210.0, y: 80.0 }, Point2 { x: 210.0, y: 140.0 }]
+    );
+}
+
+#[test]
+fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
+    let a = InstancePath::root(ElementId::new("Pkg::A"));
+    let b = InstancePath::root(ElementId::new("Pkg::B"));
+    let e0 = LayoutEdgeSpec {
+        id: "conn#0".into(),
+        source_node: a.clone(),
+        source_port: Some("outP".into()),
+        target_node: b.clone(),
+        target_port: Some("inP".into()),
+        kind: RelationshipKind::Connection,
+        label: Some("power".into()),
+        guard: None,
+        span: Span::new("m.sysml", 30, 40),
+    };
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                width: 120.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "outP".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 5, 10),
+                }],
+                span: Span::new("m.sysml", 1, 12),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                width: 120.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "inP".into(),
+                    direction: PortDirection::In,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 15, 20),
+                }],
+                span: Span::new("m.sysml", 13, 25),
+            },
+        ],
+        edges: vec![e0.clone()],
+    };
+
+    let keys = compute_canonical_edge_keys(&input.edges);
+    assert_eq!(keys, vec!["Pkg::A.outP->Pkg::B.inP"]);
+
+    let mut overrides = LayoutOverrides::default();
+    overrides.node_sizes.insert("Pkg::A".into(), (210.0, 95.0));
+    overrides
+        .node_offsets
+        .insert("Pkg::B".into(), Point2 { x: 40.0, y: 20.0 });
+    overrides.port_overrides.insert(
+        ("Pkg::A".into(), "outP".into()),
+        PortPlacement {
+            side: PortSide::Bottom,
+            offset: 0.4,
+        },
+    );
+    overrides.edge_waypoints.insert(
+        "Pkg::A.outP->Pkg::B.inP".into(),
+        vec![
+            Point2 { x: 120.0, y: 220.0 },
+            Point2 { x: 260.0, y: 220.0 },
+        ],
+    );
+
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(out.nodes["Pkg::A"].rect.w, 210.0);
+    assert_eq!(out.nodes["Pkg::A"].rect.h, 95.0);
+    assert_eq!(out.nodes["Pkg::A"].ports[0].side, PortSide::Bottom);
+    let edge = &out.edges[0];
+    assert_eq!(edge.canonical_key, "Pkg::A.outP->Pkg::B.inP");
+    assert!(edge.waypoints.len() >= 4);
+    for seg in edge.waypoints.windows(2) {
+        assert!(
+            (seg[0].x - seg[1].x).abs() < 0.01 || (seg[0].y - seg[1].y).abs() < 0.01,
+            "manual segment must stay orthogonal: {:?} -> {:?}",
+            seg[0],
+            seg[1]
+        );
+    }
+    assert!(
+        edge.waypoints.windows(2).any(|seg| {
+            (seg[0].y - 220.0).abs() < 0.5 && (seg[1].y - 220.0).abs() < 0.5
+        }),
+        "expected horizontal routed segment at y=220, got {:?}",
+        edge.waypoints
+    );
+
+    // Parallel edge added later stays cleanly disambiguated
+    let mut e1 = e0;
+    e1.label = Some("aux".into());
+    let keys2 = compute_canonical_edge_keys(&[input.edges[0].clone(), e1]);
+    assert_eq!(keys2.len(), 2);
+    assert_ne!(keys2[0], keys2[1]);
+}

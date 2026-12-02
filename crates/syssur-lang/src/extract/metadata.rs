@@ -265,6 +265,9 @@ pub(crate) fn insert_metadata_element_if_anchored(
         .as_ref()
         .map(|t| t.short_name())
         .unwrap_or("Metadata");
+    if short_meta.eq_ignore_ascii_case("DiagramLayout") {
+        return;
+    }
     let name = explicit_name.unwrap_or_else(|| format!("{short_meta}_{}", span.start));
     let elem_id = if owner.as_str().is_empty() {
         ElementId::new(&name)
@@ -340,6 +343,14 @@ pub(crate) fn extract_metadata_usage(
         .map(|(id, _)| id.0)
         .or_else(|| usage_name(usage))
         .unwrap_or_else(|| "Metadata".to_string());
+    if metaclass
+        .rsplit("::")
+        .next()
+        .unwrap_or(&metaclass)
+        .eq_ignore_ascii_case("DiagramLayout")
+    {
+        return;
+    }
 
     let mut properties = BTreeMap::new();
     if let Some(body) = &usage.body {

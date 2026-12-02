@@ -146,6 +146,8 @@ pub struct PositionedNode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RoutedEdge {
     pub id: String,
+    #[serde(default)]
+    pub canonical_key: String,
     pub kind: RelationshipKind,
     pub label: Option<String>,
     pub guard: Option<String>,

@@ -683,6 +683,7 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
             nodes,
             edges: vec![RoutedEdge {
                 id: "Pkg::System::link#0".into(),
+                canonical_key: "Pkg::System/a->Pkg::System/b".into(),
                 kind: RelationshipKind::Connection,
                 label: Some("link : PowerInterface".into()),
                 guard: None,

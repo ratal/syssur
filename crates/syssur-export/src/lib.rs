@@ -11,11 +11,11 @@ pub use mermaid::export_mermaid;
 pub use plantuml::export_plantuml;
 pub use png::{export_png, PngOptions};
 pub use svg::{export_svg, SvgOptions};
-pub use syssur_layout::LayoutDirection;
+pub use syssur_layout::{LayoutDirection, LayoutOverrides};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use syssur_layout::{compute_deterministic_layout, LayoutInput, LayoutOutput};
+use syssur_layout::{compute_layout_with_full_overrides, LayoutInput, LayoutOutput};
 use syssur_model::{DefinitionGraph, ElementId, ViewKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,17 @@ pub struct DiagramScene {
     pub meta: BTreeMap<String, NodeMeta>,
 }
 
+pub fn saved_layout_for_scope(graph: &DefinitionGraph, scope: &ViewScope) -> Option<LayoutOverrides> {
+    match scope {
+        ViewScope::SysmlView(vid) => graph
+            .views
+            .get(vid)
+            .and_then(|v| v.layout_data.as_deref())
+            .and_then(|raw| LayoutOverrides::parse_dsl(raw).ok()),
+        ViewScope::AdHocRoot(_) => None,
+    }
+}
+
 pub fn build_scene_for_scope(
     graph: &DefinitionGraph,
     scope: &ViewScope,
@@ -43,8 +54,32 @@ pub fn build_scene_for_scope(
     direction: LayoutDirection,
     title: impl Into<String>,
 ) -> DiagramScene {
+    let overrides = saved_layout_for_scope(graph, scope).unwrap_or_default();
     let (input, meta) = build_layout_input_for_view(graph, scope, view_kind, direction);
-    let layout = compute_deterministic_layout(&input);
+    let layout = compute_layout_with_full_overrides(&input, &overrides);
+    DiagramScene {
+        title: title.into(),
+        view_kind,
+        direction,
+        input,
+        layout,
+        meta,
+    }
+}
+
+pub fn build_scene_for_scope_with_direction(
+    graph: &DefinitionGraph,
+    scope: &ViewScope,
+    view_kind: ViewKind,
+    direction_override: Option<LayoutDirection>,
+    title: impl Into<String>,
+) -> DiagramScene {
+    let overrides = saved_layout_for_scope(graph, scope).unwrap_or_default();
+    let direction = direction_override
+        .or(overrides.direction)
+        .unwrap_or_else(|| default_direction_for_view(view_kind));
+    let (input, meta) = build_layout_input_for_view(graph, scope, view_kind, direction);
+    let layout = compute_layout_with_full_overrides(&input, &overrides);
     DiagramScene {
         title: title.into(),
         view_kind,

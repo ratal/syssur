@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use syssur_cmd::{apply_text_edit, plan_text_edit, SyssurCommand};
 use syssur_export::{
-    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
-    export_svg, resolve_view_scope, ExportTheme, LayoutDirection, PngOptions, SvgOptions,
+    build_scene_for_scope_with_direction, export_mermaid, export_plantuml, export_png, export_svg,
+    resolve_view_scope, ExportTheme, LayoutDirection, PngOptions, SvgOptions,
 };
 use syssur_lang::interchange::{export_compact_json, export_full_json, export_xmi};
 use syssur_lang::SysmlEngine;
@@ -451,9 +451,13 @@ impl SyssurApiHandle {
         let (scope, view_kind, title) =
             resolve_view_scope(filtered_graph.as_ref(), view_query.as_deref())
                 .map_err(rhai_err)?;
-        let direction = dir_override.unwrap_or_else(|| default_direction_for_view(view_kind));
-        let scene =
-            build_scene_for_scope(filtered_graph.as_ref(), &scope, view_kind, direction, title);
+        let scene = build_scene_for_scope_with_direction(
+            filtered_graph.as_ref(),
+            &scope,
+            view_kind,
+            dir_override,
+            title,
+        );
 
         match format.trim().to_ascii_lowercase().as_str() {
             "svg" => Ok(Dynamic::from(export_svg(
@@ -996,6 +1000,7 @@ pub fn search_api(query: Option<&str>) -> Value {
         json!({ "kind": "ExposeInView", "fields": ["file", "view_name", "target_pattern"] }),
         json!({ "kind": "AddViewFilter", "fields": ["file", "view_name", "filter_expr"] }),
         json!({ "kind": "SetViewRendering", "fields": ["file", "view_name", "rendering?"] }),
+        json!({ "kind": "SetViewLayout", "fields": ["file", "view_name", "layout_data?"] }),
         json!({ "kind": "AddViewSatisfyViewpoint", "fields": ["file", "view_name", "viewpoint"] }),
         json!({ "kind": "SetViewType", "fields": ["file", "view_name", "is_def", "base_view?"] }),
         json!({ "kind": "CreateAttribute", "fields": ["file", "owner_name", "name", "type_name?", "value_expr?"] }),

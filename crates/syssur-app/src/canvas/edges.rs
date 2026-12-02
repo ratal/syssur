@@ -148,6 +148,23 @@ impl DiagramCanvas {
                 );
             }
         }
+
+        if selected && edge.kind != RelationshipKind::Message && pts.len() >= 2 {
+            for seg in pts.windows(2) {
+                let len = seg[0].distance(seg[1]);
+                let is_horiz = (seg[0].y - seg[1].y).abs() < 1.5;
+                let is_vert = (seg[0].x - seg[1].x).abs() < 1.5;
+                if len >= 12.0 && (is_horiz || is_vert) {
+                    let mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
+                    painter.circle(
+                        mid,
+                        4.5,
+                        Color32::from_rgb(130, 200, 255),
+                        Stroke::new(1.2, Color32::from_rgb(20, 28, 40)),
+                    );
+                }
+            }
+        }
     }
 
     pub(super) fn paint_edge_label(

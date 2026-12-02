@@ -217,6 +217,15 @@ impl DiagramCanvas {
                         .unwrap_or_else(|| format!("{:?} Connector", edge.kind));
                     ui.label(RichText::new(title).strong());
                     ui.separator();
+                    if edge.kind != RelationshipKind::Message
+                        && !edge.canonical_key.is_empty()
+                        && ui.button(tr(locale, TextKey::ResetWireRouting)).clicked()
+                    {
+                        *action = Some(CanvasAction::ResetEdgeWaypoints {
+                            canonical_key: edge.canonical_key.clone(),
+                        });
+                        ui.close();
+                    }
                     if ui
                         .button(
                             RichText::new("Delete Connector")

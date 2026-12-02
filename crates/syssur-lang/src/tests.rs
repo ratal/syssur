@@ -1638,3 +1638,58 @@ fn extracts_view_doc_viewpoints_filters_rendering_and_satisfy_links() {
         graph.trace_links
     );
 }
+
+#[test]
+fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
+    let mut files = BTreeMap::new();
+    let src = r#"package LayoutPkg {
+    part def Battery;
+    view def CustomView {
+        @DiagramLayout { data = "v1;dir=TB;n:LayoutPkg::Battery@10,20"; }
+    }
+    view mainView : CustomView {
+        expose LayoutPkg::*;
+        @DiagramLayout { data = "v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]"; }
+    }
+}
+"#;
+    files.insert("layout.sysml".into(), src.into());
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errors: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+
+    let vdef = &parsed.graph.views[&ElementId::new("LayoutPkg::CustomView")];
+    assert_eq!(
+        vdef.layout_data.as_deref(),
+        Some("v1;dir=TB;n:LayoutPkg::Battery@10,20")
+    );
+    let vusage = &parsed.graph.views[&ElementId::new("LayoutPkg::mainView")];
+    assert_eq!(
+        vusage.layout_data.as_deref(),
+        Some("v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
+    );
+    assert!(
+        !parsed
+            .graph
+            .metadata_annotations
+            .iter()
+            .any(|a| a.metaclass.contains("DiagramLayout")),
+        "DiagramLayout should be excluded from metadata_annotations"
+    );
+
+    let formatted = SysmlEngine::format_source(src);
+    let mut fmt_files = BTreeMap::new();
+    fmt_files.insert("layout.sysml".into(), formatted);
+    let reparsed = SysmlEngine::parse_workspace(&fmt_files);
+    assert_eq!(
+        reparsed.graph.views[&ElementId::new("LayoutPkg::mainView")]
+            .layout_data
+            .as_deref(),
+        Some("v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
+    );
+}

@@ -8,6 +8,7 @@ use syssur_model::RelationshipKind;
 pub(crate) fn layout_sequence_diagram(
     nodes: &[LayoutNodeSpec],
     edges: &[LayoutEdgeSpec],
+    canonical_edge_keys: &[String],
     node_offsets: &BTreeMap<String, Point2>,
 ) -> LayoutOutput {
     const HEADER_H: f32 = 46.0;
@@ -355,8 +356,15 @@ pub(crate) fn layout_sequence_diagram(
                     },
                 ]
             };
+            let canonical_key = edges
+                .iter()
+                .position(|candidate| std::ptr::eq(candidate, e))
+                .and_then(|pos| canonical_edge_keys.get(pos))
+                .cloned()
+                .unwrap_or_else(|| e.id.clone());
             routed_edges.push(RoutedEdge {
                 id: e.id.clone(),
+                canonical_key,
                 kind: e.kind,
                 label: e.label.clone(),
                 guard: e.guard.clone(),

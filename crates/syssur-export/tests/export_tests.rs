@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use syssur_export::{
-    build_scene_for_scope, default_direction_for_view, export_mermaid, export_plantuml, export_png,
-    export_svg, list_exportable_views, resolve_view_scope, ExportTheme, LayoutDirection, PngOptions,
-    SvgOptions, ViewScope,
+    build_scene_for_scope, build_scene_for_scope_with_direction, default_direction_for_view,
+    export_mermaid, export_plantuml, export_png, export_svg, list_exportable_views,
+    resolve_view_scope, ExportTheme, LayoutDirection, PngOptions, SvgOptions, ViewScope,
 };
 use syssur_lang::SysmlEngine;
 use syssur_model::{DefinitionGraph, ViewKind};
@@ -264,4 +264,56 @@ fn list_and_resolve_views_handle_table24_25_and_fallbacks() {
     assert_eq!(kind, ViewKind::Interconnection);
     assert_eq!(title, "Rover");
     assert!(matches!(scope, ViewScope::AdHocRoot(_)));
+}
+
+#[test]
+fn svg_export_applies_saved_diagram_layout_from_view_metadata() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "saved.sysml".to_string(),
+        r#"
+package SavedPkg {
+    port def P;
+    part def A {
+        out port pOut : P;
+    }
+    part def B {
+        in port pIn : ~P;
+    }
+    part def Sys {
+        part a : A;
+        part b : B;
+        connect a.pOut to b.pIn;
+    }
+    view sysView : InterconnectionView {
+        expose SavedPkg::Sys;
+        @DiagramLayout { data = "v1;dir=TB;n:SavedPkg::Sys/SavedPkg::Sys::a@0,0[240x110];p:SavedPkg::Sys/SavedPkg::Sys::a.pOut@B:0.50;e:SavedPkg::Sys/SavedPkg::Sys::a.pOut->SavedPkg::Sys/SavedPkg::Sys::b.pIn=140,260|300,260"; }
+    }
+}
+"#
+        .to_string(),
+    );
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let (scope, kind, title) = resolve_view_scope(&graph, Some("sysView")).expect("sysView");
+    let scene = build_scene_for_scope_with_direction(&graph, &scope, kind, None, title);
+
+    assert_eq!(scene.direction, LayoutDirection::TopToBottom);
+    let node_a = &scene.layout.nodes["SavedPkg::Sys/SavedPkg::Sys::a"];
+    assert_eq!(node_a.rect.w, 240.0);
+    assert_eq!(node_a.rect.h, 110.0);
+    assert_eq!(node_a.ports[0].side, syssur_layout::PortSide::Bottom);
+
+    let edge = &scene.layout.edges[0];
+    assert!(
+        edge.waypoints.windows(2).any(|w| {
+            (w[0].y - 260.0).abs() < 0.5 && (w[1].y - 260.0).abs() < 0.5
+        }),
+        "key={} saved={:?} expected manual bend segment at y=260 in {:?}",
+        edge.canonical_key,
+        syssur_export::saved_layout_for_scope(&graph, &scope),
+        edge.waypoints
+    );
+
+    let svg = export_svg(&scene, &SvgOptions::default());
+    assert!(svg.contains("<svg ") && svg.contains("width=\"240"));
 }

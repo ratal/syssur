@@ -87,6 +87,11 @@ pub enum SyssurCommand {
         view_name: String,
         rendering: Option<String>,
     },
+    SetViewLayout {
+        file: String,
+        view_name: String,
+        layout_data: Option<String>,
+    },
     AddViewSatisfyViewpoint {
         file: String,
         view_name: String,
@@ -345,6 +350,10 @@ impl SyssurCommand {
                 Some(r) => format!("{view_name}: render {r}"),
                 None => format!("{view_name}: clear render"),
             },
+            Self::SetViewLayout { view_name, layout_data, .. } => match layout_data {
+                Some(_) => format!("{view_name}: save layout"),
+                None => format!("{view_name}: clear layout"),
+            },
             Self::AddViewSatisfyViewpoint { view_name, viewpoint, .. } => {
                 format!("{view_name}: satisfy {viewpoint}")
             }
@@ -485,6 +494,7 @@ impl SyssurCommand {
             | Self::AddViewFilter { file, .. }
             | Self::RemoveViewFilter { file, .. }
             | Self::SetViewRendering { file, .. }
+            | Self::SetViewLayout { file, .. }
             | Self::AddViewSatisfyViewpoint { file, .. }
             | Self::RemoveViewSatisfyViewpoint { file, .. }
             | Self::SetViewType { file, .. }
@@ -655,6 +665,11 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
             rendering,
             ..
         } => set_view_rendering_edit(&file, current_text, view_name, rendering.as_deref()),
+        SyssurCommand::SetViewLayout {
+            view_name,
+            layout_data,
+            ..
+        } => set_view_layout_edit(&file, current_text, view_name, layout_data.as_deref()),
         SyssurCommand::AddViewSatisfyViewpoint {
             view_name,
             viewpoint,
@@ -1788,6 +1803,55 @@ fn set_view_rendering_edit(
         });
     }
     let stmt = format!("        render {formatted_target};\n");
+    plan_insert_into_container(file, text, &["view def", "view"], view_name, &stmt)
+}
+
+fn escape_sysml_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => {}
+            '\t' => out.push_str("\\t"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn is_diagram_layout_line(trimmed: &str) -> bool {
+    trimmed.starts_with("@DiagramLayout") || trimmed.starts_with("metadata DiagramLayout")
+}
+
+fn set_view_layout_edit(
+    file: &str,
+    text: &str,
+    view_name: &str,
+    layout_data: Option<&str>,
+) -> Result<TextEdit, CommandError> {
+    let clean = layout_data.map(str::trim).unwrap_or("");
+    if clean.is_empty() {
+        return remove_matching_line_in_view_body(file, text, view_name, is_diagram_layout_line);
+    }
+    let escaped = escape_sysml_string(clean);
+    let stmt_inline = format!("@DiagramLayout {{ data = \"{escaped}\"; }}");
+    if let Some((line_start, line_end, _)) =
+        find_top_level_line_in_view_body(file, text, view_name, is_diagram_layout_line)?
+    {
+        let indent: String = text[line_start..line_end]
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        return Ok(TextEdit {
+            file: file.to_string(),
+            start: line_start,
+            end: line_end,
+            replacement: format!("{indent}{stmt_inline}"),
+        });
+    }
+    let stmt = format!("        {stmt_inline}\n");
     plan_insert_into_container(file, text, &["view def", "view"], view_name, &stmt)
 }
 
@@ -3405,5 +3469,38 @@ package PkgB {
         };
         let s11 = apply_text_edit(&s10, &plan_text_edit(&clear_type, &s10).unwrap());
         assert!(!s11.contains(": BaseV"), "got:\n{s11}");
+
+        // SetViewLayout: insert into bodyless view, replace in-place, and clear
+        let bodyless = "package V {\n    view myView : GeneralView;\n}\n";
+        let set_lay1 = SyssurCommand::SetViewLayout {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            layout_data: Some("v1;dir=TB;n:V::A@10,20".into()),
+        };
+        let l1 = apply_text_edit(bodyless, &plan_text_edit(&set_lay1, bodyless).unwrap());
+        assert!(
+            l1.contains(r#"@DiagramLayout { data = "v1;dir=TB;n:V::A@10,20"; }"#),
+            "got:\n{l1}"
+        );
+
+        let set_lay2 = SyssurCommand::SetViewLayout {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            layout_data: Some("v1;dir=LR;n:V::B@-5,12[180x80]".into()),
+        };
+        let l2 = apply_text_edit(&l1, &plan_text_edit(&set_lay2, &l1).unwrap());
+        assert!(!l2.contains("V::A@10,20"), "old layout should be replaced:\n{l2}");
+        assert!(
+            l2.contains(r#"@DiagramLayout { data = "v1;dir=LR;n:V::B@-5,12[180x80]"; }"#),
+            "got:\n{l2}"
+        );
+
+        let clear_lay = SyssurCommand::SetViewLayout {
+            file: "v.sysml".into(),
+            view_name: "myView".into(),
+            layout_data: None,
+        };
+        let l3 = apply_text_edit(&l2, &plan_text_edit(&clear_lay, &l2).unwrap());
+        assert!(!l3.contains("@DiagramLayout"), "got:\n{l3}");
     }
 }

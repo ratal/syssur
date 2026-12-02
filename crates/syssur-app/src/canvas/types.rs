@@ -2,7 +2,7 @@ use crate::catalog::SysmlCatalogItem;
 use egui::Pos2;
 use syssur_cmd::SyssurCommand;
 pub use syssur_export::NodeMeta;
-use syssur_layout::{NodeShape, PortPlacement, Rect2};
+use syssur_layout::{NodeShape, Point2, PortPlacement, Rect2};
 use syssur_model::{
     ElementId, InstancePath, PortCompatibility, PortDirection, RelationshipKind,
 };
@@ -69,6 +69,16 @@ pub struct NodeResizeState {
     pub node_key: String,
     pub corner: ResizeCorner,
     pub orig_rect: Rect2,
+}
+
+#[derive(Clone, Debug)]
+pub struct EdgeDragState {
+    pub canonical_key: String,
+    pub segment_index: usize,
+    pub is_horizontal: bool,
+    pub base_waypoints: Vec<Point2>,
+    pub press_screen: Pos2,
+    pub activated: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -147,6 +157,13 @@ pub enum CanvasAction {
     ResetNodeSize {
         node_key: String,
     },
+    SetEdgeWaypoints {
+        canonical_key: String,
+        waypoints: Vec<Point2>,
+    },
+    ResetEdgeWaypoints {
+        canonical_key: String,
+    },
     ApplyCommand(SyssurCommand),
     ExposeElement {
         target: ElementId,
@@ -218,5 +235,6 @@ pub(crate) enum InteractionMode {
     NodeDrag(NodeDragState),
     PortDrag(PortDragState),
     NodeResize(NodeResizeState),
+    EdgeDrag(EdgeDragState),
     PendingChoice(PendingConnectChoice),
 }

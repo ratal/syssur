@@ -5,6 +5,7 @@
 
 mod components;
 mod compound;
+pub mod overrides;
 mod ports;
 mod routing;
 mod sequence;
@@ -13,14 +14,62 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use overrides::LayoutOverrides;
+pub use routing::simplify_orthogonal_waypoints;
 pub use types::*;
 
 use components::{effective_aspect_ratio, pack_components_on_shelves, partition_components};
 use compound::expand_compound_parents;
 use ports::{build_port_edge_bias, pin_ports_on_border, resolve_edge_anchors};
-use routing::{is_ancestor_key, route_orthogonal_astar};
+use routing::{is_ancestor_key, route_manual_orthogonal, route_orthogonal_astar};
 use sequence::layout_sequence_diagram;
 use std::collections::BTreeMap;
+
+/// Computes stable semantic canonical keys for every edge in `edges` (`src[.port]->dst[.port]`,
+/// disambiguating parallel multi-edges cleanly).
+pub fn compute_canonical_edge_keys(edges: &[LayoutEdgeSpec]) -> Vec<String> {
+    let mut base_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let bases: Vec<String> = edges
+        .iter()
+        .map(|edge| {
+            let src = match &edge.source_port {
+                Some(p) if !p.is_empty() => format!("{}.{p}", edge.source_node.canonical_key()),
+                _ => edge.source_node.canonical_key(),
+            };
+            let dst = match &edge.target_port {
+                Some(p) if !p.is_empty() => format!("{}.{p}", edge.target_node.canonical_key()),
+                _ => edge.target_node.canonical_key(),
+            };
+            let base = format!("{src}->{dst}");
+            *base_counts.entry(base.clone()).or_insert(0) += 1;
+            base
+        })
+        .collect();
+
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut out = Vec::with_capacity(edges.len());
+    for (edge, base) in edges.iter().zip(bases.into_iter()) {
+        if base_counts.get(&base).copied().unwrap_or(0) <= 1 {
+            out.push(base);
+            continue;
+        }
+        let tagged = edge
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| format!("{base}~{l}"))
+            .unwrap_or_else(|| base.clone());
+        let idx = seen.entry(tagged.clone()).or_insert(0);
+        *idx += 1;
+        if *idx == 1 && tagged != base {
+            out.push(tagged);
+        } else {
+            out.push(format!("{tagged}#{}", *idx));
+        }
+    }
+    out
+}
 
 /// Computes a 100% deterministic layout from `LayoutInput`.
 pub fn compute_deterministic_layout(input: &LayoutInput) -> LayoutOutput {
@@ -45,12 +94,34 @@ pub fn compute_layout_with_port_overrides(
     node_offsets: &BTreeMap<String, Point2>,
     port_overrides: &BTreeMap<(String, String), PortPlacement>,
 ) -> LayoutOutput {
+    let overrides = LayoutOverrides {
+        node_offsets: node_offsets.clone(),
+        port_overrides: port_overrides.clone(),
+        ..LayoutOverrides::default()
+    };
+    compute_layout_with_full_overrides(input, &overrides)
+}
+
+/// Computes deterministic layout applying full persisted/interactive `LayoutOverrides`
+/// (node sizes, aspect ratio, node offsets, port border placements, and manual edge bend points).
+pub fn compute_layout_with_full_overrides(
+    input: &LayoutInput,
+    overrides: &LayoutOverrides,
+) -> LayoutOutput {
     if input.nodes.is_empty() {
         return LayoutOutput::default();
     }
 
-    // 1. Canonical AST-span pre-sort for nodes and edges.
+    // 1. Canonical AST-span pre-sort for nodes and edges + apply size overrides before Dagre.
     let mut nodes = input.nodes.clone();
+    for node in &mut nodes {
+        if let Some(&(w, h)) = overrides.node_sizes.get(&node.path.canonical_key()) {
+            if w > 0.0 && h > 0.0 {
+                node.width = w;
+                node.height = h;
+            }
+        }
+    }
     nodes.sort_by(|a, b| {
         a.span
             .cmp(&b.span)
@@ -59,9 +130,15 @@ pub fn compute_layout_with_port_overrides(
 
     let mut edges = input.edges.clone();
     edges.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
+    let canonical_edge_keys = compute_canonical_edge_keys(&edges);
 
     if nodes.iter().any(|n| n.shape == NodeShape::Lifeline) {
-        return layout_sequence_diagram(&nodes, &edges, node_offsets);
+        return layout_sequence_diagram(
+            &nodes,
+            &edges,
+            &canonical_edge_keys,
+            &overrides.node_offsets,
+        );
     }
 
     let node_keys: Vec<String> = nodes.iter().map(|n| n.path.canonical_key()).collect();
@@ -78,12 +155,14 @@ pub fn compute_layout_with_port_overrides(
     // 2. Partition into connected components (keeping compound trees intact) and lay each out
     // with Dagre, then pack multiple disconnected components deterministically without overlap.
     let ordered_components = partition_components(&nodes, &node_keys, &edges, &edge_keys);
-    let target_aspect = effective_aspect_ratio(input.target_aspect_ratio);
+    let target_aspect = effective_aspect_ratio(
+        overrides.aspect_ratio.unwrap_or(input.target_aspect_ratio),
+    );
     let base_rects = pack_components_on_shelves(ordered_components, input.direction, target_aspect);
 
     let has_compound = nodes.iter().any(|n| n.parent.is_some());
 
-    // 3. Apply interactive node offsets.
+    // 3. Apply interactive/persisted node offsets.
     let mut positioned_nodes = BTreeMap::new();
     for (node, key) in nodes.iter().zip(node_keys.iter()) {
         let base = base_rects.get(key).copied().unwrap_or(Rect2 {
@@ -92,7 +171,8 @@ pub fn compute_layout_with_port_overrides(
             w: node.width,
             h: node.height,
         });
-        let off = node_offsets
+        let off = overrides
+            .node_offsets
             .get(key)
             .copied()
             .unwrap_or(Point2 { x: 0.0, y: 0.0 });
@@ -150,7 +230,7 @@ pub fn compute_layout_with_port_overrides(
                 pnode.rect,
                 &edge_bias,
                 input.direction,
-                port_overrides,
+                &overrides.port_overrides,
             );
             min_x = min_x.min(pnode.rect.x);
             min_y = min_y.min(pnode.rect.y);
@@ -171,7 +251,8 @@ pub fn compute_layout_with_port_overrides(
         Rect2::default()
     };
 
-    // 4. Route edges orthogonally between pinned port anchors around block obstacles.
+    // 4. Route edges orthogonally between pinned port anchors around block obstacles, or honor
+    // manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
     let mut routed_edges = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
     for (idx, (edge, (src_key, dst_key))) in edges.iter().zip(edge_keys.iter()).enumerate() {
@@ -190,32 +271,45 @@ pub fn compute_layout_with_port_overrides(
             input.direction,
         );
 
-        active_obstacles.clear();
-        for &(okey, orect) in &obstacles {
-            let excluded = okey != src_key.as_str()
-                && okey != dst_key.as_str()
-                && (is_ancestor_key(okey, src_key)
-                    || is_ancestor_key(okey, dst_key)
-                    || rect_encloses(orect, src_node.rect)
-                    || rect_encloses(orect, dst_node.rect));
-            if !excluded {
-                active_obstacles.push(orect);
+        let canonical_key = canonical_edge_keys
+            .get(idx)
+            .cloned()
+            .unwrap_or_else(|| edge.id.clone());
+        let waypoints = if let Some(manual_bends) = overrides
+            .edge_waypoints
+            .get(&canonical_key)
+            .filter(|w| !w.is_empty())
+        {
+            route_manual_orthogonal(start, start_dir, end, end_dir, manual_bends)
+        } else {
+            active_obstacles.clear();
+            for &(okey, orect) in &obstacles {
+                let excluded = okey != src_key.as_str()
+                    && okey != dst_key.as_str()
+                    && (is_ancestor_key(okey, src_key)
+                        || is_ancestor_key(okey, dst_key)
+                        || rect_encloses(orect, src_node.rect)
+                        || rect_encloses(orect, dst_node.rect));
+                if !excluded {
+                    active_obstacles.push(orect);
+                }
             }
-        }
 
-        let lane_offset = ((idx % 5) as f32 - 2.0) * 8.0;
-        let waypoints = route_orthogonal_astar(
-            start,
-            start_dir,
-            end,
-            end_dir,
-            &active_obstacles,
-            global_bounds,
-            lane_offset,
-        );
+            let lane_offset = ((idx % 5) as f32 - 2.0) * 8.0;
+            route_orthogonal_astar(
+                start,
+                start_dir,
+                end,
+                end_dir,
+                &active_obstacles,
+                global_bounds,
+                lane_offset,
+            )
+        };
 
         routed_edges.push(RoutedEdge {
             id: edge.id.clone(),
+            canonical_key,
             kind: edge.kind,
             label: edge.label.clone(),
             guard: edge.guard.clone(),

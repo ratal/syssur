@@ -858,6 +858,8 @@ pub struct ViewDef {
     #[serde(default)]
     pub rendering: Option<String>,
     #[serde(default)]
+    pub layout_data: Option<String>,
+    #[serde(default)]
     pub child_views: Vec<ElementId>,
     pub include_relationships: Vec<RelationshipKind>,
     pub span: Span,

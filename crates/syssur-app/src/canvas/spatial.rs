@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use syssur_layout::{
     LayoutOutput, NodeShape, PortPlacement, PortSide, PositionedNode, Rect2, RoutedEdge,
 };
+use syssur_model::RelationshipKind;
 
 #[derive(Clone)]
 pub(super) struct IndexedNode {
@@ -211,6 +212,56 @@ impl DiagramCanvas {
             }
         }
         false
+    }
+
+    pub(super) fn hit_test_selected_edge_segment(
+        &self,
+        layout: &LayoutOutput,
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<(String, usize, bool, Vec<syssur_layout::Point2>)> {
+        let idx = self.selected_edge?;
+        let edge = layout.edges.get(idx)?;
+        if edge.kind == RelationshipKind::Message || edge.waypoints.len() < 2 {
+            return None;
+        }
+        let pts: Vec<Pos2> = edge
+            .waypoints
+            .iter()
+            .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
+            .collect();
+        // Prefer hitting segment midpoint handles first, then any point along an orthogonal segment.
+        for (seg_idx, seg) in pts.windows(2).enumerate() {
+            let is_horiz = (seg[0].y - seg[1].y).abs() < 1.5;
+            let is_vert = (seg[0].x - seg[1].x).abs() < 1.5;
+            if (is_horiz || is_vert) && seg[0].distance(seg[1]) >= 12.0 {
+                let mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
+                if mid.distance(screen_pos) <= 10.0 {
+                    return Some((
+                        edge.canonical_key.clone(),
+                        seg_idx,
+                        is_horiz,
+                        edge.waypoints.clone(),
+                    ));
+                }
+            }
+        }
+        for (seg_idx, seg) in pts.windows(2).enumerate() {
+            let is_horiz = (seg[0].y - seg[1].y).abs() < 1.5;
+            let is_vert = (seg[0].x - seg[1].x).abs() < 1.5;
+            if (is_horiz || is_vert)
+                && seg[0].distance(seg[1]) >= 2.0
+                && point_segment_distance(screen_pos, seg[0], seg[1]) <= 7.0
+            {
+                return Some((
+                    edge.canonical_key.clone(),
+                    seg_idx,
+                    is_horiz,
+                    edge.waypoints.clone(),
+                ));
+            }
+        }
+        None
     }
 
     pub(super) fn hit_test_port(
