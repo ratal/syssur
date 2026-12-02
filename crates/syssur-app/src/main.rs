@@ -10,6 +10,7 @@ mod canvas;
 mod catalog;
 mod i18n;
 mod io;
+mod llm;
 mod ui;
 mod views;
 

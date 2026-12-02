@@ -1196,7 +1196,7 @@ pub fn paint_kind_icon(
                     c,
                     Align2::CENTER_CENTER,
                     "=",
-                    FontId::monospace(10.5),
+                    FontId::monospace((rect.height() * 0.75).max(8.0)),
                     accent,
                 );
             }
@@ -1364,7 +1364,13 @@ pub fn paint_kind_icon(
                 "import" => "->",
                 _ => "[]",
             };
-            painter.text(c, Align2::CENTER_CENTER, ch, FontId::monospace(9.5), accent);
+            painter.text(
+                c,
+                Align2::CENTER_CENTER,
+                ch,
+                FontId::monospace((rect.height() * 0.68).max(8.0)),
+                accent,
+            );
         }
         _ => {
             let r = rect.shrink2(Vec2::new(1.5, 2.0));
@@ -1390,7 +1396,9 @@ pub fn catalog_item_row(
     selected: bool,
     draggable: bool,
 ) -> egui::Response {
-    let height = 20.0;
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    let height = (font_id.size * 1.5).max(20.0);
+    let icon_size = (font_id.size * 0.98).clamp(12.0, 22.0);
     let width = ui.available_width().max(150.0);
     let sense = if draggable {
         Sense::click_and_drag()
@@ -1405,15 +1413,15 @@ pub fn catalog_item_row(
             ui.painter().rect_filled(rect, 3.0, visuals.bg_fill);
         }
         let icon_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + 4.0, rect.center().y - 7.0),
-            Vec2::splat(14.0),
+            Pos2::new(rect.left() + 4.0, rect.center().y - icon_size * 0.5),
+            Vec2::splat(icon_size),
         );
         paint_catalog_icon(ui.painter(), icon_rect, item);
         ui.painter().text(
-            Pos2::new(rect.left() + 23.0, rect.center().y),
+            Pos2::new(icon_rect.right() + 5.0, rect.center().y),
             Align2::LEFT_CENTER,
             item.label,
-            FontId::proportional(12.5),
+            font_id,
             visuals.text_color(),
         );
     }

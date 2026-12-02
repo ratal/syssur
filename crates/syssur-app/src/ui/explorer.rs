@@ -5,7 +5,7 @@ use crate::catalog::{
 use crate::i18n::{tr, Locale, TextKey};
 use crate::io::IoModalKind;
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
-use egui::{Color32, FontId, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use syssur_cmd::SyssurCommand;
 use syssur_lang::{parse_library_symbols, stdlib_catalog, LibraryCategory, LibrarySymbol};
 use syssur_model::{
@@ -963,8 +963,11 @@ fn explorer_icon_row(
     } else {
         egui::Sense::click()
     };
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    let row_height = (font_id.size * 1.45).max(19.0);
+    let icon_size = (font_id.size * 0.95).clamp(11.0, 22.0);
     let width = ui.available_width().max(120.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 19.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_height), sense);
 
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact_selectable(&resp, selected);
@@ -972,15 +975,15 @@ fn explorer_icon_row(
             ui.painter().rect_filled(rect, 3.0, visuals.bg_fill);
         }
         let icon_rect = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + 3.0, rect.center().y - 6.5),
-            egui::vec2(13.0, 13.0),
+            egui::pos2(rect.left() + 3.0, rect.center().y - icon_size * 0.5),
+            egui::vec2(icon_size, icon_size),
         );
         paint_kind_icon(ui.painter(), icon_rect, category, keyword, is_def, false);
         ui.painter().text(
-            egui::pos2(rect.left() + 20.0, rect.center().y),
+            egui::pos2(icon_rect.right() + 4.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            FontId::proportional(12.5),
+            font_id,
             visuals.text_color(),
         );
     }

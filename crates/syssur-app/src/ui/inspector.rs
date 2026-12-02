@@ -22,6 +22,7 @@ pub enum InspectorTab {
     #[default]
     Details,
     Code,
+    Ai,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -122,6 +123,7 @@ pub enum InspectorAction {
     JumpToCode(String),
     OpenCodeTab,
     OpenView(ElementId),
+    Llm(crate::llm::LlmUiAction),
 }
 
 struct BlockPortSummary {
@@ -175,11 +177,15 @@ pub fn show_inspector_panel(
     collab: &ProjectCollab,
     external_libraries: &BTreeMap<String, String>,
     active_file: &str,
+    llm: &mut crate::llm::LlmAssistantState,
+    llm_context_badge: &str,
+    can_undo_ai: bool,
     locale: Locale,
 ) -> Option<InspectorAction> {
     ui.horizontal(|ui| {
         ui.selectable_value(tab, InspectorTab::Details, tr(locale, TextKey::TabDetails));
         ui.selectable_value(tab, InspectorTab::Code, tr(locale, TextKey::TabCodeEditor));
+        ui.selectable_value(tab, InspectorTab::Ai, tr(locale, TextKey::TabAi));
     });
     ui.separator();
 
@@ -189,6 +195,10 @@ pub fn show_inspector_panel(
         }
         InspectorTab::Code => {
             show_code_tab(ui, selected, draft, graph, collab, external_libraries, active_file, locale)
+        }
+        InspectorTab::Ai => {
+            crate::llm::ui::show_ai_tab(ui, llm, llm_context_badge, can_undo_ai)
+                .map(InspectorAction::Llm)
         }
     }
 }

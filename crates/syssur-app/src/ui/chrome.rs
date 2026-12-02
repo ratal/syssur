@@ -280,6 +280,18 @@ impl SyssurApp {
                 );
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
+                    if ui
+                        .selectable_label(ai_active, tr(locale, TextKey::ToggleAi))
+                        .clicked()
+                    {
+                        if ai_active {
+                            self.inspector_open = false;
+                        } else {
+                            self.inspector_open = true;
+                            self.inspector_tab = InspectorTab::Ai;
+                        }
+                    }
                     ui.toggle_value(
                         &mut self.inspector_open,
                         tr(locale, TextKey::ToggleInspector),
@@ -387,6 +399,9 @@ impl SyssurApp {
                     .active_view_tab
                     .and_then(|id| self.view_tabs.get(&id))
                     .map(|t| &t.layout);
+                let llm_badge = crate::llm::tools::build_context_badge(self);
+                let can_undo_ai = self.llm.last_turn_undo_steps > 0 && self.history.can_undo();
+                let ctx_clone = ui.ctx().clone();
                 if let Some(act) = show_inspector_panel(
                     ui,
                     &mut self.inspector_tab,
@@ -397,6 +412,9 @@ impl SyssurApp {
                     &self.collab,
                     &self.external_libraries,
                     &self.active_file,
+                    &mut self.llm,
+                    &llm_badge,
+                    can_undo_ai,
                     locale,
                 ) {
                     match act {
@@ -463,6 +481,31 @@ impl SyssurApp {
                         InspectorAction::OpenView(view_id) => {
                             self.open_or_focus_view(&view_id);
                         }
+                        InspectorAction::Llm(llm_act) => match llm_act {
+                            crate::llm::LlmUiAction::SendPrompt(prompt) => {
+                                self.start_llm_prompt(prompt, &ctx_clone);
+                            }
+                            crate::llm::LlmUiAction::Cancel => {
+                                self.cancel_llm_request();
+                            }
+                            crate::llm::LlmUiAction::ClearChat => {
+                                self.llm.clear_chat();
+                            }
+                            crate::llm::LlmUiAction::UndoLastTurn => {
+                                self.undo_last_ai_turn();
+                            }
+                            crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save() {
+                                Ok(msg) => {
+                                    self.llm.settings_open = false;
+                                    self.status_line = msg;
+                                }
+                                Err(err) => {
+                                    self.llm
+                                        .chat_log
+                                        .push(crate::llm::ChatEntry::Error(err));
+                                }
+                            },
+                        },
                     }
                 }
             });

@@ -53,3 +53,4 @@ tokio-tungstenite = "0.29"
 epaint_default_fonts = "0.37"
 resvg = { version = "0.45", default-features = false, features = ["text"] }
 tiny-skia = "0.11"
+ehttp = "0.7"

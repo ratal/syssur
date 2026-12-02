@@ -408,6 +408,7 @@ pub struct SyssurApp {
     pub(crate) rename_dialog: Option<RenameDialog>,
     pub(crate) save_target: Option<SaveTarget>,
     pub(crate) has_unsaved_changes: bool,
+    pub(crate) llm: crate::llm::LlmAssistantState,
     pub(crate) status_line: String,
 }
 
@@ -445,6 +446,7 @@ impl Default for SyssurApp {
             rename_dialog: None,
             save_target: None,
             has_unsaved_changes: false,
+            llm: crate::llm::LlmAssistantState::load(),
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         };
         app.load_preset(ProjectPreset::RoverSystem);
@@ -486,6 +488,7 @@ impl eframe::App for SyssurApp {
 
         let now = ui.input(|i| i.time);
         self.poll_ws(now);
+        self.poll_llm(&ctx);
         if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
