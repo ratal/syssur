@@ -1059,4 +1059,49 @@ mod tests {
             "expected auto-created view with expose + @DiagramLayout:\n{after_adhoc}"
         );
     }
+
+    #[test]
+    fn editor_linter_toggle_and_quick_fix_are_undoable() {
+        let mut app = SyssurApp::default();
+        app.open_imported_files(
+            vec![(
+                "lint_demo.sysml".to_string(),
+                "package demoPkg {\n    import ScalarValues::*;\n    part def bad_part;\n}\n"
+                    .to_string(),
+            )],
+            true,
+        );
+
+        assert!(
+            app.graph.diagnostics.iter().any(|d| d.is_lint),
+            "expected lint diagnostics by default"
+        );
+        let fix = app
+            .graph
+            .diagnostics
+            .iter()
+            .find(|d| d.is_lint && !d.fixes.is_empty())
+            .and_then(|d| d.fixes.first().cloned())
+            .expect("expected a lint Quick Fix");
+
+        let before = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
+        app.apply_diagnostic_fix(fix);
+        let after = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
+        assert_ne!(before, after, "Quick Fix must update file buffer");
+        assert!(app.history.can_undo(), "Quick Fix must record undo step");
+
+        app.undo();
+        assert_eq!(
+            app.collab.snapshot_texts()["lint_demo.sysml"],
+            before,
+            "Undo must restore pre-fix text"
+        );
+
+        app.settings.editor.linter_enabled = false;
+        app.reparse_and_relayout();
+        assert!(
+            app.graph.diagnostics.iter().all(|d| !d.is_lint),
+            "disabling linter must clear lint diagnostics"
+        );
+    }
 }

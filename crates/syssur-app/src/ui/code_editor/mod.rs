@@ -1,0 +1,891 @@
+//! Modular SysML v2 code editor with AST syntax coloring, synchronized line-number
+//! gutter, inline `sysmlv2-lint` diagnostics with hover tooltips & Quick Fixes,
+//! auto-indent, and context-aware autocomplete.
+
+pub mod autocomplete;
+pub mod highlight;
+
+use self::autocomplete::{
+    apply_completion, handle_autocomplete_keys, show_autocomplete_popup,
+};
+use self::highlight::{build_code_layout_job, find_code_matches, severity_color, CodeMatch};
+use crate::app::EditorSettings;
+use crate::i18n::{tr, Locale, TextKey};
+use crate::ui::inspector::{InspectorAction, InspectorDraft, SelectedTarget};
+use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
+use std::collections::BTreeMap;
+use syssur_collab::ProjectCollab;
+use syssur_lang::completion::{complete_at, CompletionItem};
+use syssur_lang::highlight::{highlight_sysml, HighlightSpan};
+use syssur_lang::{stdlib_source, LibrarySymbol};
+use syssur_model::{DefinitionGraph, DiagnosticItem, DiagnosticSeverity};
+
+#[derive(Clone, Debug, Default)]
+pub struct CodeEditorState {
+    pub cached_file: String,
+    pub cached_hash: u64,
+    pub cached_spans: Vec<HighlightSpan>,
+    pub pending_jump: Option<(String, usize, usize)>,
+    pub ac_open: bool,
+    pub ac_selected: usize,
+    pub ac_items: Vec<CompletionItem>,
+    pub ac_replace_start: usize,
+    pub ac_replace_end: usize,
+    pub ac_dismissed_cursor: Option<usize>,
+    pub ac_last_cursor_byte: Option<usize>,
+    pub last_seen_len: usize,
+}
+
+fn fnv1a64(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
+    if char_idx == 0 {
+        return 0;
+    }
+    s.char_indices()
+        .nth(char_idx)
+        .map(|(b, _)| b)
+        .unwrap_or(s.len())
+}
+
+fn byte_to_char_idx(s: &str, byte_idx: usize) -> usize {
+    let mut clamped = byte_idx.min(s.len());
+    while clamped > 0 && !s.is_char_boundary(clamped) {
+        clamped -= 1;
+    }
+    s[..clamped].chars().count()
+}
+
+fn line_col_1based(s: &str, byte_idx: usize) -> (usize, usize) {
+    let clamped = byte_idx.min(s.len());
+    let mut b = clamped;
+    while b > 0 && !s.is_char_boundary(b) {
+        b -= 1;
+    }
+    let prefix = &s[..b];
+    let line = prefix.bytes().filter(|&x| x == b'\n').count() + 1;
+    let col = prefix
+        .rsplit('\n')
+        .next()
+        .map(|l| l.chars().count() + 1)
+        .unwrap_or(1);
+    (line, col)
+}
+
+fn update_cached_highlights<'a>(
+    state: &'a mut CodeEditorState,
+    file: &str,
+    src: &str,
+    enabled: bool,
+) -> Option<&'a [HighlightSpan]> {
+    if !enabled {
+        return None;
+    }
+    let hash = fnv1a64(src);
+    if state.cached_file != file || state.cached_hash != hash {
+        state.cached_file = file.to_string();
+        state.cached_hash = hash;
+        state.cached_spans = highlight_sysml(src);
+    }
+    Some(&state.cached_spans)
+}
+
+fn try_auto_indent(text: &mut String, prev_len: usize, cursor_char: usize) -> Option<usize> {
+    if text.len() != prev_len + 1 || cursor_char == 0 {
+        return None;
+    }
+    let cursor_byte = char_to_byte_idx(text, cursor_char);
+    if cursor_byte == 0 || text.as_bytes().get(cursor_byte - 1) != Some(&b'\n') {
+        return None;
+    }
+    let before_nl = &text[..cursor_byte - 1];
+    let prev_line = before_nl.rsplit('\n').next().unwrap_or("");
+    let base_indent: String = prev_line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let extra = if prev_line.trim_end().ends_with('{') {
+        "    "
+    } else {
+        ""
+    };
+    let indent = format!("{base_indent}{extra}");
+    if indent.is_empty() {
+        return None;
+    }
+    let added_chars = indent.chars().count();
+    text.insert_str(cursor_byte, &indent);
+    Some(cursor_char + added_chars)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_code_tab(
+    ui: &mut Ui,
+    selected: &SelectedTarget,
+    draft: &mut InspectorDraft,
+    graph: &DefinitionGraph,
+    collab: &ProjectCollab,
+    external_libraries: &BTreeMap<String, String>,
+    cached_lib_symbols: &BTreeMap<String, Vec<LibrarySymbol>>,
+    active_file: &str,
+    editor_settings: &EditorSettings,
+    locale: Locale,
+) -> Option<InspectorAction> {
+    let mut action = None;
+
+    let library_view = match selected {
+        SelectedTarget::LibraryItem {
+            rel_path,
+            package_name,
+            ..
+        } => stdlib_source(rel_path)
+            .map(|s| (rel_path.clone(), package_name.clone(), s.to_string()))
+            .or_else(|| {
+                external_libraries
+                    .get(rel_path)
+                    .map(|s| (rel_path.clone(), package_name.clone(), s.clone()))
+            }),
+        _ => None,
+    };
+
+    ui.horizontal_wrapped(|ui| {
+        let filenames: Vec<String> = collab.files.keys().cloned().collect();
+        for fname in filenames {
+            let is_active = library_view.is_none() && active_file == fname;
+            if ui.selectable_label(is_active, &fname).clicked() {
+                if !draft.code_search.is_empty() {
+                    draft.code_search_index = 0;
+                    draft.code_search_scroll_pending = true;
+                }
+                draft.code_editor.ac_open = false;
+                action = Some(InspectorAction::SelectFile(fname));
+            }
+        }
+        if library_view.is_none() && ui.button(tr(locale, TextKey::Format)).clicked() {
+            action = Some(InspectorAction::FormatFile {
+                file: active_file.to_string(),
+            });
+        }
+    });
+    if let Some((ref lib_path, ref lib_pkg, _)) = library_view {
+        ui.label(
+            RichText::new(format!("Read-Only Library Source: {lib_pkg} ({lib_path})"))
+                .small()
+                .color(Color32::from_rgb(130, 210, 195)),
+        );
+    }
+    ui.separator();
+
+    if ui.input_mut(|i| {
+        i.consume_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND,
+            egui::Key::F,
+        ))
+    }) {
+        draft.code_search_focus_req = true;
+    }
+    let f3_prev = ui.input_mut(|i| {
+        i.consume_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::SHIFT,
+            egui::Key::F3,
+        ))
+    });
+    let f3_next = !f3_prev
+        && ui.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::NONE,
+                egui::Key::F3,
+            ))
+        });
+
+    let is_read_only = library_view.is_some();
+    let display_file = library_view
+        .as_ref()
+        .map(|(p, _, _)| p.clone())
+        .unwrap_or_else(|| active_file.to_string());
+    let file_text = library_view
+        .map(|(_, _, src)| src)
+        .or_else(|| collab.files.get(active_file).map(|d| d.text()));
+    let mut matches: Vec<CodeMatch> = file_text
+        .as_deref()
+        .map(|src| find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive))
+        .unwrap_or_default();
+    if !matches.is_empty() {
+        if f3_prev {
+            draft.code_search_index =
+                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        } else if f3_next {
+            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        let search_id = ui.make_persistent_id("code_search_input");
+        let search_resp = ui.add(
+            TextEdit::singleline(&mut draft.code_search)
+                .id(search_id)
+                .hint_text("Search in .sysml… (Ctrl+F)")
+                .desired_width(175.0),
+        );
+        if draft.code_search_focus_req {
+            search_resp.request_focus();
+            draft.code_search_focus_req = false;
+        }
+        if search_resp.changed() {
+            matches = file_text
+                .as_deref()
+                .map(|src| {
+                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
+                })
+                .unwrap_or_default();
+            draft.code_search_index = 0;
+            draft.code_search_scroll_pending = !draft.code_search.is_empty();
+        }
+        if search_resp.has_focus() {
+            let (enter, shift, esc) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.modifiers.shift,
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if esc {
+                draft.code_search.clear();
+                draft.code_search_index = 0;
+                draft.code_search_scroll_pending = false;
+                matches.clear();
+            } else if enter && !matches.is_empty() {
+                if shift {
+                    draft.code_search_index =
+                        (draft.code_search_index + matches.len() - 1) % matches.len();
+                } else {
+                    draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+                }
+                draft.code_search_scroll_pending = true;
+                search_resp.request_focus();
+            }
+        }
+
+        if ui
+            .selectable_label(draft.code_search_case_sensitive, "Aa")
+            .on_hover_text("Match case")
+            .clicked()
+        {
+            draft.code_search_case_sensitive = !draft.code_search_case_sensitive;
+            matches = file_text
+                .as_deref()
+                .map(|src| {
+                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
+                })
+                .unwrap_or_default();
+            draft.code_search_index = 0;
+            draft.code_search_scroll_pending = !draft.code_search.is_empty();
+        }
+
+        let has_matches = !matches.is_empty();
+        if ui
+            .add_enabled(has_matches, egui::Button::new("▲").small())
+            .on_hover_text("Previous match (Shift+F3 / Shift+Enter)")
+            .clicked()
+        {
+            draft.code_search_index =
+                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+        if ui
+            .add_enabled(has_matches, egui::Button::new("▼").small())
+            .on_hover_text("Next match (F3 / Enter)")
+            .clicked()
+        {
+            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
+            draft.code_search_scroll_pending = true;
+        }
+        if !draft.code_search.is_empty() {
+            if has_matches {
+                let cur = draft.code_search_index % matches.len();
+                ui.label(
+                    RichText::new(format!(
+                        "{}/{} (L{})",
+                        cur + 1,
+                        matches.len(),
+                        matches[cur].line
+                    ))
+                    .color(Color32::from_rgb(130, 205, 245))
+                    .small(),
+                );
+            } else {
+                ui.label(
+                    RichText::new("0/0")
+                        .color(Color32::from_rgb(245, 115, 115))
+                        .small(),
+                );
+            }
+            if ui
+                .small_button("✕")
+                .on_hover_text("Clear search")
+                .clicked()
+            {
+                draft.code_search.clear();
+                draft.code_search_index = 0;
+                draft.code_search_scroll_pending = false;
+                matches.clear();
+            }
+        }
+    });
+    ui.separator();
+
+    if draft.diag_panel_height <= 0.0 {
+        draft.diag_panel_height = 220.0;
+    }
+
+    let has_diags = !graph.diagnostics.is_empty();
+    let total_h = ui.available_height();
+    let splitter_h = 8.0;
+    let min_editor_h = 100.0;
+    let min_diag_h = 80.0;
+    let max_diag_h = (total_h - min_editor_h - splitter_h).max(min_diag_h);
+    let diag_h = draft.diag_panel_height.clamp(min_diag_h, max_diag_h);
+    let editor_h = if has_diags {
+        (total_h - diag_h - splitter_h).max(min_editor_h)
+    } else {
+        total_h.max(160.0)
+    };
+
+    if let Some(mut text) = file_text {
+        let dark_mode = ui.visuals().dark_mode;
+        let mono_font = ui
+            .style()
+            .text_styles
+            .get(&egui::TextStyle::Monospace)
+            .cloned()
+            .unwrap_or_else(|| egui::FontId::monospace(13.0));
+        let default_fg = ui.visuals().text_color();
+
+        let editor_id = ui.make_persistent_id("sysml_code_editor_text");
+        let had_focus = ui.memory(|m| m.has_focus(editor_id));
+        let key_ev = if !is_read_only {
+            handle_autocomplete_keys(ui.ctx(), &mut draft.code_editor, had_focus, editor_settings)
+        } else {
+            Default::default()
+        };
+
+        let mut changed = false;
+        let mut new_cursor_char: Option<usize> = None;
+
+        // If user pressed Tab/Enter while autocomplete is open, apply completion before TextEdit renders.
+        if !is_read_only && key_ev.accept_selected {
+            let sel = draft.code_editor.ac_selected;
+            if let Some(c) = apply_completion(&mut text, &mut draft.code_editor, sel) {
+                changed = true;
+                new_cursor_char = Some(c);
+            }
+        }
+
+        let prev_len = if draft.code_editor.cached_file == display_file {
+            draft.code_editor.last_seen_len
+        } else {
+            text.len()
+        };
+
+        let file_diags: Vec<&DiagnosticItem> = if is_read_only {
+            Vec::new()
+        } else {
+            graph
+                .diagnostics
+                .iter()
+                .filter(|d| d.span.file == display_file)
+                .collect()
+        };
+
+        // Precompute cached AST syntax spans cleanly outside the TextEdit closure.
+        let syntax_text_len = text.len();
+        let syntax_text_hash = fnv1a64(&text);
+        let syntax_spans_owned: Option<Vec<HighlightSpan>> = update_cached_highlights(
+            &mut draft.code_editor,
+            &display_file,
+            &text,
+            editor_settings.syntax_highlighting,
+        )
+        .map(|s| s.to_vec());
+
+        let active_idx = if matches.is_empty() {
+            0
+        } else {
+            draft.code_search_index % matches.len()
+        };
+
+        // Per-line highest severity for the line-number gutter.
+        let line_count = text.bytes().filter(|&b| b == b'\n').count() + 1;
+        let mut line_sevs: BTreeMap<usize, DiagnosticSeverity> = BTreeMap::new();
+        for d in &file_diags {
+            let (line, _) = line_col_1based(&text, d.span.start);
+            line_sevs
+                .entry(line)
+                .and_modify(|cur| {
+                    if d.severity < *cur {
+                        *cur = d.severity;
+                    }
+                })
+                .or_insert(d.severity);
+        }
+
+        let row_h = ui.fonts_mut(|f| f.row_height(&mono_font));
+        let gutter_digits = line_count.to_string().len().max(2);
+        let gutter_w = if editor_settings.show_line_numbers {
+            (gutter_digits as f32 * (mono_font.size * 0.62) + 22.0).max(38.0)
+        } else {
+            0.0
+        };
+
+        let mut caret_anchor: Option<egui::Pos2> = None;
+        let mut editor_output_cursor_byte: Option<usize> = None;
+        let mut editor_text_changed = false;
+
+        ScrollArea::both()
+            .id_salt("code_editor_scroll")
+            .auto_shrink([false, false])
+            .max_height(editor_h)
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    if editor_settings.show_line_numbers {
+                        let gutter_h = (line_count as f32 * row_h + 12.0).max(editor_h.max(160.0));
+                        let (gutter_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(gutter_w, gutter_h),
+                            egui::Sense::hover(),
+                        );
+                        let gutter_bg = if dark_mode {
+                            Color32::from_rgb(24, 27, 34)
+                        } else {
+                            Color32::from_rgb(238, 241, 246)
+                        };
+                        let num_color = if dark_mode {
+                            Color32::from_rgb(108, 118, 136)
+                        } else {
+                            Color32::from_rgb(120, 130, 145)
+                        };
+                        ui.painter().rect_filled(gutter_rect, 0.0, gutter_bg);
+                        let right_border_x = gutter_rect.right() - 1.0;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(right_border_x, gutter_rect.top()),
+                                egui::pos2(right_border_x, gutter_rect.bottom()),
+                            ],
+                            egui::Stroke::new(
+                                1.0,
+                                if dark_mode {
+                                    Color32::from_rgb(45, 50, 62)
+                                } else {
+                                    Color32::from_rgb(208, 214, 224)
+                                },
+                            ),
+                        );
+
+                        // Top margin of TextEdit is ~4px by default in egui; match it cleanly.
+                        let top_pad = ui.style().spacing.button_padding.y;
+                        let painter = ui.painter().with_clip_rect(gutter_rect);
+                        for line_no in 1..=line_count {
+                            let y = gutter_rect.top() + top_pad + (line_no - 1) as f32 * row_h;
+                            if y > ui.clip_rect().bottom() + row_h || y + row_h < ui.clip_rect().top() {
+                                continue;
+                            }
+                            if let Some(&sev) = line_sevs.get(&line_no) {
+                                let dot_center = egui::pos2(gutter_rect.left() + 7.0, y + row_h * 0.5);
+                                painter.circle_filled(
+                                    dot_center,
+                                    3.2,
+                                    severity_color(sev, dark_mode),
+                                );
+                            }
+                            painter.text(
+                                egui::pos2(gutter_rect.right() - 6.0, y),
+                                egui::Align2::RIGHT_TOP,
+                                format!("{line_no}"),
+                                mono_font.clone(),
+                                num_color,
+                            );
+                        }
+                    }
+
+                    let use_nowrap = editor_settings.show_line_numbers;
+                    let editor_avail_w = ui.available_width().max(240.0);
+                    let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                        let s = buf.as_str();
+                        let spans = if s.len() == syntax_text_len && fnv1a64(s) == syntax_text_hash
+                        {
+                            syntax_spans_owned.as_deref()
+                        } else {
+                            None
+                        };
+                        let owned_fallback =
+                            if spans.is_none() && editor_settings.syntax_highlighting {
+                                Some(highlight_sysml(s))
+                            } else {
+                                None
+                            };
+                        let effective_spans = spans.or(owned_fallback.as_deref());
+                        let eff_wrap = if use_nowrap { f32::INFINITY } else { wrap_width };
+                        let job = build_code_layout_job(
+                            s,
+                            effective_spans,
+                            &file_diags,
+                            &matches,
+                            active_idx,
+                            &mono_font,
+                            default_fg,
+                            dark_mode,
+                            eff_wrap,
+                        );
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    };
+
+                    let mut edit_widget = TextEdit::multiline(&mut text)
+                        .id(editor_id)
+                        .code_editor()
+                        .desired_width(editor_avail_w)
+                        .min_size(egui::vec2(editor_avail_w, editor_h.max(160.0)))
+                        .layouter(&mut layouter);
+                    if is_read_only {
+                        edit_widget = edit_widget.interactive(false);
+                    }
+                    let mut output = edit_widget.show(ui);
+
+                    if output.response.changed() {
+                        changed = true;
+                        editor_text_changed = true;
+                        if editor_settings.auto_indent && !is_read_only && !key_ev.consumed_enter {
+                            if let Some(cur_range) = output.state.cursor.char_range() {
+                                if let Some(indented_char) =
+                                    try_auto_indent(&mut text, prev_len, cur_range.primary.index.into())
+                                {
+                                    new_cursor_char = Some(indented_char);
+                                }
+                            }
+                        }
+                    }
+
+                    if let Some(c_idx) = new_cursor_char {
+                        output.state.cursor.set_char_range(Some(
+                            egui::text::CCursorRange::one(egui::text::CCursor::new(c_idx)),
+                        ));
+                        output.state.clone().store(ui.ctx(), output.response.id);
+                    }
+
+                    // Pending jump from search bar or clicking a diagnostic row.
+                    if let Some((ref jfile, jstart, jend)) = draft.code_editor.pending_jump.clone() {
+                        if jfile == &display_file {
+                            let cstart = byte_to_char_idx(&text, jstart);
+                            let cend = byte_to_char_idx(&text, jend.max(jstart));
+                            let cursor_rect = output
+                                .galley
+                                .pos_from_cursor(egui::text::CCursor::new(cstart))
+                                .translate(output.galley_pos.to_vec2());
+                            ui.scroll_to_rect(cursor_rect.expand(32.0), Some(egui::Align::Center));
+                            output.state.cursor.set_char_range(Some(
+                                egui::text::CCursorRange::two(
+                                    egui::text::CCursor::new(cstart),
+                                    egui::text::CCursor::new(cend),
+                                ),
+                            ));
+                            output.state.clone().store(ui.ctx(), output.response.id);
+                            output.response.request_focus();
+                            draft.code_editor.pending_jump = None;
+                        }
+                    } else if draft.code_search_scroll_pending {
+                        if let Some(m) = matches.get(active_idx) {
+                            let cursor_rect = output
+                                .galley
+                                .pos_from_cursor(egui::text::CCursor::new(m.char_start))
+                                .translate(output.galley_pos.to_vec2());
+                            ui.scroll_to_rect(cursor_rect.expand(24.0), Some(egui::Align::Center));
+                            output.state.cursor.set_char_range(Some(
+                                egui::text::CCursorRange::two(
+                                    egui::text::CCursor::new(m.char_start),
+                                    egui::text::CCursor::new(m.char_end),
+                                ),
+                            ));
+                            output.state.clone().store(ui.ctx(), output.response.id);
+                        }
+                        draft.code_search_scroll_pending = false;
+                    }
+
+                    // Inline diagnostic hover tooltip over underlined spans.
+                    if !file_diags.is_empty() && output.response.hovered() {
+                        if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+                            let local = pointer - output.galley_pos;
+                            let ccursor = output.galley.cursor_from_pos(local);
+                            let hover_byte = char_to_byte_idx(&text, ccursor.index.into());
+                            let hovered_diags: Vec<&&DiagnosticItem> = file_diags
+                                .iter()
+                                .filter(|d| {
+                                    let s = d.span.start.min(text.len());
+                                    let e = d.span.end.max(s + 1).min(text.len());
+                                    hover_byte >= s && hover_byte <= e
+                                })
+                                .collect();
+                            if !hovered_diags.is_empty() {
+                                <egui::Response as Clone>::clone(&output.response)
+                                    .on_hover_ui_at_pointer(|ui| {
+                                    for d in hovered_diags {
+                                        let rule_str = d
+                                            .rule
+                                            .as_deref()
+                                            .map(|r| format!(" · {r}"))
+                                            .unwrap_or_default();
+                                        let sev_tag = match d.severity {
+                                            DiagnosticSeverity::Error => "ERR",
+                                            DiagnosticSeverity::Warning => "WARN",
+                                            DiagnosticSeverity::Info => "INFO",
+                                            DiagnosticSeverity::Hint => "HINT",
+                                        };
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "[{sev_tag}{rule_str}] {}",
+                                                d.message
+                                            ))
+                                            .color(severity_color(d.severity, dark_mode))
+                                            .small(),
+                                        );
+                                    }
+                                });
+                            }
+                        }
+                    }
+
+                    if !is_read_only && (output.response.has_focus() || had_focus) {
+                        if let Some(cur) = output.state.cursor.char_range() {
+                            let cbyte = char_to_byte_idx(&text, cur.primary.index.into());
+                            editor_output_cursor_byte = Some(cbyte);
+                            let crect = output
+                                .galley
+                                .pos_from_cursor(cur.primary)
+                                .translate(output.galley_pos.to_vec2());
+                            caret_anchor = Some(egui::pos2(crect.left(), crect.bottom() + 4.0));
+                        }
+                    }
+                });
+            });
+
+        draft.code_editor.last_seen_len = text.len();
+
+        // Refresh autocomplete candidates when text changed, Ctrl+Space was pressed, or popup is already open.
+        if !is_read_only && editor_settings.autocomplete_enabled {
+            if let Some(cbyte) = editor_output_cursor_byte {
+                draft.code_editor.ac_last_cursor_byte = Some(cbyte);
+                let should_query = key_ev.trigger_manual
+                    || (editor_text_changed && editor_settings.autocomplete_auto_trigger)
+                    || (draft.code_editor.ac_open && cbyte != draft.code_editor.ac_dismissed_cursor.unwrap_or(usize::MAX));
+                if should_query {
+                    let res = complete_at(
+                        &text,
+                        cbyte,
+                        graph,
+                        cached_lib_symbols,
+                        editor_settings.autocomplete_include_stdlib,
+                    );
+                    if res.items.is_empty() {
+                        draft.code_editor.ac_open = false;
+                        draft.code_editor.ac_items.clear();
+                    } else if key_ev.trigger_manual || res.trigger_auto || draft.code_editor.ac_open {
+                        draft.code_editor.ac_open = true;
+                        draft.code_editor.ac_items = res.items;
+                        draft.code_editor.ac_replace_start = res.replace_start;
+                        draft.code_editor.ac_replace_end = res.replace_end;
+                        draft.code_editor.ac_selected = draft
+                            .code_editor
+                            .ac_selected
+                            .min(draft.code_editor.ac_items.len().saturating_sub(1));
+                    }
+                }
+            } else if !had_focus {
+                draft.code_editor.ac_open = false;
+            }
+        } else {
+            draft.code_editor.ac_open = false;
+        }
+
+        if let (Some(anchor), true) = (caret_anchor, draft.code_editor.ac_open) {
+            if let Some(clicked_idx) = show_autocomplete_popup(ui, anchor, &mut draft.code_editor) {
+                if let Some(new_c) = apply_completion(&mut text, &mut draft.code_editor, clicked_idx)
+                {
+                    changed = true;
+                    draft.code_editor.pending_jump = Some((
+                        display_file.clone(),
+                        char_to_byte_idx(&text, new_c),
+                        char_to_byte_idx(&text, new_c),
+                    ));
+                }
+            }
+        }
+
+        if changed {
+            action = Some(InspectorAction::EditFileText {
+                file: active_file.to_string(),
+                text,
+            });
+        }
+    }
+
+    if has_diags {
+        let dark_mode = ui.visuals().dark_mode;
+        let (splitter_rect, splitter_resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), splitter_h),
+            egui::Sense::drag(),
+        );
+        if splitter_resp.hovered() || splitter_resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        if splitter_resp.dragged() {
+            draft.diag_panel_height =
+                (diag_h - splitter_resp.drag_delta().y).clamp(min_diag_h, max_diag_h);
+        }
+        let bar_color = if splitter_resp.dragged() {
+            Color32::from_rgb(130, 185, 255)
+        } else if splitter_resp.hovered() {
+            Color32::from_gray(170)
+        } else {
+            Color32::from_gray(95)
+        };
+        let y = splitter_rect.center().y;
+        ui.painter().line_segment(
+            [
+                egui::pos2(splitter_rect.left() + 4.0, y),
+                egui::pos2(splitter_rect.right() - 4.0, y),
+            ],
+            egui::Stroke::new(2.0, bar_color),
+        );
+        splitter_resp.on_hover_text("Drag to resize diagnostics");
+
+        let error_count = graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Error)
+            .count();
+        let warning_count = graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Warning)
+            .count();
+        let info_hint_count = graph
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.severity,
+                    DiagnosticSeverity::Info | DiagnosticSeverity::Hint
+                )
+            })
+            .count();
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Errors: {error_count}"))
+                    .color(if error_count > 0 {
+                        Color32::from_rgb(245, 115, 115)
+                    } else {
+                        Color32::from_rgb(100, 210, 145)
+                    })
+                    .small()
+                    .strong(),
+            );
+            ui.label(
+                RichText::new(format!("| Warnings: {warning_count}"))
+                    .color(if warning_count > 0 {
+                        Color32::from_rgb(240, 190, 85)
+                    } else {
+                        Color32::from_rgb(150, 155, 165)
+                    })
+                    .small(),
+            );
+            if info_hint_count > 0 {
+                ui.label(
+                    RichText::new(format!("| Info/Hints: {info_hint_count}"))
+                        .color(Color32::from_rgb(120, 185, 240))
+                        .small(),
+                );
+            }
+        });
+        ScrollArea::vertical()
+            .id_salt("code_diags_scroll")
+            .auto_shrink([false, false])
+            .max_height((diag_h - 26.0).max(48.0))
+            .show(ui, |ui| {
+                for diag in graph.diagnostics.iter().take(200) {
+                    let tag = match diag.severity {
+                        DiagnosticSeverity::Error => "ERR",
+                        DiagnosticSeverity::Warning => "WARN",
+                        DiagnosticSeverity::Info => "INFO",
+                        DiagnosticSeverity::Hint => "HINT",
+                    };
+                    let color = severity_color(diag.severity, dark_mode);
+                    let loc = collab
+                        .files
+                        .get(&diag.span.file)
+                        .map(|doc| {
+                            let t = doc.text();
+                            let (l, c) = line_col_1based(&t, diag.span.start);
+                            format!("{}:{l}:{c}", diag.span.file)
+                        })
+                        .unwrap_or_else(|| diag.span.file.clone());
+                    let rule_tag = diag
+                        .rule
+                        .as_deref()
+                        .map(|r| format!(" [{r}]"))
+                        .unwrap_or_default();
+
+                    ui.horizontal_wrapped(|ui| {
+                        let resp = ui.add(
+                            egui::Button::new(
+                                RichText::new(format!(
+                                    "[{tag}]{rule_tag} [{loc}] {}",
+                                    diag.message
+                                ))
+                                .color(color)
+                                .small()
+                                .monospace(),
+                            )
+                            .frame(false),
+                        );
+                        if resp
+                            .on_hover_text("Click to jump to location in editor")
+                            .clicked()
+                            && collab.files.contains_key(&diag.span.file)
+                        {
+                            action = Some(InspectorAction::JumpToSpan {
+                                file: diag.span.file.clone(),
+                                start: diag.span.start,
+                                end: diag.span.end,
+                            });
+                        }
+
+                        for fix in &diag.fixes {
+                            let btn_text = RichText::new(format!("Fix: {}", fix.label))
+                                .small()
+                                .color(if fix.deletes {
+                                    Color32::from_rgb(245, 165, 105)
+                                } else {
+                                    Color32::from_rgb(125, 220, 165)
+                                });
+                            let tip = if fix.deletes {
+                                "Warning: this Quick Fix removes model text (Ctrl+Z to undo)"
+                            } else {
+                                "Apply Quick Fix (Ctrl+Z to undo)"
+                            };
+                            if ui.small_button(btn_text).on_hover_text(tip).clicked() {
+                                action = Some(InspectorAction::ApplyDiagnosticFix(fix.clone()));
+                            }
+                        }
+                    });
+                }
+            });
+    }
+
+    action
+}

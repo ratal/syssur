@@ -596,3 +596,32 @@ async fn code_mode_export_diagram_supports_all_formats_and_enforces_policy() {
     .expect_err("denied package diagram export must fail");
     assert!(deny_err.contains("not found"), "unexpected err: {deny_err}");
 }
+
+#[tokio::test]
+async fn lint_report_and_sarif_preserve_sysmlv2_lint_rule_ids() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "style.sysml".into(),
+        "package badPkg {\n    import ScalarValues::*;\n    part def bad_part;\n}\n".into(),
+    );
+    let session = WorkspaceSession::from_in_memory(files);
+    let policy = LocalPolicy::default();
+
+    let lint = lint_report(&session.files, &session.graph, &policy, false);
+    assert!(
+        lint.diagnostics
+            .iter()
+            .any(|d| d.is_lint && d.rule.is_some()),
+        "expected sysmlv2-lint entries with rule ids: {:?}",
+        lint.diagnostics
+    );
+
+    let sarif = to_sarif(Some(&lint), None, None);
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(
+        results
+            .iter()
+            .any(|r| r["ruleId"].as_str().is_some_and(|id| id.starts_with("SYSSUR-LINT/"))),
+        "expected SARIF ruleId with lint rule suffix: {results:?}"
+    );
+}

@@ -755,10 +755,13 @@ pub(crate) fn diagnostics_json(
                 DiagnosticSeverity::Error => "error",
                 DiagnosticSeverity::Warning => "warning",
                 DiagnosticSeverity::Info => "info",
+                DiagnosticSeverity::Hint => "hint",
             };
             let (line, col) = span_line_col(texts, &d.span.file, d.span.start);
             json!({
                 "severity": sev,
+                "rule": d.rule,
+                "is_lint": d.is_lint,
                 "file": d.span.file,
                 "line": line,
                 "column": col,

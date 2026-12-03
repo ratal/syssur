@@ -10,10 +10,10 @@ use syssur_cmd::SyssurCommand;
 use syssur_collab::ProjectCollab;
 use syssur_lang::interchange::normative_library_uuid;
 use syssur_lang::units::parse_quantity_to_si_hint;
-use syssur_lang::{parse_library_symbols, stdlib_source, LibraryCategory};
+use syssur_lang::{parse_library_symbols, stdlib_source, LibraryCategory, LibrarySymbol};
 use syssur_layout::{LayoutOutput, PortPlacement, PortSide};
 use syssur_model::{
-    ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, DiagnosticSeverity, ElementId,
+    ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, DiagnosticFix, ElementId,
     ElementModifiers, FeatureOrigin, InstancePath, PortDirection, RelationshipKind, StateNode,
 };
 
@@ -98,6 +98,7 @@ pub struct InspectorDraft {
     pub code_search_index: usize,
     pub code_search_scroll_pending: bool,
     pub code_search_focus_req: bool,
+    pub code_editor: crate::ui::code_editor::CodeEditorState,
 }
 
 impl InspectorDraft {
@@ -118,6 +119,8 @@ pub enum InspectorAction {
         port_name: String,
     },
     EditFileText { file: String, text: String },
+    ApplyDiagnosticFix(DiagnosticFix),
+    JumpToSpan { file: String, start: usize, end: usize },
     FormatFile { file: String },
     SelectFile(String),
     JumpToCode(String),
@@ -167,7 +170,7 @@ struct ResolvedDetails {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_inspector_panel(
+pub(crate) fn show_inspector_panel(
     ui: &mut Ui,
     tab: &mut InspectorTab,
     selected: &SelectedTarget,
@@ -176,7 +179,9 @@ pub fn show_inspector_panel(
     active_layout: Option<&LayoutOutput>,
     collab: &ProjectCollab,
     external_libraries: &BTreeMap<String, String>,
+    cached_lib_symbols: &BTreeMap<String, Vec<LibrarySymbol>>,
     active_file: &str,
+    editor_settings: &crate::app::EditorSettings,
     llm: &mut crate::llm::LlmAssistantState,
     llm_context_badge: &str,
     can_undo_ai: bool,
@@ -193,9 +198,18 @@ pub fn show_inspector_panel(
         InspectorTab::Details => {
             show_details_tab(ui, selected, draft, graph, active_layout, external_libraries, locale)
         }
-        InspectorTab::Code => {
-            show_code_tab(ui, selected, draft, graph, collab, external_libraries, active_file, locale)
-        }
+        InspectorTab::Code => crate::ui::code_editor::show_code_tab(
+            ui,
+            selected,
+            draft,
+            graph,
+            collab,
+            external_libraries,
+            cached_lib_symbols,
+            active_file,
+            editor_settings,
+            locale,
+        ),
         InspectorTab::Ai => {
             crate::llm::ui::show_ai_tab(ui, llm, llm_context_badge, can_undo_ai)
                 .map(InspectorAction::Llm)
@@ -2687,485 +2701,6 @@ fn find_state_recursive<'a>(
         .find_map(|root| search(root, target, short, exact_only))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CodeSearchMatch {
-    byte_start: usize,
-    byte_end: usize,
-    char_start: usize,
-    char_end: usize,
-    line: usize,
-}
-
-fn find_code_matches(text: &str, query: &str, case_sensitive: bool) -> Vec<CodeSearchMatch> {
-    if query.is_empty() || text.is_empty() {
-        return Vec::new();
-    }
-    let query_chars: Vec<char> = query
-        .chars()
-        .map(|c| {
-            if case_sensitive {
-                c
-            } else {
-                c.to_lowercase().next().unwrap_or(c)
-            }
-        })
-        .collect();
-    if query_chars.is_empty() {
-        return Vec::new();
-    }
-    let mut text_chars: Vec<(usize, char, usize)> = Vec::new();
-    let mut line = 1usize;
-    for (byte_idx, ch) in text.char_indices() {
-        let folded = if case_sensitive {
-            ch
-        } else {
-            ch.to_lowercase().next().unwrap_or(ch)
-        };
-        text_chars.push((byte_idx, folded, line));
-        if ch == '\n' {
-            line += 1;
-        }
-    }
-    let qlen = query_chars.len();
-    let mut matches = Vec::new();
-    let mut i = 0usize;
-    while i + qlen <= text_chars.len() {
-        if (0..qlen).all(|k| text_chars[i + k].1 == query_chars[k]) {
-            let byte_start = text_chars[i].0;
-            let byte_end = if i + qlen < text_chars.len() {
-                text_chars[i + qlen].0
-            } else {
-                text.len()
-            };
-            matches.push(CodeSearchMatch {
-                byte_start,
-                byte_end,
-                char_start: i,
-                char_end: i + qlen,
-                line: text_chars[i].2,
-            });
-            i += qlen;
-        } else {
-            i += 1;
-        }
-    }
-    matches
-}
-
-#[allow(clippy::too_many_arguments)]
-fn show_code_tab(
-    ui: &mut Ui,
-    selected: &SelectedTarget,
-    draft: &mut InspectorDraft,
-    graph: &DefinitionGraph,
-    collab: &ProjectCollab,
-    external_libraries: &BTreeMap<String, String>,
-    active_file: &str,
-    locale: Locale,
-) -> Option<InspectorAction> {
-    let mut action = None;
-
-    let library_view = match selected {
-        SelectedTarget::LibraryItem { rel_path, package_name, .. } => stdlib_source(rel_path)
-            .map(|s| (rel_path.clone(), package_name.clone(), s.to_string()))
-            .or_else(|| {
-                external_libraries
-                    .get(rel_path)
-                    .map(|s| (rel_path.clone(), package_name.clone(), s.clone()))
-            }),
-        _ => None,
-    };
-
-    ui.horizontal_wrapped(|ui| {
-        let filenames: Vec<String> = collab.files.keys().cloned().collect();
-        for fname in filenames {
-            let is_active = library_view.is_none() && active_file == fname;
-            if ui.selectable_label(is_active, &fname).clicked() {
-                if !draft.code_search.is_empty() {
-                    draft.code_search_index = 0;
-                    draft.code_search_scroll_pending = true;
-                }
-                action = Some(InspectorAction::SelectFile(fname));
-            }
-        }
-        if library_view.is_none() && ui.button(tr(locale, TextKey::Format)).clicked() {
-            action = Some(InspectorAction::FormatFile {
-                file: active_file.to_string(),
-            });
-        }
-    });
-    if let Some((ref lib_path, ref lib_pkg, _)) = library_view {
-        ui.label(
-            RichText::new(format!("Read-Only Library Source: {lib_pkg} ({lib_path})"))
-                .small()
-                .color(Color32::from_rgb(130, 210, 195)),
-        );
-    }
-    ui.separator();
-
-    if ui.input_mut(|i| {
-        i.consume_shortcut(&egui::KeyboardShortcut::new(
-            egui::Modifiers::COMMAND,
-            egui::Key::F,
-        ))
-    }) {
-        draft.code_search_focus_req = true;
-    }
-    let f3_prev = ui.input_mut(|i| {
-        i.consume_shortcut(&egui::KeyboardShortcut::new(
-            egui::Modifiers::SHIFT,
-            egui::Key::F3,
-        ))
-    });
-    let f3_next = !f3_prev
-        && ui.input_mut(|i| {
-            i.consume_shortcut(&egui::KeyboardShortcut::new(
-                egui::Modifiers::NONE,
-                egui::Key::F3,
-            ))
-        });
-
-    let is_read_only = library_view.is_some();
-    let file_text = library_view
-        .map(|(_, _, src)| src)
-        .or_else(|| collab.files.get(active_file).map(|d| d.text()));
-    let mut matches = file_text
-        .as_deref()
-        .map(|src| find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive))
-        .unwrap_or_default();
-    if !matches.is_empty() {
-        if f3_prev {
-            draft.code_search_index =
-                (draft.code_search_index + matches.len() - 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        } else if f3_next {
-            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
-    }
-
-    ui.horizontal_wrapped(|ui| {
-        let search_id = ui.make_persistent_id("code_search_input");
-        let search_resp = ui.add(
-            TextEdit::singleline(&mut draft.code_search)
-                .id(search_id)
-                .hint_text("Search in .sysml… (Ctrl+F)")
-                .desired_width(175.0),
-        );
-        if draft.code_search_focus_req {
-            search_resp.request_focus();
-            draft.code_search_focus_req = false;
-        }
-        if search_resp.changed() {
-            matches = file_text
-                .as_deref()
-                .map(|src| {
-                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
-                })
-                .unwrap_or_default();
-            draft.code_search_index = 0;
-            draft.code_search_scroll_pending = !draft.code_search.is_empty();
-        }
-        if search_resp.has_focus() {
-            let (enter, shift, esc) = ui.input(|i| {
-                (
-                    i.key_pressed(egui::Key::Enter),
-                    i.modifiers.shift,
-                    i.key_pressed(egui::Key::Escape),
-                )
-            });
-            if esc {
-                draft.code_search.clear();
-                draft.code_search_index = 0;
-                draft.code_search_scroll_pending = false;
-                matches.clear();
-            } else if enter && !matches.is_empty() {
-                if shift {
-                    draft.code_search_index =
-                        (draft.code_search_index + matches.len() - 1) % matches.len();
-                } else {
-                    draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-                }
-                draft.code_search_scroll_pending = true;
-                search_resp.request_focus();
-            }
-        }
-
-        if ui
-            .selectable_label(draft.code_search_case_sensitive, "Aa")
-            .on_hover_text("Match case")
-            .clicked()
-        {
-            draft.code_search_case_sensitive = !draft.code_search_case_sensitive;
-            matches = file_text
-                .as_deref()
-                .map(|src| {
-                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
-                })
-                .unwrap_or_default();
-            draft.code_search_index = 0;
-            draft.code_search_scroll_pending = !draft.code_search.is_empty();
-        }
-
-        let has_matches = !matches.is_empty();
-        if ui
-            .add_enabled(has_matches, egui::Button::new("▲").small())
-            .on_hover_text("Previous match (Shift+F3 / Shift+Enter)")
-            .clicked()
-        {
-            draft.code_search_index =
-                (draft.code_search_index + matches.len() - 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
-        if ui
-            .add_enabled(has_matches, egui::Button::new("▼").small())
-            .on_hover_text("Next match (F3 / Enter)")
-            .clicked()
-        {
-            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
-        if !draft.code_search.is_empty() {
-            if has_matches {
-                let cur = draft.code_search_index % matches.len();
-                ui.label(
-                    RichText::new(format!(
-                        "{}/{} (L{})",
-                        cur + 1,
-                        matches.len(),
-                        matches[cur].line
-                    ))
-                    .color(Color32::from_rgb(130, 205, 245))
-                    .small(),
-                );
-            } else {
-                ui.label(
-                    RichText::new("0/0")
-                        .color(Color32::from_rgb(245, 115, 115))
-                        .small(),
-                );
-            }
-            if ui
-                .small_button("✕")
-                .on_hover_text("Clear search")
-                .clicked()
-            {
-                draft.code_search.clear();
-                draft.code_search_index = 0;
-                draft.code_search_scroll_pending = false;
-                matches.clear();
-            }
-        }
-    });
-    ui.separator();
-
-    if draft.diag_panel_height <= 0.0 {
-        draft.diag_panel_height = 220.0;
-    }
-
-    let has_diags = !graph.diagnostics.is_empty();
-    let total_h = ui.available_height();
-    let splitter_h = 8.0;
-    let min_editor_h = 100.0;
-    let min_diag_h = 80.0;
-    let max_diag_h = (total_h - min_editor_h - splitter_h).max(min_diag_h);
-    let diag_h = draft.diag_panel_height.clamp(min_diag_h, max_diag_h);
-    let editor_h = if has_diags {
-        (total_h - diag_h - splitter_h).max(min_editor_h)
-    } else {
-        total_h.max(160.0)
-    };
-
-    if let Some(mut text) = file_text {
-        let mut changed = false;
-        let query_for_layout = draft.code_search.clone();
-        let case_for_layout = draft.code_search_case_sensitive;
-        let active_idx = if matches.is_empty() {
-            0
-        } else {
-            draft.code_search_index % matches.len()
-        };
-        let mono_font = ui
-            .style()
-            .text_styles
-            .get(&egui::TextStyle::Monospace)
-            .cloned()
-            .unwrap_or_else(|| egui::FontId::monospace(13.0));
-        let default_fg = ui.visuals().text_color();
-
-        ScrollArea::vertical()
-            .id_salt("code_editor_scroll")
-            .auto_shrink([false, false])
-            .max_height(editor_h)
-            .show(ui, |ui| {
-                let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
-                    let src = buf.as_str();
-                    let mut job = egui::text::LayoutJob::default();
-                    job.wrap.max_width = wrap_width;
-                    job.keep_trailing_whitespace = true;
-                    let normal_fmt = egui::TextFormat {
-                        font_id: mono_font.clone(),
-                        color: default_fg,
-                        ..Default::default()
-                    };
-                    let layout_matches = if query_for_layout.is_empty() {
-                        Vec::new()
-                    } else {
-                        find_code_matches(src, &query_for_layout, case_for_layout)
-                    };
-                    if layout_matches.is_empty() {
-                        job.append(src, 0.0, normal_fmt);
-                    } else {
-                        let mut cursor = 0usize;
-                        let cur_idx = active_idx % layout_matches.len();
-                        for (idx, m) in layout_matches.iter().enumerate() {
-                            if m.byte_start > cursor {
-                                job.append(&src[cursor..m.byte_start], 0.0, normal_fmt.clone());
-                            }
-                            let fmt = if idx == cur_idx {
-                                egui::TextFormat {
-                                    font_id: mono_font.clone(),
-                                    color: Color32::from_rgb(15, 18, 24),
-                                    background: Color32::from_rgb(225, 155, 45),
-                                    ..Default::default()
-                                }
-                            } else {
-                                egui::TextFormat {
-                                    font_id: mono_font.clone(),
-                                    color: Color32::from_gray(240),
-                                    background: Color32::from_rgb(95, 82, 32),
-                                    ..Default::default()
-                                }
-                            };
-                            job.append(&src[m.byte_start..m.byte_end], 0.0, fmt);
-                            cursor = m.byte_end;
-                        }
-                        if cursor < src.len() {
-                            job.append(&src[cursor..], 0.0, normal_fmt);
-                        }
-                    }
-                    ui.fonts_mut(|f| f.layout_job(job))
-                };
-
-                let mut edit_widget = TextEdit::multiline(&mut text)
-                    .code_editor()
-                    .desired_width(ui.available_width())
-                    .min_size(egui::vec2(ui.available_width(), editor_h.max(160.0)))
-                    .layouter(&mut layouter);
-                if is_read_only {
-                    edit_widget = edit_widget.interactive(false);
-                }
-                let mut output = edit_widget.show(ui);
-                changed = !is_read_only && output.response.changed();
-
-                if draft.code_search_scroll_pending {
-                    if let Some(m) = matches.get(active_idx) {
-                        let cursor_rect = output
-                            .galley
-                            .pos_from_cursor(egui::text::CCursor::new(m.char_start))
-                            .translate(output.galley_pos.to_vec2());
-                        ui.scroll_to_rect(cursor_rect.expand(24.0), Some(egui::Align::Center));
-                        output.state.cursor.set_char_range(Some(
-                            egui::text::CCursorRange::two(
-                                egui::text::CCursor::new(m.char_start),
-                                egui::text::CCursor::new(m.char_end),
-                            ),
-                        ));
-                        output.state.store(ui.ctx(), output.response.id);
-                    }
-                    draft.code_search_scroll_pending = false;
-                }
-            });
-        if changed {
-            action = Some(InspectorAction::EditFileText {
-                file: active_file.to_string(),
-                text,
-            });
-        }
-    }
-
-    if has_diags {
-        let (splitter_rect, splitter_resp) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), splitter_h), egui::Sense::drag());
-        if splitter_resp.hovered() || splitter_resp.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-        }
-        if splitter_resp.dragged() {
-            draft.diag_panel_height =
-                (diag_h - splitter_resp.drag_delta().y).clamp(min_diag_h, max_diag_h);
-        }
-        let bar_color = if splitter_resp.dragged() {
-            Color32::from_rgb(130, 185, 255)
-        } else if splitter_resp.hovered() {
-            Color32::from_gray(170)
-        } else {
-            Color32::from_gray(95)
-        };
-        let y = splitter_rect.center().y;
-        ui.painter().line_segment(
-            [
-                egui::pos2(splitter_rect.left() + 4.0, y),
-                egui::pos2(splitter_rect.right() - 4.0, y),
-            ],
-            egui::Stroke::new(2.0, bar_color),
-        );
-        splitter_resp.on_hover_text("Drag to resize diagnostics");
-
-        let error_count = graph
-            .diagnostics
-            .iter()
-            .filter(|d| d.severity == DiagnosticSeverity::Error)
-            .count();
-        let warning_count = graph
-            .diagnostics
-            .iter()
-            .filter(|d| d.severity == DiagnosticSeverity::Warning)
-            .count();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("Errors: {error_count}"))
-                    .color(if error_count > 0 {
-                        Color32::from_rgb(245, 115, 115)
-                    } else {
-                        Color32::from_rgb(100, 210, 145)
-                    })
-                    .small()
-                    .strong(),
-            );
-            ui.label(
-                RichText::new(format!("| Warnings: {warning_count}"))
-                    .color(if warning_count > 0 {
-                        Color32::from_rgb(240, 190, 85)
-                    } else {
-                        Color32::from_rgb(150, 155, 165)
-                    })
-                    .small(),
-            );
-        });
-        ScrollArea::vertical()
-            .id_salt("code_diags_scroll")
-            .auto_shrink([false, false])
-            .max_height((diag_h - 26.0).max(48.0))
-            .show(ui, |ui| {
-                for diag in graph.diagnostics.iter().take(200) {
-                    let (tag, color) = match diag.severity {
-                        DiagnosticSeverity::Error => ("ERR", Color32::from_rgb(245, 115, 115)),
-                        DiagnosticSeverity::Warning => ("WARN", Color32::from_rgb(240, 190, 85)),
-                        DiagnosticSeverity::Info => ("INFO", Color32::from_rgb(130, 195, 255)),
-                    };
-                    ui.label(
-                        RichText::new(format!("[{tag}] [{}] {}", diag.span.file, diag.message))
-                            .color(color)
-                            .small()
-                            .monospace(),
-                    );
-                }
-            });
-    }
-
-    action
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3222,38 +2757,5 @@ mod tests {
         check("Pkg::Lifecycle::Ready", "State Usage");
         check("Pkg::RangeReq", "Requirement Usage");
         check("Pkg::DriveCase", "UseCase");
-    }
-
-    #[test]
-    fn code_search_finds_utf8_matches_case_modes_and_lines() {
-        let src = "package Demo {\n  part def Pump; // température ≤ 80 °C\n  part pump1 : Pump;\n}\n";
-        assert!(find_code_matches(src, "", false).is_empty());
-        assert!(find_code_matches(src, "MissingToken", false).is_empty());
-
-        let ci = find_code_matches(src, "pump", false);
-        assert_eq!(ci.len(), 3);
-        assert_eq!(ci[0].line, 2);
-        assert_eq!(&src[ci[0].byte_start..ci[0].byte_end], "Pump");
-        assert_eq!(ci[1].line, 3);
-        assert_eq!(&src[ci[1].byte_start..ci[1].byte_end], "pump");
-        assert_eq!(ci[2].line, 3);
-        assert_eq!(&src[ci[2].byte_start..ci[2].byte_end], "Pump");
-
-        let cs = find_code_matches(src, "Pump", true);
-        assert_eq!(cs.len(), 2);
-        assert_eq!(cs[0].line, 2);
-        assert_eq!(cs[1].line, 3);
-
-        let utf8 = find_code_matches(src, "température", false);
-        assert_eq!(utf8.len(), 1);
-        assert_eq!(utf8[0].line, 2);
-        assert_eq!(&src[utf8[0].byte_start..utf8[0].byte_end], "température");
-        assert_eq!(
-            src.chars()
-                .skip(utf8[0].char_start)
-                .take(utf8[0].char_end - utf8[0].char_start)
-                .collect::<String>(),
-            "température"
-        );
     }
 }

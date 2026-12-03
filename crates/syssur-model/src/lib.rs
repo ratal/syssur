@@ -878,11 +878,31 @@ pub struct SemanticMetadataDef {
     pub span: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DiagnosticSeverity {
     Error,
     Warning,
     Info,
+    Hint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticTextEdit {
+    pub file: String,
+    pub start: usize,
+    pub end: usize,
+    pub replacement: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticFix {
+    pub label: String,
+    #[serde(default)]
+    pub deletes: bool,
+    #[serde(default)]
+    pub semantic: bool,
+    #[serde(default)]
+    pub edits: Vec<DiagnosticTextEdit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -890,6 +910,12 @@ pub struct DiagnosticItem {
     pub severity: DiagnosticSeverity,
     pub message: String,
     pub span: Span,
+    #[serde(default)]
+    pub rule: Option<String>,
+    #[serde(default)]
+    pub is_lint: bool,
+    #[serde(default)]
+    pub fixes: Vec<DiagnosticFix>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

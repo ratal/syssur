@@ -189,16 +189,21 @@ enum Command {
 
 fn print_lint_human(rep: &LintReport) {
     println!(
-        "Lint: {} ({} error(s), {} warning(s), {} info)",
+        "Lint: {} ({} error(s), {} warning(s), {} info, {} hint(s))",
         if rep.passed { "PASSED" } else { "FAILED" },
         rep.error_count,
         rep.warning_count,
-        rep.info_count
+        rep.info_count,
+        rep.hint_count
     );
     for d in &rep.diagnostics {
+        let badge = match &d.rule {
+            Some(r) => format!("[{}:{r}]", d.severity),
+            None => format!("[{}]", d.severity),
+        };
         println!(
-            "  [{}:{}] {}:{}:{} — {}",
-            d.severity, d.file, d.line, d.column, d.severity, d.message
+            "  {badge} {}:{}:{} — {}",
+            d.file, d.line, d.column, d.message
         );
     }
 }

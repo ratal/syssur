@@ -5,7 +5,7 @@ use crate::ui::inspector::SelectedTarget;
 use crate::views::{build_layout_input_for_view, default_direction_for_view, ViewScope};
 use egui_dock::DockState;
 use std::collections::BTreeSet;
-use syssur_cmd::{format_sysml_name, CommandHistory, SyssurCommand};
+use syssur_cmd::{format_sysml_name, CommandHistory, HistoryEntry, SyssurCommand};
 use syssur_collab::{ProjectCollab, SyncMessage};
 use syssur_lang::SysmlEngine;
 use syssur_model::{ElementId, InstanceNode, ViewKind};
@@ -33,8 +33,13 @@ impl SyssurApp {
         self.active_view_tab = None;
 
         let texts = self.collab.snapshot_texts();
-        self.graph =
-            SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries).graph;
+        let lint_opts = self.current_lint_options();
+        self.graph = SysmlEngine::parse_workspace_with_options(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        )
+        .graph;
         self.active_root = self
             .graph
             .part_defs
@@ -150,8 +155,13 @@ impl SyssurApp {
         }
 
         let texts = self.collab.snapshot_texts();
-        self.graph =
-            SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries).graph;
+        let lint_opts = self.current_lint_options();
+        self.graph = SysmlEngine::parse_workspace_with_options(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        )
+        .graph;
 
         fn count_instance_nodes(node: &InstanceNode) -> usize {
             1 + node.children.iter().map(count_instance_nodes).sum::<usize>()
@@ -415,9 +425,50 @@ impl SyssurApp {
         }
     }
 
+    pub(crate) fn current_lint_options(&self) -> syssur_lang::lint::LintOptions {
+        syssur_lang::lint::LintOptions {
+            enabled: self.settings.editor.linter_enabled,
+            config_json: None,
+        }
+    }
+
+    pub(crate) fn apply_diagnostic_fix(&mut self, fix: syssur_model::DiagnosticFix) {
+        let before_texts = self.collab.snapshot_texts();
+        let updated = syssur_lang::lint::apply_diagnostic_fix(&before_texts, &fix);
+        if updated.is_empty() {
+            self.status_line = format!("Quick Fix '{}' could not be applied (stale span)", fix.label);
+            return;
+        }
+        let mut applied_files = Vec::new();
+        for (file, after) in updated {
+            let Some(before) = before_texts.get(&file).cloned() else {
+                continue;
+            };
+            if before == after {
+                continue;
+            }
+            self.history.record(HistoryEntry {
+                summary: format!("Quick Fix: {}", fix.label),
+                file: file.clone(),
+                before,
+                after: after.clone(),
+            });
+            self.apply_and_broadcast_text(&file, &after);
+            applied_files.push(file);
+        }
+        if !applied_files.is_empty() {
+            self.status_line = format!("Applied fix '{}'", fix.label);
+        }
+    }
+
     pub(crate) fn reparse_and_relayout(&mut self) {
         let texts = self.collab.snapshot_texts();
-        let parsed = SysmlEngine::parse_workspace_with_libraries(&texts, &self.external_libraries);
+        let lint_opts = self.current_lint_options();
+        let parsed = SysmlEngine::parse_workspace_with_options(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        );
         self.graph = parsed.graph;
 
         if self.graph.resolve_part_def(&self.active_root).is_none()

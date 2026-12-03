@@ -47,6 +47,10 @@ fn diag_line_col(files: &BTreeMap<String, String>, span: &Span) -> (usize, usize
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LintEntry {
     pub severity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    #[serde(default)]
+    pub is_lint: bool,
     pub message: String,
     pub file: String,
     pub line: usize,
@@ -59,6 +63,8 @@ pub struct LintReport {
     pub error_count: usize,
     pub warning_count: usize,
     pub info_count: usize,
+    #[serde(default)]
+    pub hint_count: usize,
     pub diagnostics: Vec<LintEntry>,
 }
 
@@ -71,6 +77,7 @@ pub fn lint_report(
     let mut error_count = 0usize;
     let mut warning_count = 0usize;
     let mut info_count = 0usize;
+    let mut hint_count = 0usize;
     let mut diagnostics = Vec::new();
 
     for d in &graph.diagnostics {
@@ -90,10 +97,16 @@ pub fn lint_report(
                 info_count += 1;
                 "info"
             }
+            DiagnosticSeverity::Hint => {
+                hint_count += 1;
+                "hint"
+            }
         };
         let (line, column) = diag_line_col(files, &d.span);
         diagnostics.push(LintEntry {
             severity: sev.to_string(),
+            rule: d.rule.clone(),
+            is_lint: d.is_lint,
             message: d.message.clone(),
             file: d.span.file.clone(),
             line,
@@ -107,6 +120,7 @@ pub fn lint_report(
         error_count,
         warning_count,
         info_count,
+        hint_count,
         diagnostics,
     }
 }
@@ -677,6 +691,7 @@ pub fn to_sarif(
     trace: Option<&TraceabilityReport>,
 ) -> serde_json::Value {
     let mut results = Vec::new();
+    let mut extra_rules: BTreeSet<String> = BTreeSet::new();
 
     if let Some(l) = lint {
         for d in &l.diagnostics {
@@ -685,8 +700,16 @@ pub fn to_sarif(
                 "warning" => "warning",
                 _ => "note",
             };
+            let rule_id = match &d.rule {
+                Some(r) => {
+                    let id = format!("SYSSUR-LINT/{r}");
+                    extra_rules.insert(id.clone());
+                    id
+                }
+                None => "SYSSUR-LINT".to_string(),
+            };
             results.push(json!({
-                "ruleId": "SYSSUR-LINT",
+                "ruleId": rule_id,
                 "level": level,
                 "message": { "text": d.message },
                 "locations": [{
@@ -742,6 +765,19 @@ pub fn to_sarif(
         }
     }
 
+    let mut rules = vec![
+        json!({ "id": "SYSSUR-LINT", "shortDescription": { "text": "SysML v2 syntax and semantic diagnostic" } }),
+        json!({ "id": "SYSSUR-VERIFY", "shortDescription": { "text": "SysML v2 requirement or constraint verdict failure" } }),
+        json!({ "id": "SYSSUR-TRACE", "shortDescription": { "text": "SysML v2 cross-package traceability coverage check" } }),
+    ];
+    for rid in extra_rules {
+        let short = rid.strip_prefix("SYSSUR-LINT/").unwrap_or(&rid);
+        rules.push(json!({
+            "id": rid,
+            "shortDescription": { "text": format!("SysML v2 lint rule: {short}") }
+        }));
+    }
+
     json!({
         "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
         "version": "2.1.0",
@@ -750,11 +786,7 @@ pub fn to_sarif(
                 "driver": {
                     "name": "syssur",
                     "version": env!("CARGO_PKG_VERSION"),
-                    "rules": [
-                        { "id": "SYSSUR-LINT", "shortDescription": { "text": "SysML v2 syntax and semantic diagnostic" } },
-                        { "id": "SYSSUR-VERIFY", "shortDescription": { "text": "SysML v2 requirement or constraint verdict failure" } },
-                        { "id": "SYSSUR-TRACE", "shortDescription": { "text": "SysML v2 cross-package traceability coverage check" } }
-                    ]
+                    "rules": rules
                 }
             },
             "results": results

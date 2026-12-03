@@ -140,6 +140,7 @@ checksum = "0fca89247609239eeb6915e6991111866b92d7b31025e69302bbf430cc4d2c38"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -4153,6 +4154,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5006,6 +5013,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysmlv2-lint"
+version = "0.13.0"
+source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
+dependencies = [
+ "regex-lite",
+ "serde_json",
+ "sysmlv2-model",
+ "sysmlv2-syntax",
+]
+
+[[package]]
 name = "sysmlv2-model"
 version = "0.13.0"
 source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
@@ -5116,6 +5134,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "serde_json",
+ "sysmlv2-lint",
  "sysmlv2-model",
  "sysmlv2-syntax",
  "syssur-model",
@@ -5175,7 +5194,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

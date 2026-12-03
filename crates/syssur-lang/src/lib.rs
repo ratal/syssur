@@ -3,8 +3,11 @@
 //! AST extraction into Syssur's `DefinitionGraph`, and canonical formatting.
 
 mod ast_util;
+pub mod completion;
 mod extract;
+pub mod highlight;
 pub mod interchange;
+pub mod lint;
 mod resolve;
 pub mod stdlib_catalog;
 pub mod units;
@@ -132,6 +135,19 @@ impl SysmlEngine {
         files: &BTreeMap<String, String>,
         external_libraries: &BTreeMap<String, String>,
     ) -> WorkspaceParseResult {
+        Self::parse_workspace_with_options(
+            files,
+            external_libraries,
+            &lint::LintOptions::default(),
+        )
+    }
+
+    /// Parses all `.sysml` workspace files with configurable `sysmlv2-lint` options.
+    pub fn parse_workspace_with_options(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+        lint_opts: &lint::LintOptions,
+    ) -> WorkspaceParseResult {
         let mut graph = DefinitionGraph::default();
         let mut parsed_units = BTreeMap::new();
         let mut model = Model::new();
@@ -142,6 +158,7 @@ impl SysmlEngine {
 
         let mut unit_files: Vec<String> = vec![String::new(); model.unit_count()];
         let mut seen_diags: BTreeSet<(String, usize, usize, String)> = BTreeSet::new();
+        let mut user_units: Vec<(usize, String, String)> = Vec::new();
 
         for (lib_name, lib_content) in external_libraries {
             model.add_library_source(lib_name.clone(), lib_content);
@@ -158,14 +175,19 @@ impl SysmlEngine {
                         severity: map_severity(diag.severity),
                         message: diag.message.clone(),
                         span: Span::new(file, start, end),
+                        rule: None,
+                        is_lint: false,
+                        fixes: Vec::new(),
                     });
                 }
             }
             extract_members(file, None, None, &parsed.unit().members, &mut graph);
             parsed_units.insert(file.clone(), parsed.unit().clone());
 
+            let unit_idx = unit_files.len();
             model.add_parsed_source(parsed);
             unit_files.push(file.clone());
+            user_units.push((unit_idx, file.clone(), content.clone()));
         }
         resolve_inherited_view_kinds(&mut graph);
         resolve_semantic_metadata_extensions(&mut graph);
@@ -192,7 +214,28 @@ impl SysmlEngine {
                     severity: map_severity(diag.severity),
                     message: diag.message,
                     span: Span::new(file, start, end),
+                    rule: None,
+                    is_lint: false,
+                    fixes: Vec::new(),
                 });
+            }
+        }
+
+        // Run configurable style/hygiene/best-practice lint rules via sysmlv2-lint.
+        let borrowed_units: Vec<(usize, &str, &str)> = user_units
+            .iter()
+            .map(|(u, name, text)| (*u, name.as_str(), text.as_str()))
+            .collect();
+        for lint_diag in
+            lint::run_workspace_lint(&mut resolved, &unit_files, &borrowed_units, lint_opts)
+        {
+            if seen_diags.insert((
+                lint_diag.span.file.clone(),
+                lint_diag.span.start,
+                lint_diag.span.end,
+                lint_diag.message.clone(),
+            )) {
+                graph.diagnostics.push(lint_diag);
             }
         }
 

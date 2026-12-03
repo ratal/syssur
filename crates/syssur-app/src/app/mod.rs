@@ -39,7 +39,33 @@ pub(crate) enum WireMode {
 pub(crate) enum SettingsTab {
     #[default]
     General,
+    Editor,
     AiAssistant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EditorSettings {
+    pub(crate) syntax_highlighting: bool,
+    pub(crate) linter_enabled: bool,
+    pub(crate) show_line_numbers: bool,
+    pub(crate) auto_indent: bool,
+    pub(crate) autocomplete_enabled: bool,
+    pub(crate) autocomplete_auto_trigger: bool,
+    pub(crate) autocomplete_include_stdlib: bool,
+}
+
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self {
+            syntax_highlighting: true,
+            linter_enabled: true,
+            show_line_numbers: true,
+            auto_indent: true,
+            autocomplete_enabled: true,
+            autocomplete_auto_trigger: true,
+            autocomplete_include_stdlib: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +74,7 @@ pub(crate) struct AppSettings {
     pub(crate) base_font_size: f32,
     pub(crate) auto_hidpi: bool,
     pub(crate) locale: Locale,
+    pub(crate) editor: EditorSettings,
     pub(crate) settings_open: bool,
     pub(crate) settings_tab: SettingsTab,
     pub(crate) initialized_dpi: bool,
@@ -62,6 +89,7 @@ impl Default for AppSettings {
             base_font_size: 14.5,
             auto_hidpi: true,
             locale: Locale::En,
+            editor: EditorSettings::default(),
             settings_open: false,
             settings_tab: SettingsTab::General,
             initialized_dpi: false,

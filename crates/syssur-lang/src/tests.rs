@@ -279,10 +279,10 @@ fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
     let mut files = BTreeMap::new();
     files.insert("ptc-25-04-31.sysml".into(), src.into());
     let parsed = SysmlEngine::parse_workspace(&files);
+    let model_diags = parsed.graph.diagnostics.iter().filter(|d| !d.is_lint).count();
     assert!(
-        parsed.graph.diagnostics.len() <= 30,
-        "expected <= 30 genuine model diagnostics after stdlib load (down from 252), got {}",
-        parsed.graph.diagnostics.len()
+        model_diags <= 30,
+        "expected <= 30 genuine model diagnostics after stdlib load (down from 252), got {model_diags}"
     );
     for pkg in [
         "ISQ",

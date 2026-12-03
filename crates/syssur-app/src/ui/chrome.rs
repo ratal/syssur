@@ -30,6 +30,11 @@ impl SyssurApp {
                         SettingsTab::General,
                         tr(locale, TextKey::General),
                     );
+                    ui.selectable_value(
+                        &mut self.settings.settings_tab,
+                        SettingsTab::Editor,
+                        "Editor",
+                    );
                     let ai_clicked = ui
                         .selectable_value(
                             &mut self.settings.settings_tab,
@@ -83,11 +88,89 @@ impl SyssurApp {
                             let keep_open = self.settings.settings_open;
                             let keep_locale = self.settings.locale;
                             let keep_tab = self.settings.settings_tab;
+                            let prev_lint = self.settings.editor.linter_enabled;
                             self.settings = AppSettings::default();
                             self.settings.settings_open = keep_open;
                             self.settings.locale = keep_locale;
                             self.settings.settings_tab = keep_tab;
+                            if self.settings.editor.linter_enabled != prev_lint {
+                                self.reparse_and_relayout();
+                            }
                         }
+                    }
+                    SettingsTab::Editor => {
+                        ui.label(RichText::new("SysML v2 Code Editor").strong());
+                        ui.checkbox(
+                            &mut self.settings.editor.syntax_highlighting,
+                            "AST-aware SysML v2 syntax highlighting",
+                        );
+                        ui.checkbox(
+                            &mut self.settings.editor.show_line_numbers,
+                            "Show line numbers & gutter severity dots",
+                        );
+                        ui.checkbox(
+                            &mut self.settings.editor.auto_indent,
+                            "Auto-indent on Enter",
+                        );
+
+                        ui.separator();
+                        ui.label(RichText::new("Linter (sysmlv2-lint)").strong());
+                        if ui
+                            .checkbox(
+                                &mut self.settings.editor.linter_enabled,
+                                "Enable live sysmlv2-lint diagnostics & Quick Fixes",
+                            )
+                            .changed()
+                        {
+                            self.reparse_and_relayout();
+                        }
+
+                        egui::CollapsingHeader::new("Built-in sysmlv2-lint rules")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(150.0)
+                                    .show(ui, |ui| {
+                                        for r in syssur_lang::lint::available_lint_rules() {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(r.id).monospace().small().strong(),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!("({})", r.default_severity))
+                                                        .weak()
+                                                        .small(),
+                                                );
+                                            });
+                                        }
+                                    });
+                            });
+
+                        ui.separator();
+                        ui.label(RichText::new("Autocomplete").strong());
+                        ui.checkbox(
+                            &mut self.settings.editor.autocomplete_enabled,
+                            "Enable context-aware SysML v2 autocomplete",
+                        );
+                        ui.add_enabled_ui(self.settings.editor.autocomplete_enabled, |ui| {
+                            ui.indent("ac_sub_opts", |ui| {
+                                ui.checkbox(
+                                    &mut self.settings.editor.autocomplete_auto_trigger,
+                                    "Auto-open popup while typing (:: . : :> @ import)",
+                                );
+                                ui.checkbox(
+                                    &mut self.settings.editor.autocomplete_include_stdlib,
+                                    "Include OMG SysML v2 Standard Library symbols",
+                                );
+                            });
+                        });
+                        ui.label(
+                            RichText::new(
+                                "Shortcuts: Ctrl+Space (Autocomplete) · Tab/Enter (Accept) · Esc (Close) · Ctrl+F (Find)",
+                            )
+                            .weak()
+                            .small(),
+                        );
                     }
                     SettingsTab::AiAssistant => {
                         if let Some(act) = crate::llm::ui::show_ai_settings_panel(ui, &mut self.llm)
@@ -468,7 +551,9 @@ impl SyssurApp {
                     active_layout,
                     &self.collab,
                     &self.external_libraries,
+                    &self.cached_lib_symbols,
                     &self.active_file,
+                    &self.settings.editor,
                     &mut self.llm,
                     &llm_badge,
                     can_undo_ai,
@@ -480,6 +565,17 @@ impl SyssurApp {
                             self.execute_command(cmd);
                             if clears_edge {
                                 self.clear_edge_selection();
+                            }
+                        }
+                        InspectorAction::ApplyDiagnosticFix(fix) => {
+                            self.apply_diagnostic_fix(fix);
+                        }
+                        InspectorAction::JumpToSpan { file, start, end } => {
+                            if self.collab.files.contains_key(&file) {
+                                self.active_file = file.clone();
+                                self.inspector_tab = InspectorTab::Code;
+                                self.inspector_draft.code_editor.pending_jump =
+                                    Some((file, start, end));
                             }
                         }
                         InspectorAction::ArmPortWire {

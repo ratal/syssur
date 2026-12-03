@@ -5,7 +5,7 @@ use crate::interchange::normative_library_uuid;
 use crate::STDLIB_SOURCES;
 use std::sync::OnceLock;
 use sysmlv2_syntax::ast::{DefKind, Member, MemberKind, UsageKind};
-use sysmlv2_syntax::parser::parse_source;
+use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LibraryCategory {
@@ -185,6 +185,12 @@ fn def_kind_label(kind: DefKind) -> &'static str {
         DefKind::Viewpoint => "viewpoint def",
         DefKind::Rendering => "rendering def",
         DefKind::Metadata => "metadata def",
+        DefKind::DataType => "datatype",
+        DefKind::Class => "class",
+        DefKind::Struct => "struct",
+        DefKind::Classifier => "classifier",
+        DefKind::Function => "function",
+        DefKind::Behavior => "behavior",
         _ => "def",
     }
 }
@@ -334,9 +340,13 @@ pub fn parse_library_symbols(
     source: &str,
     category: LibraryCategory,
 ) -> Vec<LibrarySymbol> {
-    let parsed = parse_source(source);
-    let mut out = Vec::new();
     let is_kerml = category.is_kerml() || rel_path.ends_with(".kerml");
+    let parsed = if is_kerml {
+        parse_kerml_source(source)
+    } else {
+        parse_source(source)
+    };
+    let mut out = Vec::new();
     collect_symbols_from_members(&parsed.unit.members, None, is_kerml, 0, &mut out);
     out
 }
