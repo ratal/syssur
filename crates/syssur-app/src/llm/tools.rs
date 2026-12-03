@@ -741,7 +741,7 @@ fn collect_elements_json(app: &SyssurApp, filter: Option<&str>) -> Vec<Value> {
     out
 }
 
-fn diagnostics_json(
+pub(crate) fn diagnostics_json(
     app: &SyssurApp,
     texts: &BTreeMap<String, String>,
     file_filter: Option<&str>,

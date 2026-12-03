@@ -1,4 +1,6 @@
+pub mod cli_agent;
 pub mod config;
+pub mod detect;
 pub mod protocol;
 pub mod tools;
 pub mod ui;
@@ -6,11 +8,27 @@ pub mod ui;
 #[cfg(test)]
 mod tests;
 
-use self::config::LlmConfig;
-use self::protocol::{build_http_request, parse_http_response, LlmMessage};
-use self::tools::{build_live_context_summary, build_system_prompt, execute_tool_call, sysml_tool_specs};
-use crate::app::SyssurApp;
-use std::sync::mpsc;
+use self::cli_agent::{
+    build_cli_prompt, parse_stderr_status, parse_stream_line, spawn_cli_turn, CliAgentOutput,
+    CliStreamEvent,
+};
+use self::config::{LlmConfig, LlmProviderPreset};
+use self::detect::{apply_detected_backend, pick_preferred_backend, spawn_detection, DetectedBackend};
+use self::protocol::{
+    build_http_request, build_list_models_request, parse_http_response, parse_list_models_response,
+    LlmMessage,
+};
+use self::tools::{
+    build_live_context_summary, build_system_prompt, diagnostics_json, execute_tool_call,
+    sysml_tool_specs,
+};
+use crate::app::{SettingsTab, SyssurApp};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use syssur_cmd::HistoryEntry;
+
+const MAX_LIVE_CLI_LOG_LINES: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatEntry {
@@ -32,13 +50,18 @@ pub enum LlmUiAction {
     ClearChat,
     UndoLastTurn,
     SaveConfig,
+    OpenSettings,
+    RescanBackends,
+    FetchModels,
 }
 
 type HttpFetchResult = Result<(u16, String), String>;
+type ModelsFetchResult = (LlmProviderPreset, Result<Vec<String>, String>);
 
 pub struct LlmAssistantState {
     pub config: LlmConfig,
-    pub settings_open: bool,
+    pub has_saved_config: bool,
+    pub user_modified_config: bool,
     pub show_api_key: bool,
     pub include_context: bool,
     pub prompt_draft: String,
@@ -48,25 +71,39 @@ pub struct LlmAssistantState {
     pub current_turn_undo_steps: usize,
     pub step_count: usize,
     pub status_hint: Option<String>,
+    pub live_cli_log: Vec<String>,
+    pub cli_started_at: Option<f64>,
+    pub detected_backends: Vec<DetectedBackend>,
+    pub detection_started: bool,
+    pub detection_in_progress: bool,
+    pub fetched_http_models: BTreeMap<LlmProviderPreset, Vec<String>>,
+    pub models_fetch_in_progress: bool,
+    pub models_fetch_error: Option<String>,
+    pub cli_session_id: Option<String>,
+    detect_rx: Option<mpsc::Receiver<Vec<DetectedBackend>>>,
+    models_rx: Option<mpsc::Receiver<ModelsFetchResult>>,
     in_flight: Option<(u64, mpsc::Receiver<HttpFetchResult>)>,
+    in_flight_cli: Option<(u64, mpsc::Receiver<CliStreamEvent>, Arc<AtomicBool>)>,
     next_gen: u64,
 }
 
 impl Default for LlmAssistantState {
     fn default() -> Self {
-        Self::new(LlmConfig::default())
+        Self::new_with_source(LlmConfig::default(), false)
     }
 }
 
 impl LlmAssistantState {
     pub fn load() -> Self {
-        Self::new(LlmConfig::load())
+        let (cfg, has_saved) = LlmConfig::load_with_source();
+        Self::new_with_source(cfg, has_saved)
     }
 
-    pub fn new(config: LlmConfig) -> Self {
+    pub fn new_with_source(config: LlmConfig, has_saved_config: bool) -> Self {
         Self {
             config,
-            settings_open: false,
+            has_saved_config,
+            user_modified_config: false,
             show_api_key: false,
             include_context: true,
             prompt_draft: String::new(),
@@ -76,37 +113,136 @@ impl LlmAssistantState {
             current_turn_undo_steps: 0,
             step_count: 0,
             status_hint: None,
+            live_cli_log: Vec::new(),
+            cli_started_at: None,
+            detected_backends: Vec::new(),
+            detection_started: false,
+            detection_in_progress: false,
+            fetched_http_models: BTreeMap::new(),
+            models_fetch_in_progress: false,
+            models_fetch_error: None,
+            cli_session_id: None,
+            detect_rx: None,
+            models_rx: None,
             in_flight: None,
+            in_flight_cli: None,
             next_gen: 0,
         }
     }
 
     pub fn is_busy(&self) -> bool {
-        self.in_flight.is_some()
+        self.in_flight.is_some() || self.in_flight_cli.is_some()
+    }
+
+    pub fn available_models_for(&self, preset: LlmProviderPreset) -> &[String] {
+        if let Some(fetched) = self.fetched_http_models.get(&preset) {
+            if !fetched.is_empty() {
+                return fetched.as_slice();
+            }
+        }
+        self.detected_backends
+            .iter()
+            .find(|b| b.preset == preset)
+            .map(|b| b.models.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn push_cli_log_line(&mut self, line: String) {
+        if self.live_cli_log.len() >= MAX_LIVE_CLI_LOG_LINES {
+            self.live_cli_log.remove(0);
+        }
+        self.live_cli_log.push(line);
+    }
+
+    fn flush_cli_debug_log_entry(&mut self, summary: &str, is_error: bool) {
+        if self.live_cli_log.is_empty() {
+            return;
+        }
+        let output = self.live_cli_log.join("\n");
+        self.chat_log.push(ChatEntry::ToolActivity {
+            name: "cli_debug_log".to_string(),
+            summary: summary.to_string(),
+            output,
+            is_error,
+        });
     }
 
     pub fn clear_chat(&mut self) {
+        if let Some((_, _, cancel)) = self.in_flight_cli.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
         self.in_flight = None;
         self.next_gen = self.next_gen.wrapping_add(1);
         self.chat_log.clear();
         self.wire_messages.clear();
+        self.cli_session_id = None;
         self.last_turn_undo_steps = 0;
         self.current_turn_undo_steps = 0;
         self.step_count = 0;
         self.status_hint = None;
+        self.live_cli_log.clear();
+        self.cli_started_at = None;
     }
 
     fn finish_turn(&mut self) {
         self.in_flight = None;
+        self.in_flight_cli = None;
         if self.current_turn_undo_steps > 0 {
             self.last_turn_undo_steps = self.current_turn_undo_steps;
         }
         self.current_turn_undo_steps = 0;
         self.status_hint = None;
+        self.live_cli_log.clear();
+        self.cli_started_at = None;
     }
 }
 
 impl SyssurApp {
+    pub(crate) fn trigger_llm_detection(&mut self, ctx: &egui::Context) {
+        self.llm.detection_started = true;
+        self.llm.detection_in_progress = true;
+        self.llm.models_fetch_error = None;
+        self.llm.detect_rx = Some(spawn_detection(ctx.clone()));
+    }
+
+    pub(crate) fn trigger_fetch_models(&mut self, ctx: &egui::Context) {
+        let preset = self.llm.config.preset;
+        if preset.is_cli_agent()
+            || matches!(
+                preset,
+                LlmProviderPreset::Ollama | LlmProviderPreset::LmStudio
+            )
+        {
+            self.trigger_llm_detection(ctx);
+            return;
+        }
+        self.llm.models_fetch_error = None;
+        let request = match build_list_models_request(&self.llm.config) {
+            Ok(req) => req,
+            Err(err) => {
+                self.llm.models_fetch_error = Some(err);
+                return;
+            }
+        };
+        self.llm.models_fetch_in_progress = true;
+        let protocol = preset.protocol();
+        let (tx, rx) = mpsc::channel();
+        self.llm.models_rx = Some(rx);
+        let ctx_clone = ctx.clone();
+
+        ehttp::fetch(request, move |result| {
+            let parsed = match result {
+                Ok(resp) => {
+                    let body = String::from_utf8_lossy(&resp.bytes);
+                    parse_list_models_response(protocol, resp.status, &body)
+                }
+                Err(err) => Err(format!("Failed to list models: {err}")),
+            };
+            let _ = tx.send((preset, parsed));
+            ctx_clone.request_repaint();
+        });
+    }
+
     pub(crate) fn start_llm_prompt(&mut self, prompt: String, ctx: &egui::Context) {
         let trimmed = prompt.trim().to_string();
         if trimmed.is_empty() || self.llm.is_busy() {
@@ -126,6 +262,51 @@ impl SyssurApp {
     }
 
     fn dispatch_llm_request(&mut self, ctx: &egui::Context) {
+        if self.llm.config.preset.is_cli_agent() {
+            let files = self.collab.snapshot_texts();
+            let file_names: Vec<String> = files.keys().cloned().collect();
+            let context_summary = self
+                .llm
+                .include_context
+                .then(|| build_live_context_summary(self));
+            let user_raw = self
+                .llm
+                .chat_log
+                .iter()
+                .rev()
+                .find_map(|entry| match entry {
+                    ChatEntry::User(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let cli_prompt = build_cli_prompt(
+                &user_raw,
+                context_summary.as_deref(),
+                &file_names,
+                &self.llm.wire_messages,
+                self.llm.cli_session_id.is_some(),
+            );
+            self.llm.next_gen = self.llm.next_gen.wrapping_add(1);
+            let gen_id = self.llm.next_gen;
+            self.llm.live_cli_log.clear();
+            self.llm.cli_started_at = Some(ctx.input(|i| i.time));
+            self.llm.status_hint = Some(format!(
+                "Running {}...",
+                self.llm.config.preset.display_name()
+            ));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let rx = spawn_cli_turn(
+                self.llm.config.clone(),
+                cli_prompt,
+                files,
+                self.llm.cli_session_id.clone(),
+                Arc::clone(&cancel),
+                ctx.clone(),
+            );
+            self.llm.in_flight_cli = Some((gen_id, rx, cancel));
+            return;
+        }
+
         let system_prompt = build_system_prompt();
         let tools = sysml_tool_specs();
         let request = match build_http_request(
@@ -137,7 +318,8 @@ impl SyssurApp {
             Ok(req) => req,
             Err(err) => {
                 self.llm.chat_log.push(ChatEntry::Error(err));
-                self.llm.settings_open = true;
+                self.settings.settings_open = true;
+                self.settings.settings_tab = SettingsTab::AiAssistant;
                 self.llm.finish_turn();
                 return;
             }
@@ -170,6 +352,148 @@ impl SyssurApp {
     }
 
     pub(crate) fn poll_llm(&mut self, ctx: &egui::Context) {
+        if !self.llm.detection_started {
+            self.trigger_llm_detection(ctx);
+        }
+
+        // 1. Poll background auto-detection
+        let detect_done = match &self.llm.detect_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(list) => Some(Ok(list)),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            },
+            None => None,
+        };
+        if let Some(res) = detect_done {
+            self.llm.detect_rx = None;
+            self.llm.detection_in_progress = false;
+            if let Ok(backends) = res {
+                if !self.llm.has_saved_config && !self.llm.user_modified_config {
+                    if let Some(best) = pick_preferred_backend(&backends) {
+                        apply_detected_backend(&mut self.llm.config, best);
+                        self.status_line = format!("Auto-detected AI backend: {}", best.label);
+                    }
+                }
+                self.llm.detected_backends = backends;
+            }
+        }
+
+        // 1b. Poll HTTP models list response
+        let models_done = match &self.llm.models_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(res) => Some(Ok(res)),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            },
+            None => None,
+        };
+        if let Some(res) = models_done {
+            self.llm.models_rx = None;
+            self.llm.models_fetch_in_progress = false;
+            match res {
+                Ok((preset, Ok(models))) => {
+                    self.llm.models_fetch_error = None;
+                    self.llm.fetched_http_models.insert(preset, models);
+                }
+                Ok((_, Err(err))) => {
+                    self.llm.models_fetch_error = Some(err);
+                }
+                Err(()) => {
+                    self.llm.models_fetch_error =
+                        Some("Model listing request channel closed unexpectedly".to_string());
+                }
+            }
+        }
+
+        // 2. Poll streaming CLI agent events
+        let mut drained_events = Vec::new();
+        let mut cli_disconnected = false;
+        let active_cli_gen = match &self.llm.in_flight_cli {
+            Some((gen_id, rx, _)) => {
+                let id = *gen_id;
+                loop {
+                    match rx.try_recv() {
+                        Ok(ev) => drained_events.push(ev),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            cli_disconnected = true;
+                            break;
+                        }
+                    }
+                }
+                Some(id)
+            }
+            None => None,
+        };
+
+        if let Some(gen_id) = active_cli_gen {
+            if gen_id == self.llm.next_gen {
+                let preset = self.llm.config.preset;
+                let mut finished_payload: Option<Result<CliAgentOutput, String>> = None;
+                for ev in drained_events {
+                    match ev {
+                        CliStreamEvent::Started {
+                            command_preview,
+                            mirror_dir,
+                        } => {
+                            self.llm.push_cli_log_line(format!("[cmd] {command_preview}"));
+                            self.llm.push_cli_log_line(format!("[cwd] {mirror_dir}"));
+                        }
+                        CliStreamEvent::StdoutLine(line) => {
+                            if let Some(status) = parse_stream_line(preset, &line) {
+                                self.llm.status_hint = Some(status);
+                            }
+                            self.llm.push_cli_log_line(format!("[out] {line}"));
+                        }
+                        CliStreamEvent::StderrLine(line) => {
+                            if let Some(status) = parse_stderr_status(preset, &line) {
+                                self.llm.status_hint = Some(status);
+                            }
+                            self.llm.push_cli_log_line(format!("[err] {line}"));
+                        }
+                        CliStreamEvent::Finished(res) => {
+                            finished_payload = Some(res);
+                        }
+                    }
+                }
+
+                if let Some(res) = finished_payload {
+                    match res {
+                        Ok(output) => {
+                            let no_file_changes = output.modified_files.is_empty()
+                                && output.created_files.is_empty();
+                            self.apply_cli_agent_output(output);
+                            if no_file_changes {
+                                self.llm.flush_cli_debug_log_entry(
+                                    "No file changes recorded (inspect CLI output)",
+                                    false,
+                                );
+                            }
+                        }
+                        Err(cli_err) => {
+                            self.llm
+                                .flush_cli_debug_log_entry("CLI output before failure", true);
+                            self.llm.chat_log.push(ChatEntry::Error(cli_err));
+                        }
+                    }
+                    self.llm.finish_turn();
+                    return;
+                } else if cli_disconnected {
+                    self.llm.flush_cli_debug_log_entry(
+                        "CLI worker disconnected unexpectedly",
+                        true,
+                    );
+                    self.llm.chat_log.push(ChatEntry::Error(
+                        "CLI agent worker channel closed unexpectedly".to_string(),
+                    ));
+                    self.llm.finish_turn();
+                    return;
+                }
+            }
+        }
+
+        // 3. Poll in-flight HTTP request
         let received = match &self.llm.in_flight {
             Some((gen_id, rx)) => {
                 let id = *gen_id;
@@ -262,8 +586,105 @@ impl SyssurApp {
         }
     }
 
+    fn apply_cli_agent_output(&mut self, output: CliAgentOutput) {
+        let preset_name = self.llm.config.preset.display_name();
+        if let Some(sid) = output.session_id {
+            self.llm.cli_session_id = Some(sid);
+        }
+
+        for (file, new_text) in output.modified_files {
+            let before = self
+                .collab
+                .files
+                .get(&file)
+                .map(|d| d.text())
+                .unwrap_or_default();
+            if before == new_text {
+                continue;
+            }
+            self.history.record(HistoryEntry {
+                summary: format!("AI ({preset_name}): edit {file}"),
+                file: file.clone(),
+                before,
+                after: new_text.clone(),
+            });
+            self.llm.current_turn_undo_steps += 1;
+            self.apply_and_broadcast_text(&file, &new_text);
+            self.active_file = file.clone();
+
+            let texts = self.collab.snapshot_texts();
+            let diags = diagnostics_json(self, &texts, Some(&file));
+            let errs = diags.iter().filter(|d| d["severity"] == "error").count();
+            self.llm.chat_log.push(ChatEntry::ToolActivity {
+                name: "edit_file".to_string(),
+                summary: format!("Edited {file} ({errs} error)"),
+                output: serde_json::to_string_pretty(&serde_json::json!({
+                    "file": file,
+                    "file_errors": errs,
+                    "diagnostics": diags,
+                }))
+                .unwrap_or_default(),
+                is_error: false,
+            });
+        }
+
+        for (file, content) in output.created_files {
+            if let Err(e) = self.collab.open_file(&file, &content) {
+                self.llm
+                    .chat_log
+                    .push(ChatEntry::Error(format!("Failed to open created '{file}': {e}")));
+                continue;
+            }
+            self.history.record(HistoryEntry {
+                summary: format!("AI ({preset_name}): create {file}"),
+                file: file.clone(),
+                before: String::new(),
+                after: content,
+            });
+            self.llm.current_turn_undo_steps += 1;
+            self.has_unsaved_changes = true;
+            self.active_file = file.clone();
+            self.reparse_and_relayout();
+
+            let texts = self.collab.snapshot_texts();
+            let diags = diagnostics_json(self, &texts, Some(&file));
+            let errs = diags.iter().filter(|d| d["severity"] == "error").count();
+            self.llm.chat_log.push(ChatEntry::ToolActivity {
+                name: "create_file".to_string(),
+                summary: format!("Created {file} ({errs} error)"),
+                output: serde_json::to_string_pretty(&serde_json::json!({
+                    "file": file,
+                    "file_errors": errs,
+                    "diagnostics": diags,
+                }))
+                .unwrap_or_default(),
+                is_error: false,
+            });
+        }
+
+        if let Some(note) = output.stderr_note {
+            self.llm
+                .chat_log
+                .push(ChatEntry::Error(format!("{preset_name} stderr: {note}")));
+        }
+
+        let trimmed = output.assistant_text.trim();
+        if !trimmed.is_empty() {
+            self.llm.wire_messages.push(LlmMessage::Assistant {
+                text: trimmed.to_string(),
+                tool_calls: Vec::new(),
+            });
+            self.llm.chat_log.push(ChatEntry::Assistant(trimmed.to_string()));
+        }
+    }
+
     pub(crate) fn cancel_llm_request(&mut self) {
         if self.llm.is_busy() {
+            if let Some((_, _, cancel)) = self.llm.in_flight_cli.take() {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            self.llm
+                .flush_cli_debug_log_entry("CLI output before cancel", false);
             self.llm.next_gen = self.llm.next_gen.wrapping_add(1);
             self.llm.finish_turn();
             self.llm

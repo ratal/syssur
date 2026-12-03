@@ -1,4 +1,5 @@
 use super::config::{LlmConfig, WireProtocol};
+use super::detect::{parse_gemini_api_models_json, parse_openai_models_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -43,6 +44,9 @@ pub fn build_http_request(
     messages: &[LlmMessage],
     tools: &[ToolSpec],
 ) -> Result<ehttp::Request, String> {
+    if cfg.preset.protocol() == WireProtocol::CliAgent {
+        return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
+    }
     let base_url = cfg.base_url.trim().trim_end_matches('/');
     if base_url.is_empty() {
         return Err("Provider Base URL cannot be empty".to_string());
@@ -65,6 +69,9 @@ pub fn build_http_request(
     }
 
     let (url, mut headers, body_json) = match cfg.preset.protocol() {
+        WireProtocol::CliAgent => {
+            return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
+        }
         WireProtocol::OpenAiCompatible => {
             let url = if base_url.ends_with("/chat/completions") {
                 base_url.to_string()
@@ -126,6 +133,99 @@ pub fn build_http_request(
     req.body = payload;
     req.timeout = Some(std::time::Duration::from_secs(90));
     Ok(req)
+}
+
+/// Builds a GET request to list currently available models for cloud/local HTTP providers.
+pub fn build_list_models_request(cfg: &LlmConfig) -> Result<ehttp::Request, String> {
+    if cfg.preset.protocol() == WireProtocol::CliAgent {
+        return Err("CLI agent presets discover models directly via the CLI binary".to_string());
+    }
+    let base_url = cfg.base_url.trim().trim_end_matches('/');
+    if base_url.is_empty() {
+        return Err("Provider Base URL cannot be empty".to_string());
+    }
+    let (api_key, _) = cfg.effective_api_key();
+    if cfg.preset.requires_api_key() && api_key.is_empty() {
+        let hint = cfg
+            .preset
+            .env_var_name()
+            .map(|v| format!(" or set {v}"))
+            .unwrap_or_default();
+        return Err(format!(
+            "API key is required for {} to list models{hint}.",
+            cfg.preset.display_name()
+        ));
+    }
+
+    let (url, headers) = match cfg.preset.protocol() {
+        WireProtocol::CliAgent => unreachable!(),
+        WireProtocol::OpenAiCompatible => {
+            let url = if base_url.ends_with("/models") {
+                base_url.to_string()
+            } else {
+                format!("{base_url}/models")
+            };
+            let mut hdrs = vec![("Accept".to_string(), "application/json".to_string())];
+            if !api_key.is_empty() {
+                hdrs.push(("Authorization".to_string(), format!("Bearer {api_key}")));
+            }
+            (url, hdrs)
+        }
+        WireProtocol::Anthropic => {
+            let url = if base_url.ends_with("/v1/models") {
+                base_url.to_string()
+            } else if base_url.ends_with("/v1") {
+                format!("{base_url}/models")
+            } else {
+                format!("{base_url}/v1/models")
+            };
+            let hdrs = vec![
+                ("Accept".to_string(), "application/json".to_string()),
+                ("x-api-key".to_string(), api_key),
+                ("anthropic-version".to_string(), "2023-06-01".to_string()),
+                (
+                    "anthropic-dangerous-direct-browser-access".to_string(),
+                    "true".to_string(),
+                ),
+            ];
+            (url, hdrs)
+        }
+        WireProtocol::Gemini => {
+            let url = format!("{base_url}/v1beta/models");
+            let hdrs = vec![
+                ("Accept".to_string(), "application/json".to_string()),
+                ("x-goog-api-key".to_string(), api_key),
+            ];
+            (url, hdrs)
+        }
+    };
+
+    let mut req = ehttp::Request::new(ehttp::Method::GET, url, ehttp::Headers { headers });
+    req.timeout = Some(std::time::Duration::from_secs(20));
+    Ok(req)
+}
+
+pub fn parse_list_models_response(
+    protocol: WireProtocol,
+    status: u16,
+    body: &str,
+) -> Result<Vec<String>, String> {
+    if !(200..300).contains(&status) {
+        let preview: String = body.chars().take(240).collect();
+        return Err(format!("Failed to list models (HTTP {status}): {preview}"));
+    }
+    let models = match protocol {
+        WireProtocol::CliAgent => {
+            return Err("CLI agent presets do not use HTTP model listing".to_string())
+        }
+        WireProtocol::OpenAiCompatible | WireProtocol::Anthropic => parse_openai_models_json(body),
+        WireProtocol::Gemini => parse_gemini_api_models_json(body),
+    };
+    if models.is_empty() {
+        Err("Provider returned no models".to_string())
+    } else {
+        Ok(models)
+    }
 }
 
 fn encode_openai_body(
@@ -416,6 +516,9 @@ pub fn parse_http_response(
     }
 
     match protocol {
+        WireProtocol::CliAgent => {
+            Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string())
+        }
         WireProtocol::OpenAiCompatible => parse_openai_response(&parsed),
         WireProtocol::Anthropic => parse_anthropic_response(&parsed),
         WireProtocol::Gemini => parse_gemini_response(&parsed),

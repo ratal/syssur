@@ -1,13 +1,18 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum LlmProviderPreset {
+    AntigravityCli,
+    ClaudeCli,
+    GeminiCli,
+    CodexCli,
+    OpenCodeCli,
+    Ollama,
+    LmStudio,
     #[default]
     OpenAi,
     Anthropic,
     Gemini,
-    Ollama,
-    LmStudio,
     OpenRouter,
     Mistral,
     CustomOpenAi,
@@ -15,6 +20,7 @@ pub enum LlmProviderPreset {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireProtocol {
+    CliAgent,
     OpenAiCompatible,
     Anthropic,
     Gemini,
@@ -22,11 +28,16 @@ pub enum WireProtocol {
 
 impl LlmProviderPreset {
     pub const ALL: &'static [Self] = &[
+        Self::AntigravityCli,
+        Self::ClaudeCli,
+        Self::GeminiCli,
+        Self::CodexCli,
+        Self::OpenCodeCli,
+        Self::Ollama,
+        Self::LmStudio,
         Self::OpenAi,
         Self::Anthropic,
         Self::Gemini,
-        Self::Ollama,
-        Self::LmStudio,
         Self::OpenRouter,
         Self::Mistral,
         Self::CustomOpenAi,
@@ -34,19 +45,51 @@ impl LlmProviderPreset {
 
     pub fn display_name(self) -> &'static str {
         match self {
+            Self::AntigravityCli => "Antigravity (agy)",
+            Self::ClaudeCli => "Claude Code (CLI)",
+            Self::GeminiCli => "Gemini CLI",
+            Self::CodexCli => "Codex CLI",
+            Self::OpenCodeCli => "OpenCode (CLI)",
+            Self::Ollama => "Ollama (Local)",
+            Self::LmStudio => "LM Studio (Local)",
             Self::OpenAi => "OpenAI",
             Self::Anthropic => "Anthropic Claude",
             Self::Gemini => "Google Gemini",
-            Self::Ollama => "Ollama (Local)",
-            Self::LmStudio => "LM Studio (Local)",
             Self::OpenRouter => "OpenRouter",
             Self::Mistral => "Mistral AI",
             Self::CustomOpenAi => "Custom OpenAI-Compatible",
         }
     }
 
+    pub fn is_cli_agent(self) -> bool {
+        matches!(
+            self,
+            Self::AntigravityCli
+                | Self::ClaudeCli
+                | Self::GeminiCli
+                | Self::CodexCli
+                | Self::OpenCodeCli
+        )
+    }
+
+    pub fn cli_binary_name(self) -> Option<&'static str> {
+        match self {
+            Self::AntigravityCli => Some("agy"),
+            Self::ClaudeCli => Some("claude"),
+            Self::GeminiCli => Some("gemini"),
+            Self::CodexCli => Some("codex"),
+            Self::OpenCodeCli => Some("opencode"),
+            _ => None,
+        }
+    }
+
     pub fn protocol(self) -> WireProtocol {
         match self {
+            Self::AntigravityCli
+            | Self::ClaudeCli
+            | Self::GeminiCli
+            | Self::CodexCli
+            | Self::OpenCodeCli => WireProtocol::CliAgent,
             Self::Anthropic => WireProtocol::Anthropic,
             Self::Gemini => WireProtocol::Gemini,
             Self::OpenAi
@@ -60,6 +103,11 @@ impl LlmProviderPreset {
 
     pub fn default_base_url(self) -> &'static str {
         match self {
+            Self::AntigravityCli
+            | Self::ClaudeCli
+            | Self::GeminiCli
+            | Self::CodexCli
+            | Self::OpenCodeCli => "",
             Self::OpenAi => "https://api.openai.com/v1",
             Self::Anthropic => "https://api.anthropic.com",
             Self::Gemini => "https://generativelanguage.googleapis.com",
@@ -73,9 +121,14 @@ impl LlmProviderPreset {
 
     pub fn default_model(self) -> &'static str {
         match self {
+            Self::AntigravityCli
+            | Self::ClaudeCli
+            | Self::GeminiCli
+            | Self::CodexCli
+            | Self::OpenCodeCli => "",
             Self::OpenAi => "gpt-4o",
             Self::Anthropic => "claude-sonnet-4-20250514",
-            Self::Gemini => "gemini-2.5-flash",
+            Self::Gemini => "gemini-3-flash-preview",
             Self::Ollama => "qwen2.5-coder:14b",
             Self::LmStudio => "local-model",
             Self::OpenRouter => "anthropic/claude-sonnet-4",
@@ -84,15 +137,26 @@ impl LlmProviderPreset {
         }
     }
 
-    pub fn env_var_name(self) -> Option<&'static str> {
+    pub fn env_var_names(self) -> &'static [&'static str] {
         match self {
-            Self::OpenAi => Some("OPENAI_API_KEY"),
-            Self::Anthropic => Some("ANTHROPIC_API_KEY"),
-            Self::Gemini => Some("GEMINI_API_KEY"),
-            Self::OpenRouter => Some("OPENROUTER_API_KEY"),
-            Self::Mistral => Some("MISTRAL_API_KEY"),
-            Self::Ollama | Self::LmStudio | Self::CustomOpenAi => None,
+            Self::OpenAi => &["OPENAI_API_KEY"],
+            Self::Anthropic => &["ANTHROPIC_API_KEY"],
+            Self::Gemini => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            Self::OpenRouter => &["OPENROUTER_API_KEY"],
+            Self::Mistral => &["MISTRAL_API_KEY"],
+            Self::AntigravityCli
+            | Self::ClaudeCli
+            | Self::GeminiCli
+            | Self::CodexCli
+            | Self::OpenCodeCli
+            | Self::Ollama
+            | Self::LmStudio
+            | Self::CustomOpenAi => &[],
         }
+    }
+
+    pub fn env_var_name(self) -> Option<&'static str> {
+        self.env_var_names().first().copied()
     }
 
     pub fn requires_api_key(self) -> bool {
@@ -114,6 +178,10 @@ pub struct LlmConfig {
     pub remember_api_key: bool,
     #[serde(default = "default_max_tool_steps")]
     pub max_tool_steps: usize,
+    #[serde(default)]
+    pub cli_command: String,
+    #[serde(default)]
+    pub cli_extra_args: String,
 }
 
 fn default_max_tool_steps() -> usize {
@@ -130,6 +198,8 @@ impl Default for LlmConfig {
             api_key: String::new(),
             remember_api_key: false,
             max_tool_steps: default_max_tool_steps(),
+            cli_command: String::new(),
+            cli_extra_args: String::new(),
         }
     }
 }
@@ -139,6 +209,8 @@ impl LlmConfig {
         self.preset = preset;
         self.base_url = preset.default_base_url().to_string();
         self.model = preset.default_model().to_string();
+        self.cli_command.clear();
+        self.cli_extra_args.clear();
     }
 
     /// Returns `(api_key, env_var_source_if_from_env)`.
@@ -148,7 +220,7 @@ impl LlmConfig {
             return (trimmed.to_string(), None);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(var) = self.preset.env_var_name() {
+        for &var in self.preset.env_var_names() {
             if let Ok(val) = std::env::var(var) {
                 let v = val.trim().to_string();
                 if !v.is_empty() {
@@ -172,37 +244,40 @@ impl LlmConfig {
         let mut cfg: Self = serde_json::from_str(raw)
             .map_err(|e| format!("Parse LLM config failed: {e}"))?;
         cfg.max_tool_steps = cfg.max_tool_steps.clamp(1, 20);
-        if cfg.base_url.trim().is_empty() {
-            cfg.base_url = cfg.preset.default_base_url().to_string();
-        }
-        if cfg.model.trim().is_empty() {
-            cfg.model = cfg.preset.default_model().to_string();
+        if !cfg.preset.is_cli_agent() {
+            if cfg.base_url.trim().is_empty() {
+                cfg.base_url = cfg.preset.default_base_url().to_string();
+            }
+            if cfg.model.trim().is_empty() {
+                cfg.model = cfg.preset.default_model().to_string();
+            }
         }
         Ok(cfg)
     }
 
-    pub fn load() -> Self {
+    /// Loads saved config if present, returning `(config, had_saved_config)`.
+    pub fn load_with_source() -> (Self, bool) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(path) = config_file_path() {
                 if let Ok(raw) = std::fs::read_to_string(&path) {
                     if let Ok(cfg) = Self::from_persisted_json(&raw) {
-                        return cfg;
+                        return (cfg, true);
                     }
                 }
             }
-            Self::default()
+            (Self::default(), false)
         }
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(storage) = web_local_storage() {
                 if let Ok(Some(raw)) = storage.get_item(WASM_STORAGE_KEY) {
                     if let Ok(cfg) = Self::from_persisted_json(&raw) {
-                        return cfg;
+                        return (cfg, true);
                     }
                 }
             }
-            Self::default()
+            (Self::default(), false)
         }
     }
 

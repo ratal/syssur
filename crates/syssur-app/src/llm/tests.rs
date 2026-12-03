@@ -182,7 +182,7 @@ fn gemini_protocol_formats_function_declarations_and_parses_calls() {
     let req = build_http_request(&cfg, "sys", &messages, &sysml_tool_specs()).expect("gemini req");
     assert_eq!(
         req.url,
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"
     );
     assert_eq!(req.headers.get("x-goog-api-key"), Some("AIza-test"));
     let body: Value = serde_json::from_slice(&req.body).unwrap();
@@ -331,9 +331,9 @@ fn llm_tools_mutate_model_report_diagnostics_and_undo_last_ai_turn() {
 #[test]
 fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
     use super::ui::show_ai_tab;
-    use super::LlmAssistantState;
+    use super::{ChatEntry, LlmAssistantState};
 
-    for &(font_size, settings_open) in &[
+    for &(font_size, with_history) in &[
         (14.5_f32, false),
         (14.5_f32, true),
         (22.0_f32, false),
@@ -352,8 +352,14 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
         });
 
         let mut llm = LlmAssistantState::default();
-        llm.settings_open = settings_open;
         llm.prompt_draft = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6".into();
+        if with_history {
+            for i in 0..8 {
+                llm.chat_log.push(ChatEntry::User(format!("Question {i}")));
+                llm.chat_log
+                    .push(ChatEntry::Assistant(format!("Detailed answer {i}")));
+            }
+        }
 
         let mut bottom_bar_top = 0.0_f32;
         let mut inspector_rect = egui::Rect::NOTHING;
@@ -395,15 +401,330 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
 
         assert!(
             inspector_rect.bottom() <= bottom_bar_top + 0.5,
-            "right inspector (bottom={}) overlapped bottom bar (top={}) for font_size={font_size}, settings_open={settings_open}",
+            "right inspector (bottom={}) overlapped bottom bar (top={}) for font_size={font_size}, with_history={with_history}",
             inspector_rect.bottom(),
             bottom_bar_top
         );
         assert!(
             inspector_min_rect.bottom() <= bottom_bar_top + 0.5,
-            "AI tab contents (min_rect.bottom={}) overflowed behind bottom bar (top={}) for font_size={font_size}, settings_open={settings_open}",
+            "AI tab contents (min_rect.bottom={}) overflowed behind bottom bar (top={}) for font_size={font_size}, with_history={with_history}",
             inspector_min_rect.bottom(),
             bottom_bar_top
         );
     }
+}
+
+#[test]
+fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
+    use super::detect::{
+        apply_detected_backend, parse_cli_models_output, parse_gemini_api_models_json,
+        parse_ollama_tags_json, parse_openai_models_json, pick_preferred_backend, DetectedBackend,
+        DetectedSourceKind,
+    };
+    use super::protocol::{build_list_models_request, parse_list_models_response};
+
+    let ollama_models = parse_ollama_tags_json(
+        r#"{"models":[{"name":"qwen2.5-coder:14b"},{"name":"llama3.2:latest"}]}"#,
+    );
+    assert_eq!(
+        ollama_models,
+        vec!["qwen2.5-coder:14b".to_string(), "llama3.2:latest".to_string()]
+    );
+
+    let lms_models = parse_openai_models_json(
+        r#"{"object":"list","data":[{"id":"deepseek-r1-distill"},{"id":"qwen2.5-7b"}]}"#,
+    );
+    assert_eq!(
+        lms_models,
+        vec!["deepseek-r1-distill".to_string(), "qwen2.5-7b".to_string()]
+    );
+
+    let gemini_api_models = parse_gemini_api_models_json(
+        r#"{"models":[
+            {"name":"models/gemini-3-flash-preview","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/embedding-001","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/gemini-3-pro-preview","supportedGenerationMethods":["generateContent"]}
+        ]}"#,
+    );
+    assert_eq!(
+        gemini_api_models,
+        vec![
+            "gemini-3-flash-preview".to_string(),
+            "gemini-3-pro-preview".to_string()
+        ]
+    );
+
+    let agy_table = "Available models:\n  NAME                  DESCRIPTION\n- gemini-3.7-flash-high Fast model\nI1203 22:00:00 log line ignored\nERROR: ignored\n* claude-opus-4-6       Reasoning model\n  gemini-3.7-flash-high Duplicate\n";
+    assert_eq!(
+        parse_cli_models_output(agy_table),
+        vec![
+            "gemini-3.7-flash-high".to_string(),
+            "claude-opus-4-6".to_string()
+        ]
+    );
+    assert_eq!(
+        parse_cli_models_output(r#"[{"id":"gemini-3-flash-preview"},{"id":"claude-sonnet-4-6"}]"#),
+        vec![
+            "gemini-3-flash-preview".to_string(),
+            "claude-sonnet-4-6".to_string()
+        ]
+    );
+
+    // List-models HTTP builders & parsers
+    let mut cfg_gem = LlmConfig::default();
+    cfg_gem.apply_preset(LlmProviderPreset::Gemini);
+    cfg_gem.api_key = "AIza-test".into();
+    let list_req = build_list_models_request(&cfg_gem).unwrap();
+    assert_eq!(
+        list_req.url,
+        "https://generativelanguage.googleapis.com/v1beta/models"
+    );
+    assert_eq!(list_req.headers.get("x-goog-api-key"), Some("AIza-test"));
+    let parsed_list = parse_list_models_response(
+        WireProtocol::Gemini,
+        200,
+        r#"{"models":[{"name":"models/gemini-3-flash-preview"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(parsed_list, vec!["gemini-3-flash-preview".to_string()]);
+
+    let env_backend = DetectedBackend {
+        preset: LlmProviderPreset::OpenAi,
+        kind: DetectedSourceKind::EnvVar,
+        label: "OpenAI".into(),
+        detail: "$OPENAI_API_KEY".into(),
+        binary_path: None,
+        models: vec![],
+    };
+    let local_backend = DetectedBackend {
+        preset: LlmProviderPreset::Ollama,
+        kind: DetectedSourceKind::LocalServer,
+        label: "Ollama (Local)".into(),
+        detail: "localhost:11434".into(),
+        binary_path: None,
+        models: ollama_models.clone(),
+    };
+    let cli_backend = DetectedBackend {
+        preset: LlmProviderPreset::ClaudeCli,
+        kind: DetectedSourceKind::CliAgent,
+        label: "Claude Code (CLI)".into(),
+        detail: "/usr/local/bin/claude".into(),
+        binary_path: Some("/usr/local/bin/claude".into()),
+        models: vec![],
+    };
+
+    let only_env = vec![env_backend.clone()];
+    assert_eq!(
+        pick_preferred_backend(&only_env).unwrap().preset,
+        LlmProviderPreset::OpenAi
+    );
+
+    let env_and_local = vec![env_backend.clone(), local_backend.clone()];
+    assert_eq!(
+        pick_preferred_backend(&env_and_local).unwrap().preset,
+        LlmProviderPreset::Ollama
+    );
+
+    let all_three = vec![env_backend, local_backend.clone(), cli_backend.clone()];
+    let best = pick_preferred_backend(&all_three).unwrap();
+    assert_eq!(best.preset, LlmProviderPreset::ClaudeCli);
+
+    let mut cfg = LlmConfig::default();
+    apply_detected_backend(&mut cfg, best);
+    assert_eq!(cfg.preset, LlmProviderPreset::ClaudeCli);
+    assert_eq!(cfg.cli_command, "/usr/local/bin/claude");
+    assert_eq!(cfg.model, "");
+
+    apply_detected_backend(&mut cfg, &local_backend);
+    assert_eq!(cfg.preset, LlmProviderPreset::Ollama);
+    assert_eq!(cfg.base_url, "http://localhost:11434/v1");
+    assert_eq!(cfg.model, "qwen2.5-coder:14b");
+}
+
+#[test]
+fn cli_agent_invocation_output_parsing_and_workspace_diff() {
+    use super::cli_agent::{
+        build_cli_invocation, diff_workspace_files, parse_cli_stdout, parse_stderr_status,
+        parse_stream_line, strip_ansi,
+    };
+    use std::collections::BTreeMap;
+
+    // 0. Antigravity (agy) CLI invocation + JSON/NDJSON parsing + status
+    let mut cfg = LlmConfig::default();
+    cfg.apply_preset(LlmProviderPreset::AntigravityCli);
+    cfg.cli_command = "/home/user/.local/bin/agy".into();
+    cfg.model = "gemini-3.7-flash-high".into();
+    let inv_agy = build_cli_invocation(&cfg, "Create vehicle model", "/tmp/w0", Some("conv_1")).unwrap();
+    assert_eq!(inv_agy.program, "/home/user/.local/bin/agy");
+    assert!(inv_agy.args.contains(&"--dangerously-skip-permissions".to_string()));
+    assert!(inv_agy.args.windows(2).any(|w| w == ["--mode", "accept-edits"]));
+    assert!(inv_agy.args.windows(2).any(|w| w == ["--model", "gemini-3.7-flash-high"]));
+    assert!(inv_agy.args.windows(2).any(|w| w == ["--resume", "conv_1"]));
+    let (agy_text, agy_sid) = parse_cli_stdout(
+        LlmProviderPreset::AntigravityCli,
+        r#"{"result":"Vehicle model ready.","conversation_id":"conv_9"}"#,
+    );
+    assert_eq!(agy_text, "Vehicle model ready.");
+    assert_eq!(agy_sid.as_deref(), Some("conv_9"));
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::AntigravityCli,
+            r#"{"type":"tool_call","name":"write_file"}"#
+        )
+        .as_deref(),
+        Some("Antigravity (agy): calling write_file...")
+    );
+    assert_eq!(
+        parse_stderr_status(
+            LlmProviderPreset::GeminiCli,
+            "Attempt 1 failed with status 503. Retrying with backoff..."
+        )
+        .as_deref(),
+        Some("Gemini CLI: model busy (503 retrying...)")
+    );
+
+    // 1. Claude CLI invocation + stream-json / single JSON parsing
+    cfg.apply_preset(LlmProviderPreset::ClaudeCli);
+    cfg.cli_command = "/opt/bin/claude".into();
+    cfg.model = "claude-sonnet-4-20250514".into();
+    let inv = build_cli_invocation(&cfg, "Add Radar part", "/tmp/w1", Some("sess_42")).unwrap();
+    assert_eq!(inv.program, "/opt/bin/claude");
+    assert!(inv.args.windows(2).any(|w| w == ["--resume", "sess_42"]));
+    assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
+
+    let (text, sid) = parse_cli_stdout(
+        LlmProviderPreset::ClaudeCli,
+        r#"{"result":"Added Radar part.","session_id":"sess_99"}"#,
+    );
+    assert_eq!(text, "Added Radar part.");
+    assert_eq!(sid.as_deref(), Some("sess_99"));
+
+    // 2. Gemini CLI invocation + stream-json NDJSON + single JSON parsing + ANSI strip
+    cfg.apply_preset(LlmProviderPreset::GeminiCli);
+    let inv_gem = build_cli_invocation(&cfg, "Check reqs", "/tmp/w1", None).unwrap();
+    assert_eq!(inv_gem.program, "gemini");
+    assert!(inv_gem.args.contains(&"--skip-trust".to_string()));
+    assert!(inv_gem.args.contains(&"--yolo".to_string()));
+    assert!(inv_gem
+        .args
+        .windows(2)
+        .any(|w| w == ["--output-format", "stream-json"]));
+    let (gtext, gsid) = parse_cli_stdout(
+        LlmProviderPreset::GeminiCli,
+        "YOLO mode is enabled.\n{\"response\":\"All requirements checked.\",\"session_id\":\"gem_1\"}",
+    );
+    assert_eq!(gtext, "All requirements checked.");
+    assert_eq!(gsid.as_deref(), Some("gem_1"));
+
+    let gem_ndjson = concat!(
+        "{\"type\":\"init\",\"session_id\":\"gem_nd_2\",\"model\":\"gemini-2.5-pro\"}\n",
+        "{\"type\":\"tool_use\",\"tool_name\":\"write_file\"}\n",
+        "{\"type\":\"tool_result\",\"status\":\"success\"}\n",
+        "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"Created \",\"delta\":true}\n",
+        "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"vehicle model.\",\"delta\":true}\n",
+        "{\"type\":\"result\",\"status\":\"success\"}\n"
+    );
+    let (nd_text, nd_sid) = parse_cli_stdout(LlmProviderPreset::GeminiCli, gem_ndjson);
+    assert_eq!(nd_text, "Created vehicle model.");
+    assert_eq!(nd_sid.as_deref(), Some("gem_nd_2"));
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::GeminiCli,
+            r#"{"type":"tool_use","tool_name":"write_file"}"#
+        )
+        .as_deref(),
+        Some("Gemini CLI: calling write_file...")
+    );
+    assert_eq!(strip_ansi("\x1b[31mError\x1b[0m"), "Error");
+
+    // 3. Codex CLI JSONL event parsing
+    cfg.apply_preset(LlmProviderPreset::CodexCli);
+    let inv_cdx = build_cli_invocation(&cfg, "Verify model", "/tmp/w1", None).unwrap();
+    assert_eq!(inv_cdx.program, "codex");
+    assert!(inv_cdx.args.contains(&"exec".to_string()));
+    let (ctext, csid) = parse_cli_stdout(
+        LlmProviderPreset::CodexCli,
+        "{\"type\":\"thread.started\",\"thread_id\":\"th_7\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Done.\"}}\n",
+    );
+    assert_eq!(ctext, "Done.");
+    assert_eq!(csid.as_deref(), Some("th_7"));
+
+    // 4. OpenCode CLI invocation + plain text fallback
+    cfg.apply_preset(LlmProviderPreset::OpenCodeCli);
+    let inv_oc = build_cli_invocation(&cfg, "List parts", "/tmp/w1", None).unwrap();
+    assert_eq!(inv_oc.program, "opencode");
+    assert_eq!(
+        parse_cli_stdout(LlmProviderPreset::OpenCodeCli, "Plain reply\n").0,
+        "Plain reply"
+    );
+
+    // 5. Workspace diff only captures .sysml and .kerml edits/creations
+    let before = BTreeMap::from([
+        ("vehicle.sysml".to_string(), "package V {}".to_string()),
+        ("unchanged.sysml".to_string(), "package U {}".to_string()),
+    ]);
+    let after = BTreeMap::from([
+        (
+            "vehicle.sysml".to_string(),
+            "package V { part def Radar; }".to_string(),
+        ),
+        ("unchanged.sysml".to_string(), "package U {}".to_string()),
+        ("sensors.sysml".to_string(), "package Sensors {}".to_string()),
+        ("scratch.txt".to_string(), "ignore me".to_string()),
+    ]);
+    let (modified, created) = diff_workspace_files(&before, &after);
+    assert_eq!(
+        modified,
+        vec![(
+            "vehicle.sysml".to_string(),
+            "package V { part def Radar; }".to_string()
+        )]
+    );
+    assert_eq!(
+        created,
+        vec![("sensors.sysml".to_string(), "package Sensors {}".to_string())]
+    );
+}
+
+#[test]
+fn settings_window_renders_ai_assistant_tab_with_detected_backends() {
+    use super::detect::{DetectedBackend, DetectedSourceKind};
+    use super::ui::show_ai_settings_panel;
+    use super::LlmAssistantState;
+
+    let mut llm = LlmAssistantState::default();
+    llm.detected_backends = vec![
+        DetectedBackend {
+            preset: LlmProviderPreset::ClaudeCli,
+            kind: DetectedSourceKind::CliAgent,
+            label: "Claude Code (CLI)".into(),
+            detail: "/usr/local/bin/claude".into(),
+            binary_path: Some("/usr/local/bin/claude".into()),
+            models: vec![],
+        },
+        DetectedBackend {
+            preset: LlmProviderPreset::Ollama,
+            kind: DetectedSourceKind::LocalServer,
+            label: "Ollama (Local)".into(),
+            detail: "localhost:11434 (2 models)".into(),
+            binary_path: None,
+            models: vec!["qwen2.5-coder:14b".into(), "llama3.2:latest".into()],
+        },
+    ];
+    llm.config.apply_preset(LlmProviderPreset::Ollama);
+
+    let ctx = egui::Context::default();
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1024.0, 720.0),
+        )),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(raw, |ui| {
+        egui::Window::new("Settings").show(ui.ctx(), |ui| {
+            let _ = show_ai_settings_panel(ui, &mut llm);
+        });
+    });
+    out.textures_delta.clear();
 }

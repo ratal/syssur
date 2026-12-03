@@ -1,7 +1,7 @@
 use crate::i18n::{tr, Locale, TextKey};
 use crate::io::{IoModalKind, ProjectPreset};
 use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorTab};
-use crate::app::{sync::ConnStatus, AppSettings, SyssurApp};
+use crate::app::{sync::ConnStatus, AppSettings, SettingsTab, SyssurApp};
 use egui::{Color32, RichText, TextEdit, Ui};
 use syssur_cmd::SyssurCommand;
 use syssur_collab::SyncMessage;
@@ -20,47 +20,104 @@ impl SyssurApp {
 
         egui::Window::new(tr(locale, TextKey::Settings))
             .open(&mut open)
-            .resizable(false)
-            .default_width(360.0)
+            .resizable(true)
+            .default_width(480.0)
+            .min_width(400.0)
             .show(ctx, |ui| {
-                ui.label(RichText::new(tr(locale, TextKey::DisplayAndHiDpi)).strong());
-                ui.label(format!(
-                    "{}: {:.2}x (effective: {:.2}x)",
-                    tr(locale, TextKey::DetectedDpi),
-                    native_ppp,
-                    current_ppp
-                ));
-                ui.checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi));
-                ui.add(
-                    egui::Slider::new(&mut self.settings.ui_scale, 0.8..=2.5)
-                        .text(tr(locale, TextKey::UiScale))
-                        .step_by(0.05),
-                );
-                ui.add(
-                    egui::Slider::new(&mut self.settings.base_font_size, 11.0..=24.0)
-                        .text(tr(locale, TextKey::BaseFontSize))
-                        .step_by(0.5),
-                );
-
+                ui.horizontal(|ui| {
+                    ui.selectable_value(
+                        &mut self.settings.settings_tab,
+                        SettingsTab::General,
+                        tr(locale, TextKey::General),
+                    );
+                    let ai_clicked = ui
+                        .selectable_value(
+                            &mut self.settings.settings_tab,
+                            SettingsTab::AiAssistant,
+                            tr(locale, TextKey::TabAi),
+                        )
+                        .clicked();
+                    if ai_clicked && !self.llm.detection_started {
+                        self.trigger_llm_detection(ctx);
+                    }
+                });
                 ui.separator();
-                ui.label(RichText::new(tr(locale, TextKey::Language)).strong());
-                egui::ComboBox::from_id_salt("locale_selector")
-                    .selected_text(self.settings.locale.display_name())
-                    .show_ui(ui, |ui| {
-                        for loc in Locale::ALL {
-                            ui.selectable_value(&mut self.settings.locale, loc, loc.display_name());
+
+                match self.settings.settings_tab {
+                    SettingsTab::General => {
+                        ui.label(RichText::new(tr(locale, TextKey::DisplayAndHiDpi)).strong());
+                        ui.label(format!(
+                            "{}: {:.2}x (effective: {:.2}x)",
+                            tr(locale, TextKey::DetectedDpi),
+                            native_ppp,
+                            current_ppp
+                        ));
+                        ui.checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi));
+                        ui.add(
+                            egui::Slider::new(&mut self.settings.ui_scale, 0.8..=2.5)
+                                .text(tr(locale, TextKey::UiScale))
+                                .step_by(0.05),
+                        );
+                        ui.add(
+                            egui::Slider::new(&mut self.settings.base_font_size, 11.0..=24.0)
+                                .text(tr(locale, TextKey::BaseFontSize))
+                                .step_by(0.5),
+                        );
+
+                        ui.separator();
+                        ui.label(RichText::new(tr(locale, TextKey::Language)).strong());
+                        egui::ComboBox::from_id_salt("locale_selector")
+                            .selected_text(self.settings.locale.display_name())
+                            .show_ui(ui, |ui| {
+                                for loc in Locale::ALL {
+                                    ui.selectable_value(
+                                        &mut self.settings.locale,
+                                        loc,
+                                        loc.display_name(),
+                                    );
+                                }
+                            });
+
+                        ui.separator();
+                        if ui.button(tr(locale, TextKey::ResetDefaults)).clicked() {
+                            let keep_open = self.settings.settings_open;
+                            let keep_locale = self.settings.locale;
+                            let keep_tab = self.settings.settings_tab;
+                            self.settings = AppSettings::default();
+                            self.settings.settings_open = keep_open;
+                            self.settings.locale = keep_locale;
+                            self.settings.settings_tab = keep_tab;
                         }
-                    });
+                    }
+                    SettingsTab::AiAssistant => {
+                        if let Some(act) = crate::llm::ui::show_ai_settings_panel(ui, &mut self.llm)
+                        {
+                            match act {
+                                crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save() {
+                                    Ok(msg) => {
+                                        self.llm.has_saved_config = true;
+                                        self.status_line = msg;
+                                    }
+                                    Err(err) => {
+                                        self.llm
+                                            .chat_log
+                                            .push(crate::llm::ChatEntry::Error(err));
+                                    }
+                                },
+                                crate::llm::LlmUiAction::RescanBackends => {
+                                    self.trigger_llm_detection(ctx);
+                                }
+                                crate::llm::LlmUiAction::FetchModels => {
+                                    self.trigger_fetch_models(ctx);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
 
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button(tr(locale, TextKey::ResetDefaults)).clicked() {
-                        let keep_open = self.settings.settings_open;
-                        let keep_locale = self.settings.locale;
-                        self.settings = AppSettings::default();
-                        self.settings.settings_open = keep_open;
-                        self.settings.locale = keep_locale;
-                    }
                     if ui.button(tr(locale, TextKey::Close)).clicked() {
                         self.settings.settings_open = false;
                     }
@@ -496,7 +553,7 @@ impl SyssurApp {
                             }
                             crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save() {
                                 Ok(msg) => {
-                                    self.llm.settings_open = false;
+                                    self.llm.has_saved_config = true;
                                     self.status_line = msg;
                                 }
                                 Err(err) => {
@@ -505,6 +562,19 @@ impl SyssurApp {
                                         .push(crate::llm::ChatEntry::Error(err));
                                 }
                             },
+                            crate::llm::LlmUiAction::OpenSettings => {
+                                self.settings.settings_open = true;
+                                self.settings.settings_tab = SettingsTab::AiAssistant;
+                                if !self.llm.detection_started {
+                                    self.trigger_llm_detection(&ctx_clone);
+                                }
+                            }
+                            crate::llm::LlmUiAction::RescanBackends => {
+                                self.trigger_llm_detection(&ctx_clone);
+                            }
+                            crate::llm::LlmUiAction::FetchModels => {
+                                self.trigger_fetch_models(&ctx_clone);
+                            }
                         },
                     }
                 }

@@ -35,6 +35,13 @@ pub(crate) enum WireMode {
     Interface,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum SettingsTab {
+    #[default]
+    General,
+    AiAssistant,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct AppSettings {
     pub(crate) ui_scale: f32,
@@ -42,6 +49,7 @@ pub(crate) struct AppSettings {
     pub(crate) auto_hidpi: bool,
     pub(crate) locale: Locale,
     pub(crate) settings_open: bool,
+    pub(crate) settings_tab: SettingsTab,
     pub(crate) initialized_dpi: bool,
     pub(crate) last_applied_scale: f32,
     pub(crate) last_applied_font: f32,
@@ -55,6 +63,7 @@ impl Default for AppSettings {
             auto_hidpi: true,
             locale: Locale::En,
             settings_open: false,
+            settings_tab: SettingsTab::General,
             initialized_dpi: false,
             last_applied_scale: 0.0,
             last_applied_font: 0.0,
@@ -491,6 +500,11 @@ impl eframe::App for SyssurApp {
         self.poll_llm(&ctx);
         if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        } else if self.llm.is_busy()
+            || self.llm.detection_in_progress
+            || self.llm.models_fetch_in_progress
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
         // Order: Top & Bottom bars -> Left & Right fixed-px sidebars -> Central scaling DockArea

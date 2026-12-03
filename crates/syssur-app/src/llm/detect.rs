@@ -1,0 +1,497 @@
+#[cfg(any(not(target_arch = "wasm32"), test))]
+use super::cli_agent::strip_ansi;
+use super::config::{LlmConfig, LlmProviderPreset};
+use serde_json::Value;
+use std::sync::mpsc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetectedSourceKind {
+    CliAgent,
+    LocalServer,
+    EnvVar,
+}
+
+impl DetectedSourceKind {
+    pub fn badge(self) -> &'static str {
+        match self {
+            Self::CliAgent => "CLI",
+            Self::LocalServer => "Local",
+            Self::EnvVar => "Env",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetectedBackend {
+    pub preset: LlmProviderPreset,
+    pub kind: DetectedSourceKind,
+    pub label: String,
+    pub detail: String,
+    pub binary_path: Option<String>,
+    pub models: Vec<String>,
+}
+
+fn push_unique_model(out: &mut Vec<String>, raw: &str) {
+    let clean = raw.trim().trim_start_matches("models/").trim();
+    if !clean.is_empty() && !out.iter().any(|existing| existing == clean) {
+        out.push(clean.to_string());
+    }
+}
+
+/// Extracts `models[].name` from an Ollama `/api/tags` JSON payload.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn parse_ollama_tags_json(body: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for m in arr {
+        if let Some(name) = m.get("name").and_then(Value::as_str) {
+            push_unique_model(&mut out, name);
+        }
+    }
+    out
+}
+
+/// Extracts `data[].id` from OpenAI / Anthropic / LM Studio `/models` JSON payloads.
+pub fn parse_openai_models_json(body: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for m in arr {
+        if let Some(id) = m.get("id").and_then(Value::as_str) {
+            push_unique_model(&mut out, id);
+        }
+    }
+    out
+}
+
+/// Extracts model IDs from Gemini REST API `/v1beta/models` JSON payloads.
+pub fn parse_gemini_api_models_json(body: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for m in arr {
+        let supports_gen = m
+            .get("supportedGenerationMethods")
+            .and_then(Value::as_array)
+            .is_none_or(|methods| {
+                methods.is_empty()
+                    || methods
+                        .iter()
+                        .any(|meth| meth.as_str() == Some("generateContent"))
+            });
+        if !supports_gen {
+            continue;
+        }
+        if let Some(id) = m
+            .get("name")
+            .or_else(|| m.get("id"))
+            .and_then(Value::as_str)
+        {
+            push_unique_model(&mut out, id);
+        }
+    }
+    out
+}
+
+/// Extracts model IDs from CLI output (`agy models`, `gemini models -o json`, etc.),
+/// supporting JSON payloads or plain-text/bullet lists while filtering log noise.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn parse_cli_models_output(raw: &str) -> Vec<String> {
+    let clean = strip_ansi(raw);
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    // 1. Try JSON first (array, {models:[...]}, or {data:[...]})
+    if let Some(start) = trimmed.find(['[', '{']) {
+        if let Ok(val) = serde_json::from_str::<Value>(&trimmed[start..]) {
+            let mut out = Vec::new();
+            let items = val
+                .as_array()
+                .or_else(|| val.get("models").and_then(Value::as_array))
+                .or_else(|| val.get("data").and_then(Value::as_array));
+            if let Some(arr) = items {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        push_unique_model(&mut out, s);
+                    } else if let Some(s) = item
+                        .get("id")
+                        .or_else(|| item.get("name"))
+                        .or_else(|| item.get("model"))
+                        .and_then(Value::as_str)
+                    {
+                        push_unique_model(&mut out, s);
+                    }
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+    }
+
+    // 2. Fallback: structured line/table/bullet parser
+    let mut out = Vec::new();
+    for line in trimmed.lines() {
+        let l = line.trim();
+        if l.is_empty()
+            || l.starts_with("Usage:")
+            || l.starts_with("Available ")
+            || l.starts_with("ERROR:")
+            || l.starts_with("Failed")
+            || l.starts_with("Error:")
+            || l.starts_with("Wraps:")
+            || l.starts_with("at ")
+            || l.starts_with('|')
+            || l.starts_with("---")
+            || l.starts_with("===")
+            || l.starts_with("NAME")
+            || l.starts_with("MODEL")
+            || l.starts_with("ID ")
+        {
+            continue;
+        }
+        // Skip glog/node-style lines like `I1203 ...` or `E1203 ...`
+        let b = l.as_bytes();
+        if b.len() >= 5
+            && matches!(b[0], b'I' | b'W' | b'E' | b'F')
+            && b[1..5].iter().all(u8::is_ascii_digit)
+        {
+            continue;
+        }
+        let stripped = l
+            .trim_start_matches(['-', '*', '•', '●', '✓', '>', ' '])
+            .trim();
+        let Some(tok) = stripped.split_whitespace().next() else {
+            continue;
+        };
+        let tok = tok.trim_matches(|c: char| matches!(c, ',' | ';' | '"' | '\'' | '`'));
+        let lower = tok.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "name" | "model" | "models" | "id" | "alias" | "tier" | "status" | "description"
+        ) {
+            continue;
+        }
+        let looks_like_model = tok.len() >= 3
+            && tok.len() <= 80
+            && tok
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b':' | b'/'))
+            && tok.bytes().any(|c| c.is_ascii_alphabetic())
+            && tok
+                .bytes()
+                .any(|c| matches!(c, b'-' | b'.' | b':') || c.is_ascii_digit())
+            && !tok.starts_with('/')
+            && !tok.contains("://")
+            && !lower.ends_with(".js")
+            && !lower.ends_with(".go")
+            && !lower.ends_with(".json")
+            && !lower.ends_with(".tmp");
+        if looks_like_model {
+            push_unique_model(&mut out, tok);
+        }
+    }
+    out
+}
+
+/// Picks the preferred ready backend in priority order:
+/// 1) Installed CLI Agent -> 2) Running Local Server -> 3) Configured Env Var.
+pub fn pick_preferred_backend(detected: &[DetectedBackend]) -> Option<&DetectedBackend> {
+    detected
+        .iter()
+        .find(|b| b.kind == DetectedSourceKind::CliAgent)
+        .or_else(|| {
+            detected
+                .iter()
+                .find(|b| b.kind == DetectedSourceKind::LocalServer)
+        })
+        .or_else(|| detected.iter().find(|b| b.kind == DetectedSourceKind::EnvVar))
+}
+
+/// Applies a detected backend to `cfg` cleanly.
+pub fn apply_detected_backend(cfg: &mut LlmConfig, backend: &DetectedBackend) {
+    cfg.apply_preset(backend.preset);
+    if backend.kind == DetectedSourceKind::CliAgent {
+        cfg.cli_command = backend.binary_path.clone().unwrap_or_default();
+    } else if backend.kind == DetectedSourceKind::LocalServer && !backend.models.is_empty() {
+        cfg.model = backend.models[0].clone();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_detection(ctx: egui::Context) -> mpsc::Receiver<Vec<DetectedBackend>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let detected = detect_backends_blocking();
+        let _ = tx.send(detected);
+        ctx.request_repaint();
+    });
+    rx
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn spawn_detection(_ctx: egui::Context) -> mpsc::Receiver<Vec<DetectedBackend>> {
+    let (tx, rx) = mpsc::channel();
+    let _ = tx.send(Vec::new());
+    rx
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
+    let mut found = Vec::new();
+
+    // 1. Installed CLI agents (subscription / OAuth login, no API key required)
+    for preset in [
+        LlmProviderPreset::AntigravityCli,
+        LlmProviderPreset::ClaudeCli,
+        LlmProviderPreset::GeminiCli,
+        LlmProviderPreset::CodexCli,
+        LlmProviderPreset::OpenCodeCli,
+    ] {
+        if let Some(bin) = preset.cli_binary_name() {
+            if let Some(resolved) = find_executable_in_system(bin) {
+                let models = match preset {
+                    LlmProviderPreset::AntigravityCli => {
+                        query_cli_models_with_timeout(&resolved, &["models"], 4000)
+                    }
+                    LlmProviderPreset::GeminiCli => {
+                        query_cli_models_with_timeout(&resolved, &["models", "-o", "json"], 4000)
+                    }
+                    _ => Vec::new(),
+                };
+                let detail = if models.is_empty() {
+                    resolved.clone()
+                } else {
+                    format!("{resolved} ({} models)", models.len())
+                };
+                found.push(DetectedBackend {
+                    preset,
+                    kind: DetectedSourceKind::CliAgent,
+                    label: preset.display_name().to_string(),
+                    detail,
+                    binary_path: Some(resolved),
+                    models,
+                });
+            }
+        }
+    }
+
+    // 2. Local OpenAI-compatible HTTP servers (Ollama & LM Studio)
+    if let Some(body) = probe_localhost_http(11434, "/api/tags") {
+        let models = parse_ollama_tags_json(&body);
+        let detail = match models.len() {
+            0 => "localhost:11434 (running, no models pulled)".to_string(),
+            1 => format!("localhost:11434 ({})", models[0]),
+            n => format!("localhost:11434 ({n} models)"),
+        };
+        found.push(DetectedBackend {
+            preset: LlmProviderPreset::Ollama,
+            kind: DetectedSourceKind::LocalServer,
+            label: LlmProviderPreset::Ollama.display_name().to_string(),
+            detail,
+            binary_path: None,
+            models,
+        });
+    }
+
+    if let Some(body) = probe_localhost_http(1234, "/v1/models") {
+        let models = parse_openai_models_json(&body);
+        let detail = match models.len() {
+            0 => "localhost:1234 (running)".to_string(),
+            1 => format!("localhost:1234 ({})", models[0]),
+            n => format!("localhost:1234 ({n} models)"),
+        };
+        found.push(DetectedBackend {
+            preset: LlmProviderPreset::LmStudio,
+            kind: DetectedSourceKind::LocalServer,
+            label: LlmProviderPreset::LmStudio.display_name().to_string(),
+            detail,
+            binary_path: None,
+            models,
+        });
+    }
+
+    // 3. Configured API key environment variables
+    for preset in [
+        LlmProviderPreset::Anthropic,
+        LlmProviderPreset::OpenAi,
+        LlmProviderPreset::Gemini,
+        LlmProviderPreset::OpenRouter,
+        LlmProviderPreset::Mistral,
+    ] {
+        for &var in preset.env_var_names() {
+            if let Ok(val) = std::env::var(var) {
+                if !val.trim().is_empty() {
+                    found.push(DetectedBackend {
+                        preset,
+                        kind: DetectedSourceKind::EnvVar,
+                        label: preset.display_name().to_string(),
+                        detail: format!("${var}"),
+                        binary_path: None,
+                        models: Vec::new(),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
+    found
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_cli_models_with_timeout(program: &str, args: &[&str], timeout_ms: u64) -> Vec<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Vec::new();
+    };
+
+    let stdout_handle = child.stdout.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = pipe.read_to_string(&mut buf);
+            buf
+        })
+    });
+
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Err(_) => break false,
+        }
+    };
+
+    let raw = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    if ok || !raw.trim().is_empty() {
+        parse_cli_models_output(&raw)
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_executable_in_system(name: &str) -> Option<String> {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+
+    if let Some(home) = std::env::var_os("HOME") {
+        let h = std::path::PathBuf::from(home);
+        dirs.push(h.join(".local/bin"));
+        dirs.push(h.join(".npm-global/bin"));
+        dirs.push(h.join(".cargo/bin"));
+        dirs.push(h.join("bin"));
+    }
+    #[cfg(unix)]
+    {
+        dirs.push(std::path::PathBuf::from("/usr/local/bin"));
+        dirs.push(std::path::PathBuf::from("/opt/homebrew/bin"));
+    }
+
+    #[cfg(windows)]
+    let candidates = [
+        format!("{name}.exe"),
+        format!("{name}.cmd"),
+        format!("{name}.bat"),
+        name.to_string(),
+    ];
+    #[cfg(not(windows))]
+    let candidates = [name.to_string()];
+
+    for dir in dirs {
+        for cand in &candidates {
+            let full = dir.join(cand);
+            if is_executable_file(&full) {
+                return Some(full.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_executable_file(path: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn probe_localhost_http(port: u16, path: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+    use std::time::Duration;
+
+    let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(250)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+
+    let mut buf = Vec::with_capacity(4096);
+    // Cap probe response at 1 MB to stay defensive against non-JSON services on that port.
+    let _ = stream.take(1024 * 1024).read_to_end(&mut buf);
+    let raw = String::from_utf8_lossy(&buf);
+    let (head, body) = raw
+        .split_once("\r\n\r\n")
+        .or_else(|| raw.split_once("\n\n"))?;
+    let status_line = head.lines().next()?;
+    let code: u16 = status_line.split_whitespace().nth(1)?.parse().ok()?;
+    if (200..300).contains(&code) {
+        Some(body.to_string())
+    } else {
+        None
+    }
+}
