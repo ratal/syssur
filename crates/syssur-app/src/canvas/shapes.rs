@@ -818,24 +818,24 @@ impl DiagramCanvas {
         let border_col = if selected {
             sel_stroke
         } else if pkg_stereo.contains("standard") {
-            Color32::from_rgb(130, 210, 195)
+            Color32::from_rgb(156, 164, 172)
         } else if is_lib {
-            Color32::from_rgb(155, 165, 235)
+            Color32::from_rgb(148, 154, 164)
         } else {
-            Color32::from_rgb(130, 165, 210)
+            Color32::from_rgb(138, 144, 152)
         };
         let stroke = Stroke::new(if selected { 2.2 } else { 1.3 }, border_col);
         let body_fill = if is_container {
-            Color32::from_rgba_unmultiplied(28, 34, 46, 175)
+            Color32::from_rgba_unmultiplied(44, 47, 52, 185)
         } else if is_lib {
-            Color32::from_rgb(30, 38, 52)
+            Color32::from_rgb(50, 53, 60)
         } else {
-            Color32::from_rgb(30, 36, 48)
+            Color32::from_rgb(48, 51, 56)
         };
         let tab_fill = if is_lib {
-            Color32::from_rgb(42, 52, 74)
+            Color32::from_rgb(66, 70, 78)
         } else {
-            Color32::from_rgb(38, 46, 62)
+            Color32::from_rgb(62, 66, 72)
         };
 
         painter.rect_filled(tab_rect, CornerRadius::ZERO, tab_fill);
@@ -1179,21 +1179,22 @@ impl DiagramCanvas {
         let origin_kind = meta.map(|m| &m.origin);
         let is_inherited = matches!(origin_kind, Some(FeatureOrigin::Inherited(_)));
 
-        let fill = if is_container {
-            Color32::from_rgba_unmultiplied(30, 36, 46, 215)
-        } else if is_inherited {
-            Color32::from_rgb(30, 34, 42)
-        } else {
-            Color32::from_rgb(36, 43, 54)
+        let fill = match (is_def, is_container, is_inherited) {
+            (true, true, _) => Color32::from_rgba_unmultiplied(24, 42, 68, 220),
+            (true, false, true) => Color32::from_rgb(24, 38, 60),
+            (true, false, false) => Color32::from_rgb(28, 48, 78),
+            (false, true, _) => Color32::from_rgba_unmultiplied(22, 50, 38, 220),
+            (false, false, true) => Color32::from_rgb(22, 44, 34),
+            (false, false, false) => Color32::from_rgb(26, 56, 42),
         };
         let border_color = if selected {
             sel_stroke
         } else if matches!(origin_kind, Some(FeatureOrigin::Redefined(_))) {
             Color32::from_rgb(235, 170, 75)
-        } else if matches!(origin_kind, Some(FeatureOrigin::Subsetted(_))) {
-            Color32::from_rgb(120, 200, 165)
+        } else if is_def {
+            Color32::from_rgb(88, 152, 232)
         } else {
-            Color32::from_rgb(86, 102, 124)
+            Color32::from_rgb(82, 186, 128)
         };
 
         let radius = if is_def {
@@ -1225,9 +1226,9 @@ impl DiagramCanvas {
             .filter(|s| !s.is_empty())
             .unwrap_or(if is_def { "«part def»" } else { "«part»" });
         let stereo_color = if is_def {
-            Color32::from_rgb(155, 195, 235)
+            Color32::from_rgb(135, 195, 255)
         } else {
-            Color32::from_rgb(175, 205, 195)
+            Color32::from_rgb(132, 222, 168)
         };
         text_painter.text(
             Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),

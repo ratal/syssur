@@ -28,7 +28,19 @@ struct Palette {
     node_fill: &'static str,
     container_fill: &'static str,
     note_fill: &'static str,
+    pkg_fill: &'static str,
+    pkg_container_fill: &'static str,
     pkg_tab_fill: &'static str,
+    pkg_border: &'static str,
+    pkg_stereo: &'static str,
+    part_def_fill: &'static str,
+    part_def_container_fill: &'static str,
+    part_def_border: &'static str,
+    part_def_stereo: &'static str,
+    part_usage_fill: &'static str,
+    part_usage_container_fill: &'static str,
+    part_usage_border: &'static str,
+    part_usage_stereo: &'static str,
     border: &'static str,
     divider: &'static str,
     title: &'static str,
@@ -52,7 +64,19 @@ fn palette(theme: ExportTheme) -> Palette {
             node_fill: "#242934",
             container_fill: "#1c222c",
             note_fill: "#343226",
-            pkg_tab_fill: "#28303e",
+            pkg_fill: "#303338",
+            pkg_container_fill: "#2c2f34",
+            pkg_tab_fill: "#3e4248",
+            pkg_border: "#8a9098",
+            pkg_stereo: "#b8bec6",
+            part_def_fill: "#1c304e",
+            part_def_container_fill: "#182a44",
+            part_def_border: "#5898e8",
+            part_def_stereo: "#87c3ff",
+            part_usage_fill: "#1a382a",
+            part_usage_container_fill: "#163226",
+            part_usage_border: "#52ba80",
+            part_usage_stereo: "#84dea8",
             border: "#687892",
             divider: "#45536b",
             title: "#f0f4f8",
@@ -73,7 +97,19 @@ fn palette(theme: ExportTheme) -> Palette {
             node_fill: "#f8fafc",
             container_fill: "#f1f5f9",
             note_fill: "#fefce8",
-            pkg_tab_fill: "#e2e8f0",
+            pkg_fill: "#f3f4f6",
+            pkg_container_fill: "#ebedf0",
+            pkg_tab_fill: "#d8dce2",
+            pkg_border: "#6b7280",
+            pkg_stereo: "#4b5563",
+            part_def_fill: "#eff6ff",
+            part_def_container_fill: "#dbeafe",
+            part_def_border: "#2563eb",
+            part_def_stereo: "#1d4ed8",
+            part_usage_fill: "#ecfdf5",
+            part_usage_container_fill: "#d1fae5",
+            part_usage_border: "#16a34a",
+            part_usage_stereo: "#15803d",
             border: "#475569",
             divider: "#cbd5e1",
             title: "#0f172a",
@@ -457,6 +493,11 @@ fn render_node(
             let tab_w = (r.w * 0.42).clamp(72.0, 150.0);
             let body_y = r.y + PACKAGE_TAB_H;
             let body_h = (r.h - PACKAGE_TAB_H).max(16.0);
+            let pkg_body_fill = if is_container {
+                pal.pkg_container_fill
+            } else {
+                pal.pkg_fill
+            };
             let _ = writeln!(
                 out,
                 r#"    <path d="M {x:.1} {body_y:.1} L {x:.1} {y:.1} L {tx:.1} {y:.1} L {tx2:.1} {body_y:.1} Z" fill="{tf}" stroke="{b}" stroke-width="1.3" />"#,
@@ -465,14 +506,14 @@ fn render_node(
                 tx = r.x + tab_w - 8.0,
                 tx2 = r.x + tab_w,
                 tf = pal.pkg_tab_fill,
-                b = pal.border
+                b = pal.pkg_border
             );
             let _ = writeln!(
                 out,
-                r#"    <rect x="{x:.1}" y="{body_y:.1}" width="{w:.1}" height="{body_h:.1}" fill="{fill}" stroke="{b}" stroke-width="1.3" />"#,
+                r#"    <rect x="{x:.1}" y="{body_y:.1}" width="{w:.1}" height="{body_h:.1}" fill="{pkg_body_fill}" stroke="{b}" stroke-width="1.3" />"#,
                 x = r.x,
                 w = r.w,
-                b = pal.border
+                b = pal.pkg_border
             );
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
@@ -483,7 +524,7 @@ fn render_node(
                 r.x + 8.0,
                 r.y + 5.0,
                 10.0,
-                pal.stereo,
+                pal.pkg_stereo,
                 "start",
                 "normal",
                 None,
@@ -797,10 +838,28 @@ fn render_node(
             let is_ref = meta.is_some_and(|m| matches!(m.origin, FeatureOrigin::Inherited(_)));
             let rx = if is_def { 0.0 } else { 10.0 };
             let dash = if is_ref { r#" stroke-dasharray="5 3""# } else { "" };
+            let (part_fill, part_border, part_stereo) = match (is_def, is_container) {
+                (true, true) => (
+                    pal.part_def_container_fill,
+                    pal.part_def_border,
+                    pal.part_def_stereo,
+                ),
+                (true, false) => (pal.part_def_fill, pal.part_def_border, pal.part_def_stereo),
+                (false, true) => (
+                    pal.part_usage_container_fill,
+                    pal.part_usage_border,
+                    pal.part_usage_stereo,
+                ),
+                (false, false) => (
+                    pal.part_usage_fill,
+                    pal.part_usage_border,
+                    pal.part_usage_stereo,
+                ),
+            };
             let _ = writeln!(
                 out,
-                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.3"{dash} />"#,
-                r.x, r.y, r.w, r.h, pal.border
+                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{part_fill}" stroke="{part_border}" stroke-width="1.3"{dash} />"#,
+                r.x, r.y, r.w, r.h
             );
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
@@ -826,7 +885,17 @@ fn render_node(
                         || m.origin != FeatureOrigin::Owned
                         || m.doc.is_some()
                 });
-                svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 5.0,
+                    10.0,
+                    part_stereo,
+                    "middle",
+                    "normal",
+                    None,
+                    stereo,
+                );
                 svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
                 if let Some(sp) = meta.and_then(|m| m.specializes.as_deref()) {
                     svg_text(

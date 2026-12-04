@@ -317,3 +317,51 @@ package SavedPkg {
     let svg = export_svg(&scene, &SvgOptions::default());
     assert!(svg.contains("<svg ") && svg.contains("width=\"240"));
 }
+
+#[test]
+fn svg_export_colors_packages_grey_part_defs_blue_and_part_usages_green() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "colors.sysml".to_string(),
+        r#"
+package ColorDemo {
+    import StandardViewDefinitions::*;
+    package SubPkg {
+        part def Inner;
+    }
+    part def LeafDef;
+    part def SystemDef {
+        part leaf : LeafDef;
+    }
+    view gView : GeneralView {
+        expose ColorDemo::SubPkg;
+        expose ColorDemo::LeafDef;
+        expose ColorDemo::SystemDef;
+    }
+    view iView : InterconnectionView {
+        expose ColorDemo::SystemDef;
+    }
+}
+"#
+        .to_string(),
+    );
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+
+    let (g_scope, g_kind, g_title) = resolve_view_scope(&graph, Some("gView")).expect("gView");
+    let g_scene = build_scene_for_scope(&graph, &g_scope, g_kind, default_direction_for_view(g_kind), g_title);
+
+    let (i_scope, i_kind, i_title) = resolve_view_scope(&graph, Some("iView")).expect("iView");
+    let i_scene = build_scene_for_scope(&graph, &i_scope, i_kind, default_direction_for_view(i_kind), i_title);
+
+    let g_dark = export_svg(&g_scene, &SvgOptions { theme: ExportTheme::Dark, ..SvgOptions::default() });
+    let i_dark = export_svg(&i_scene, &SvgOptions { theme: ExportTheme::Dark, ..SvgOptions::default() });
+    assert!(g_dark.contains(r##"fill="#303338" stroke="#8a9098""##) || g_dark.contains(r##"fill="#2c2f34" stroke="#8a9098""##));
+    assert!(g_dark.contains(r##"fill="#1c304e" stroke="#5898e8""##) || g_dark.contains(r##"fill="#182a44" stroke="#5898e8""##));
+    assert!(i_dark.contains(r##"fill="#1a382a" stroke="#52ba80""##));
+
+    let g_light = export_svg(&g_scene, &SvgOptions { theme: ExportTheme::Light, ..SvgOptions::default() });
+    let i_light = export_svg(&i_scene, &SvgOptions { theme: ExportTheme::Light, ..SvgOptions::default() });
+    assert!(g_light.contains(r##"fill="#f3f4f6" stroke="#6b7280""##) || g_light.contains(r##"fill="#ebedf0" stroke="#6b7280""##));
+    assert!(g_light.contains(r##"fill="#eff6ff" stroke="#2563eb""##) || g_light.contains(r##"fill="#dbeafe" stroke="#2563eb""##));
+    assert!(i_light.contains(r##"fill="#ecfdf5" stroke="#16a34a""##));
+}
