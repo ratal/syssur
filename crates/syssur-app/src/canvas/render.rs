@@ -98,7 +98,7 @@ impl DiagramCanvas {
                 self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
-            let is_selected = self.selected.as_ref() == Some(&node.path);
+            let is_selected = self.is_node_selected(&node.path);
             self.paint_node(
                 clipped,
                 node,
@@ -121,7 +121,7 @@ impl DiagramCanvas {
                 self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
-            let is_selected = self.selected.as_ref() == Some(&node.path);
+            let is_selected = self.is_node_selected(&node.path);
             self.paint_node(
                 clipped,
                 node,
@@ -169,7 +169,7 @@ impl DiagramCanvas {
                 self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
-            let is_selected = self.selected.as_ref() == Some(&node.path);
+            let is_selected = self.is_node_selected(&node.path);
             self.paint_node(
                 clipped,
                 node,
@@ -244,9 +244,55 @@ impl DiagramCanvas {
             }
         }
 
-        if let Some(ref sel_path) = self.selected {
-            if let Some(sel_node) = layout.nodes.get(&sel_path.canonical_key()) {
-                self.paint_selection_handles(clipped, sel_node, origin);
+        if self.multi_selection_count() == 1 {
+            if let Some(ref sel_path) = self.selected {
+                if let Some(sel_node) = layout.nodes.get(&sel_path.canonical_key()) {
+                    self.paint_selection_handles(clipped, sel_node, origin);
+                }
+            }
+        } else if self.multi_selection_count() > 1 {
+            let mut union: Option<Rect> = None;
+            for key in &self.selected_nodes {
+                if let Some(node) = layout.nodes.get(key) {
+                    let srect = Rect::from_min_size(
+                        self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+                        Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+                    );
+                    union = Some(match union {
+                        Some(u) => u.union(srect),
+                        None => srect,
+                    });
+                }
+            }
+            if let Some(group_rect) = union {
+                let padded = group_rect.expand(6.0);
+                let stroke = Stroke::new(
+                    1.3,
+                    Color32::from_rgba_unmultiplied(96, 175, 255, 170),
+                );
+                paint_dashed_line(clipped, padded.left_top(), padded.right_top(), stroke);
+                paint_dashed_line(clipped, padded.right_top(), padded.right_bottom(), stroke);
+                paint_dashed_line(clipped, padded.right_bottom(), padded.left_bottom(), stroke);
+                paint_dashed_line(clipped, padded.left_bottom(), padded.left_top(), stroke);
+            }
+        }
+
+        if let InteractionMode::BoxSelect(ref bsel) = self.mode {
+            if bsel.activated {
+                let s0 = self.world_to_screen(bsel.start_world, origin);
+                let s1 = self.world_to_screen(bsel.current_world, origin);
+                let box_rect = Rect::from_two_pos(s0, s1);
+                clipped.rect_filled(
+                    box_rect,
+                    2.0,
+                    Color32::from_rgba_unmultiplied(88, 152, 232, 38),
+                );
+                clipped.rect_stroke(
+                    box_rect,
+                    2.0,
+                    Stroke::new(1.3, Color32::from_rgb(96, 175, 255)),
+                    StrokeKind::Inside,
+                );
             }
         }
 
@@ -308,8 +354,13 @@ impl DiagramCanvas {
             format!(" | Wiring {}: click target node (Esc to cancel)", pick.rel_label)
         } else if let Some(t) = active_tool {
             format!(" | Tool: {} (click canvas/container, Esc to cancel)", t.label)
+        } else if self.multi_selection_count() > 1 {
+            format!(
+                " | Selected: {} nodes (drag any to move, Ctrl/Shift+Click toggle, Esc to clear)",
+                self.multi_selection_count()
+            )
         } else {
-            " | Drag node or port to move | Shift+Drag port to wire | Drag bg to pan".to_string()
+            " | Drag node to move | Ctrl/Shift+Click or Drag bg to multi-select | Shift+Drag port to wire".to_string()
         };
         clipped.text(
             avail.left_bottom() + Vec2::new(10.0, -10.0),

@@ -1,5 +1,5 @@
 package Vehicle {
-    import StandardViewDefinitions::*;
+    public import StandardViewDefinitions::*;
     private import ScalarValues::*;
 
     doc /* Connected vehicle ecosystem model linking a vehicle, cloud servers, and the driver's smartphone. */
@@ -253,7 +253,7 @@ package Vehicle {
 
     part connectedVehicleSystem : ConnectedVehicleEcosystem;
 
-    view Overview : GeneralView {
+    view overView : GeneralView {
         expose Vehicle::**;
     }
 }

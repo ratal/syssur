@@ -89,7 +89,7 @@ impl SyssurApp {
                                 entry.x += dx;
                                 entry.y += dy;
                             }
-                            tab.canvas.selected = Some(first_path);
+                            tab.canvas.select_single_node(first_path);
                             tab.startup_autolayout_pending = false;
                             tab.recompute_layout_only();
                         }

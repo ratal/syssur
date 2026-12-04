@@ -30,6 +30,7 @@ pub struct DiagramCanvas {
     pub pan: Vec2,
     pub zoom: f32,
     pub selected: Option<syssur_model::InstancePath>,
+    pub selected_nodes: BTreeSet<String>,
     pub selected_port: Option<(String, String)>,
     pub selected_edge: Option<usize>,
     pub(super) context_node: Option<syssur_model::InstancePath>,
@@ -53,6 +54,7 @@ impl Default for DiagramCanvas {
             pan: Vec2::new(60.0, 60.0),
             zoom: 1.0,
             selected: None,
+            selected_nodes: BTreeSet::new(),
             selected_port: None,
             selected_edge: None,
             context_node: None,
@@ -77,6 +79,93 @@ impl DiagramCanvas {
         self.mode = InteractionMode::Idle;
         self.wire_armed_port = None;
         self.rel_pick = None;
+    }
+
+    pub fn is_node_selected(&self, path: &syssur_model::InstancePath) -> bool {
+        self.selected_nodes.contains(&path.canonical_key()) || self.selected.as_ref() == Some(path)
+    }
+
+    pub fn multi_selection_count(&self) -> usize {
+        let mut count = self.selected_nodes.len();
+        if let Some(ref sel) = self.selected {
+            if !self.selected_nodes.contains(&sel.canonical_key()) {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    pub fn select_single_node(&mut self, path: syssur_model::InstancePath) {
+        self.selected_nodes.clear();
+        self.selected_nodes.insert(path.canonical_key());
+        self.selected = Some(path);
+        self.selected_port = None;
+        self.selected_edge = None;
+    }
+
+    pub fn toggle_node_selection(&mut self, path: syssur_model::InstancePath, layout: &LayoutOutput) {
+        if let Some(ref sel) = self.selected {
+            self.selected_nodes.insert(sel.canonical_key());
+        }
+        let key = path.canonical_key();
+        if self.selected_nodes.remove(&key) {
+            if self
+                .selected
+                .as_ref()
+                .map(syssur_model::InstancePath::canonical_key)
+                .as_deref()
+                == Some(key.as_str())
+            {
+                self.selected = self
+                    .selected_nodes
+                    .iter()
+                    .find_map(|k| layout.nodes.get(k).map(|n| n.path.clone()));
+            }
+        } else {
+            self.selected_nodes.insert(key);
+            self.selected = Some(path);
+        }
+        self.selected_port = None;
+        self.selected_edge = None;
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected = None;
+        self.selected_nodes.clear();
+        self.selected_port = None;
+        self.selected_edge = None;
+    }
+
+    pub(super) fn collect_dragged_keys(&self, primary_key: &str, layout: &LayoutOutput) -> Vec<String> {
+        let mut roots: BTreeSet<String> = BTreeSet::new();
+        let primary_in_multi = (self.selected_nodes.contains(primary_key)
+            || self
+                .selected
+                .as_ref()
+                .map(syssur_model::InstancePath::canonical_key)
+                .as_deref()
+                == Some(primary_key))
+            && self.multi_selection_count() > 1;
+        if primary_in_multi {
+            roots.extend(self.selected_nodes.iter().cloned());
+            if let Some(ref sel) = self.selected {
+                roots.insert(sel.canonical_key());
+            }
+        } else {
+            roots.insert(primary_key.to_string());
+        }
+
+        let mut all_keys: BTreeSet<String> = BTreeSet::new();
+        for rk in roots {
+            let prefix = format!("{rk}/");
+            all_keys.insert(rk);
+            for k in layout.nodes.keys() {
+                if k.starts_with(&prefix) {
+                    all_keys.insert(k.clone());
+                }
+            }
+        }
+        all_keys.into_iter().collect()
     }
 
     pub fn arm_port_wire(&mut self, layout: &LayoutOutput, node_key: &str, port_name: &str) {
@@ -274,8 +363,19 @@ impl DiagramCanvas {
             active_tool,
         );
 
+        if matches!(self.mode, InteractionMode::Idle)
+            && !ui.ctx().egui_wants_keyboard_input()
+            && self.multi_selection_count() > 1
+            && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.clear_selection();
+        }
+
+        let multi_mod = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
         self.apply_left_click_selection(
             click_pos,
+            multi_mod,
+            layout,
             hits.port,
             hits.leaf,
             hits.edge,

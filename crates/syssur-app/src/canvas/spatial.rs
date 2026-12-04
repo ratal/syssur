@@ -145,6 +145,9 @@ impl DiagramCanvas {
         screen_pos: Pos2,
         origin: Pos2,
     ) -> Option<(&'a PositionedNode, ResizeCorner)> {
+        if self.multi_selection_count() > 1 {
+            return None;
+        }
         let sel = self.selected.as_ref()?;
         let node = layout.nodes.get(&sel.canonical_key())?;
         if !Self::is_resizable_shape(node.shape) {
@@ -163,6 +166,9 @@ impl DiagramCanvas {
         screen_pos: Pos2,
         origin: Pos2,
     ) -> Option<&'a PositionedNode> {
+        if self.multi_selection_count() > 1 {
+            return None;
+        }
         let sel = self.selected.as_ref()?;
         let node = layout.nodes.get(&sel.canonical_key())?;
         let handles = self.selection_handle_positions(node, origin);

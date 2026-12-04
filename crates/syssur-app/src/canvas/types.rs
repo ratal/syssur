@@ -82,6 +82,15 @@ pub struct EdgeDragState {
 }
 
 #[derive(Clone, Debug)]
+pub struct BoxSelectState {
+    pub press_screen: Pos2,
+    pub start_world: Pos2,
+    pub current_world: Pos2,
+    pub additive: bool,
+    pub activated: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct PendingConnectChoice {
     pub source_path: InstancePath,
     pub source_label: String,
@@ -236,5 +245,6 @@ pub(crate) enum InteractionMode {
     PortDrag(PortDragState),
     NodeResize(NodeResizeState),
     EdgeDrag(EdgeDragState),
+    BoxSelect(BoxSelectState),
     PendingChoice(PendingConnectChoice),
 }

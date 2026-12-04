@@ -1,8 +1,8 @@
 use super::spatial::project_point_to_border;
 use super::types::{
-    CanvasAction, EdgeDragState, InteractionMode, NodeDragState, NodeHandleDrag, NodeMeta,
-    NodeResizeState, PendingConnectChoice, PortDragState, RelationshipPickState, ResizeCorner,
-    WireDraft,
+    BoxSelectState, CanvasAction, EdgeDragState, InteractionMode, NodeDragState, NodeHandleDrag,
+    NodeMeta, NodeResizeState, PendingConnectChoice, PortDragState, RelationshipPickState,
+    ResizeCorner, WireDraft,
 };
 use super::DiagramCanvas;
 use crate::catalog::SysmlCatalogItem;
@@ -104,8 +104,9 @@ impl DiagramCanvas {
         active_tool: &mut Option<&'static SysmlCatalogItem>,
         action: &mut Option<CanvasAction>,
     ) -> (Option<Pos2>, Option<Pos2>) {
-        // Drag start priority: 0) Corner Resize -> 1) Port (Shift+Drag or relationship tool -> Wire; plain drag -> Reposition) -> 2) 4-way handle -> 3) Free Node Move -> 4) Background pan
+        // Drag start priority: 0) Corner Resize -> 1) Port (Shift+Drag or relationship tool -> Wire; plain drag -> Reposition) -> 2) 4-way handle -> 3) Selected Edge -> 4) Node Move / Ctrl|Shift Box-Select -> 5) Background pan
         let shift_held = ui.input(|i| i.modifiers.shift);
+        let multi_mod = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
         let rel_tool_kw = active_tool.filter(|t| t.is_relationship).map(|t| t.keyword);
         if matches!(self.mode, InteractionMode::Idle)
             && response.drag_started_by(egui::PointerButton::Primary)
@@ -133,9 +134,8 @@ impl DiagramCanvas {
                     } else {
                         let node_key = src_port.node_path.canonical_key();
                         if let Some(pnode) = layout.nodes.get(&node_key) {
-                            self.selected = None;
+                            self.clear_selection();
                             self.selected_port = Some((node_key.clone(), src_port.port_name.clone()));
-                            self.selected_edge = None;
                             self.mode = InteractionMode::PortDrag(PortDragState {
                                 node_key,
                                 port_name: src_port.port_name.clone(),
@@ -184,27 +184,38 @@ impl DiagramCanvas {
                         press_pos,
                         origin,
                     ) {
-                        let primary_key = hit_node.path.canonical_key();
-                        let prefix = format!("{primary_key}/");
-                        let mut dragged_keys = vec![primary_key.clone()];
-                        for k in layout.nodes.keys() {
-                            if k.starts_with(&prefix) {
-                                dragged_keys.push(k.clone());
+                        if !multi_mod {
+                            let primary_key = hit_node.path.canonical_key();
+                            let keep_multi = self.is_node_selected(&hit_node.path)
+                                && self.multi_selection_count() > 1;
+                            if keep_multi {
+                                self.selected_nodes.insert(primary_key.clone());
+                                self.selected = Some(hit_node.path.clone());
+                            } else {
+                                self.select_single_node(hit_node.path.clone());
+                                *action = Some(CanvasAction::SelectNode {
+                                    path: hit_node.path.clone(),
+                                });
                             }
+                            let dragged_keys = self.collect_dragged_keys(&primary_key, layout);
+                            self.mode = InteractionMode::NodeDrag(NodeDragState {
+                                primary_key,
+                                dragged_keys,
+                                press_screen: press_pos,
+                                last_world: self.screen_to_world(press_pos, origin),
+                                activated: false,
+                                alignment_x: None,
+                                alignment_y: None,
+                            });
                         }
-                        self.selected = Some(hit_node.path.clone());
-                        self.selected_edge = None;
-                        self.mode = InteractionMode::NodeDrag(NodeDragState {
-                            primary_key,
-                            dragged_keys,
+                    } else if multi_mod {
+                        let start_world = self.screen_to_world(press_pos, origin);
+                        self.mode = InteractionMode::BoxSelect(BoxSelectState {
                             press_screen: press_pos,
-                            last_world: self.screen_to_world(press_pos, origin),
+                            start_world,
+                            current_world: start_world,
+                            additive: true,
                             activated: false,
-                            alignment_x: None,
-                            alignment_y: None,
-                        });
-                        *action = Some(CanvasAction::SelectNode {
-                            path: hit_node.path.clone(),
                         });
                     }
                 }
@@ -233,6 +244,9 @@ impl DiagramCanvas {
                 } else {
                     egui::CursorIcon::ResizeHorizontal
                 });
+            }
+            InteractionMode::BoxSelect(bsel) if bsel.activated => {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
             _ if response.hovered() => {
                 if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
@@ -515,6 +529,51 @@ impl DiagramCanvas {
                     InteractionMode::EdgeDrag(edrag)
                 }
             }
+            InteractionMode::BoxSelect(mut bsel) => {
+                if let Some(screen_ptr) = pointer_interact {
+                    if !bsel.activated && screen_ptr.distance(bsel.press_screen) >= DRAG_DEADZONE_PX {
+                        bsel.activated = true;
+                    }
+                }
+                if let Some(world_ptr) = pointer_world {
+                    bsel.current_world = world_ptr;
+                }
+                if released {
+                    if bsel.activated {
+                        let box_rect = Rect::from_two_pos(bsel.start_world, bsel.current_world);
+                        if !bsel.additive {
+                            self.clear_selection();
+                        } else if let Some(ref prev_sel) = self.selected {
+                            self.selected_nodes.insert(prev_sel.canonical_key());
+                        }
+                        let mut first_new: Option<InstancePath> = None;
+                        for (key, node) in &layout.nodes {
+                            let node_rect = Rect::from_min_size(
+                                Pos2::new(node.rect.x, node.rect.y),
+                                Vec2::new(node.rect.w, node.rect.h),
+                            );
+                            let hits = if self.is_container_node(node) {
+                                box_rect.contains_rect(node_rect)
+                            } else {
+                                box_rect.intersects(node_rect)
+                            };
+                            if hits {
+                                self.selected_nodes.insert(key.clone());
+                                first_new = Some(node.path.clone());
+                            }
+                        }
+                        if let Some(primary) = first_new {
+                            self.selected = Some(primary.clone());
+                            self.selected_port = None;
+                            self.selected_edge = None;
+                            *action = Some(CanvasAction::SelectNode { path: primary });
+                        }
+                    }
+                    InteractionMode::Idle
+                } else {
+                    InteractionMode::BoxSelect(bsel)
+                }
+            }
             other => {
                 if response.dragged_by(egui::PointerButton::Primary)
                     || response.dragged_by(egui::PointerButton::Middle)
@@ -690,9 +749,8 @@ impl DiagramCanvas {
                         .map(|m| m.source_file.clone())
                         .unwrap_or_else(|| active_file.to_string());
                     self.context_port = Some((node_key.clone(), port_ep.port_name.clone(), file));
-                    self.selected = None;
+                    self.clear_selection();
                     self.selected_port = Some((node_key, port_ep.port_name));
-                    self.selected_edge = None;
                 } else {
                     let mut hit_leaf_rc = None;
                     let mut hit_container_rc = None;
@@ -713,12 +771,7 @@ impl DiagramCanvas {
                             }
                         }
                     }
-                    if let Some(path) = hit_leaf_rc {
-                        self.context_node = Some(path.clone());
-                        self.selected = Some(path);
-                        self.selected_port = None;
-                        self.selected_edge = None;
-                    } else if let Some(edge_idx) = self
+                    let rc_edge_hit = self
                         .edge_tree
                         .locate_in_envelope_intersecting(view_aabb)
                         .find_map(|ie| {
@@ -727,18 +780,22 @@ impl DiagramCanvas {
                                 .get(ie.index)
                                 .filter(|e| self.hit_test_edge(e, rc_pos, origin))
                                 .map(|_| ie.index)
-                        })
-                    {
+                        });
+                    if let Some(path) = hit_leaf_rc {
+                        self.context_node = Some(path.clone());
+                        if !self.is_node_selected(&path) {
+                            self.select_single_node(path);
+                        }
+                    } else if let Some(edge_idx) = rc_edge_hit {
                         self.context_edge = Some(edge_idx);
-                        self.selected = None;
-                        self.selected_port = None;
+                        self.clear_selection();
                         self.selected_edge = Some(edge_idx);
                         *action = Some(CanvasAction::SelectEdge { index: edge_idx });
                     } else if let Some(path) = hit_container_rc {
                         self.context_node = Some(path.clone());
-                        self.selected = Some(path);
-                        self.selected_port = None;
-                        self.selected_edge = None;
+                        if !self.is_node_selected(&path) {
+                            self.select_single_node(path);
+                        }
                     }
                 }
             }
@@ -746,9 +803,12 @@ impl DiagramCanvas {
         click_pos
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_left_click_selection(
         &mut self,
         click_pos: Option<Pos2>,
+        multi_mod: bool,
+        layout: &LayoutOutput,
         hit_port_this_click: Option<super::types::PortEndpoint>,
         hit_leaf_this_click: Option<InstancePath>,
         hit_edge_this_click: Option<usize>,
@@ -759,9 +819,8 @@ impl DiagramCanvas {
         let mut hit_port_this_click = hit_port_this_click;
         if let Some(port_ep) = hit_port_this_click.take() {
             let node_key = port_ep.node_path.canonical_key();
-            self.selected = None;
+            self.clear_selection();
             self.selected_port = Some((node_key, port_ep.port_name.clone()));
-            self.selected_edge = None;
             if action.is_none() {
                 *action = Some(CanvasAction::SelectPort {
                     node_path: port_ep.node_path,
@@ -770,36 +829,45 @@ impl DiagramCanvas {
                 });
             }
         } else if let Some(path) = hit_leaf_this_click {
-            self.selected = Some(path.clone());
-            self.selected_port = None;
-            self.selected_edge = None;
-            if action.is_none() {
-                *action = Some(CanvasAction::SelectNode { path });
-            }
+            self.select_clicked_node(path, multi_mod, layout, action);
         } else if let Some(edge_idx) = hit_edge_this_click {
-            self.selected = None;
-            self.selected_port = None;
+            self.clear_selection();
             self.selected_edge = Some(edge_idx);
             if action.is_none() {
                 *action = Some(CanvasAction::SelectEdge { index: edge_idx });
             }
         } else if let Some(path) = hit_container_this_click {
-            self.selected = Some(path.clone());
-            self.selected_port = None;
-            self.selected_edge = None;
-            if action.is_none() {
-                *action = Some(CanvasAction::SelectNode { path });
-            }
+            self.select_clicked_node(path, multi_mod, layout, action);
         } else if click_pos.is_some()
+            && !multi_mod
             && action.is_none()
             && active_tool.is_none()
             && self.rel_pick.is_none()
         {
-            self.selected = None;
-            self.selected_port = None;
-            self.selected_edge = None;
+            self.clear_selection();
         }
+    }
 
+    fn select_clicked_node(
+        &mut self,
+        path: InstancePath,
+        multi_mod: bool,
+        layout: &LayoutOutput,
+        action: &mut Option<CanvasAction>,
+    ) {
+        if multi_mod {
+            self.toggle_node_selection(path, layout);
+            if action.is_none() {
+                if let Some(sel) = self.selected.clone() {
+                    *action = Some(CanvasAction::SelectNode { path: sel });
+                }
+            }
+        } else {
+            self.select_single_node(path.clone());
+            if action.is_none() {
+                *action = Some(CanvasAction::SelectNode { path });
+            }
+        }
     }
 }
 

@@ -1118,3 +1118,216 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
         }
         assert!(tool.is_none(), "relationship tool disarms after drag connect");
     }
+
+    #[test]
+    fn ctrl_and_shift_click_multi_select_and_drag_moves_all_selected_nodes() {
+        let ctx = egui::Context::default();
+        let (layout, meta) = test_layout();
+        let mut canvas = DiagramCanvas::default();
+        canvas.pan = Vec2::ZERO;
+        canvas.zoom = 1.0;
+        canvas.rebuild_spatial_index(&layout);
+        let mut tool = None;
+
+        let (_, rect) = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+        let center_a = rect.min + Vec2::new(190.0, 140.0);
+        let center_b = rect.min + Vec2::new(510.0, 140.0);
+
+        // 1. Plain click BlockA
+        for evs in [
+            vec![
+                egui::Event::PointerMoved(center_a),
+                egui::Event::PointerButton {
+                    pos: center_a,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: center_a,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, evs);
+        }
+        assert_eq!(canvas.multi_selection_count(), 1);
+        assert!(canvas.selected_nodes.contains("Pkg::BlockA"));
+
+        // 2. Ctrl+Click BlockB adds it to multi-selection
+        for evs in [
+            vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::CTRL),
+                egui::Event::PointerMoved(center_b),
+                egui::Event::PointerButton {
+                    pos: center_b,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::CTRL,
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: center_b,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::CTRL,
+            }],
+        ] {
+            let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, evs);
+        }
+        assert_eq!(canvas.multi_selection_count(), 2);
+        assert!(canvas.selected_nodes.contains("Pkg::BlockA"));
+        assert!(canvas.selected_nodes.contains("Pkg::BlockB"));
+
+        // 3. Drag BlockA by (40, 25): both BlockA and BlockB must receive identical MoveNodes deltas
+        let drag_end = center_a + Vec2::new(40.0, 25.0);
+        let mut total_a = Vec2::ZERO;
+        let mut total_b = Vec2::ZERO;
+        for evs in [
+            vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+                egui::Event::PointerMoved(center_a),
+                egui::Event::PointerButton {
+                    pos: center_a,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            vec![egui::Event::PointerMoved(center_a + Vec2::new(15.0, 10.0))],
+            vec![egui::Event::PointerMoved(drag_end)],
+            vec![egui::Event::PointerButton {
+                pos: drag_end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            if let (Some(CanvasAction::MoveNodes { deltas }), _) =
+                run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, evs)
+            {
+                assert_eq!(deltas.len(), 2, "expected 2 unique moved nodes, got {deltas:?}");
+                for (k, dx, dy) in deltas {
+                    if k == "Pkg::BlockA" {
+                        total_a += Vec2::new(dx, dy);
+                    } else if k == "Pkg::BlockB" {
+                        total_b += Vec2::new(dx, dy);
+                    } else {
+                        panic!("unexpected node key {k}");
+                    }
+                }
+            }
+        }
+        assert!(
+            (total_a.x - 40.0).abs() < 1.0 && (total_a.y - 25.0).abs() < 1.0,
+            "expected BlockA moved ~(40, 25), got {total_a:?}"
+        );
+        assert!(
+            (total_b - total_a).length() < 0.01,
+            "expected BlockB moved identically to BlockA: {total_b:?} vs {total_a:?}"
+        );
+
+        // 4. Shift+Click BlockA toggles it off while keeping BlockB selected
+        for evs in [
+            vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+                egui::Event::PointerMoved(center_a),
+                egui::Event::PointerButton {
+                    pos: center_a,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+            vec![egui::Event::PointerButton {
+                pos: center_a,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::SHIFT,
+            }],
+        ] {
+            let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, evs);
+        }
+        assert_eq!(canvas.multi_selection_count(), 1);
+        assert!(!canvas.selected_nodes.contains("Pkg::BlockA"));
+        assert!(canvas.selected_nodes.contains("Pkg::BlockB"));
+    }
+
+    #[test]
+    fn shift_drag_background_box_selects_multiple_nodes_without_panning() {
+        let ctx = egui::Context::default();
+        let (layout, meta) = test_layout();
+        let mut canvas = DiagramCanvas::default();
+        canvas.pan = Vec2::ZERO;
+        canvas.zoom = 1.0;
+        canvas.rebuild_spatial_index(&layout);
+        let mut tool = None;
+
+        let (_, rect) = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+        let box_start = rect.min + Vec2::new(60.0, 60.0);
+        let box_end = rect.min + Vec2::new(640.0, 220.0);
+
+        for evs in [
+            vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::SHIFT),
+                egui::Event::PointerMoved(box_start),
+                egui::Event::PointerButton {
+                    pos: box_start,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+            vec![egui::Event::PointerMoved(box_start + Vec2::new(40.0, 20.0))],
+            vec![egui::Event::PointerMoved(box_end)],
+            vec![egui::Event::PointerButton {
+                pos: box_end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::SHIFT,
+            }],
+        ] {
+            let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, evs);
+        }
+
+        assert_eq!(canvas.multi_selection_count(), 2);
+        assert!(canvas.selected_nodes.contains("Pkg::BlockA"));
+        assert!(canvas.selected_nodes.contains("Pkg::BlockB"));
+        assert_eq!(canvas.pan, Vec2::ZERO, "marquee box-select must not pan canvas");
+    }
+
+    #[test]
+    fn collect_dragged_keys_deduplicates_parent_and_nested_children() {
+        let mut nodes = BTreeMap::new();
+        for k in ["Sys", "Sys/SubA", "Other"] {
+            let parts: Vec<_> = k.split('/').map(ElementId::new).collect();
+            let path = InstancePath(parts);
+            nodes.insert(
+                k.to_string(),
+                PositionedNode {
+                    path,
+                    label: k.into(),
+                    shape: NodeShape::PartBlock,
+                    rect: Rect2 { x: 0.0, y: 0.0, w: 100.0, h: 60.0 },
+                    ports: vec![],
+                },
+            );
+        }
+        let layout = LayoutOutput {
+            nodes,
+            edges: vec![],
+            bounds: Rect2 { x: 0.0, y: 0.0, w: 500.0, h: 500.0 },
+        };
+        let mut canvas = DiagramCanvas::default();
+        canvas.selected_nodes.insert("Sys".into());
+        canvas.selected_nodes.insert("Sys/SubA".into());
+        canvas.selected_nodes.insert("Other".into());
+
+        let dragged = canvas.collect_dragged_keys("Sys", &layout);
+        assert_eq!(
+            dragged,
+            vec!["Other".to_string(), "Sys".to_string(), "Sys/SubA".to_string()]
+        );
+    }
