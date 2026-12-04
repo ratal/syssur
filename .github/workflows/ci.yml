@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-and-build:
+    name: Workspace Tests & Native/WASM Builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config
+
+      - name: Install Rust toolchain & wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace test suite
+        run: cargo test --workspace
+
+      - name: Build workspace (warnings denied)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --workspace
+
+      - name: Build WASM target (warnings denied)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build -p syssur-app --target wasm32-unknown-unknown
+
+  sysml-model-checks:
+    name: Dogfood SysML v2 Example Models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build syssur CLI
+        run: cargo build --release -p syssur-cli --bin syssur
+
+      - name: Check examples/rover-system
+        run: |
+          ./target/release/syssur --workspace examples/rover-system check
+          ./target/release/syssur --workspace examples/rover-system check --format sarif > rover-system.sarif
+
+      - name: Check examples/doorbell-system
+        run: |
+          ./target/release/syssur --workspace examples/doorbell-system check
+          ./target/release/syssur --workspace examples/doorbell-system check --format sarif > doorbell-system.sarif
+
+      - name: Upload SARIF artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sysml-sarif-reports
+          path: |
+            rover-system.sarif
+            doorbell-system.sarif
+
+      - name: Upload rover-system SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: rover-system.sarif
+          category: syssur-rover-system
+
+      - name: Upload doorbell-system SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: doorbell-system.sarif
+          category: syssur-doorbell-system

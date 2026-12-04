@@ -51,13 +51,23 @@ fn main() {
             .expect("missing syssur_canvas")
             .dyn_into::<web_sys::HtmlCanvasElement>()
             .expect("not a canvas");
-        let _ = eframe::WebRunner::new()
+        let start_result = eframe::WebRunner::new()
             .start(
                 canvas,
                 web_options,
                 Box::new(|_cc| Ok(Box::new(SyssurApp::default()))),
             )
             .await;
+        if let Some(loading) = document.get_element_by_id("syssur_loading") {
+            match start_result {
+                Ok(()) => loading.remove(),
+                Err(err) => {
+                    loading.set_text_content(Some(&format!(
+                        "Failed to start Syssur WebGL canvas: {err:?}"
+                    )));
+                }
+            }
+        }
     });
 }
 
