@@ -63,6 +63,33 @@ fn byte_to_char_idx(s: &str, byte_idx: usize) -> usize {
     s[..clamped].chars().count()
 }
 
+fn clamp_char_boundary(s: &str, idx: usize) -> usize {
+    let mut b = idx.min(s.len());
+    while b > 0 && !s.is_char_boundary(b) {
+        b -= 1;
+    }
+    b
+}
+
+/// Converts a `[byte_start..byte_end]` jump span to a header-line selection `(char_start, char_end)`
+/// when the span covers a multi-line declaration block, keeping single-line spans intact.
+pub fn clamp_jump_selection_to_header_line(
+    src: &str,
+    byte_start: usize,
+    byte_end: usize,
+) -> (usize, usize) {
+    let s = clamp_char_boundary(src, byte_start);
+    let raw_e = clamp_char_boundary(src, byte_end.max(s));
+    let e = match src[s..raw_e].find('\n') {
+        Some(nl_off) => {
+            let trimmed = src[s..s + nl_off].trim_end();
+            s + trimmed.len()
+        }
+        None => raw_e,
+    };
+    (byte_to_char_idx(src, s), byte_to_char_idx(src, e))
+}
+
 fn line_col_1based(s: &str, byte_idx: usize) -> (usize, usize) {
     let clamped = byte_idx.min(s.len());
     let mut b = clamped;
@@ -579,11 +606,11 @@ pub fn show_code_tab(
                         output.state.clone().store(ui.ctx(), output.response.id);
                     }
 
-                    // Pending jump from search bar or clicking a diagnostic row.
+                    // Pending jump from search bar, Details "Open in .sysml Code", or clicking a diagnostic row.
                     if let Some((ref jfile, jstart, jend)) = draft.code_editor.pending_jump.clone() {
                         if jfile == &display_file {
-                            let cstart = byte_to_char_idx(&text, jstart);
-                            let cend = byte_to_char_idx(&text, jend.max(jstart));
+                            let (cstart, cend) =
+                                clamp_jump_selection_to_header_line(&text, jstart, jend);
                             let cursor_rect = output
                                 .galley
                                 .pos_from_cursor(egui::text::CCursor::new(cstart))
@@ -597,6 +624,7 @@ pub fn show_code_tab(
                             ));
                             output.state.clone().store(ui.ctx(), output.response.id);
                             output.response.request_focus();
+                            ui.ctx().request_repaint();
                             draft.code_editor.pending_jump = None;
                         }
                     } else if draft.code_search_scroll_pending {
@@ -888,4 +916,25 @@ pub fn show_code_tab(
     }
 
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_jump_selection_trims_multiline_block_to_header_line() {
+        let src = "package Demo {\n    part def Vehicle {\n        part wheel;\n    }\n    part car : Vehicle;\n}\n";
+        let v_start = src.find("part def Vehicle").unwrap();
+        let v_end = src.find("    }\n    part car").unwrap() + 5;
+        let (cs, ce) = clamp_jump_selection_to_header_line(src, v_start, v_end);
+        let selected: String = src.chars().skip(cs).take(ce - cs).collect();
+        assert_eq!(selected, "part def Vehicle {");
+
+        let car_start = src.find("part car : Vehicle;").unwrap();
+        let car_end = car_start + "part car : Vehicle;".len();
+        let (cs2, ce2) = clamp_jump_selection_to_header_line(src, car_start, car_end);
+        let selected2: String = src.chars().skip(cs2).take(ce2 - cs2).collect();
+        assert_eq!(selected2, "part car : Vehicle;");
+    }
 }

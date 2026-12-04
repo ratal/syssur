@@ -562,7 +562,10 @@ impl DiagramCanvas {
                     }
                     if q.is_empty() {
                         if ui.button(tr(locale, TextKey::CtxJumpToSource)).clicked() {
-                            *action = Some(CanvasAction::JumpToSource { file });
+                            *action = Some(CanvasAction::JumpToSource {
+                                file,
+                                element: ctx_path.leaf().cloned(),
+                            });
                             ui.close();
                         }
                         if ui.button(tr(locale, TextKey::CtxCopyPath)).clicked() {

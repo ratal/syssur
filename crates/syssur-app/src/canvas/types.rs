@@ -207,6 +207,7 @@ pub enum CanvasAction {
     },
     JumpToSource {
         file: String,
+        element: Option<ElementId>,
     },
     CopyPath {
         path: String,

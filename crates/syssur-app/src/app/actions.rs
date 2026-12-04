@@ -376,8 +376,19 @@ impl SyssurApp {
                 });
                 self.selected_target = SelectedTarget::None;
             }
-            CanvasAction::JumpToSource { file } => {
-                if self.collab.files.contains_key(&file) {
+            CanvasAction::JumpToSource { file, element } => {
+                let resolved_span = element
+                    .as_ref()
+                    .and_then(|eid| crate::ui::inspector::element_source_span(&self.graph, eid))
+                    .filter(|(f, _, _)| !f.is_empty() && self.collab.files.contains_key(f));
+                if let Some((sp_file, start, end)) = resolved_span {
+                    self.active_file = sp_file.clone();
+                    self.inspector_open = true;
+                    self.inspector_tab = InspectorTab::Code;
+                    self.inspector_draft.code_editor.pending_jump =
+                        Some((sp_file.clone(), start, end));
+                    self.status_line = format!("Opened {sp_file} at element declaration");
+                } else if self.collab.files.contains_key(&file) {
                     self.active_file = file.clone();
                     self.inspector_open = true;
                     self.inspector_tab = InspectorTab::Code;

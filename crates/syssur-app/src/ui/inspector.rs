@@ -155,6 +155,7 @@ struct ResolvedDetails {
     qualified_name: String,
     short_name: String,
     source_file: String,
+    source_span: Option<(usize, usize)>,
     origin_label: Option<String>,
     short_id: Option<String>,
     doc: Option<String>,
@@ -539,7 +540,14 @@ fn show_details_tab(
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
                         if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                            action = Some(InspectorAction::JumpToCode(file.clone()));
+                            action = Some(match span {
+                                Some(sp) if !sp.file.is_empty() => InspectorAction::JumpToSpan {
+                                    file: sp.file.clone(),
+                                    start: sp.start,
+                                    end: sp.end,
+                                },
+                                _ => InspectorAction::JumpToCode(file.clone()),
+                            });
                         }
                         if let Some(sp) = span {
                             if ui
@@ -600,6 +608,10 @@ fn show_details_tab(
                         .filter(|f| !f.is_empty())
                         .unwrap_or(file.as_str())
                         .to_string();
+                    let decl_span = live_usage
+                        .as_ref()
+                        .filter(|(u, _)| !u.span.file.is_empty() || u.span.end > u.span.start)
+                        .map(|(u, _)| (u.span.start, u.span.end));
                     let decl_owner = live_usage.as_ref().and_then(|(_, o)| o.clone());
 
                     let key = format!(
@@ -794,7 +806,14 @@ fn show_details_tab(
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
                         if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                            action = Some(InspectorAction::JumpToCode(decl_file.clone()));
+                            action = Some(match decl_span {
+                                Some((start, end)) if end > start => InspectorAction::JumpToSpan {
+                                    file: decl_file.clone(),
+                                    start,
+                                    end,
+                                },
+                                _ => InspectorAction::JumpToCode(decl_file.clone()),
+                            });
                         }
                         if ui
                             .button(
@@ -921,7 +940,10 @@ fn show_details_tab(
                             }
                         }
                         if ui.button("Open Library Source").clicked() {
-                            if let Some(sn) = symbol_name {
+                            if let Some(s) = sym {
+                                draft.code_editor.pending_jump =
+                                    Some((rel_path.clone(), s.span_start, s.span_end));
+                            } else if let Some(sn) = symbol_name {
                                 draft.code_search = sn.clone();
                                 draft.code_search_index = 0;
                                 draft.code_search_scroll_pending = true;
@@ -1780,7 +1802,14 @@ fn render_element_details(
     });
     ui.horizontal_wrapped(|ui| {
         if !info.source_file.is_empty() && ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-            action = Some(InspectorAction::JumpToCode(info.source_file.clone()));
+            action = Some(match info.source_span {
+                Some((start, end)) => InspectorAction::JumpToSpan {
+                    file: info.source_file.clone(),
+                    start,
+                    end,
+                },
+                None => InspectorAction::JumpToCode(info.source_file.clone()),
+            });
         }
         if ui
             .button(
@@ -1897,6 +1926,10 @@ fn resolve_details(
     None
 }
 
+fn non_empty_span(sp: &syssur_model::Span) -> Option<(usize, usize)> {
+    (!sp.file.is_empty()).then_some((sp.start, sp.end))
+}
+
 fn details_for_requirement(
     req: &syssur_model::RequirementNode,
     graph: &DefinitionGraph,
@@ -1913,6 +1946,7 @@ fn details_for_requirement(
         qualified_name: req.id.as_str().to_string(),
         short_name: req.name.clone(),
         source_file: req.span.file.clone(),
+        source_span: non_empty_span(&req.span),
         origin_label: None,
         short_id: req.short_id.clone(),
         doc: req.doc.clone(),
@@ -1948,6 +1982,7 @@ fn details_for_state(
         qualified_name: st.id.as_str().to_string(),
         short_name: st.name.clone(),
         source_file: st.span.file.clone(),
+        source_span: non_empty_span(&st.span),
         origin_label: None,
         short_id: None,
         doc: st.doc.clone(),
@@ -2001,6 +2036,7 @@ fn details_for_action(
         qualified_name: act.id.as_str().to_string(),
         short_name: act.name.clone(),
         source_file: act.span.file.clone(),
+        source_span: non_empty_span(&act.span),
         origin_label: None,
         short_id: None,
         doc: act.doc.clone(),
@@ -2052,6 +2088,7 @@ fn details_for_generic(
         qualified_name: elem.id.as_str().to_string(),
         short_name: elem.name.clone(),
         source_file: elem.span.file.clone(),
+        source_span: non_empty_span(&elem.span),
         origin_label: elem
             .type_ref
             .as_ref()
@@ -2091,6 +2128,7 @@ fn details_for_port_def(pdef: &syssur_model::PortDef, mods: ElementModifiers) ->
         qualified_name: pdef.id.as_str().to_string(),
         short_name: pdef.name.clone(),
         source_file: pdef.span.file.clone(),
+        source_span: non_empty_span(&pdef.span),
         origin_label,
         short_id: None,
         doc: None,
@@ -2164,6 +2202,7 @@ fn details_for_part_def(
         qualified_name: pd.id.as_str().to_string(),
         short_name: pd.name.clone(),
         source_file: pd.span.file.clone(),
+        source_span: non_empty_span(&pd.span),
         origin_label: if pd.specializes.is_empty() {
             None
         } else {
@@ -2280,6 +2319,7 @@ fn details_for_part_usage(
             .unwrap_or_else(|| pu.id.as_str().to_string()),
         short_name: pu.name.clone(),
         source_file: pu.span.file.clone(),
+        source_span: non_empty_span(&pu.span),
         origin_label,
         short_id: None,
         doc: None,
@@ -2314,6 +2354,7 @@ fn details_for_package(pkg: &syssur_model::PackageNode, mods: ElementModifiers) 
         qualified_name: pkg.id.as_str().to_string(),
         short_name: pkg.name.clone(),
         source_file: pkg.span.file.clone(),
+        source_span: non_empty_span(&pkg.span),
         origin_label: None,
         short_id: None,
         doc: None,
@@ -2337,6 +2378,7 @@ fn details_for_view(view: &syssur_model::ViewDef, mods: ElementModifiers) -> Res
         qualified_name: view.id.as_str().to_string(),
         short_name: view.name.clone(),
         source_file: view.span.file.clone(),
+        source_span: non_empty_span(&view.span),
         origin_label: None,
         short_id: None,
         doc: view.doc.clone(),
@@ -2701,6 +2743,15 @@ fn find_state_recursive<'a>(
         .find_map(|root| search(root, target, short, exact_only))
 }
 
+pub(crate) fn element_source_span(
+    graph: &DefinitionGraph,
+    element_id: &ElementId,
+) -> Option<(String, usize, usize)> {
+    let resolved = resolve_details(graph, None, element_id, None)?;
+    let (start, end) = resolved.source_span?;
+    Some((resolved.source_file, start, end))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2709,9 +2760,7 @@ mod tests {
     #[test]
     fn resolve_details_covers_every_sysml_element_type() {
         let mut files = BTreeMap::new();
-        files.insert(
-            "all.sysml".to_string(),
-            r#"package Pkg {
+        let src = r#"package Pkg {
     view Overview : GeneralView {
         expose Pkg::*;
     }
@@ -2734,28 +2783,40 @@ mod tests {
     }
     use case DriveCase;
 }
-"#
-            .to_string(),
-        );
+"#;
+        files.insert("all.sysml".to_string(), src.to_string());
         let graph = SysmlEngine::parse_workspace(&files).graph;
 
-        let check = |id: &str, expected_kind: &str| {
+        let check = |id: &str, expected_kind: &str, needle: &str| {
             let det = resolve_details(&graph, None, &ElementId::new(id), None)
                 .unwrap_or_else(|| panic!("expected details for {id}"));
             assert_eq!(det.kind_label, expected_kind, "unexpected kind for {id}");
+            let (s, e) = det
+                .source_span
+                .unwrap_or_else(|| panic!("expected source_span for {id}"));
+            assert!(s < e && e <= src.len(), "invalid span ({s}..{e}) for {id}");
+            assert!(
+                src[s..e].contains(needle),
+                "expected `{needle}` in `{}` for {id}",
+                &src[s..e]
+            );
+            assert_eq!(
+                element_source_span(&graph, &ElementId::new(id)),
+                Some(("all.sysml".to_string(), s, e))
+            );
         };
 
-        check("Pkg", "Package");
-        check("Pkg::Overview", "General View");
-        check("Pkg::PowerPort", "Port Definition");
-        check("Pkg::Wheel", "Part Definition");
-        check("Pkg::Vehicle::wheel", "Part Usage");
-        check("Pkg::rover", "Part Usage");
-        check("Pkg::Drive", "Action");
-        check("Pkg::Drive::accel", "Action");
-        check("Pkg::Lifecycle", "State Usage");
-        check("Pkg::Lifecycle::Ready", "State Usage");
-        check("Pkg::RangeReq", "Requirement Usage");
-        check("Pkg::DriveCase", "UseCase");
+        check("Pkg", "Package", "package Pkg");
+        check("Pkg::Overview", "General View", "view Overview");
+        check("Pkg::PowerPort", "Port Definition", "port def PowerPort");
+        check("Pkg::Wheel", "Part Definition", "part def Wheel");
+        check("Pkg::Vehicle::wheel", "Part Usage", "part wheel : Wheel");
+        check("Pkg::rover", "Part Usage", "part rover : Vehicle");
+        check("Pkg::Drive", "Action", "action Drive");
+        check("Pkg::Drive::accel", "Action", "action accel");
+        check("Pkg::Lifecycle", "State Usage", "state Lifecycle");
+        check("Pkg::Lifecycle::Ready", "State Usage", "state Ready");
+        check("Pkg::RangeReq", "Requirement Usage", "RangeReq");
+        check("Pkg::DriveCase", "UseCase", "use case DriveCase");
     }
 }
