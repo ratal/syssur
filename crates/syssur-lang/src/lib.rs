@@ -46,6 +46,10 @@ use sysmlv2_syntax::print::print_source;
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
 
+const SYSSUR_AMBIENT_NAME: &str = "syssur-ambient/DiagramLayout.sysml";
+const SYSSUR_AMBIENT_METADATA: &str =
+    "metadata def DiagramLayout {\n    attribute data : ScalarValues::String;\n}\n";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn stdlib_content_key() -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -61,6 +65,10 @@ fn stdlib_content_key() -> u64 {
         feed(src.as_bytes());
         feed(&[0]);
     }
+    feed(SYSSUR_AMBIENT_NAME.as_bytes());
+    feed(&[0]);
+    feed(SYSSUR_AMBIENT_METADATA.as_bytes());
+    feed(&[0]);
     sysmlv2_model::ambient::mix_key(h)
 }
 
@@ -82,6 +90,7 @@ fn build_prepared_standard_library() -> Arc<PreparedLibrary> {
             lib_model.add_library_source(*name, src);
         }
         sysmlv2_model::ambient::add_to(&mut lib_model);
+        lib_model.add_library_source(SYSSUR_AMBIENT_NAME, SYSSUR_AMBIENT_METADATA);
         let prepared = PreparedLibrary::build(&lib_model).expect("prepare OMG SysML v2 stdlib");
 
         #[cfg(not(target_arch = "wasm32"))]

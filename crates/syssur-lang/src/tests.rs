@@ -1724,9 +1724,9 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error))
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
         .collect();
-    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    assert!(errors.is_empty(), "unexpected errors/warnings: {errors:?}");
 
     let vdef = &parsed.graph.views[&ElementId::new("LayoutPkg::CustomView")];
     assert_eq!(

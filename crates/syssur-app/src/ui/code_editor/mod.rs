@@ -152,6 +152,35 @@ fn try_auto_indent(text: &mut String, prev_len: usize, cursor_char: usize) -> Op
     Some(cursor_char + added_chars)
 }
 
+fn format_diagnostic_line(
+    diag: &DiagnosticItem,
+    collab: &ProjectCollab,
+) -> (String, String, String) {
+    let tag = match diag.severity {
+        DiagnosticSeverity::Error => "ERR",
+        DiagnosticSeverity::Warning => "WARN",
+        DiagnosticSeverity::Info => "INFO",
+        DiagnosticSeverity::Hint => "HINT",
+    };
+    let loc = collab
+        .files
+        .get(&diag.span.file)
+        .map(|doc| {
+            let t = doc.text();
+            let (l, c) = line_col_1based(&t, diag.span.start);
+            format!("{}:{l}:{c}", diag.span.file)
+        })
+        .unwrap_or_else(|| diag.span.file.clone());
+    let rule_tag = diag
+        .rule
+        .as_deref()
+        .map(|r| format!(" [{r}]"))
+        .unwrap_or_default();
+    let tag_and_loc = format!("[{tag}]{rule_tag} [{loc}]");
+    let full_line = format!("{tag_and_loc} {}", diag.message);
+    (tag_and_loc, full_line, loc)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show_code_tab(
     ui: &mut Ui,
@@ -863,6 +892,21 @@ pub fn show_code_tab(
                         .small(),
                 );
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("Copy All")
+                    .on_hover_text("Copy all diagnostics to clipboard")
+                    .clicked()
+                {
+                    let all_text: String = graph
+                        .diagnostics
+                        .iter()
+                        .map(|d| format_diagnostic_line(d, collab).1)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    ui.ctx().copy_text(all_text);
+                }
+            });
         });
         ScrollArea::vertical()
             .id_salt("code_diags_scroll")
@@ -870,42 +914,17 @@ pub fn show_code_tab(
             .max_height((diag_h - 26.0).max(48.0))
             .show(ui, |ui| {
                 for diag in graph.diagnostics.iter().take(200) {
-                    let tag = match diag.severity {
-                        DiagnosticSeverity::Error => "ERR",
-                        DiagnosticSeverity::Warning => "WARN",
-                        DiagnosticSeverity::Info => "INFO",
-                        DiagnosticSeverity::Hint => "HINT",
-                    };
                     let color = severity_color(diag.severity, dark_mode);
-                    let loc = collab
-                        .files
-                        .get(&diag.span.file)
-                        .map(|doc| {
-                            let t = doc.text();
-                            let (l, c) = line_col_1based(&t, diag.span.start);
-                            format!("{}:{l}:{c}", diag.span.file)
-                        })
-                        .unwrap_or_else(|| diag.span.file.clone());
-                    let rule_tag = diag
-                        .rule
-                        .as_deref()
-                        .map(|r| format!(" [{r}]"))
-                        .unwrap_or_default();
+                    let (tag_and_loc, full_line, _loc) = format_diagnostic_line(diag, collab);
 
                     ui.horizontal_wrapped(|ui| {
-                        let resp = ui.add(
+                        let jump_resp = ui.add(
                             egui::Button::new(
-                                RichText::new(format!(
-                                    "[{tag}]{rule_tag} [{loc}] {}",
-                                    diag.message
-                                ))
-                                .color(color)
-                                .small()
-                                .monospace(),
+                                RichText::new(&tag_and_loc).color(color).small().monospace(),
                             )
                             .frame(false),
                         );
-                        if resp
+                        if jump_resp
                             .on_hover_text("Click to jump to location in editor")
                             .clicked()
                             && collab.files.contains_key(&diag.span.file)
@@ -915,6 +934,38 @@ pub fn show_code_tab(
                                 start: diag.span.start,
                                 end: diag.span.end,
                             });
+                        }
+
+                        let msg_resp = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(&diag.message)
+                                        .color(color)
+                                        .small()
+                                        .monospace(),
+                                )
+                                .selectable(true),
+                            )
+                            .on_hover_text("Drag to select text or right-click to copy");
+                        let full_for_menu = full_line.clone();
+                        let msg_for_menu = diag.message.clone();
+                        msg_resp.context_menu(move |ui| {
+                            if ui.button("Copy diagnostic").clicked() {
+                                ui.ctx().copy_text(full_for_menu.clone());
+                                ui.close();
+                            }
+                            if ui.button("Copy message").clicked() {
+                                ui.ctx().copy_text(msg_for_menu.clone());
+                                ui.close();
+                            }
+                        });
+
+                        if ui
+                            .small_button("Copy")
+                            .on_hover_text("Copy diagnostic to clipboard")
+                            .clicked()
+                        {
+                            ui.ctx().copy_text(full_line.clone());
                         }
 
                         for fix in &diag.fixes {
@@ -960,5 +1011,28 @@ mod tests {
         let (cs2, ce2) = clamp_jump_selection_to_header_line(src, car_start, car_end);
         let selected2: String = src.chars().skip(cs2).take(ce2 - cs2).collect();
         assert_eq!(selected2, "part car : Vehicle;");
+    }
+
+    #[test]
+    fn format_diagnostic_line_includes_severity_location_and_message() {
+        let mut collab = ProjectCollab::default();
+        collab
+            .open_file("vehicle.sysml", "package Vehicle {\n    part car;\n}\n")
+            .unwrap();
+        let diag = DiagnosticItem {
+            severity: DiagnosticSeverity::Warning,
+            message: "unresolved reference `DiagramLayout`".to_string(),
+            span: syssur_model::Span::new("vehicle.sysml", 22, 26),
+            rule: None,
+            is_lint: false,
+            fixes: Vec::new(),
+        };
+        let (tag_and_loc, full_line, loc) = format_diagnostic_line(&diag, &collab);
+        assert_eq!(loc, "vehicle.sysml:2:5");
+        assert_eq!(tag_and_loc, "[WARN] [vehicle.sysml:2:5]");
+        assert_eq!(
+            full_line,
+            "[WARN] [vehicle.sysml:2:5] unresolved reference `DiagramLayout`"
+        );
     }
 }
