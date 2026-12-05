@@ -109,6 +109,8 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                     &mut palette_search,
                     active_tool,
                     "test.sysml",
+                    &[],
+                    "",
                     Locale::En,
                 );
             });
@@ -974,6 +976,8 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                         &mut palette_search,
                         &mut tool,
                         "test.sysml",
+                        &[],
+                        "",
                         Locale::En,
                     );
                 });

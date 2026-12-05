@@ -87,6 +87,7 @@ impl SyssurApp {
             initial_tabs.push(CenterTab::View(tid));
         }
         initial_tabs.push(CenterTab::Traceability);
+        initial_tabs.push(CenterTab::Verification);
         self.center_dock = DockState::new(initial_tabs);
         self.active_view_tab = self.view_tabs.keys().next().copied();
         self.save_target = None;
@@ -307,6 +308,7 @@ impl SyssurApp {
         if replace_workspace {
             let mut dock_tabs = new_center_tabs;
             dock_tabs.push(CenterTab::Traceability);
+            dock_tabs.push(CenterTab::Verification);
             self.center_dock = DockState::new(dock_tabs);
         } else {
             for ct in &new_center_tabs {
@@ -383,7 +385,7 @@ impl SyssurApp {
         self.reparse_and_relayout();
     }
 
-    fn focus_center_tab(&mut self, target: CenterTab) {
+    pub(crate) fn focus_center_tab(&mut self, target: CenterTab) {
         if let Some(tab_path) = self.center_dock.find_tab(&target) {
             self.center_dock
                 .set_focused_node_and_surface(tab_path.node_path());

@@ -15,7 +15,10 @@ use syssur_export::{
     list_exportable_views, resolve_view_scope, DiagramScene, ExportTheme, LayoutDirection,
     PngOptions, SvgOptions,
 };
-use syssur_lang::interchange::{export_compact_json, export_full_json, export_kpar, export_xmi};
+use syssur_lang::interchange::{
+    export_compact_json, export_full_json, export_json_ld, export_kpar, export_rdf_turtle,
+    export_xmi,
+};
 use syssur_lang::SysmlEngine;
 
 #[derive(Parser)]
@@ -51,6 +54,10 @@ enum ExportFormat {
     CompactJson,
     FullJson,
     Xmi,
+    #[value(alias = "turtle")]
+    RdfTurtle,
+    #[value(alias = "jsonld")]
+    JsonLd,
     Sysml,
     Svg,
     Png,
@@ -128,6 +135,9 @@ enum Command {
         format: ReportFormat,
         #[arg(long)]
         strict: bool,
+        /// Run interval propagation & Z3 SMT solver (when available) on undecided constraints
+        #[arg(long)]
+        solve: bool,
     },
     /// Run upstream/downstream impact analysis for an ElementId or short name
     Impact {
@@ -327,12 +337,81 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         }
-        Command::Verify { format, strict } => {
+        Command::Verify {
+            format,
+            strict,
+            solve,
+        } => {
             let rep = verify_report(&session.files, &session.graph, &*policy, strict);
+            let smt_rep = if solve {
+                Some(syssur_lang::eval::verify_workspace_with_solver(
+                    &session.files,
+                    &session.external_libraries,
+                    true,
+                ))
+            } else {
+                None
+            };
+            let smt_passed = smt_rep
+                .as_ref()
+                .is_none_or(|s| s.violated == 0 && (!strict || s.undecided == 0));
+            let passed = rep.passed && smt_passed;
+
             match format {
-                ReportFormat::Human => print_verify_human(&rep),
+                ReportFormat::Human => {
+                    print_verify_human(&rep);
+                    if let Some(ref smt) = smt_rep {
+                        println!(
+                            "Solver ({}): satisfied={} violated={} undecided={}",
+                            smt.engine, smt.satisfied, smt.violated, smt.undecided
+                        );
+                        for c in &smt.constraints {
+                            println!(
+                                "  [{}] {} ({}): eval={}{}{}",
+                                c.file,
+                                c.name,
+                                c.element_type,
+                                c.eval_status,
+                                c.propagate_status
+                                    .as_deref()
+                                    .map(|p| format!(", propagate={p}"))
+                                    .unwrap_or_default(),
+                                c.smt_status
+                                    .as_deref()
+                                    .map(|s| format!(", smt={s}"))
+                                    .unwrap_or_default(),
+                            );
+                            if !c.witnesses.is_empty() {
+                                let w: Vec<String> = c
+                                    .witnesses
+                                    .iter()
+                                    .map(|(k, v)| format!("{k}={v}"))
+                                    .collect();
+                                println!("    witness: {}", w.join(", "));
+                            }
+                        }
+                        if !smt.narrowed_ranges.is_empty() {
+                            println!("  Narrowed feature domains:");
+                            for r in &smt.narrowed_ranges {
+                                println!("    {}: {}", r.feature, r.range);
+                            }
+                        }
+                    }
+                }
                 ReportFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                    if let Some(ref smt) = smt_rep {
+                        let combined = json!({
+                            "passed": passed,
+                            "verify": rep,
+                            "solver": smt,
+                        });
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&combined).unwrap_or_default()
+                        );
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
                 }
                 ReportFormat::Sarif => println!(
                     "{}",
@@ -340,7 +419,7 @@ async fn main() -> ExitCode {
                         .unwrap_or_default()
                 ),
             }
-            if rep.passed {
+            if passed {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
@@ -443,6 +522,8 @@ async fn main() -> ExitCode {
                 | ExportFormat::CompactJson
                 | ExportFormat::FullJson
                 | ExportFormat::Xmi
+                | ExportFormat::RdfTurtle
+                | ExportFormat::JsonLd
                 | ExportFormat::Sysml => {
                     let readable: BTreeMap<String, String> = session
                         .files
@@ -471,6 +552,14 @@ async fn main() -> ExitCode {
                         }
                         ExportFormat::Xmi => {
                             let s = export_xmi(&readable, &session.external_libraries)?;
+                            write_text_out(out.as_ref(), &s)
+                        }
+                        ExportFormat::RdfTurtle => {
+                            let s = export_rdf_turtle(&readable, &session.external_libraries)?;
+                            write_text_out(out.as_ref(), &s)
+                        }
+                        ExportFormat::JsonLd => {
+                            let s = export_json_ld(&readable, &session.external_libraries)?;
                             write_text_out(out.as_ref(), &s)
                         }
                         ExportFormat::Sysml => {

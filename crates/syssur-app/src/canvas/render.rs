@@ -222,6 +222,8 @@ impl DiagramCanvas {
         pointer_world: Option<Pos2>,
         hover_pos: Option<Pos2>,
         active_tool: &Option<&'static SysmlCatalogItem>,
+        remote_presences: &[syssur_collab::UserPresence],
+        view_title: &str,
     ) {
         let pan = self.pan;
         let zoom = self.zoom;
@@ -340,6 +342,75 @@ impl DiagramCanvas {
                     FontId::monospace(11.0),
                     col,
                 );
+            }
+        }
+
+        // Remote collaborator node selection rings + live world cursors
+        for peer in remote_presences {
+            let [r, g, b] = if peer.color_rgb == [0, 0, 0] {
+                syssur_collab::color_for_user_id(&peer.user_id)
+            } else {
+                peer.color_rgb
+            };
+            let peer_col = Color32::from_rgb(r, g, b);
+
+            if let Some(ref sel_key) = peer.selected_instance {
+                if let Some(node) = layout.nodes.get(sel_key) {
+                    let srect = Rect::from_min_size(
+                        self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+                        Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+                    )
+                    .expand(3.0);
+                    clipped.rect_stroke(srect, 4.0, Stroke::new(2.2, peer_col), StrokeKind::Outside);
+                    let tag_pos = srect.right_top() + Vec2::new(0.0, -2.0);
+                    let galley = clipped.layout_no_wrap(
+                        peer.display_name.clone(),
+                        FontId::proportional(10.5),
+                        Color32::from_rgb(16, 20, 26),
+                    );
+                    let pill_rect = Rect::from_min_size(
+                        tag_pos - Vec2::new(galley.size().x + 10.0, galley.size().y + 4.0),
+                        galley.size() + Vec2::new(10.0, 4.0),
+                    );
+                    clipped.rect_filled(pill_rect, 3.0, peer_col);
+                    clipped.galley(
+                        pill_rect.min + Vec2::new(5.0, 2.0),
+                        galley,
+                        Color32::from_rgb(16, 20, 26),
+                    );
+                }
+            }
+
+            if !view_title.is_empty() && peer.active_view.as_deref() == Some(view_title) {
+                if let Some([wx, wy]) = peer.cursor_world {
+                    let tip = self.world_to_screen(Pos2::new(wx as f32, wy as f32), origin);
+                    if avail.expand(20.0).contains(tip) {
+                        clipped.add(egui::Shape::convex_polygon(
+                            vec![
+                                tip,
+                                tip + Vec2::new(11.0, 4.5),
+                                tip + Vec2::new(4.5, 11.0),
+                            ],
+                            peer_col,
+                            Stroke::new(1.0, Color32::from_rgb(16, 20, 26)),
+                        ));
+                        let galley = clipped.layout_no_wrap(
+                            peer.display_name.clone(),
+                            FontId::proportional(10.5),
+                            Color32::from_rgb(16, 20, 26),
+                        );
+                        let pill_rect = Rect::from_min_size(
+                            tip + Vec2::new(10.0, 10.0),
+                            galley.size() + Vec2::new(10.0, 4.0),
+                        );
+                        clipped.rect_filled(pill_rect, 3.0, peer_col);
+                        clipped.galley(
+                            pill_rect.min + Vec2::new(5.0, 2.0),
+                            galley,
+                            Color32::from_rgb(16, 20, 26),
+                        );
+                    }
+                }
             }
         }
 

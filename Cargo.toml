@@ -30,6 +30,7 @@ syssur-export = { path = "crates/syssur-export" }
 sysmlv2-syntax = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }
 sysmlv2-model = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }
 sysmlv2-lint = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }
+sysmlv2-solve = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

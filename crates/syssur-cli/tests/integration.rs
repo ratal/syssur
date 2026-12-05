@@ -625,3 +625,38 @@ async fn lint_report_and_sarif_preserve_sysmlv2_lint_rule_ids() {
         "expected SARIF ruleId with lint rule suffix: {results:?}"
     );
 }
+
+#[tokio::test]
+async fn code_mode_exports_rdf_turtle_and_json_ld() {
+    let mut session = WorkspaceSession::from_in_memory(rover_files());
+    let policy = Arc::new(LocalPolicy::default());
+    let limits = CodeModeLimits::default();
+
+    let ttl_out = execute_script(
+        &mut session,
+        policy.clone(),
+        r#"syssur.export_interchange("rdf-turtle")"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("rdf-turtle export via code mode");
+    let ttl = ttl_out.value.as_str().unwrap();
+    assert!(ttl.contains("@prefix sysml:"));
+    assert!(ttl.contains("oslc_rm:Requirement"));
+
+    let ld_out = execute_script(
+        &mut session,
+        policy,
+        r#"syssur.export_interchange("json-ld")"#,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("json-ld export via code mode");
+    let ld_json: serde_json::Value =
+        serde_json::from_str(ld_out.value.as_str().unwrap()).expect("valid JSON-LD");
+    assert!(ld_json["@graph"].as_array().is_some_and(|a| !a.is_empty()));
+}

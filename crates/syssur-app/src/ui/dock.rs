@@ -16,6 +16,7 @@ use syssur_model::{RelationshipKind, VerificationStatus, ViewKind};
 pub(crate) enum CenterTab {
     View(usize),
     Traceability,
+    Verification,
 }
 
 pub(crate) struct CenterTabViewer<'a> {
@@ -50,6 +51,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 .unwrap_or_else(|| tr(locale, TextKey::TabDiagram).to_string())
                 .into(),
             CenterTab::Traceability => tr(locale, TextKey::TabTraceability).into(),
+            CenterTab::Verification => tr(locale, TextKey::TabVerification).into(),
         }
     }
 
@@ -370,6 +372,8 @@ impl TabViewer for CenterTabViewer<'_> {
                 }
 
                 let active_file = self.app.active_file.clone();
+                let remote_presences: Vec<syssur_collab::UserPresence> =
+                    self.app.collab.presences.values().cloned().collect();
                 let package_names: Vec<String> = self
                     .app
                     .graph
@@ -423,6 +427,8 @@ impl TabViewer for CenterTabViewer<'_> {
                         &mut vtab.palette_search,
                         &mut vtab.active_tool,
                         &active_file,
+                        &remote_presences,
+                        &vtab.title,
                         locale,
                     )
                 } else {
@@ -547,6 +553,9 @@ impl TabViewer for CenterTabViewer<'_> {
                         });
                     }
                 });
+            }
+            CenterTab::Verification => {
+                crate::ui::verification::show_verification_panel(ui, self.app);
             }
         }
     }

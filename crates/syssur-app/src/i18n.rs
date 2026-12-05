@@ -79,6 +79,7 @@ pub enum TextKey {
     TabCodeEditor,
     TabAi,
     TabTraceability,
+    TabVerification,
     DetailsSelectHint,
     FieldName,
     FieldShortId,
@@ -230,6 +231,8 @@ pub fn tr(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::TabAi) => "IA",
         (Locale::En, TextKey::TabTraceability) => "Traceability",
         (Locale::Fr, TextKey::TabTraceability) => "Traçabilité",
+        (Locale::En, TextKey::TabVerification) => "Verification",
+        (Locale::Fr, TextKey::TabVerification) => "Vérification",
         (Locale::En, TextKey::DetailsSelectHint) => {
             "Select an element or edge in the Explorer or Diagram to inspect and edit its SysML v2 properties."
         }
@@ -369,6 +372,7 @@ mod tests {
             TextKey::TabCodeEditor,
             TextKey::TabAi,
             TextKey::TabTraceability,
+            TextKey::TabVerification,
             TextKey::DetailsSelectHint,
             TextKey::FieldName,
             TextKey::FieldShortId,

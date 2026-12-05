@@ -1,5 +1,6 @@
 use crate::i18n::{tr, Locale, TextKey};
 use crate::io::{IoModalKind, ProjectPreset};
+use crate::ui::dock::CenterTab;
 use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorTab};
 use crate::app::{sync::ConnStatus, AppSettings, SettingsTab, SyssurApp};
 use egui::{Color32, RichText, TextEdit, Ui};
@@ -342,6 +343,9 @@ impl SyssurApp {
                 }
 
                 ui.toggle_value(&mut self.explorer_open, tr(locale, TextKey::ToggleExplorer));
+                if ui.button(tr(locale, TextKey::TabVerification)).clicked() {
+                    self.focus_center_tab(CenterTab::Verification);
+                }
 
                 ui.separator();
                 if ui
@@ -382,6 +386,21 @@ impl SyssurApp {
                         .color(dot_color),
                     |ui| {
                         ui.set_min_width(260.0);
+                        ui.horizontal(|ui| {
+                            let [cr, cg, cb] = self.local_user_color;
+                            ui.label(
+                                RichText::new("●")
+                                    .color(Color32::from_rgb(cr, cg, cb))
+                                    .strong(),
+                            );
+                            ui.label("Display Name:");
+                            ui.add(
+                                TextEdit::singleline(&mut self.local_display_name)
+                                    .desired_width(150.0)
+                                    .hint_text("Your name"),
+                            );
+                        });
+                        ui.separator();
                         ui.label("Server WebSocket URL:");
                         ui.add(
                             TextEdit::singleline(&mut self.ws_url)
@@ -418,6 +437,33 @@ impl SyssurApp {
                         });
                     },
                 );
+
+                if !self.collab.presences.is_empty() {
+                    for peer in self.collab.presences.values() {
+                        let [pr, pg, pb] = if peer.color_rgb == [0, 0, 0] {
+                            syssur_collab::color_for_user_id(&peer.user_id)
+                        } else {
+                            peer.color_rgb
+                        };
+                        let col = Color32::from_rgb(pr, pg, pb);
+                        let tip = format!(
+                            "{}\nFile: {}\nView: {}\nSelected: {}",
+                            peer.display_name,
+                            peer.active_file.as_deref().unwrap_or("-"),
+                            peer.active_view.as_deref().unwrap_or("-"),
+                            peer.selected_instance.as_deref().unwrap_or("-")
+                        );
+                        egui::Frame::NONE
+                            .fill(Color32::from_rgba_unmultiplied(pr, pg, pb, 38))
+                            .stroke(egui::Stroke::new(1.0, col))
+                            .corner_radius(10.0)
+                            .inner_margin(egui::Margin::symmetric(7, 2))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(format!("● {}", peer.display_name)).small().color(col))
+                                    .on_hover_text(tip);
+                            });
+                    }
+                }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;

@@ -1,20 +1,22 @@
 # Syssur — Architecture & Implementation Plan
 
+> **Implementation Status:** Core Platform, Language Engine, Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Enterprise **PostgreSQL** and **OIDC/JWT Authentication & Server-Side RBAC** are explicitly deferred to the Enterprise Persistence & Authentication phase.
+
 ## Goal Description
 
 **Syssur** is an open, multi-platform (Native Desktop + Browser/WASM) **Model-Based Systems Engineering (MBSE)** platform written in **Rust**. It enables engineering organizations to collaboratively design, compose, version, and verify complex systems using **SysML v2** as a human- and LLM-readable Everything-as-Code foundation.
 
 ### Core Architectural Decisions (Aligned via Design Interview)
 
-| Dimension | Decision | Rationale |
+| Dimension | Decision | Current Status |
 | :--- | :--- | :--- |
-| **Canonical Source of Truth** | **Hybrid:** Central event-sourced/CRDT DB for live multi-user editing & RBAC, automatically materialized to canonical `.sysml` text files in Git per module/project. | Combines Figma-like real-time multiplayer and enterprise access control with Everything-as-Code, clean Git diffs, and LLM readability. |
-| **Modeling Language & Engine** | **Native SysML v2** via [`Open-MBEE/sysml-toolkit`](https://github.com/Open-MBEE/sysml-toolkit) (Apache-2.0, pure Rust + WASM) wrapped behind a `syssur-lang` adapter crate. | Eliminates months of parser/metamodel work, guarantees 100% SysML v2 interoperability, and provides built-in name resolution, formatting, and expression/unit evaluation. |
-| **Concurrency Model** | **CRDT-based live sync** (`loro` in pure Rust + WASM) on the canonical `.sysml` text per module, gated by server-side RBAC and snapshotted to Git (zero sidecar layout files). | Allows simultaneous graphical and textual editing without lock contention, merge conflicts, or diagram drift. |
-| **Composability & Process** | **Native SysML v2 Composition & Views:** Compose systems directly via SysML v2's unified Definition vs. Usage model (`part def`/`port def`/`interface def` vs. `part`/`port`/`interface`/`connect`), packages, `import`, subsetting (`:>`), redefinition (`:>>`), and port conjugation (`~`) across Git-backed modules—no manual `.toml`/lockfile overhead. Separate the **Definition Graph** from the **Contextual Instance Tree** (`InstancePath`), scope diagrams via `view`/`viewpoint` `expose` filters, and enforce team boundaries via package-level RBAC. | Keeps authoring frictionless and 100% idiomatic SysML v2 while cleanly scaling to deeply nested multi-team systems. |
-| **GUI & Platform** | **Pure Rust `egui` + `wgpu`** (`eframe` + `egui_dock`), combining VS Code/Cameo-style dockable panels, [SolidCraft](https://github.com/tangency-labs/solidcraft)-style top ribbons & bottom history line, [Eclipse SysON](https://github.com/eclipse-syson/syson) / [sysml_view_editor](https://github.com/Open-MBEE/sysml_view_editor) views, and `egui::Painter` with `rstar` R-tree frustum culling + LOD rendering. | Single Rust codebase compiles natively to Linux/macOS/Windows and to Browser WASM (WebGPU/WebGL2), scaling smoothly to large system diagrams. |
-| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind a `syssur-store` trait architected for **PostgreSQL** in production + Git repo backend + OIDC/RBAC in Phase 2. | Fast local iteration without sacrificing enterprise scalability or fine-grained access control. |
-| **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`, SolidCraft pattern): every UI action, CLI command, and Phase 2 MCP tool executes the same typed commands. | Guarantees parity between GUI, CLI, and AI agents with full auditability and undo/redo. |
+| **Canonical Source of Truth** | **Hybrid:** Central CRDT store for live multi-user editing, automatically materialized to canonical `.sysml` text files in Git per module/project. | Implemented (`syssur-collab` + `syssur-store` + `syssur-server`); `@DiagramLayout` supports opt-in inline `.sysml` overrides (zero JSON sidecars). |
+| **Modeling Language & Engine** | **Native SysML v2** via [`Open-MBEE/sysml-toolkit`](https://github.com/Open-MBEE/sysml-toolkit) (Apache-2.0, pure Rust + WASM) wrapped behind `syssur-lang`. | Implemented (`sysmlv2-syntax`, `sysmlv2-model`, `sysmlv2-lint`, plus native/server `sysmlv2-solve`). |
+| **Concurrency Model** | **CRDT-based live sync** (`loro` in pure Rust + WASM) on canonical `.sysml` text per module, with live peer presence & Git snapshot commits. | Implemented (`syssur-collab`, `syssur-server` WS hub, and live collaborator cursors/selections UI). |
+| **Composability & Process** | **Native SysML v2 Composition & Views:** `part def`/`port def`/`interface def` vs. contextual usages, packages, `import`, `:>`/`:>>`, `~` conjugation, `DefinitionGraph` + `InstancePath`, `view`/`viewpoint` `expose` filters. | Implemented across `syssur-model`, `syssur-lang`, `syssur-layout`, and `syssur-app`. |
+| **GUI & Platform** | **Pure Rust `egui` + `wgpu`** (`eframe` + `egui_dock`) with SolidCraft chrome, SysON/Clause 7 views, `rstar` R-tree frustum culling + LOD, Native + WASM (`trunk`). | Implemented in `syssur-app`, deployed to GitHub Pages via CI/CD. |
+| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; PostgreSQL + OIDC/JWT Auth deferred. | SQLite + Git materialization implemented in `syssur-store`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & OIDC/JWT deferred. |
+| **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`): UI, CLI, LLM assistant, and MCP server (with sandboxed Rhai Code Mode) share typed span-anchored commands. | Implemented across `syssur-cmd`, `syssur-app`, `syssur-cli`, and `syssur-mcp`. |
 
 ---
 
@@ -23,9 +25,9 @@
 ```mermaid
 flowchart TB
     subgraph Clients["Clients (Pure Rust: Native Desktop & Browser WASM)"]
-        UI["syssur-app (egui + wgpu / eframe + egui_dock)\nModel Tree | Split .sysml Editor | Deterministic Diagram Canvas | Traceability Table"]
-        LocalCollab["syssur-collab (Loro CRDT)\nCanonical .sysml Text Doc + Presence"]
-        LocalLang["syssur-lang (Adapter over sysml-toolkit)\nParser, AST, Name Resolution, Diagnostics"]
+        UI["syssur-app (egui + wgpu / eframe + egui_dock)\nExplorer | Split .sysml Editor | Diagram Canvas | Traceability | Verification & Eval Dashboard"]
+        LocalCollab["syssur-collab (Loro CRDT)\nCanonical .sysml Text Doc + Live Peer Presence"]
+        LocalLang["syssur-lang (Adapter over sysml-toolkit)\nParser, AST, Resolution, Eval/Units, RDF/JSON/XMI/KPAR"]
         CmdClient["syssur-cmd\nTyped Commands -> Span-Anchored .sysml Edits"]
         UI --> CmdClient
         CmdClient --> LocalCollab
@@ -34,22 +36,23 @@ flowchart TB
     end
 
     subgraph Server["syssur-server (Rust / axum + tokio)"]
-        WS["WebSocket Sync Hub\nRoom-per-Module CRDT Broadcast"]
-        Auth["RBAC & Policy Gate (Phase 2)\nOIDC / JWT + Package/Visibility Rules"]
-        ModRes["Workspace & Module Resolver\nSysML v2 Imports & Git Revisions"]
-        GitSync["Git Materializer (gix / git2)\nCommits canonical .sysml to Git"]
-        MCP["syssur-mcp (Phase 2)\nModel Context Protocol Server"]
+        WS["WebSocket Sync Hub\nRoom-per-Module CRDT + Presence Broadcast"]
+        SolveHTTP["HTTP Analysis API (/api/v1/verify, /api/v1/eval)\nInterval Propagation + Z3 SMT Offload for WASM"]
+        GitSync["Git Materializer\nCommits canonical .sysml to Git"]
+        MCP["syssur-mcp (stdio + HTTP)\nHybrid Tools + Sandboxed Rhai Code Mode"]
+        Auth["[Deferred] OIDC / JWT Auth & Server RBAC"]
         WS --> Auth
         Auth --> GitSync
         MCP --> CmdClient
     end
 
     subgraph Storage["Persistence Layer (syssur-store trait)"]
-        DB[("SQLite (Phase 1)\n-> PostgreSQL (Phase 2)\nCRDT Snapshots, Audit Log,\nTraceability Index, RBAC")]
-        Git[("Git Repositories\nPure human-readable .sysml\nper subsystem (zero JSON sidecars)")]
+        DB[("SQLite (Implemented)\n-> PostgreSQL (Deferred)\nCRDT Snapshots & Traceability Index")]
+        Git[("Git Repositories\nPure human-readable .sysml\n(zero JSON sidecar files)")]
     end
 
-    LocalCollab <-->|"WebSocket CRDT Deltas"| WS
+    LocalCollab <-->|"WebSocket CRDT Deltas & Presence"| WS
+    UI -.->|"CORS HTTP JSON (WASM / Remote)"| SolveHTTP
     Server --> DB
     GitSync --> Git
 ```
@@ -59,136 +62,70 @@ flowchart TB
 ## Key Architectural Mechanics
 
 ### 1. Everything-as-Code + Live Graphical Editing (Pure `.sysml`, Zero Sidecar Files)
-To eliminate "diagram drift" and keep `.sysml` text as the **sole**, clean, LLM-readable ground truth:
-- **Semantic Model = `.sysml` Text CRDT:** All graphical actions (e.g., *Add Part*, *Create Port*, *Connect Ports*, *Add Satisfy Requirement*, *Rename*) compile into a `SyssurCommand`, which uses `sysml-toolkit`'s span-anchored AST edits to mutate the Loro Text CRDT cleanly while preserving comments and formatting.
-- **Stable Identity (`ElementId`):** Elements are identified by their SysML v2 **Qualified Name** (e.g., `Vehicle::Powertrain::engine`), keeping `.sysml` files completely free of synthetic UUID comments. Atomic rename commands in `syssur-cmd` update definitions and all references together.
-- **Zero Sidecar Layout Files (100% Deterministic Auto-Layout):** There is **no** `.syssur-view.json` file, no layout CRDT, and no persisted manual coordinates. Every diagram layout is computed deterministically on the fly from the AST + `InstancePath` (see Section 3 below), so Git repositories contain **only** pure `.sysml` files.
-- **Git Snapshots:** On explicit "Commit / Publish Version" (or scheduled autosave), the server materializes the current CRDT frontier into the module's Git repository as clean `.sysml` files.
+- **Semantic Model = `.sysml` Text CRDT:** Graphical actions compile into `SyssurCommand` edits applied via span-anchored AST edits to the Loro Text CRDT while preserving comments and formatting.
+- **Stable Identity (`ElementId` & Normative UUID v5):** Elements use Qualified Names (`Vehicle::Powertrain::engine`) and deterministic normative OMG UUID v5 identifiers (`urn:uuid:...`) for interchange/RDF, without cluttering `.sysml` files with synthetic UUID comments.
+- **Deterministic Auto-Layout + Inline Opt-In `@DiagramLayout` (Zero JSON Sidecars):** Diagram layouts are computed deterministically from AST declaration spans (`syssur-layout`). When engineers explicitly save manual overrides, compact `@DiagramLayout` metadata lives inline inside the `.sysml` `view` block—Git repositories never contain `.syssur-view.json` sidecar files.
+- **Git Snapshots:** Explicit **Commit Git Snapshot** actions materialize the Loro CRDT frontier cleanly into pure `.sysml` files in Git.
 
 ### 2. Native SysML v2 Composability & Large-System Architectural Rules
-Rather than forcing engineers to maintain external `.toml` manifests and lockfiles, Syssur composes systems natively through **SysML v2's unified Definition vs. Usage model**: standalone subsystems defined in separate packages (`part def`, `port def`, `interface def`), instantiated as contextual usages (`part`, `port`, `interface`, `connect`), specialized via **subsetting (`:>`)** and **redefinition (`:>>`)**, and wired across boundaries with **port conjugation (`~`)**, backed by Git revisions and package-level RBAC. To handle deeply nested composed systems cleanly, Syssur enforces **three core architectural rules**:
-
-1. **Separate "Definition Graph" from "Contextual Instance Tree" (Occurrence Tree):**
-   - In the AST (`sysml-toolkit`), a parent part (e.g., `Powertrain`) only owns its direct `part engine : Engine` usage—it does **not** duplicate `Engine`'s internal sub-parts (`pistons`, `valves`) in the syntax tree.
-   - When the user expands `Powertrain` in a diagram or tree view, Syssur dynamically resolves an **`InstancePath`** (`Vec<ElementId>`, e.g., `[VehicleId, PowertrainId, EngineId, PistonId]`), handling both **multiplicity expansion** (e.g., `part wheel : Wheel[4]`) and **subsetting roles** (e.g., `part frontLeftWheel :> wheel`) so subsetted usages appear as distinct, linked roles rather than duplicate unlinked parts.
-   - Keying computed diagram node geometry, selection state, expand/collapse UI state, and evaluation/simulation state by `InstancePath` instead of raw `ElementId` guarantees that when `Wheel` is instantiated 4 times, expanding, selecting, or laying out `frontLeftWheel` never collides with `rearRightWheel`.
-2. **Use SysML v2 `view` & `viewpoint` Filters for Diagram Scope:**
-   - Never render the entire composed hierarchy at once.
-   - Support native SysML v2 `view` / `viewpoint` definitions (e.g., `view StructuralBreakdown`, `view PowerInterfaceView`) that query the semantic arena by exposure (e.g., `expose Powertrain::**`) and filter by relationship kind (`connection`, `interface`, `flow`, `specialization`, `satisfy`, etc.).
-3. **Visualizing Subsetting (`:>`), Redefinition (`:>>`) & Conjugation (`~`):**
-   - **Inherited, Subsetted & Redefined Compartments:** Render inherited features from base definitions in muted/italic text with `^`, `:>`, or `:>>` badges so engineers immediately distinguish inherited features, subsetted roles (`part frontLeftWheel :> wheel`), and overridden/redefined subsystems (`part :>> engine : ElectricMotor`).
-   - **Port Direction & Compatibility Indicators (`connect` & `interface`):** Automatically mirror port glyphs (inward vs. outward arrows) whenever a port usage carries the `isConjugated` flag (`~`), support both ad-hoc `connect` usages and typed `interface : InterfaceDef` usages, and highlight type mismatches live when dragging a connection between incompatible `PortDefinition`s.
-
-- **Cross-Team Traceability & Verification:** The `syssur-store` traceability index extracts `satisfy`, `verify`, `allocate`, and `connection` edges across workspace packages and pinned Git revisions so teams can run impact analysis when an upstream subsystem updates.
-
-### 3. Graphical Editor Architecture (`egui_dock`, SolidCraft Chrome, SysON Views & Scalable Canvas)
-- **Docking & Workspace Layout (`egui_dock`):** Flexible, VS Code / Cameo-style dockable split panes and tabbed views so engineers can arrange explorers, diagrams, `.sysml` code, inspectors, and traceability tables freely.
-- **SolidCraft-Inspired Chrome:**
-  - **Top Ribbon:** Context-aware tool ribbons for modeling actions, view switching, layout controls, and version/sync status.
-  - **Bottom History / Command Line:** Persistent command/history bar showing recent `syssur-cmd` operations, undo/redo timeline, quick keyboard-driven command input, and live sync/diagnostic status.
-- **SysON-Inspired Synchronized Views:** Following Eclipse SysON's SysML v2 view model (and `sysml_view_editor`'s source-defined views), `syssur-app` renders synchronized projections of the same underlying AST:
-  1. **Model Explorer Tree:** Hierarchical package/part/port/requirement browser with diagnostics badges.
-  2. **Split `.sysml` Code Editor:** Live text editor bound directly to the Loro Text CRDT with inline `sysml-toolkit` diagnostics.
-  3. **General View (Structural Canvas):** Pan/zoom node graph showing packages, part definitions/usages, specialization, and composition arrows, driven by deterministic auto-layout.
-  4. **Interconnection View:** Internal part decomposition with pinned boundary ports and typed interface connections (`connect` and `interface`).
-  5. **Requirements & Traceability Table:** Tabular editor showing requirements, `satisfy` / `verify` links, and status.
-- **Deterministic Auto-Layout & Orthogonal Routing (`syssur-layout`):**
-  - **Dagre Layout Engine (`dagre` crate):** Computes hierarchical compound node/container bounding boxes directly from the filtered view graph without persisted manual coordinates.
-  - **Canonical AST-Span Pre-Sorter:** Before invoking `dagre`, sort all input nodes, compound parents, and edges by their **SysML AST declaration span (byte offset in the `.sysml` file)**. This guarantees **100% bit-for-bit identical layouts** across Windows, macOS, Linux, and WASM every single time.
-  - **Dedicated Orthogonal Router:** Discard Dagre's spline polylines; keep Dagre's node/container bounding boxes, pin ports cleanly to container borders, and run a dedicated **orthogonal A\* / channel router** between ports so wires run cleanly horizontally and vertically around blocks.
-- **Large Diagram Scaling (`egui::Painter` + `rstar` + LOD):**
-  - Custom 2D canvas rendered directly with **`egui::Painter`** for minimal overhead on Desktop and WASM.
-  - **Frustum Culling via `rstar` R-tree:** All diagram nodes, ports, and edge bounding boxes are indexed in an `rstar` R-tree so each frame queries and paints only elements intersecting the current viewport.
-  - **Level-of-Detail (LOD) Rendering:** Zoom-tiered rendering (e.g., *macro zoom*: simplified silhouettes & package clusters; *mid zoom*: block headers & primary edges; *micro zoom*: full compartments, port labels, types, and stereotypes) to maintain smooth 60+ FPS even on thousands of elements.
+1. **Separate Definition Graph from Contextual Instance Tree (`InstancePath`):** Dynamically expands `[n]` multiplicities and subsetted `:>` roles so every diagram node, port, selection, and override stays uniquely keyed.
+2. **SysML v2 `view` & `viewpoint` Filters (`expose`, `@Meta`, `::>`, Boolean filters):** Evaluates Clause 7 filters, semantic metadata keywords (`#kw`), and view inheritance natively.
+3. **Subsetting (`:>`), Redefinition (`:>>`), and Conjugation (`~`):** Renders inherited/subsetted/redefined compartments and conjugated port arrows with live port type/direction compatibility checks.
 
 ---
 
-## User Review Required
-
-> [!IMPORTANT]
-> **Workspace Location:** Before executing Phase 1 scaffolding, please confirm the absolute path of the new `syssur` folder you created (or open it as the active workspace in Antigravity) so we create files in the right repository.
-
-> [!NOTE]
-> **`sysml-toolkit` Dependency Strategy:** `Open-MBEE/sysml-toolkit` is Apache-2.0 and actively evolving. We will pin it to a specific Git commit/tag in `Cargo.toml` and isolate all calls inside `crates/syssur-lang` so upstream API changes never ripple into the UI, CRDT, or server crates.
-
-> [!WARNING]
-> **WASM Threading & Z3:** Full Z3 constraint solving in `sysml-toolkit` is native-only (C++ FFI). For Browser/WASM builds, `syssur-lang` will enable pure-Rust parsing, name resolution, formatting, and interval evaluation via Cargo feature flags, delegating heavy Z3/SMT verification to `syssur-server` when needed.
-
----
-
-## Proposed Rust Workspace Structure
+## Rust Workspace Structure
 
 ```text
 syssur/
 ├── Cargo.toml                  # Rust workspace manifest
+├── .github/workflows/          # GitHub Actions CI, GitHub Pages WASM deploy, Multi-platform Releases
 ├── crates/
-│   ├── syssur-model/           # [NEW] Core domain types: ElementId (QualifiedName), InstancePath (occurrence tree), ViewFilter (expose/relationship), TraceabilityGraph
-│   ├── syssur-lang/            # [NEW] Adapter wrapping Open-MBEE/sysml-toolkit (parse, resolve, diagnostics, span-edit, format)
-│   ├── syssur-layout/          # [NEW] Deterministic Dagre layout (canonical AST-span pre-sorter) + port border pinning + orthogonal A*/channel router
-│   ├── syssur-cmd/             # [NEW] Unified command engine (AddPart, AddPort, Connect, CreateInterface, SetRequirement, Rename) + Undo/Redo
-│   ├── syssur-collab/          # [NEW] Loro CRDT wrapper (canonical .sysml text doc, delta encoding, awareness/cursors)
-│   ├── syssur-store/           # [NEW] Storage trait + SQLite implementation (sqlx) + Git sync (gix/git2); Postgres-ready schema
-│   ├── syssur-server/          # [NEW] Axum HTTP/WebSocket server (CRDT rooms, workspace/module resolution, Git snapshots)
-│   ├── syssur-app/             # [NEW] Pure Rust egui + wgpu (eframe + egui_dock + rstar) app compiling to Desktop & WASM (trunk)
-│   ├── syssur-mcp/             # [Phase 2] Model Context Protocol server over syssur-cmd & syssur-store
-│   └── syssur-cli/             # [Phase 2/3] Headless CLI for CI validation, SysML v2 / RDF export, and snapshot verification
+│   ├── syssur-model/           # Domain graph, InstancePath, Clause 7 FilterExpr, TraceabilityGraph
+│   ├── syssur-lang/            # Open-MBEE sysml-toolkit adapter, eval/units/SMT solver, RDF/JSON-LD/XMI/KPAR
+│   ├── syssur-layout/          # Deterministic Dagre layout (AST-span pre-sort) + orthogonal router + @DiagramLayout DSL
+│   ├── syssur-cmd/             # Unified command engine + planner + undo/redo history
+│   ├── syssur-collab/          # Loro CRDT document sync + UserPresence awareness (Native + WASM)
+│   ├── syssur-store/           # Async ProjectStore trait + SQLite implementation + Git snapshot materializer
+│   ├── syssur-server/          # Axum WebSocket CRDT hub + Git sync + /api/v1/verify & /api/v1/eval HTTP API
+│   ├── syssur-export/          # Pure-Rust SVG, PNG (resvg/tiny-skia), PlantUML, and Mermaid diagram exporters
+│   ├── syssur-cli/             # Headless CI/CD CLI (`syssur`) & MCP Server (`syssur-mcp` + Rhai Code Mode + LocalPolicy)
+│   └── syssur-app/             # Pure Rust egui + wgpu/WebGL2 app compiling natively and to WASM via trunk
 └── examples/
-    └── rover-system/           # [NEW] Sample composed SysML v2 system (vehicle -> powertrain/chassis/wheels with :>> & ~ ports) for tests & demos
+    ├── rover-system/           # Multi-package composed rover model
+    ├── doorbell-system/        # Behavior + requirements tutorial system
+    └── vehicle/                # PTC 25-04-31 SimpleVehicle reference model
 ```
 
 ---
 
 ## Phased Execution Roadmap
 
-### Phase 1 — Vertical Slice MVP (Target First Milestone)
-1. **Workspace, Occurrence Tree & Language Core (`syssur-model`, `syssur-lang`)**
-   - Initialize Cargo workspace with pinned `sysml-toolkit` crates (WASM-compatible feature set).
-   - Resolve multi-file SysML v2 workspaces and `import`s natively across project directories/Git submodules.
-   - Build the **Definition Graph** vs. dynamic **Contextual Instance Tree** (`InstancePath = Vec<ElementId>`, supporting multiplicity `[n]` and subsetting `:>` roles), plus a **`view`/`viewpoint` query engine** evaluating `expose` clauses and relationship-kind filters (`connection`, `interface`, `flow`, `specialization`, `satisfy`, `verify`) and tracking inherited, subsetted (`:>`), and redefined (`:>>`) features as well as conjugated (`~`) ports.
-2. **Deterministic Layout, Command & Collaboration Engine (`syssur-layout`, `syssur-cmd`, `syssur-collab`)**
-   - Implement `syssur-layout` with a canonical AST-span pre-sorter feeding the `dagre` crate for compound node bounding boxes, border port pinning, and an orthogonal A\* / channel wire router—guaranteed bit-for-bit identical across Native and WASM.
-   - Implement core typed commands (`CreatePackage`, `CreatePartDef`, `CreatePartUsage`, `CreatePort`, `CreateConnection`, `CreateInterface`, `CreateRequirement`, `LinkSatisfy`, `RenameElement`) translating cleanly to span-anchored `.sysml` text edits.
-   - Wrap `loro` for canonical `.sysml` text CRDT sync with binary delta serialization for both native and `wasm32-unknown-unknown` (no sidecar layout CRDT needed).
-3. **Persistence & Live Sync Server (`syssur-store`, `syssur-server`)**
-   - Define async `ProjectStore` trait with SQLite (`sqlx`) implementation (projects, modules, CRDT snapshots/updates, indexed traceability edges) using ANSI-compatible SQL migrations ready for PostgreSQL.
-   - Implement Git snapshot commit/load per project/module.
-   - Build `axum` WebSocket server broadcasting Loro CRDT deltas and user presence/cursors per module room.
-4. **Desktop + Browser/WASM Graphical Editor (`syssur-app`)**
-   - Build `eframe` (`egui` + `wgpu`) shell with **`egui_dock`** (VS Code / Cameo-style dockable panels), **SolidCraft-style top ribbons & bottom command/history line**, compiling natively and to WASM via `trunk`.
-   - Implement the scalable **`egui::Painter` diagram canvas** driven by `syssur-layout` (deterministic Dagre + orthogonal port router), backed by an **`rstar` R-tree** for viewport frustum culling and **Level-of-Detail (LOD)** rendering, keyed by `InstancePath` and scoped by SysML v2 `view`/`viewpoint` filters.
-   - Render **inherited, subsetted (`:>`) & redefined (`:>>`) compartments** (muted/italic with `^`, `:>`, `:>>` badges) and **conjugated (`~`) port direction glyphs** with live connection type-compatibility highlighting.
-   - Implement 4 synchronized SysON-inspired panels: **Model Tree** (Definition + expandable Instance Tree), **Split `.sysml` Text Editor**, **Interactive Diagram Canvas** (General View + Interconnection View with pan/zoom, port snapping, deterministic layout), and **Requirements/Traceability Table**.
-   - Support both **Local/Offline mode** and **Connected Live-Sync mode** against `syssur-server`.
+### Phase 1 — Vertical Slice MVP (Completed)
+- [x] **Workspace, Occurrence Tree & Language Core (`syssur-model`, `syssur-lang`):** Multi-file SysML v2 parsing against the full bundled OMG SysML v2 Standard Library (`ISQ`, `SI`, `StandardViewDefinitions`, `ScalarValues`, etc.), dynamic `InstancePath`, `:>` / `:>>` / `~`, and Clause 7/8 extraction.
+- [x] **Deterministic Layout, Command & Collaboration Engine (`syssur-layout`, `syssur-cmd`, `syssur-collab`):** AST-span deterministic Dagre + orthogonal router, span-anchored `SyssurCommand` undo/redo engine, inline `@DiagramLayout`, and Loro CRDT sync with live `UserPresence`.
+- [x] **Persistence & Live Sync Server (`syssur-store`, `syssur-server`):** Async `ProjectStore` with SQLite (`sqlx`), Git commit/load per project, Axum WebSocket CRDT hub, and CORS HTTP `/api/v1/verify` + `/api/v1/eval` endpoints.
+- [x] **Desktop + Browser/WASM Editor (`syssur-app`):** `egui_dock` workbench, `rstar` frustum culling + 3-tier LOD canvas, multi-selection/group-drag, jump-to-source `.sysml` editor with AST highlighting & `sysmlv2-lint` Quick Fixes, Traceability Matrix, AI Assistant (CLI agents + cloud/local HTTP), and **collaborator pills + remote cursors/node selection highlights**.
 
-### Phase 2 — Enterprise Access Control (RBAC), PostgreSQL & MCP Server
-1. **Access Management (`syssur-auth`, `syssur-store` Postgres)**
-   - Add PostgreSQL backend implementation of `ProjectStore`.
-   - Implement OIDC/JWT authentication + team/role-based policies (`Viewer`, `Editor`, `Verifier`, `Admin`) enforced at the package and visibility boundary (`black-box` vs. `white-box`) in WebSocket rooms and package resolution.
-   - Optional sync with external Git forge permissions (GitHub/GitLab/Gitea).
-2. **MCP Server (`syssur-mcp`)**
-   - Expose read tools (`list_packages`, `get_sysml_source`, `query_traceability`, `get_diagnostics`, `impact_analysis`) and write tools (`apply_command`, `propose_sysml_edit`) backed by `syssur-cmd` and RBAC.
-   - Enables AI agents to inspect, author, and verify composed system models safely via Everything-as-Code.
-3. **Interoperability & Exports**
-   - Standard SysML v2 API JSON / `.sysml` bundle export and optional **RDF/Turtle / JSON-LD** semantic projection for external graph/OSLC tooling.
+### Phase 2 — MCP Server & Interoperability (Completed; Auth/Postgres Deferred)
+- [x] **MCP Server (`syssur-mcp`):** `stdio` and Streamable HTTP transports, Hybrid tools (`list_packages`, `get_sysml_source`, `query_traceability`, `get_diagnostics`, `impact_analysis`, `apply_command`, `propose_sysml_edit`), and sandboxed Rhai Code Mode (`sysml` policy/transactional commit/rollback).
+- [x] **Local RBAC Policy Engine (`syssur-cli/src/policy.rs`):** Role (`Viewer`, `Editor`, `Verifier`, `Admin`) and package visibility (`WhiteBox` vs. `BlackBox`) gating for CLI/MCP operations.
+- [x] **Normative Interchange & Semantic Exports:** OMG SysML v2 Compact/Full JSON + JSON import, XMI 2.5.1, `.kpar` archive import/export, **RDF/Turtle (`.ttl`)** and **JSON-LD (`.jsonld`)** OSLC semantic projections, plus SVG/PNG/PlantUML/Mermaid diagram exports.
 
-### Phase 3 — Extended SysML v2 Views & CI Verification
-- Additional SysON-style views: **Action Flow View**, **State Transition View**, and **Verification Dashboard**.
-- Expression/unit/constraint evaluation panels powered by `sysml-toolkit`.
-- Headless `syssur-cli` for CI/CD pipelines (lint, check cross-package traceability coverage, verify constraints).
+### Phase 3 — Extended SysML v2 Views, Verification & CI/CD (Completed)
+- [x] **Full SysML v2 Diagram Suite:** General, Interconnection, Action Flow, State Transition, Sequence, Use Case, Package/Comment, Geometry (3-view orthographic), Grid (tabular), Browser, and Table 24/25 View rendering.
+- [x] **Verification & Expression/Unit Dashboard (`CenterTab::Verification`):** Requirements/constraints KPI cards, verdict filters, jump-to-source links, interactive scoped SysML v2 expression evaluator, cross-dimension unit converter, and local/server **Interval Propagation + Z3 SMT solver** reports with witness values and narrowed feature domains.
+- [x] **Headless CI/CD & Releases (`syssur` CLI + GitHub Actions):** `syssur check`/`lint`/`trace`/`verify --solve`/`export`/`fmt`/`impact` with SARIF output, CI workflow, cross-platform binary releases, and automated GitHub Pages WASM deployment.
+
+### Deferred / Future Phase — Enterprise Persistence & Authentication
+- [ ] **PostgreSQL `ProjectStore` Backend:** Implement `PostgresStore` behind `syssur-store::ProjectStore` using the existing ANSI-compatible schema.
+- [ ] **OIDC / JWT Authentication (`syssur-auth`):** Token validation, user session identity claims, and identity propagation into `syssur-server`.
+- [ ] **Server-Side RBAC & Visibility Enforcement:** Enforce `Viewer` / `Editor` / `Verifier` / `Admin` and `BlackBox` / `WhiteBox` package policies inside `syssur-server` WebSocket rooms and HTTP endpoints.
+- [ ] **Cross-Repo Module Resolver & Git Forge Sync:** Resolve pinned Git-revision SysML v2 dependencies across repositories and sync permissions with GitHub/GitLab/Gitea (optional).
 
 ---
 
-## Verification Plan
-
-### Automated Tests (Phase 1)
-- **Core & Language Unit Tests:** `cargo test --workspace` covering multi-file SysML v2 `import` resolution, `InstancePath` occurrence tree expansion (verifying independent computed geometry & UI state for multiple usages of the same definition), deterministic `syssur-layout` snapshots (canonical AST-span pre-sort + orthogonal routing bit-for-bit identical across runs), `view`/`viewpoint` `expose` filtering, `:>` / `:>>` / `~` metadata, and round-trip command-to-text mutations (`CreatePart`, `ConnectPort`, `RenameElement`, etc. preserve formatting and re-parse with zero errors).
-- **CRDT Convergence Integration Tests:** Automated multi-client test spawning two simulated `syssur-collab` clients editing the same `.sysml` module concurrently (one via graphical commands, one via raw text edits) through `syssur-server`, asserting identical final text, valid SysML v2 AST, and clean Git snapshot commits.
-- **Cross-Platform Build Checks:**
-  - Native: `cargo build --workspace`
-  - WASM: `cargo check -p syssur-app --target wasm32-unknown-unknown` and `trunk build`
-
-### Manual Verification (Phase 1)
-1. Start `syssur-server` locally (SQLite mode) and open the `examples/rover-system` multi-package project.
-2. Open **two clients simultaneously**—one Native Desktop (`cargo run -p syssur-app`) and one Browser/WASM tab (`trunk serve`).
-3. Add a part and port graphically in the Desktop app and verify it appears live in the Browser's diagram and `.sysml` text editor; edit a requirement in the Browser text editor and verify it updates live in the Desktop traceability table.
-4. Trigger a **Commit Snapshot** and inspect the generated Git repository to confirm clean, human-readable `.sysml` diffs.
+## Verification Status
+- **Automated Workspace Suite:** `cargo test --workspace` covers `syssur-model`, `syssur-lang` (including expression/unit evaluation, solver, and RDF/JSON-LD export), `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-export`, `syssur-cli`/`syssur-mcp`, `syssur-server` (multi-client WebSocket CRDT + Git snapshot + `/api/v1/verify` & `/api/v1/eval` HTTP endpoints), and `syssur-app`.
+- **Cross-Platform CI:** GitHub Actions runs workspace tests, native/WASM `-D warnings` builds, `syssur check` SARIF dogfooding on `examples/rover-system` and `examples/doorbell-system`, and deploys the release WASM bundle to GitHub Pages via `trunk`.
+- **Optional Live Manual Check:** Two-client live sync & presence check between `cargo run -p syssur-app` and Browser/WASM (`trunk serve`) connected to `cargo run -p syssur-server`.

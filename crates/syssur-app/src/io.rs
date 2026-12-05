@@ -6,7 +6,8 @@ use crate::i18n::{tr, Locale, TextKey};
 use egui::{RichText, ScrollArea, TextEdit};
 use std::collections::BTreeMap;
 use syssur_lang::interchange::{
-    export_compact_json, export_full_json, export_kpar, export_xmi, import_interchange_json,
+    export_compact_json, export_full_json, export_json_ld, export_kpar, export_rdf_turtle,
+    export_xmi, import_interchange_json,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use syssur_lang::interchange::import_kpar;
@@ -358,6 +359,28 @@ pub fn show_io_modal(
                                     &xmi,
                                 ),
                                 Err(err) => format!("Export XMI failed: {err}"),
+                            };
+                            result = Some(IoAction::Status(status));
+                        }
+                        if ui.button("RDF/Turtle (.ttl)").clicked() {
+                            let status = match export_rdf_turtle(files, external_libraries) {
+                                Ok(ttl) => export_text_ext(
+                                    &format!("{project_name}.ttl"),
+                                    "ttl",
+                                    &ttl,
+                                ),
+                                Err(err) => format!("Export RDF/Turtle failed: {err}"),
+                            };
+                            result = Some(IoAction::Status(status));
+                        }
+                        if ui.button("JSON-LD (.jsonld)").clicked() {
+                            let status = match export_json_ld(files, external_libraries) {
+                                Ok(ld) => export_text_ext(
+                                    &format!("{project_name}.jsonld"),
+                                    "jsonld",
+                                    &ld,
+                                ),
+                                Err(err) => format!("Export JSON-LD failed: {err}"),
                             };
                             result = Some(IoAction::Status(status));
                         }

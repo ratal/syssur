@@ -1,6 +1,11 @@
 use super::SyssurApp;
+use crate::ui::inspector::SelectedTarget;
 use ewebsock::{WsEvent, WsMessage, WsReceiver, WsSender};
-use syssur_collab::SyncMessage;
+use syssur_collab::{color_for_user_id, SyncMessage, UserPresence};
+
+const PRESENCE_STALE_TIMEOUT_SECS: f64 = 15.0;
+const PRESENCE_CURSOR_THROTTLE_SECS: f64 = 0.15;
+const PRESENCE_HEARTBEAT_SECS: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConnStatus {
@@ -15,6 +20,113 @@ pub(crate) struct WsClient {
 }
 
 impl SyssurApp {
+    pub(crate) fn build_local_presence(&self) -> UserPresence {
+        let active_tab = self.active_view_tab.and_then(|id| self.view_tabs.get(&id));
+        let active_view = active_tab.map(|t| t.title.clone());
+        let cursor_world = active_tab
+            .and_then(|t| t.canvas.last_hover_world)
+            .map(|p| [p.x.round() as i32, p.y.round() as i32]);
+
+        let selected_instance = active_tab
+            .and_then(|t| t.canvas.selected.as_ref())
+            .map(|p| p.canonical_key())
+            .or_else(|| match &self.selected_target {
+                SelectedTarget::Node { path, .. } => Some(path.canonical_key()),
+                SelectedTarget::Port { node_key, .. } => Some(node_key.clone()),
+                SelectedTarget::Element(id) => Some(id.as_str().to_string()),
+                SelectedTarget::Edge { source, target, .. } => {
+                    Some(format!("{source} -> {target}"))
+                }
+                SelectedTarget::LibraryItem {
+                    package_name,
+                    symbol_name,
+                    ..
+                } => Some(
+                    symbol_name
+                        .as_deref()
+                        .map(|s| format!("{package_name}::{s}"))
+                        .unwrap_or_else(|| package_name.clone()),
+                ),
+                SelectedTarget::None => None,
+            });
+
+        let display_name = {
+            let trimmed = self.local_display_name.trim();
+            if trimmed.is_empty() {
+                self.local_user_id.clone()
+            } else {
+                trimmed.to_string()
+            }
+        };
+
+        UserPresence {
+            user_id: self.local_user_id.clone(),
+            display_name,
+            active_file: (!self.active_file.is_empty()).then(|| self.active_file.clone()),
+            selected_instance,
+            color_rgb: self.local_user_color,
+            active_view,
+            cursor_world,
+        }
+    }
+
+    pub(crate) fn handle_incoming_presence(&mut self, mut presence: UserPresence, now: f64) {
+        if presence.user_id.is_empty() || presence.user_id == self.local_user_id {
+            return;
+        }
+        if presence.color_rgb == [0, 0, 0] {
+            presence.color_rgb = color_for_user_id(&presence.user_id);
+        }
+        let uid = presence.user_id.clone();
+        self.collab.presences.insert(uid.clone(), presence);
+        self.presence_last_seen.insert(uid, now);
+    }
+
+    pub(crate) fn prune_stale_presences(&mut self, now: f64) {
+        let stale: Vec<String> = self
+            .presence_last_seen
+            .iter()
+            .filter_map(|(uid, last)| ((now - *last) > PRESENCE_STALE_TIMEOUT_SECS).then_some(uid.clone()))
+            .collect();
+        for uid in stale {
+            self.presence_last_seen.remove(&uid);
+            self.collab.presences.remove(&uid);
+        }
+    }
+
+    fn clear_presences(&mut self) {
+        self.collab.presences.clear();
+        self.presence_last_seen.clear();
+        self.last_sent_presence = None;
+    }
+
+    pub(crate) fn publish_presence(&mut self, now: f64) {
+        if self.conn_status != ConnStatus::Online {
+            return;
+        }
+        let current = self.build_local_presence();
+        let should_send = match &self.last_sent_presence {
+            None => true,
+            Some(prev) => {
+                let semantic_changed = prev.display_name != current.display_name
+                    || prev.active_file != current.active_file
+                    || prev.selected_instance != current.selected_instance
+                    || prev.active_view != current.active_view;
+                let cursor_changed = prev.cursor_world != current.cursor_world;
+                semantic_changed
+                    || (cursor_changed
+                        && (now - self.last_presence_sent) >= PRESENCE_CURSOR_THROTTLE_SECS)
+                    || (now - self.last_presence_sent) >= PRESENCE_HEARTBEAT_SECS
+            }
+        };
+
+        if should_send {
+            self.send_sync_msg(&SyncMessage::Presence(current.clone()));
+            self.last_presence_sent = now;
+            self.last_sent_presence = Some(current);
+        }
+    }
+
     pub(crate) fn connect_ws(&mut self, now: f64) {
         self.last_reconnect_attempt = now;
         match ewebsock::connect(&self.ws_url, ewebsock::Options::default()) {
@@ -27,6 +139,7 @@ impl SyssurApp {
             Err(err) => {
                 self.ws_client = None;
                 self.conn_status = ConnStatus::Offline;
+                self.clear_presences();
                 self.status_line = format!("WebSocket error: {err}");
             }
         }
@@ -36,6 +149,7 @@ impl SyssurApp {
         self.ws_client = None;
         self.conn_status = ConnStatus::Offline;
         self.auto_reconnect = false;
+        self.clear_presences();
         self.status_line = "Disconnected (offline edits buffered in Loro CRDT)".to_string();
     }
 
@@ -71,6 +185,10 @@ impl SyssurApp {
                         versions: self.collab.encode_versions(),
                     };
                     self.send_sync_msg(&hello);
+                    let initial_presence = self.build_local_presence();
+                    self.send_sync_msg(&SyncMessage::Presence(initial_presence.clone()));
+                    self.last_presence_sent = now;
+                    self.last_sent_presence = Some(initial_presence);
                 }
                 WsEvent::Message(WsMessage::Text(txt)) => {
                     if let Ok(msg) = serde_json::from_str::<SyncMessage>(&txt) {
@@ -98,9 +216,11 @@ impl SyssurApp {
                                     files.len()
                                 );
                             }
+                            SyncMessage::Presence(presence) => {
+                                self.handle_incoming_presence(presence, now);
+                            }
                             SyncMessage::SnapshotRequest { .. }
-                            | SyncMessage::CommitSnapshot { .. }
-                            | SyncMessage::Presence(_) => {}
+                            | SyncMessage::CommitSnapshot { .. } => {}
                         }
                     }
                 }
@@ -115,16 +235,19 @@ impl SyssurApp {
             self.ws_client = None;
             self.conn_status = ConnStatus::Offline;
             self.last_reconnect_attempt = now;
+            self.clear_presences();
             self.status_line = if self.auto_reconnect {
                 "Connection lost — buffering locally, auto-reconnecting...".to_string()
             } else {
                 "Disconnected".to_string()
             };
+        } else {
+            self.prune_stale_presences(now);
+            self.publish_presence(now);
         }
 
         if changed {
             self.reparse_and_relayout();
         }
     }
-
 }

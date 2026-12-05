@@ -67,7 +67,7 @@ fn build_model_with_libraries(
     Ok(model)
 }
 
-fn run_with_large_stack<F, R>(f: F) -> R
+pub(crate) fn run_with_large_stack<F, R>(f: F) -> R
 where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
@@ -273,6 +273,32 @@ pub fn export_xmi(
 
     xml.push_str("</xmi:XMI>\n");
     Ok(xml)
+}
+
+/// Exports the workspace as W3C RDF/Turtle (`.ttl`) with SysML v2 & OSLC-RM predicates.
+pub fn export_rdf_turtle(
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let files = files.clone();
+    let libs = external_libraries.clone();
+    run_with_large_stack(move || {
+        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(&files, &libs);
+        Ok(crate::rdf::export_rdf_turtle(&parsed.graph, None))
+    })
+}
+
+/// Exports the workspace as W3C JSON-LD (`.jsonld`) with SysML v2 & OSLC-RM predicates.
+pub fn export_json_ld(
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let files = files.clone();
+    let libs = external_libraries.clone();
+    run_with_large_stack(move || {
+        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(&files, &libs);
+        Ok(crate::rdf::export_json_ld(&parsed.graph, None))
+    })
 }
 
 // ---------------------------------------------------------------------------

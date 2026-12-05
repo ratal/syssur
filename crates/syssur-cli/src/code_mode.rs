@@ -19,7 +19,9 @@ use syssur_export::{
     build_scene_for_scope_with_direction, export_mermaid, export_plantuml, export_png, export_svg,
     resolve_view_scope, ExportTheme, LayoutDirection, PngOptions, SvgOptions,
 };
-use syssur_lang::interchange::{export_compact_json, export_full_json, export_xmi};
+use syssur_lang::interchange::{
+    export_compact_json, export_full_json, export_json_ld, export_rdf_turtle, export_xmi,
+};
 use syssur_lang::SysmlEngine;
 use syssur_model::{DefinitionGraph, DiagnosticSeverity};
 
@@ -365,8 +367,14 @@ impl SyssurApiHandle {
                 export_full_json(&readable_files, &st.external_libraries).map_err(rhai_err)
             }
             "xmi" => export_xmi(&readable_files, &st.external_libraries).map_err(rhai_err),
+            "turtle" | "rdf" | "rdf-turtle" => {
+                export_rdf_turtle(&readable_files, &st.external_libraries).map_err(rhai_err)
+            }
+            "jsonld" | "json-ld" => {
+                export_json_ld(&readable_files, &st.external_libraries).map_err(rhai_err)
+            }
             other => Err(rhai_err(format!(
-                "Unsupported interchange format '{other}' (expected compact-json, full-json, or xmi)"
+                "Unsupported interchange format '{other}' (expected compact-json, full-json, xmi, rdf-turtle, or json-ld)"
             ))),
         }
     }
@@ -946,7 +954,7 @@ pub fn search_api(query: Option<&str>) -> Value {
         json!({
             "signature": "syssur.export_interchange(format)",
             "returns": "String",
-            "description": "Exports visible workspace files as 'compact-json', 'full-json', or 'xmi'.",
+            "description": "Exports visible workspace files as 'compact-json', 'full-json', 'xmi', 'rdf-turtle', or 'json-ld'.",
             "example": "syssur.export_interchange(\"compact-json\")"
         }),
         json!({

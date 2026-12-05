@@ -1758,3 +1758,98 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
         Some("v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
     );
 }
+
+#[test]
+fn exports_rdf_turtle_and_json_ld_with_oslc_traceability_and_escaping() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "power.sysml".into(),
+        include_str!("../../../examples/rover-system/power.sysml").into(),
+    );
+    files.insert(
+        "chassis.sysml".into(),
+        include_str!("../../../examples/rover-system/chassis.sysml").into(),
+    );
+    files.insert(
+        "vehicle.sysml".into(),
+        include_str!("../../../examples/rover-system/vehicle.sysml").into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        include_str!("../../../examples/rover-system/views.sysml").into(),
+    );
+    files.insert(
+        "notes.sysml".into(),
+        r#"package EscapingTest {
+    requirement def <'R-ESC'> EscapedReq {
+        doc /* Quote "here" and
+new line \ backslash */
+    }
+    part def Actuator;
+    satisfy EscapedReq by Actuator;
+}"#
+        .into(),
+    );
+
+    let ttl = crate::interchange::export_rdf_turtle(&files, &BTreeMap::new())
+        .expect("RDF/Turtle export succeeds");
+    assert!(ttl.contains("@prefix sysml: <https://www.omg.org/spec/SysML/2.0/> ."));
+    assert!(ttl.contains("@prefix oslc_rm: <http://open-services.net/ns/rm#> ."));
+    assert!(ttl.contains("<urn:uuid:"));
+    assert!(ttl.contains("oslc_rm:Requirement"));
+    assert!(ttl.contains("oslc_rm:satisfiedBy"));
+    assert!(ttl.contains("\\\"here\\\""));
+    assert!(ttl.contains("\\\\ backslash"));
+
+    let ld_str = crate::interchange::export_json_ld(&files, &BTreeMap::new())
+        .expect("JSON-LD export succeeds");
+    let ld_val: serde_json::Value = serde_json::from_str(&ld_str).expect("valid JSON-LD");
+    assert!(ld_val["@context"]["oslc_rm"].is_string());
+    let graph_nodes = ld_val["@graph"].as_array().expect("@graph array");
+    assert!(!graph_nodes.is_empty());
+    assert!(
+        graph_nodes.iter().any(|n| {
+            n["oslc_rm:satisfiedBy"].is_object() || n["oslc_rm:satisfiedBy"].is_array()
+        }),
+        "expected OSLC satisfiedBy object/array link in JSON-LD @graph"
+    );
+}
+
+#[test]
+fn evaluates_expressions_units_and_interval_solver() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "calc.sysml".into(),
+        r#"package CalcDemo {
+    import ScalarValues::*;
+    import SI::*;
+    attribute lengthM : Real = 2.5;
+    attribute limitM : Real;
+    requirement MaxLen {
+        require constraint { limitM <= 5.0 and limitM >= 1.0 }
+    }
+}"#
+        .into(),
+    );
+
+    let qty = crate::eval::evaluate_expression(&files, &BTreeMap::new(), None, "10 [mm] + 2 [cm]");
+    assert!(qty.error.is_none(), "quantity eval failed: {:?}", qty);
+    assert!(
+        qty.value.contains("0.03") || qty.value.contains("30"),
+        "unexpected quantity value: {:?}",
+        qty
+    );
+
+    let scoped =
+        crate::eval::evaluate_expression(&files, &BTreeMap::new(), Some("CalcDemo"), "lengthM * 4.0");
+    assert!(scoped.error.is_none(), "scoped eval failed: {:?}", scoped);
+    assert!(scoped.value.contains("10"), "unexpected scoped value: {:?}", scoped);
+
+    let converted = crate::units::convert_unit_quantity(100.0, "degC", "K").unwrap();
+    assert!((converted - 373.15).abs() < 1e-6);
+    assert!(crate::units::convert_unit_quantity(1.0, "mm", "kg").is_err());
+
+    let verified = crate::eval::verify_workspace_with_solver(&files, &BTreeMap::new(), false);
+    assert_eq!(verified.constraints.len(), 1);
+    assert!(!verified.narrowed_ranges.is_empty() || verified.undecided + verified.satisfied + verified.violated == 1);
+}

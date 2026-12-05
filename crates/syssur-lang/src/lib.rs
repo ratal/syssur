@@ -4,10 +4,12 @@
 
 mod ast_util;
 pub mod completion;
+pub mod eval;
 mod extract;
 pub mod highlight;
 pub mod interchange;
 pub mod lint;
+pub mod rdf;
 mod resolve;
 pub mod stdlib_catalog;
 pub mod units;

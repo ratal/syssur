@@ -1104,4 +1104,58 @@ mod tests {
             "disabling linter must clear lint diagnostics"
         );
     }
+
+    #[test]
+    fn presence_tracks_remote_peers_ignores_self_expires_stale_and_clears_on_disconnect() {
+        let mut app = SyssurApp::default();
+        let own_id = app.local_user_id.clone();
+
+        // Own presence messages must be ignored.
+        let own_msg = syssur_collab::UserPresence {
+            user_id: own_id,
+            display_name: "Self".to_string(),
+            active_file: Some("vehicle.sysml".to_string()),
+            selected_instance: None,
+            color_rgb: [0, 0, 0],
+            active_view: None,
+            cursor_world: None,
+        };
+        app.handle_incoming_presence(own_msg, 10.0);
+        assert!(app.collab.presences.is_empty());
+
+        // Remote peer is tracked with fallback color when [0, 0, 0].
+        let alice = syssur_collab::UserPresence {
+            user_id: "alice-remote".to_string(),
+            display_name: "Alice".to_string(),
+            active_file: Some("vehicle.sysml".to_string()),
+            selected_instance: Some("RoverSystem::Rover/powertrain".to_string()),
+            color_rgb: [0, 0, 0],
+            active_view: Some("overview".to_string()),
+            cursor_world: Some([40, 80]),
+        };
+        app.handle_incoming_presence(alice, 10.0);
+        assert_eq!(app.collab.presences.len(), 1);
+        assert_ne!(app.collab.presences["alice-remote"].color_rgb, [0, 0, 0]);
+
+        // Active peer remains before 15s, expires after 15s.
+        app.prune_stale_presences(20.0);
+        assert_eq!(app.collab.presences.len(), 1);
+        app.prune_stale_presences(26.0);
+        assert!(app.collab.presences.is_empty());
+
+        // Disconnect clears all active presences immediately.
+        let bob = syssur_collab::UserPresence {
+            user_id: "bob-remote".to_string(),
+            display_name: "Bob".to_string(),
+            active_file: None,
+            selected_instance: None,
+            color_rgb: [94, 185, 255],
+            active_view: None,
+            cursor_world: None,
+        };
+        app.handle_incoming_presence(bob, 30.0);
+        assert_eq!(app.collab.presences.len(), 1);
+        app.disconnect_ws();
+        assert!(app.collab.presences.is_empty());
+    }
 }

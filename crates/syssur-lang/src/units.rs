@@ -147,3 +147,164 @@ pub fn parse_quantity_to_si_hint(expr: &str) -> Option<String> {
     };
     Some(hint)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnitDimension {
+    Length,
+    Mass,
+    Time,
+    Temperature,
+    Angle,
+    Speed,
+    Volume,
+    Force,
+    Pressure,
+    Energy,
+    Power,
+    Frequency,
+}
+
+impl UnitDimension {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Length => "length",
+            Self::Mass => "mass",
+            Self::Time => "time",
+            Self::Temperature => "temperature",
+            Self::Angle => "angle",
+            Self::Speed => "speed",
+            Self::Volume => "volume",
+            Self::Force => "force",
+            Self::Pressure => "pressure",
+            Self::Energy => "energy",
+            Self::Power => "power",
+            Self::Frequency => "frequency",
+        }
+    }
+}
+
+fn unit_to_si_transform(unit: &str) -> Option<(UnitDimension, f64, f64)> {
+    // Returns (dimension, scale_to_si, offset_to_si) where si = val * scale + offset
+    let u = clean_unit(unit);
+    let spec = match u.as_str() {
+        // Length -> m
+        "um" | "µm" | "μm" => (UnitDimension::Length, 1e-6, 0.0),
+        "mm" => (UnitDimension::Length, 1e-3, 0.0),
+        "cm" => (UnitDimension::Length, 1e-2, 0.0),
+        "dm" => (UnitDimension::Length, 1e-1, 0.0),
+        "m" => (UnitDimension::Length, 1.0, 0.0),
+        "km" => (UnitDimension::Length, 1e3, 0.0),
+        "in" => (UnitDimension::Length, 0.0254, 0.0),
+        "ft" => (UnitDimension::Length, 0.3048, 0.0),
+        "yd" => (UnitDimension::Length, 0.9144, 0.0),
+        "mi" => (UnitDimension::Length, 1609.344, 0.0),
+
+        // Mass -> kg
+        "mg" => (UnitDimension::Mass, 1e-6, 0.0),
+        "g" => (UnitDimension::Mass, 1e-3, 0.0),
+        "kg" => (UnitDimension::Mass, 1.0, 0.0),
+        "t" | "Mg" => (UnitDimension::Mass, 1e3, 0.0),
+        "lb" | "lbm" => (UnitDimension::Mass, 0.45359237, 0.0),
+
+        // Time -> s
+        "us" | "µs" => (UnitDimension::Time, 1e-6, 0.0),
+        "ms" => (UnitDimension::Time, 1e-3, 0.0),
+        "s" => (UnitDimension::Time, 1.0, 0.0),
+        "min" => (UnitDimension::Time, 60.0, 0.0),
+        "h" | "hr" => (UnitDimension::Time, 3600.0, 0.0),
+        "d" => (UnitDimension::Time, 86400.0, 0.0),
+
+        // Temperature -> K
+        "degC" | "°C" | "C" => (UnitDimension::Temperature, 1.0, 273.15),
+        "degF" | "°F" | "F" => (UnitDimension::Temperature, 5.0 / 9.0, 273.15 - 32.0 * (5.0 / 9.0)),
+        "K" => (UnitDimension::Temperature, 1.0, 0.0),
+
+        // Angle -> rad
+        "deg" | "°" => (UnitDimension::Angle, std::f64::consts::PI / 180.0, 0.0),
+        "rad" => (UnitDimension::Angle, 1.0, 0.0),
+
+        // Speed -> m/s
+        "m / s" | "m/s" => (UnitDimension::Speed, 1.0, 0.0),
+        "km / h" | "km/h" | "kph" => (UnitDimension::Speed, 1.0 / 3.6, 0.0),
+        "mi / h" | "mi/h" | "mph" => (UnitDimension::Speed, 0.44704, 0.0),
+
+        // Volume -> m^3
+        "m^3" => (UnitDimension::Volume, 1.0, 0.0),
+        "L" | "l" => (UnitDimension::Volume, 1e-3, 0.0),
+        "gal" => (UnitDimension::Volume, 0.003785411784, 0.0),
+
+        // Force -> N
+        "N" => (UnitDimension::Force, 1.0, 0.0),
+        "kN" => (UnitDimension::Force, 1e3, 0.0),
+        "lbf" => (UnitDimension::Force, 4.4482216152605, 0.0),
+
+        // Pressure -> Pa
+        "Pa" => (UnitDimension::Pressure, 1.0, 0.0),
+        "kPa" => (UnitDimension::Pressure, 1e3, 0.0),
+        "MPa" => (UnitDimension::Pressure, 1e6, 0.0),
+        "bar" => (UnitDimension::Pressure, 1e5, 0.0),
+        "psi" => (UnitDimension::Pressure, 6894.757293168, 0.0),
+
+        // Energy -> J
+        "J" => (UnitDimension::Energy, 1.0, 0.0),
+        "kJ" => (UnitDimension::Energy, 1e3, 0.0),
+        "MJ" => (UnitDimension::Energy, 1e6, 0.0),
+        "kWh" => (UnitDimension::Energy, 3.6e6, 0.0),
+
+        // Power -> W
+        "W" => (UnitDimension::Power, 1.0, 0.0),
+        "kW" => (UnitDimension::Power, 1e3, 0.0),
+        "MW" => (UnitDimension::Power, 1e6, 0.0),
+        "hp" => (UnitDimension::Power, 745.69987158227, 0.0),
+
+        // Frequency -> Hz
+        "Hz" => (UnitDimension::Frequency, 1.0, 0.0),
+        "kHz" => (UnitDimension::Frequency, 1e3, 0.0),
+        "MHz" => (UnitDimension::Frequency, 1e6, 0.0),
+        "GHz" => (UnitDimension::Frequency, 1e9, 0.0),
+        "rpm" => (UnitDimension::Frequency, 1.0 / 60.0, 0.0),
+
+        _ => return None,
+    };
+    Some(spec)
+}
+
+/// Converts a scalar quantity between two compatible units.
+pub fn convert_unit_quantity(value: f64, from_unit: &str, to_unit: &str) -> Result<f64, String> {
+    if !value.is_finite() {
+        return Err("Input value must be finite".to_string());
+    }
+    let (from_dim, from_scale, from_off) = unit_to_si_transform(from_unit)
+        .ok_or_else(|| format!("Unknown source unit '{from_unit}'"))?;
+    let (to_dim, to_scale, to_off) = unit_to_si_transform(to_unit)
+        .ok_or_else(|| format!("Unknown target unit '{to_unit}'"))?;
+    if from_dim != to_dim {
+        return Err(format!(
+            "Incompatible dimensions: '{}' ({}) vs '{}' ({})",
+            from_unit,
+            from_dim.label(),
+            to_unit,
+            to_dim.label()
+        ));
+    }
+    let si_val = value * from_scale + from_off;
+    Ok((si_val - to_off) / to_scale)
+}
+
+/// Grouped list of supported units by physical dimension for UI selectors.
+pub fn supported_units_by_dimension() -> &'static [(&'static str, &'static [&'static str])] {
+    &[
+        ("Length", &["um", "mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi"]),
+        ("Mass", &["mg", "g", "kg", "t", "lb"]),
+        ("Time", &["us", "ms", "s", "min", "h", "d"]),
+        ("Temperature", &["degC", "degF", "K"]),
+        ("Angle", &["deg", "rad"]),
+        ("Speed", &["m/s", "km/h", "mi/h"]),
+        ("Volume", &["m^3", "L", "gal"]),
+        ("Force", &["N", "kN", "lbf"]),
+        ("Pressure", &["Pa", "kPa", "MPa", "bar", "psi"]),
+        ("Energy", &["J", "kJ", "MJ", "kWh"]),
+        ("Power", &["W", "kW", "MW", "hp"]),
+        ("Frequency", &["Hz", "kHz", "MHz", "GHz", "rpm"]),
+    ]
+}

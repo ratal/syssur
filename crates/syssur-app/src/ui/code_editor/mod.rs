@@ -200,6 +200,30 @@ pub fn show_code_tab(
                 file: active_file.to_string(),
             });
         }
+        if library_view.is_none() {
+            for peer in collab.presences.values() {
+                if peer.active_file.as_deref() == Some(active_file) {
+                    let [pr, pg, pb] = if peer.color_rgb == [0, 0, 0] {
+                        syssur_collab::color_for_user_id(&peer.user_id)
+                    } else {
+                        peer.color_rgb
+                    };
+                    let col = Color32::from_rgb(pr, pg, pb);
+                    egui::Frame::NONE
+                        .fill(Color32::from_rgba_unmultiplied(pr, pg, pb, 36))
+                        .stroke(egui::Stroke::new(1.0, col))
+                        .corner_radius(8.0)
+                        .inner_margin(egui::Margin::symmetric(6, 1))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(format!("● {}", peer.display_name)).small().color(col))
+                                .on_hover_text(format!(
+                                    "Editing {active_file} (selected: {})",
+                                    peer.selected_instance.as_deref().unwrap_or("-")
+                                ));
+                        });
+                }
+            }
+        }
     });
     if let Some((ref lib_path, ref lib_pkg, _)) = library_view {
         ui.label(

@@ -26,6 +26,33 @@ pub struct UserPresence {
     pub display_name: String,
     pub active_file: Option<String>,
     pub selected_instance: Option<String>,
+    #[serde(default)]
+    pub color_rgb: [u8; 3],
+    #[serde(default)]
+    pub active_view: Option<String>,
+    #[serde(default)]
+    pub cursor_world: Option<[i32; 2]>,
+}
+
+const PRESENCE_PALETTE: [[u8; 3]; 8] = [
+    [94, 185, 255],
+    [110, 220, 155],
+    [255, 175, 85],
+    [235, 120, 215],
+    [255, 115, 115],
+    [135, 225, 220],
+    [245, 220, 95],
+    [175, 155, 255],
+];
+
+/// Deterministically maps a `user_id` to a high-contrast collaborator RGB color.
+pub fn color_for_user_id(user_id: &str) -> [u8; 3] {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in user_id.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    PRESENCE_PALETTE[(h as usize) % PRESENCE_PALETTE.len()]
 }
 
 /// Wire envelope multiplexed over the project WebSocket room.
@@ -268,5 +295,29 @@ mod tests {
         assert_eq!(client.snapshot_texts(), server.snapshot_texts());
         assert!(server.files["power.sysml"].text().contains("client offline"));
         assert!(client.files.contains_key("views.sysml"));
+    }
+
+    #[test]
+    fn user_presence_json_round_trip_and_backward_compatibility() {
+        let p = UserPresence {
+            user_id: "alice-1".to_string(),
+            display_name: "Alice".to_string(),
+            active_file: Some("vehicle.sysml".to_string()),
+            selected_instance: Some("RoverSystem::Rover/powertrain".to_string()),
+            color_rgb: color_for_user_id("alice-1"),
+            active_view: Some("overview".to_string()),
+            cursor_world: Some([120, -45]),
+        };
+        let encoded = serde_json::to_string(&p).unwrap();
+        let decoded: UserPresence = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, p);
+
+        // Legacy payload without color_rgb / active_view / cursor_world still deserializes.
+        let legacy = r#"{"user_id":"bob","display_name":"Bob","active_file":null,"selected_instance":null}"#;
+        let legacy_parsed: UserPresence = serde_json::from_str(legacy).unwrap();
+        assert_eq!(legacy_parsed.user_id, "bob");
+        assert_eq!(legacy_parsed.color_rgb, [0, 0, 0]);
+        assert_eq!(legacy_parsed.active_view, None);
+        assert_eq!(legacy_parsed.cursor_world, None);
     }
 }

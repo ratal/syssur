@@ -446,11 +446,40 @@ pub struct SyssurApp {
     pub(crate) save_target: Option<SaveTarget>,
     pub(crate) has_unsaved_changes: bool,
     pub(crate) llm: crate::llm::LlmAssistantState,
+    pub(crate) verification: crate::ui::verification::VerificationPanelState,
+    pub(crate) local_user_id: String,
+    pub(crate) local_display_name: String,
+    pub(crate) local_user_color: [u8; 3],
+    pub(crate) presence_last_seen: BTreeMap<String, f64>,
+    pub(crate) last_presence_sent: f64,
+    pub(crate) last_sent_presence: Option<syssur_collab::UserPresence>,
     pub(crate) status_line: String,
+}
+
+fn default_local_identity() -> (String, String, [u8; 3]) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    #[cfg(not(target_arch = "wasm32"))]
+    let (user_id, display_name) = {
+        let name = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Desktop User".to_string());
+        (format!("{name}-{}-{seq}", std::process::id()), name)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let (user_id, display_name) = (format!("web-{seq}"), format!("Web User {seq}"));
+
+    let color = syssur_collab::color_for_user_id(&user_id);
+    (user_id, display_name, color)
 }
 
 impl Default for SyssurApp {
     fn default() -> Self {
+        let (local_user_id, local_display_name, local_user_color) = default_local_identity();
         let mut app = Self {
             project_name: "rover-system".to_string(),
             collab: ProjectCollab::default(),
@@ -484,6 +513,13 @@ impl Default for SyssurApp {
             save_target: None,
             has_unsaved_changes: false,
             llm: crate::llm::LlmAssistantState::load(),
+            verification: crate::ui::verification::VerificationPanelState::default(),
+            local_user_id,
+            local_display_name,
+            local_user_color,
+            presence_last_seen: BTreeMap::new(),
+            last_presence_sent: -100.0,
+            last_sent_presence: None,
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         };
         app.load_preset(ProjectPreset::RoverSystem);
@@ -526,11 +562,13 @@ impl eframe::App for SyssurApp {
         let now = ui.input(|i| i.time);
         self.poll_ws(now);
         self.poll_llm(&ctx);
+        self.poll_server_verify();
         if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else if self.llm.is_busy()
             || self.llm.detection_in_progress
             || self.llm.models_fetch_in_progress
+            || self.verification.server_verify_in_flight
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }

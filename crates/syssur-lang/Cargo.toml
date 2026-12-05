@@ -9,6 +9,10 @@ syssur-model = { workspace = true }
 sysmlv2-syntax = { workspace = true }
 sysmlv2-model = { workspace = true }
 sysmlv2-lint = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { version = "1", features = ["v5"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sysmlv2-solve = { workspace = true }

@@ -46,6 +46,7 @@ pub struct DiagramCanvas {
     pub(super) container_keys: BTreeSet<String>,
     pub last_visible_nodes: usize,
     pub last_visible_edges: usize,
+    pub last_hover_world: Option<Pos2>,
 }
 
 impl Default for DiagramCanvas {
@@ -70,6 +71,7 @@ impl Default for DiagramCanvas {
             container_keys: BTreeSet::new(),
             last_visible_nodes: 0,
             last_visible_edges: 0,
+            last_hover_world: None,
         }
     }
 }
@@ -231,6 +233,8 @@ impl DiagramCanvas {
         palette_search: &mut String,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
         active_file: &str,
+        remote_presences: &[syssur_collab::UserPresence],
+        view_title: &str,
         locale: Locale,
     ) -> Option<CanvasAction> {
         let mut action = None;
@@ -254,6 +258,8 @@ impl DiagramCanvas {
                     direction,
                     active_tool,
                     active_file,
+                    remote_presences,
+                    view_title,
                     locale,
                 );
             });
@@ -267,6 +273,8 @@ impl DiagramCanvas {
                 direction,
                 active_tool,
                 active_file,
+                remote_presences,
+                view_title,
                 locale,
             );
         }
@@ -286,6 +294,8 @@ impl DiagramCanvas {
         direction: LayoutDirection,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
         active_file: &str,
+        remote_presences: &[syssur_collab::UserPresence],
+        view_title: &str,
         locale: Locale,
     ) -> Option<CanvasAction> {
         let mut action = None;
@@ -294,6 +304,10 @@ impl DiagramCanvas {
         painter.rect_filled(avail, 0.0, Color32::from_rgb(20, 24, 30));
 
         let origin = avail.min;
+        let hover_screen = ui.input(|i| i.pointer.hover_pos());
+        self.last_hover_world = hover_screen
+            .filter(|pos| avail.contains(*pos))
+            .map(|pos| self.screen_to_world(pos, origin));
         let world_tl = self.screen_to_world(avail.min, origin);
         let world_br = self.screen_to_world(avail.max, origin);
         let view_aabb = AABB::from_corners([world_tl.x, world_tl.y], [world_br.x, world_br.y]);
@@ -393,8 +407,10 @@ impl DiagramCanvas {
             lod,
             pointer_interact,
             pointer_world,
-            ui.input(|i| i.pointer.hover_pos()),
+            hover_screen,
             active_tool,
+            remote_presences,
+            view_title,
         );
 
         self.show_context_menu(
