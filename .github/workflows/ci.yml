@@ -83,14 +83,14 @@ jobs:
             doorbell-system.sarif
 
       - name: Upload rover-system SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: rover-system.sarif
           category: syssur-rover-system
 
       - name: Upload doorbell-system SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: doorbell-system.sarif

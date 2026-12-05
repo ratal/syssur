@@ -592,26 +592,33 @@ requirement workshopSpecification {
     );
 }
 
+fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<String, String>> {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/sysml_view_editor");
+    let mut files = BTreeMap::new();
+    for &(virtual_name, rel_path) in entries {
+        let full_path = base.join(rel_path);
+        match std::fs::read_to_string(&full_path) {
+            Ok(content) => {
+                files.insert((*virtual_name).into(), content);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(err) => panic!("failed to read {}: {err}", full_path.display()),
+        }
+    }
+    Some(files)
+}
+
 #[test]
 fn extracts_sequence_views_lifelines_messages_and_orders() {
-    let mut files = BTreeMap::new();
-    files.insert(
-        "seq_model.sysml".into(),
-        include_str!("../../../examples/sysml_view_editor/sequences/model.sysml").into(),
-    );
-    files.insert(
-        "seq_views.sysml".into(),
-        include_str!("../../../examples/sysml_view_editor/sequences/views.sysml").into(),
-    );
-    files.insert(
-        "ac_seq.sysml".into(),
-        include_str!("../../../examples/sysml_view_editor/air-compressor/sequence.sysml")
-            .into(),
-    );
-    files.insert(
-        "ac_views.sysml".into(),
-        include_str!("../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
-    );
+    let Some(files) = load_optional_upstream_examples(&[
+        ("seq_model.sysml", "sequences/model.sysml"),
+        ("seq_views.sysml", "sequences/views.sysml"),
+        ("ac_seq.sysml", "air-compressor/sequence.sysml"),
+        ("ac_views.sysml", "air-compressor/views.sysml"),
+    ]) else {
+        return;
+    };
 
     let parsed = SysmlEngine::parse_workspace(&files).graph;
     assert_eq!(
@@ -653,6 +660,64 @@ fn extracts_sequence_views_lifelines_messages_and_orders() {
     assert!(
         !startup.orders.is_empty(),
         "expected then event occurrence ordering inside Startup lifelines"
+    );
+}
+
+#[test]
+fn extracts_inline_sequence_view_lifelines_messages_and_orders() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ping_pong.sysml".into(),
+        r#"package PingPongModel {
+    private import StandardViewDefinitions::*;
+    item def Ping;
+    item def Pong;
+    occurrence def PingPong {
+        part sender {
+            event occurrence pingOut;
+            then event occurrence pongIn;
+        }
+        part responder {
+            event occurrence pingIn;
+            then event occurrence pongOut;
+        }
+        message ping of Ping from sender.pingOut to responder.pingIn;
+        message pong of Pong from responder.pongOut to sender.pongIn;
+    }
+    package PingPongViews {
+        private import StandardViewDefinitions::*;
+        view pingPong : sv {
+            expose PingPongModel::PingPong;
+        }
+    }
+}"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    assert_eq!(
+        parsed.views[&ElementId::new("PingPongModel::PingPongViews::pingPong")].kind,
+        ViewKind::Sequence
+    );
+
+    let seq = parsed
+        .sequences
+        .get(&ElementId::new("PingPongModel::PingPong"))
+        .expect("PingPong SequenceNode");
+    assert!(seq.is_def);
+    assert_eq!(seq.lifelines.len(), 2);
+    assert_eq!(seq.lifelines[0].name, "sender");
+    assert_eq!(seq.lifelines[0].events.len(), 2);
+    assert_eq!(seq.lifelines[1].name, "responder");
+    assert_eq!(seq.lifelines[1].events.len(), 2);
+    assert_eq!(seq.messages.len(), 2);
+    assert_eq!(seq.messages[0].name.as_deref(), Some("ping"));
+    assert_eq!(seq.messages[0].payload.as_deref(), Some("Ping"));
+    assert_eq!(seq.messages[1].name.as_deref(), Some("pong"));
+    assert_eq!(seq.messages[1].payload.as_deref(), Some("Pong"));
+    assert!(
+        !seq.orders.is_empty(),
+        "expected then event occurrence ordering inside PingPong lifelines"
     );
 }
 

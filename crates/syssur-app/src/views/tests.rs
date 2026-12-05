@@ -5,6 +5,23 @@ use syssur_lang::SysmlEngine;
 use syssur_layout::{LayoutDirection, NodeShape};
 use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, ViewKind};
 
+fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<String, String>> {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/sysml_view_editor");
+    let mut files = BTreeMap::new();
+    for &(virtual_name, rel_path) in entries {
+        let full_path = base.join(rel_path);
+        match std::fs::read_to_string(&full_path) {
+            Ok(content) => {
+                files.insert((*virtual_name).into(), content);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(err) => panic!("failed to read {}: {err}", full_path.display()),
+        }
+    }
+    Some(files)
+}
+
     #[test]
     fn block_auto_size_fit_grows_with_title_and_attributes() {
         let (w_short, h_short) = fit_part_block_size(
@@ -1201,24 +1218,14 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
 
     #[test]
     fn sequence_view_builds_exchange_and_startup_lifelines_and_ordered_messages() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "seq_model.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/sequences/model.sysml").into(),
-        );
-        files.insert(
-            "seq_views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/sequences/views.sysml").into(),
-        );
-        files.insert(
-            "ac_seq.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/sequence.sysml")
-                .into(),
-        );
-        files.insert(
-            "ac_views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
-        );
+        let Some(files) = load_optional_upstream_examples(&[
+            ("seq_model.sysml", "sequences/model.sysml"),
+            ("seq_views.sysml", "sequences/views.sysml"),
+            ("ac_seq.sysml", "air-compressor/sequence.sysml"),
+            ("ac_views.sysml", "air-compressor/views.sysml"),
+        ]) else {
+            return;
+        };
 
         let parsed = SysmlEngine::parse_workspace(&files).graph;
         let exchange_view = &parsed.views[&ElementId::new("InteractionViews::exchange")];
@@ -1292,24 +1299,14 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
 
     #[test]
     fn air_compressor_use_cases_view_renders_subject_actors_and_included_use_cases() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "use-cases.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/use-cases.sysml")
-                .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/views.sysml").into(),
-        );
-        files.insert(
-            "ops-model.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/use-cases/model.sysml").into(),
-        );
-        files.insert(
-            "ops-views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/use-cases/views.sysml").into(),
-        );
+        let Some(files) = load_optional_upstream_examples(&[
+            ("use-cases.sysml", "air-compressor/use-cases.sysml"),
+            ("views.sysml", "air-compressor/views.sysml"),
+            ("ops-model.sysml", "use-cases/model.sysml"),
+            ("ops-views.sysml", "use-cases/views.sysml"),
+        ]) else {
+            return;
+        };
 
         let parsed = SysmlEngine::parse_workspace(&files).graph;
 
@@ -1453,24 +1450,9 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
 
     #[test]
     fn comment_and_package_views_follow_table2_and_table3_notation() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "comments.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/comments/model.sysml").into(),
-        );
-        files.insert(
-            "comments_views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/comments/views.sysml").into(),
-        );
-        files.insert(
-            "packages.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/packages/model.sysml").into(),
-        );
-        files.insert(
-            "packages_views.sysml".into(),
-            include_str!("../../../../examples/sysml_view_editor/packages/views.sysml").into(),
-        );
-        files.insert(
+        // Locale comment + TextualRep (always runs, self-contained)
+        let mut extra_files = BTreeMap::new();
+        extra_files.insert(
             "extra_annotations.sysml".into(),
             r#"package ExtraAnnotations {
     part def Box;
@@ -1479,6 +1461,41 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
 }"#
             .into(),
         );
+        let extra_parsed = SysmlEngine::parse_workspace(&extra_files).graph;
+        let extra_filter = ViewScope::AdHocRoot(ElementId::new("ExtraAnnotations"));
+        let (extra_input, extra_meta) = build_layout_input_for_view(
+            &extra_parsed,
+            &extra_filter,
+            ViewKind::General,
+            LayoutDirection::TopToBottom,
+        );
+        let loc_note = extra_input
+            .nodes
+            .iter()
+            .find(|n| n.shape == NodeShape::CommentNote && n.label.contains("fr_BE"))
+            .expect("localized comment note");
+        assert_eq!(extra_meta[&loc_note.path.canonical_key()].stereotype, "«comment»");
+        let rep_note = extra_input
+            .nodes
+            .iter()
+            .find(|n| {
+                n.shape == NodeShape::CommentNote
+                    && extra_meta[&n.path.canonical_key()].stereotype == "«rep»"
+            })
+            .expect("textual representation note");
+        assert_eq!(
+            extra_meta[&rep_note.path.canonical_key()].attributes,
+            vec!["language=\"Python\"".to_string()]
+        );
+
+        let Some(files) = load_optional_upstream_examples(&[
+            ("comments.sysml", "comments/model.sysml"),
+            ("comments_views.sysml", "comments/views.sysml"),
+            ("packages.sysml", "packages/model.sysml"),
+            ("packages_views.sysml", "packages/views.sysml"),
+        ]) else {
+            return;
+        };
 
         let parsed = SysmlEngine::parse_workspace(&files).graph;
 
@@ -1526,33 +1543,6 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
                 && e.source_node == about_note.path
                 && e.target_node.canonical_key() == "CommentExample::Pump"
         }));
-
-        // Locale comment + TextualRep
-        let extra_filter = ViewScope::AdHocRoot(ElementId::new("ExtraAnnotations"));
-        let (extra_input, extra_meta) = build_layout_input_for_view(
-            &parsed,
-            &extra_filter,
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        let loc_note = extra_input
-            .nodes
-            .iter()
-            .find(|n| n.shape == NodeShape::CommentNote && n.label.contains("fr_BE"))
-            .expect("localized comment note");
-        assert_eq!(extra_meta[&loc_note.path.canonical_key()].stereotype, "«comment»");
-        let rep_note = extra_input
-            .nodes
-            .iter()
-            .find(|n| {
-                n.shape == NodeShape::CommentNote
-                    && extra_meta[&n.path.canonical_key()].stereotype == "«rep»"
-            })
-            .expect("textual representation note");
-        assert_eq!(
-            extra_meta[&rep_note.path.canonical_key()].attributes,
-            vec!["language=\"Python\"".to_string()]
-        );
 
         // Packages: dependencies (nested + private imports)
         let deps_view = &parsed.views[&ElementId::new("OrganizationViews::dependencies")];
@@ -1617,6 +1607,171 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, Vie
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn inline_sequence_use_case_comment_and_package_views_render() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            "inline_views.sysml".into(),
+            r#"package InlineViewSuite {
+    private import StandardViewDefinitions::*;
+
+    package SeqModel {
+        item def Command;
+        item def Ack;
+        occurrence def Handshake {
+            part caller {
+                event occurrence cmdOut;
+                then event occurrence ackIn;
+            }
+            part callee {
+                event occurrence cmdIn;
+                then event occurrence ackOut;
+            }
+            message sendCmd of Command from caller.cmdOut to callee.cmdIn;
+            message sendAck of Ack from callee.ackOut to caller.ackIn;
+        }
+    }
+
+    package UcModel {
+        part def Terminal;
+        part def Technician;
+        use case def 'Run diagnostics' {
+            subject terminal : Terminal;
+            actor runner : Technician;
+        }
+        use case 'Maintain terminal' {
+            subject terminal : Terminal;
+            actor tech : Technician;
+            include use case diag : 'Run diagnostics' {
+                subject terminal;
+                actor runner = tech;
+            }
+        }
+    }
+
+    package PkgOrg {
+        package Common {
+            part def Sensor;
+        }
+        package Controller {
+            private import Common::*;
+            part sensor : Sensor;
+        }
+        comment about Common::Sensor /* Calibrate before field deployment. */
+    }
+
+    package InlineViews {
+        private import StandardViewDefinitions::*;
+        view seqView : sv {
+            expose InlineViewSuite::SeqModel::Handshake;
+        }
+        view ucView : gv {
+            expose InlineViewSuite::UcModel::*;
+        }
+        view pkgView : gv {
+            expose InlineViewSuite::PkgOrg::*;
+            expose InlineViewSuite::PkgOrg::Common::*;
+            expose InlineViewSuite::PkgOrg::Controller::*;
+        }
+    }
+}"#
+            .into(),
+        );
+
+        let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+        // 1. Sequence view: Lifeline nodes + ordered Message edges
+        let seq_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::seqView")];
+        assert_eq!(seq_view.kind, ViewKind::Sequence);
+        let (seq_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(seq_view.id.clone()),
+            seq_view.kind,
+            LayoutDirection::LeftToRight,
+        );
+        let seq_layout = syssur_layout::compute_deterministic_layout(&seq_input);
+        let lifelines: Vec<_> = seq_layout
+            .nodes
+            .values()
+            .filter(|n| n.shape == NodeShape::Lifeline)
+            .map(|n| n.label.as_str())
+            .collect();
+        assert!(lifelines.contains(&"caller"));
+        assert!(lifelines.contains(&"callee"));
+        let cmd_edge = seq_layout
+            .edges
+            .iter()
+            .find(|e| e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendCmd : Command"))
+            .expect("sendCmd message edge");
+        let ack_edge = seq_layout
+            .edges
+            .iter()
+            .find(|e| e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendAck : Ack"))
+            .expect("sendAck message edge");
+        assert!(
+            cmd_edge.waypoints[0].y < ack_edge.waypoints[0].y,
+            "sendCmd must appear above sendAck"
+        );
+
+        // 2. Use Case view: CaseOval, ActorStickFigure, «subject», «include»
+        let uc_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::ucView")];
+        let (uc_input, uc_meta) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(uc_view.id.clone()),
+            uc_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.label.contains("Maintain terminal") && n.shape == NodeShape::CaseOval));
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.shape == NodeShape::ActorStickFigure
+                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+        assert!(uc_layout
+            .nodes
+            .values()
+            .any(|n| n.label == "terminal"
+                && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"));
+        assert!(uc_layout
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Include
+                && e.label.as_deref() == Some("«include»")));
+
+        // 3. Package & Comment view: PackageFolder, Import, CommentNote, Annotation
+        let pkg_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::pkgView")];
+        let (pkg_input, _) = build_layout_input_for_view(
+            &parsed,
+            &ViewScope::SysmlView(pkg_view.id.clone()),
+            pkg_view.kind,
+            LayoutDirection::TopToBottom,
+        );
+        assert!(
+            pkg_input
+                .nodes
+                .iter()
+                .filter(|n| n.shape == NodeShape::PackageFolder)
+                .count()
+                >= 2
+        );
+        assert!(pkg_input
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Import));
+        assert!(pkg_input
+            .nodes
+            .iter()
+            .any(|n| n.shape == NodeShape::CommentNote));
+        assert!(pkg_input
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Annotation));
     }
 
     #[test]

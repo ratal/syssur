@@ -63,7 +63,9 @@ debug = "line-tables-only"
 debug = false
 
 [profile.release]
-strip = true
+# Keep the `target_features` custom section intact for wasm-bindgen / wasm-opt.
+# Native release workflows strip via CARGO_PROFILE_RELEASE_STRIP=symbols.
+strip = false
 lto = "thin"
 codegen-units = 1
 opt-level = "s"
