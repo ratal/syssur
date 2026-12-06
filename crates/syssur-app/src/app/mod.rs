@@ -9,7 +9,7 @@ mod tests;
 use self::sync::{ConnStatus, WsClient};
 use crate::canvas::{DiagramCanvas, NodeMeta};
 use crate::catalog::SysmlCatalogItem;
-use crate::i18n::Locale;
+use crate::i18n::{load_locale_preference, tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
@@ -73,6 +73,7 @@ pub(crate) struct AppSettings {
     pub(crate) ui_scale: f32,
     pub(crate) base_font_size: f32,
     pub(crate) auto_hidpi: bool,
+    pub(crate) locale_pref: LocalePreference,
     pub(crate) locale: Locale,
     pub(crate) editor: EditorSettings,
     pub(crate) settings_open: bool,
@@ -88,6 +89,7 @@ impl Default for AppSettings {
             ui_scale: 1.15,
             base_font_size: 14.5,
             auto_hidpi: true,
+            locale_pref: LocalePreference::Auto,
             locale: Locale::En,
             editor: EditorSettings::default(),
             settings_open: false,
@@ -100,6 +102,15 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    pub(crate) fn load_initial() -> Self {
+        let locale_pref = load_locale_preference();
+        Self {
+            locale: locale_pref.resolve(),
+            locale_pref,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn effective_zoom(&self, native_ppp: f32) -> f32 {
         let hidpi_boost = if self.auto_hidpi && native_ppp >= 1.5 {
             1.1
@@ -537,7 +548,7 @@ impl Default for SyssurApp {
             conn_status: ConnStatus::Offline,
             auto_reconnect: false,
             last_reconnect_attempt: 0.0,
-            settings: AppSettings::default(),
+            settings: AppSettings::load_initial(),
             io_modal: IoModalState::default(),
             rename_dialog: None,
             split_package_dialog: None,
@@ -633,7 +644,11 @@ impl eframe::App for SyssurApp {
                 } => {
                     let count = files.len();
                     self.open_imported_files_with_target(files, replace_workspace, save_target);
-                    self.status_line = format!("Imported {count} model file(s)");
+                    self.status_line = tr_args(
+                        self.settings.locale,
+                        "status-imported-files",
+                        &[("count", count.into())],
+                    );
                 }
                 IoAction::MountLibraries { files } => {
                     let count = files.len();

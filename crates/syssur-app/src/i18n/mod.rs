@@ -1,0 +1,372 @@
+//! Modular Project Fluent (`.ftl`) internationalization subsystem for `syssur-app`.
+//!
+//! Each supported BCP-47 locale lives under `crates/syssur-app/locales/<locale>/`
+//! split by UI domain (`common.ftl`, `explorer.ftl`, `inspector.ftl`, `io.ftl`).
+
+pub mod ftl;
+pub mod keys;
+pub mod persist;
+
+pub use ftl::{pseudo_localize, FluentValue, FtlBundle};
+pub use keys::TextKey;
+pub use persist::{
+    detect_system_locale, load_locale_preference, save_locale_preference, LocalePreference,
+};
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub enum Locale {
+    #[default]
+    En,
+    Fr,
+    De,
+    Es,
+    It,
+    Pseudo,
+}
+
+impl Locale {
+    /// Production user-selectable locales (excludes dev `Pseudo`).
+    pub const ALL: [Self; 5] = [Self::En, Self::Fr, Self::De, Self::Es, Self::It];
+
+    /// Canonical BCP-47 tag matching the directory under `locales/`.
+    pub const fn bcp47(self) -> &'static str {
+        match self {
+            Self::En => "en-US",
+            Self::Fr => "fr",
+            Self::De => "de",
+            Self::Es => "es",
+            Self::It => "it",
+            Self::Pseudo => "qps-ploc",
+        }
+    }
+
+    /// Native autonym displayed in the language selector.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Fr => "Français",
+            Self::De => "Deutsch",
+            Self::Es => "Español",
+            Self::It => "Italiano",
+            Self::Pseudo => "Pseudo (qps-ploc)",
+        }
+    }
+
+    /// Parses a BCP-47 tag (or POSIX locale like `fr_FR.UTF-8`) with base-language fallback.
+    pub fn from_bcp47(tag: &str) -> Option<Self> {
+        let stripped = tag.split('.').next().unwrap_or(tag).trim();
+        if stripped.is_empty() {
+            return None;
+        }
+        let lower = stripped.replace('_', "-").to_ascii_lowercase();
+        match lower.as_str() {
+            "qps-ploc" | "pseudo" => return Some(Self::Pseudo),
+            "en" | "en-us" | "en-gb" => return Some(Self::En),
+            "fr" | "fr-fr" | "fr-ca" => return Some(Self::Fr),
+            "de" | "de-de" | "de-at" | "de-ch" => return Some(Self::De),
+            "es" | "es-es" | "es-mx" | "es-419" => return Some(Self::Es),
+            "it" | "it-it" | "it-ch" => return Some(Self::It),
+            _ => {}
+        }
+        let base = lower.split('-').next().unwrap_or("");
+        match base {
+            "en" => Some(Self::En),
+            "fr" => Some(Self::Fr),
+            "de" => Some(Self::De),
+            "es" => Some(Self::Es),
+            "it" => Some(Self::It),
+            _ => None,
+        }
+    }
+}
+
+struct EmbeddedLocaleSource {
+    locale: Locale,
+    files: &'static [(&'static str, &'static str)],
+}
+
+const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
+    EmbeddedLocaleSource {
+        locale: Locale::En,
+        files: &[
+            ("common.ftl", include_str!("../../locales/en-US/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/en-US/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/en-US/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/en-US/io.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::Fr,
+        files: &[
+            ("common.ftl", include_str!("../../locales/fr/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/fr/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/fr/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/fr/io.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::De,
+        files: &[
+            ("common.ftl", include_str!("../../locales/de/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/de/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/de/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/de/io.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::Es,
+        files: &[
+            ("common.ftl", include_str!("../../locales/es/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/es/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/es/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/es/io.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::It,
+        files: &[
+            ("common.ftl", include_str!("../../locales/it/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/it/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/it/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/it/io.ftl")),
+        ],
+    },
+];
+
+pub struct I18nCatalog {
+    bundles: BTreeMap<Locale, FtlBundle>,
+    static_cache: BTreeMap<Locale, Vec<String>>,
+}
+
+impl I18nCatalog {
+    fn build() -> Self {
+        let mut bundles = BTreeMap::new();
+        for src in EMBEDDED_LOCALES {
+            let mut merged = FtlBundle {
+                locale: src.locale.bcp47().to_string(),
+                messages: BTreeMap::new(),
+                terms: BTreeMap::new(),
+            };
+            for (domain, content) in src.files {
+                let parsed = FtlBundle::parse_str(src.locale.bcp47(), content).unwrap_or_else(|e| {
+                    panic!(
+                        "Failed to parse {}/{domain}: {e}",
+                        src.locale.bcp47()
+                    )
+                });
+                merged.merge(parsed).unwrap_or_else(|e| {
+                    panic!("Failed to merge {}/{domain}: {e}", src.locale.bcp47())
+                });
+            }
+            bundles.insert(src.locale, merged);
+        }
+
+        let en_bundle = bundles
+            .get(&Locale::En)
+            .expect("en-US fallback bundle must be present");
+
+        let mut static_cache = BTreeMap::new();
+        for &loc in Locale::ALL.iter().chain(std::iter::once(&Locale::Pseudo)) {
+            let mut entries = Vec::with_capacity(TextKey::ALL.len());
+            for &key in TextKey::ALL {
+                let id = key.ftl_id();
+                let val = if loc == Locale::Pseudo {
+                    let base = en_bundle
+                        .format(id, &[])
+                        .unwrap_or_else(|| id.to_string());
+                    pseudo_localize(&base)
+                } else {
+                    bundles
+                        .get(&loc)
+                        .and_then(|b| b.format(id, &[]))
+                        .or_else(|| en_bundle.format(id, &[]))
+                        .unwrap_or_else(|| id.to_string())
+                };
+                entries.push(val);
+            }
+            static_cache.insert(loc, entries);
+        }
+
+        Self {
+            bundles,
+            static_cache,
+        }
+    }
+
+    pub fn global() -> &'static Self {
+        static INSTANCE: OnceLock<I18nCatalog> = OnceLock::new();
+        INSTANCE.get_or_init(Self::build)
+    }
+
+    #[inline]
+    pub fn get_static(&self, locale: Locale, key: TextKey) -> &str {
+        self.static_cache
+            .get(&locale)
+            .and_then(|v| v.get(key as usize))
+            .map(String::as_str)
+            .unwrap_or_else(|| key.ftl_id())
+    }
+
+    pub fn format_args(
+        &self,
+        locale: Locale,
+        msg_id: &str,
+        args: &[(&str, FluentValue<'_>)],
+    ) -> String {
+        if locale == Locale::Pseudo {
+            if let Some(en) = self.bundles.get(&Locale::En) {
+                if let Some(formatted) = en.format_pseudo(msg_id, args) {
+                    return formatted;
+                }
+            }
+            return pseudo_localize(msg_id);
+        }
+
+        self.bundles
+            .get(&locale)
+            .and_then(|b| b.format(msg_id, args))
+            .or_else(|| {
+                self.bundles
+                    .get(&Locale::En)
+                    .and_then(|b| b.format(msg_id, args))
+            })
+            .unwrap_or_else(|| msg_id.to_string())
+    }
+}
+
+/// Zero-allocation O(1) lookup for static UI strings.
+#[inline]
+pub fn tr(locale: Locale, key: TextKey) -> &'static str {
+    I18nCatalog::global().get_static(locale, key)
+}
+
+/// Formats a parameterized / pluralized Fluent message ID with `locale -> en-US` fallback.
+pub fn tr_args(locale: Locale, msg_id: &str, args: &[(&str, FluentValue<'_>)]) -> String {
+    I18nCatalog::global().format_args(locale, msg_id, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn all_ftl_bundles_parse_without_errors_or_duplicates() {
+        let catalog = I18nCatalog::global();
+        for &loc in &Locale::ALL {
+            assert!(
+                catalog.bundles.contains_key(&loc),
+                "missing parsed bundle for {loc:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn all_keys_have_non_empty_translations() {
+        for &loc in Locale::ALL.iter().chain(std::iter::once(&Locale::Pseudo)) {
+            for &key in TextKey::ALL {
+                let s = tr(loc, key);
+                assert!(!s.is_empty(), "{loc:?} missing or empty {key:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn all_locales_have_complete_key_and_variable_parity_with_en_us() {
+        let catalog = I18nCatalog::global();
+        let en = &catalog.bundles[&Locale::En];
+        let en_ids: BTreeSet<&str> = en.message_ids().collect();
+
+        // Every TextKey variant must exist in en-US.
+        for &key in TextKey::ALL {
+            assert!(
+                en_ids.contains(key.ftl_id()),
+                "TextKey::{key:?} maps to '{}', missing in en-US",
+                key.ftl_id()
+            );
+        }
+
+        // Non-English locales must match en-US keys and placeholder variables 1-for-1.
+        for &loc in &Locale::ALL {
+            let bundle = &catalog.bundles[&loc];
+            let loc_ids: BTreeSet<&str> = bundle.message_ids().collect();
+            let missing: Vec<_> = en_ids.difference(&loc_ids).copied().collect();
+            let extra: Vec<_> = loc_ids.difference(&en_ids).copied().collect();
+            assert!(
+                missing.is_empty(),
+                "Locale {loc:?} is missing Fluent keys: {missing:?}"
+            );
+            assert!(
+                extra.is_empty(),
+                "Locale {loc:?} has obsolete/extra Fluent keys: {extra:?}"
+            );
+
+            for &id in &en_ids {
+                assert_eq!(
+                    bundle.variables_in(id),
+                    en.variables_in(id),
+                    "Variable mismatch in {loc:?} for message '{id}'"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pluralization_interpolation_fallback_bcp47_and_pseudo_work() {
+        // BCP-47 parsing & POSIX locale normalization
+        assert_eq!(Locale::from_bcp47("en-US"), Some(Locale::En));
+        assert_eq!(Locale::from_bcp47("fr_FR.UTF-8"), Some(Locale::Fr));
+        assert_eq!(Locale::from_bcp47("de-CH"), Some(Locale::De));
+        assert_eq!(Locale::from_bcp47("es-MX"), Some(Locale::Es));
+        assert_eq!(Locale::from_bcp47("it-IT"), Some(Locale::It));
+        assert_eq!(Locale::from_bcp47("qps-ploc"), Some(Locale::Pseudo));
+        assert_eq!(Locale::from_bcp47("xx-UNKNOWN"), None);
+
+        // CLDR plural rules across locales (French 0/1 -> one, English/German/Spanish/Italian 1 -> one)
+        assert_eq!(
+            tr_args(Locale::En, "status-imported-files", &[("count", 1usize.into())]),
+            "Imported 1 model file"
+        );
+        assert_eq!(
+            tr_args(Locale::En, "status-imported-files", &[("count", 3usize.into())]),
+            "Imported 3 model files"
+        );
+        assert_eq!(
+            tr_args(Locale::Fr, "status-imported-files", &[("count", 0usize.into())]),
+            "0 fichier modèle importé"
+        );
+        assert_eq!(
+            tr_args(Locale::De, "status-saved-files", &[("count", 2usize.into()), ("target", "model/".into())]),
+            "2 Dateien unter model/ gespeichert"
+        );
+        assert_eq!(
+            tr_args(Locale::Es, "status-saved-files", &[("count", 1usize.into()), ("target", "out.sysml".into())]),
+            "Se guardó 1 archivo en out.sysml"
+        );
+        assert_eq!(
+            tr_args(Locale::It, "status-imported-files", &[("count", 4usize.into())]),
+            "Importati 4 file di modello"
+        );
+
+        // Pseudo-localization preserves placeholder variables & transforms literal text
+        assert_eq!(pseudo_localize("Hello { $name }"), "[!! Ĥêłłö { $name } !!]");
+        let pseudo_saved = tr_args(
+            Locale::Pseudo,
+            "status-saved-files",
+            &[("count", 5usize.into()), ("target", "rover.sysml".into())],
+        );
+        assert!(pseudo_saved.starts_with("[!! "));
+        assert!(pseudo_saved.contains("5"));
+        assert!(pseudo_saved.contains("rover.sysml"));
+        assert!(pseudo_saved.ends_with(" !!]"));
+
+        // Partial bundle fallback: parsing a partial bundle falls back cleanly for missing IDs
+        let partial = FtlBundle::parse_str("de", "project = Projekt\n").unwrap();
+        assert_eq!(partial.format("project", &[]).as_deref(), Some("Projekt"));
+        assert_eq!(partial.format("nonexistent-key", &[]), None);
+    }
+}

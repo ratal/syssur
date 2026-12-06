@@ -1,4 +1,6 @@
-use crate::i18n::{tr, Locale, TextKey};
+use crate::i18n::{
+    detect_system_locale, save_locale_preference, tr, Locale, LocalePreference, TextKey,
+};
 use crate::io::{IoModalKind, ProjectPreset};
 use crate::ui::dock::CenterTab;
 use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorTab};
@@ -72,26 +74,69 @@ impl SyssurApp {
 
                         ui.separator();
                         ui.label(RichText::new(tr(locale, TextKey::Language)).strong());
+                        let auto_label = format!(
+                            "{} ({})",
+                            tr(locale, TextKey::LanguageAuto),
+                            detect_system_locale().display_name()
+                        );
+                        let selected_label = match self.settings.locale_pref {
+                            LocalePreference::Auto => auto_label.clone(),
+                            LocalePreference::Explicit(loc) => loc.display_name().to_string(),
+                        };
+                        let mut changed_pref = false;
                         egui::ComboBox::from_id_salt("locale_selector")
-                            .selected_text(self.settings.locale.display_name())
+                            .selected_text(selected_label)
                             .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.settings.locale_pref,
+                                        LocalePreference::Auto,
+                                        auto_label,
+                                    )
+                                    .changed()
+                                {
+                                    changed_pref = true;
+                                }
+                                ui.separator();
                                 for loc in Locale::ALL {
-                                    ui.selectable_value(
-                                        &mut self.settings.locale,
-                                        loc,
-                                        loc.display_name(),
-                                    );
+                                    if ui
+                                        .selectable_value(
+                                            &mut self.settings.locale_pref,
+                                            LocalePreference::Explicit(loc),
+                                            loc.display_name(),
+                                        )
+                                        .changed()
+                                    {
+                                        changed_pref = true;
+                                    }
+                                }
+                                ui.separator();
+                                if ui
+                                    .selectable_value(
+                                        &mut self.settings.locale_pref,
+                                        LocalePreference::Explicit(Locale::Pseudo),
+                                        Locale::Pseudo.display_name(),
+                                    )
+                                    .changed()
+                                {
+                                    changed_pref = true;
                                 }
                             });
+                        if changed_pref {
+                            self.settings.locale = self.settings.locale_pref.resolve();
+                            save_locale_preference(self.settings.locale_pref);
+                        }
 
                         ui.separator();
                         if ui.button(tr(locale, TextKey::ResetDefaults)).clicked() {
                             let keep_open = self.settings.settings_open;
+                            let keep_locale_pref = self.settings.locale_pref;
                             let keep_locale = self.settings.locale;
                             let keep_tab = self.settings.settings_tab;
                             let prev_lint = self.settings.editor.linter_enabled;
                             self.settings = AppSettings::default();
                             self.settings.settings_open = keep_open;
+                            self.settings.locale_pref = keep_locale_pref;
                             self.settings.locale = keep_locale;
                             self.settings.settings_tab = keep_tab;
                             if self.settings.editor.linter_enabled != prev_lint {
