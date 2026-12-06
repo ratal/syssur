@@ -110,3 +110,5 @@ export-copy-mermaid = Copier Mermaid
 export-theme-label = Thème :
 export-theme-light = Clair
 export-theme-dark = Sombre
+cjk-font-loading = Chargement de la police CJK...
+cjk-font-unavailable = Police CJK indisponible (installez Noto Sans CJK ou placez-la dans fonts/)

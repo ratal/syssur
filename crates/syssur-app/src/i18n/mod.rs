@@ -4,10 +4,12 @@
 //! split by UI domain (`common.ftl`, `explorer.ftl`, `inspector.ftl`, `io.ftl`,
 //! `editor.ftl`, `verification.ftl`, `ai.ftl`).
 
+pub mod fonts;
 pub mod ftl;
 pub mod keys;
 pub mod persist;
 
+pub use fonts::{CjkFontManager, CjkScript};
 pub use ftl::{pseudo_localize, FluentValue, FtlBundle};
 pub use keys::TextKey;
 pub use persist::{
@@ -26,12 +28,26 @@ pub enum Locale {
     De,
     Es,
     It,
+    PtBr,
+    Ja,
+    ZhCn,
+    Ko,
     Pseudo,
 }
 
 impl Locale {
     /// Production user-selectable locales (excludes dev `Pseudo`).
-    pub const ALL: [Self; 5] = [Self::En, Self::Fr, Self::De, Self::Es, Self::It];
+    pub const ALL: [Self; 9] = [
+        Self::En,
+        Self::Fr,
+        Self::De,
+        Self::Es,
+        Self::It,
+        Self::PtBr,
+        Self::Ja,
+        Self::ZhCn,
+        Self::Ko,
+    ];
 
     /// Canonical BCP-47 tag matching the directory under `locales/`.
     pub const fn bcp47(self) -> &'static str {
@@ -41,6 +57,10 @@ impl Locale {
             Self::De => "de",
             Self::Es => "es",
             Self::It => "it",
+            Self::PtBr => "pt-BR",
+            Self::Ja => "ja",
+            Self::ZhCn => "zh-CN",
+            Self::Ko => "ko",
             Self::Pseudo => "qps-ploc",
         }
     }
@@ -53,7 +73,39 @@ impl Locale {
             Self::De => "Deutsch",
             Self::Es => "Español",
             Self::It => "Italiano",
+            Self::PtBr => "Português (Brasil)",
+            Self::Ja => "日本語",
+            Self::ZhCn => "简体中文",
+            Self::Ko => "한국어",
             Self::Pseudo => "Pseudo (qps-ploc)",
+        }
+    }
+
+    /// Script family for CJK font loading, or `None` for Latin scripts.
+    pub const fn cjk_script(self) -> Option<CjkScript> {
+        match self {
+            Self::Ja => Some(CjkScript::Japanese),
+            Self::ZhCn => Some(CjkScript::SimplifiedChinese),
+            Self::Ko => Some(CjkScript::Korean),
+            _ => None,
+        }
+    }
+
+    /// Whether this locale requires an extended CJK font fallback beyond `egui`'s default Latin font.
+    pub const fn needs_cjk_font(self) -> bool {
+        self.cjk_script().is_some()
+    }
+
+    /// Dropdown label with an ASCII parenthetical fallback before CJK glyphs have loaded.
+    pub const fn selector_label(self, cjk_ready: bool) -> &'static str {
+        if cjk_ready {
+            return self.display_name();
+        }
+        match self {
+            Self::Ja => "日本語 (Japanese)",
+            Self::ZhCn => "简体中文 (Chinese)",
+            Self::Ko => "한국어 (Korean)",
+            _ => self.display_name(),
         }
     }
 
@@ -71,6 +123,10 @@ impl Locale {
             "de" | "de-de" | "de-at" | "de-ch" => return Some(Self::De),
             "es" | "es-es" | "es-mx" | "es-419" => return Some(Self::Es),
             "it" | "it-it" | "it-ch" => return Some(Self::It),
+            "pt" | "pt-br" | "pt-pt" => return Some(Self::PtBr),
+            "ja" | "ja-jp" => return Some(Self::Ja),
+            "zh" | "zh-cn" | "zh-hans" | "zh-sg" => return Some(Self::ZhCn),
+            "ko" | "ko-kr" => return Some(Self::Ko),
             _ => {}
         }
         let base = lower.split('-').next().unwrap_or("");
@@ -80,6 +136,10 @@ impl Locale {
             "de" => Some(Self::De),
             "es" => Some(Self::Es),
             "it" => Some(Self::It),
+            "pt" => Some(Self::PtBr),
+            "ja" => Some(Self::Ja),
+            "zh" => Some(Self::ZhCn),
+            "ko" => Some(Self::Ko),
             _ => None,
         }
     }
@@ -149,6 +209,54 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("editor.ftl", include_str!("../../locales/it/editor.ftl")),
             ("verification.ftl", include_str!("../../locales/it/verification.ftl")),
             ("ai.ftl", include_str!("../../locales/it/ai.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::PtBr,
+        files: &[
+            ("common.ftl", include_str!("../../locales/pt-BR/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/pt-BR/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/pt-BR/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/pt-BR/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/pt-BR/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/pt-BR/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/pt-BR/ai.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::Ja,
+        files: &[
+            ("common.ftl", include_str!("../../locales/ja/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/ja/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/ja/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/ja/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/ja/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/ja/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/ja/ai.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::ZhCn,
+        files: &[
+            ("common.ftl", include_str!("../../locales/zh-CN/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/zh-CN/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/zh-CN/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/zh-CN/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/zh-CN/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/zh-CN/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/zh-CN/ai.ftl")),
+        ],
+    },
+    EmbeddedLocaleSource {
+        locale: Locale::Ko,
+        files: &[
+            ("common.ftl", include_str!("../../locales/ko/common.ftl")),
+            ("explorer.ftl", include_str!("../../locales/ko/explorer.ftl")),
+            ("inspector.ftl", include_str!("../../locales/ko/inspector.ftl")),
+            ("io.ftl", include_str!("../../locales/ko/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/ko/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/ko/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/ko/ai.ftl")),
         ],
     },
 ];
@@ -339,10 +447,16 @@ mod tests {
         assert_eq!(Locale::from_bcp47("de-CH"), Some(Locale::De));
         assert_eq!(Locale::from_bcp47("es-MX"), Some(Locale::Es));
         assert_eq!(Locale::from_bcp47("it-IT"), Some(Locale::It));
+        assert_eq!(Locale::from_bcp47("pt-BR"), Some(Locale::PtBr));
+        assert_eq!(Locale::from_bcp47("pt_PT.UTF-8"), Some(Locale::PtBr));
+        assert_eq!(Locale::from_bcp47("ja-JP"), Some(Locale::Ja));
+        assert_eq!(Locale::from_bcp47("zh-Hans-CN"), Some(Locale::ZhCn));
+        assert_eq!(Locale::from_bcp47("zh_CN.UTF-8"), Some(Locale::ZhCn));
+        assert_eq!(Locale::from_bcp47("ko-KR"), Some(Locale::Ko));
         assert_eq!(Locale::from_bcp47("qps-ploc"), Some(Locale::Pseudo));
         assert_eq!(Locale::from_bcp47("xx-UNKNOWN"), None);
 
-        // CLDR plural rules across locales (French 0/1 -> one, English/German/Spanish/Italian 1 -> one)
+        // CLDR plural rules across locales (French/Portuguese 0/1 -> one, CJK -> other)
         assert_eq!(
             tr_args(Locale::En, "status-imported-files", &[("count", 1usize.into())]),
             "Imported 1 model file"
@@ -366,6 +480,26 @@ mod tests {
         assert_eq!(
             tr_args(Locale::It, "status-imported-files", &[("count", 4usize.into())]),
             "Importati 4 file di modello"
+        );
+        assert_eq!(
+            tr_args(Locale::PtBr, "status-imported-files", &[("count", 0usize.into())]),
+            "1 arquivo de modelo importado"
+        );
+        assert_eq!(
+            tr_args(Locale::PtBr, "status-imported-files", &[("count", 3usize.into())]),
+            "3 arquivos de modelo importados"
+        );
+        assert_eq!(
+            tr_args(Locale::Ja, "status-imported-files", &[("count", 2usize.into())]),
+            "2 個のモデルファイルをインポートしました"
+        );
+        assert_eq!(
+            tr_args(Locale::ZhCn, "status-saved-files", &[("count", 2usize.into()), ("target", "demo/".into())]),
+            "已保存 2 个文件至 demo/"
+        );
+        assert_eq!(
+            tr_args(Locale::Ko, "status-imported-files", &[("count", 5usize.into())]),
+            "모델 파일 5개를 가져왔습니다"
         );
 
         // Pseudo-localization preserves placeholder variables & transforms literal text

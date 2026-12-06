@@ -311,6 +311,8 @@ pub enum TextKey {
     AiAvailableModels,
     AiDefaultCliConfig,
     AiChooseModel,
+    CjkFontLoading,
+    CjkFontUnavailable,
 }
 
 impl TextKey {
@@ -611,6 +613,8 @@ impl TextKey {
         Self::AiAvailableModels,
         Self::AiDefaultCliConfig,
         Self::AiChooseModel,
+        Self::CjkFontLoading,
+        Self::CjkFontUnavailable,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -912,6 +916,8 @@ impl TextKey {
             Self::AiAvailableModels => "ai-available-models",
             Self::AiDefaultCliConfig => "ai-default-cli-config",
             Self::AiChooseModel => "ai-choose-model",
+            Self::CjkFontLoading => "cjk-font-loading",
+            Self::CjkFontUnavailable => "cjk-font-unavailable",
         }
     }
 }

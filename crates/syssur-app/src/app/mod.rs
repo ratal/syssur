@@ -493,6 +493,7 @@ pub struct SyssurApp {
     pub(crate) presence_last_seen: BTreeMap<String, f64>,
     pub(crate) last_presence_sent: f64,
     pub(crate) last_sent_presence: Option<syssur_collab::UserPresence>,
+    pub(crate) cjk_fonts: crate::i18n::CjkFontManager,
     pub(crate) status_line: String,
 }
 
@@ -562,6 +563,7 @@ impl Default for SyssurApp {
             presence_last_seen: BTreeMap::new(),
             last_presence_sent: -100.0,
             last_sent_presence: None,
+            cjk_fonts: crate::i18n::CjkFontManager::default(),
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         };
         app.load_preset(ProjectPreset::RoverSystem);
@@ -605,12 +607,15 @@ impl eframe::App for SyssurApp {
         self.poll_ws(now);
         self.poll_llm(&ctx);
         self.poll_server_verify();
+        self.cjk_fonts
+            .poll_and_ensure(&ctx, self.settings.locale, self.settings.settings_open);
         if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else if self.llm.is_busy()
             || self.llm.detection_in_progress
             || self.llm.models_fetch_in_progress
             || self.verification.server_verify_in_flight
+            || self.cjk_fonts.is_loading()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }

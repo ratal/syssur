@@ -75,14 +75,17 @@ impl SyssurApp {
 
                         ui.separator();
                         ui.label(RichText::new(tr(locale, TextKey::Language)).strong());
+                        let cjk_ready = self.cjk_fonts.has_any_cjk_font();
                         let auto_label = format!(
                             "{} ({})",
                             tr(locale, TextKey::LanguageAuto),
-                            detect_system_locale().display_name()
+                            detect_system_locale().selector_label(cjk_ready)
                         );
                         let selected_label = match self.settings.locale_pref {
                             LocalePreference::Auto => auto_label.clone(),
-                            LocalePreference::Explicit(loc) => loc.display_name().to_string(),
+                            LocalePreference::Explicit(loc) => {
+                                loc.selector_label(cjk_ready).to_string()
+                            }
                         };
                         let mut changed_pref = false;
                         egui::ComboBox::from_id_salt("locale_selector")
@@ -104,7 +107,7 @@ impl SyssurApp {
                                         .selectable_value(
                                             &mut self.settings.locale_pref,
                                             LocalePreference::Explicit(loc),
-                                            loc.display_name(),
+                                            loc.selector_label(cjk_ready),
                                         )
                                         .changed()
                                     {
@@ -126,6 +129,25 @@ impl SyssurApp {
                         if changed_pref {
                             self.settings.locale = self.settings.locale_pref.resolve();
                             save_locale_preference(self.settings.locale_pref);
+                        }
+                        if self.cjk_fonts.is_loading() {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new(tr(locale, TextKey::CjkFontLoading))
+                                        .small()
+                                        .weak(),
+                                );
+                            });
+                        } else if self.settings.locale.needs_cjk_font() && !cjk_ready {
+                            let warn_resp = ui.label(
+                                RichText::new(tr(locale, TextKey::CjkFontUnavailable))
+                                    .small()
+                                    .color(Color32::from_rgb(240, 190, 85)),
+                            );
+                            if let Some(err) = self.cjk_fonts.last_error() {
+                                warn_resp.on_hover_text(err);
+                            }
                         }
 
                         ui.separator();

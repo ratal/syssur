@@ -15,7 +15,7 @@
 | **Composability Rules** | Native SysML v2 packages, `import`, subsetting (`:>`), redefinition (`:>>`), and port conjugation (`~`)—no `.toml`/lockfile package manager overhead. Separates **Definition Graph** from dynamic **Contextual Instance Tree** (`InstancePath = Vec<ElementId>`), scopes diagrams via `view` / `expose` filters, and visualizes `^` / `:>` / `:>>` origins and mirrored `~` port glyphs. |
 | **Deterministic Auto-Layout** | `syssur-layout`: **Canonical AST-span pre-sorter** (byte offset) -> `dagre` compound bounding boxes -> border port pinning -> dedicated **orthogonal A\* channel router** (zero persisted coordinates, 100% deterministic across OS/WASM). |
 | **Concurrency & Sync** | One `loro::LoroDoc` per `.sysml` file (`syssur-collab`), multiplexed over `axum` WebSockets (`ewebsock` on client for Native + WASM) using bidirectional `VersionVector` `Hello` handshakes for seamless offline-to-online merge, plus Git snapshot commits (`SyncMessage::CommitSnapshot`). |
-| **GUI & Scaling** | Pure Rust `eframe` (`egui` + `wgpu`) + `egui_dock` (VS Code / Cameo-style dockable panels), SolidCraft-inspired top ribbon & bottom command/history bar, SysON-inspired synchronized views, `egui::Painter` with `rstar` R-tree frustum culling + 3-tier LOD rendering, HiDPI auto-scaling + Settings window, and `i18n` (`en` / `fr`). |
+| **GUI & Scaling** | Pure Rust `eframe` (`egui` + `wgpu`) + `egui_dock` (VS Code / Cameo-style dockable panels), compact SysON-style single-row top toolbar & bottom command/history bar, SysON-inspired synchronized views, `egui::Painter` with `rstar` R-tree frustum culling + 3-tier LOD rendering, HiDPI auto-scaling + Settings window, and modular Project Fluent (`.ftl`) `i18n` across 9 locales (`en-US`, `fr`, `de`, `es`, `it`, `pt-BR`, `ja`, `zh-CN`, `ko`) with cross-platform CJK font loading. |
 
 ---
 
@@ -30,7 +30,7 @@
 * `syssur-store` — Async `ProjectStore` trait, `SqliteStore` (`sqlx`, ANSI-compatible DDL ready for PostgreSQL), pure `.sysml` `materialize_to_dir`, and `commit_git_snapshot`.
 * `syssur-server` — `axum` HTTP/WebSocket room hub with bidirectional `VersionVector` handshake, SQLite persistence, and Git commits (`SYSSUR_DB`, `SYSSUR_GIT_DIR`, `SYSSUR_ADDR`).
 * `syssur-app` — Desktop & Browser/WASM GUI (`Trunk.toml` + `index.html`) featuring:
-  * Top ribbon (`Scope` from `views.sysml`, `General` / `Interconnection`, `Wire: connect | interface`, quick add, `Connect` / `Disconnect` + auto-reconnect, `Commit Git Snapshot`, `Settings`).
+  * Compact top toolbar (`Project` menu, `Save`, `Explorer`/`Verification`/`Inspector`/`AI Assistant` toggles, `Undo`/`Redo`, `Sync & Git` status & live peer presence pills, `Settings`; per-view diagram controls like `General`..`Browser`, `Auto-Layout`, `Save Layout`, `Export...`, and `Wire: connect | interface` live in each diagram tab toolbar).
   * Bottom history/command bar (`Undo`, `Redo`, `Cmd:`, `Diagnostics`, `History`).
   * Dockable tabs: **Model Explorer** (Views + Definition Graph + Instance Tree), **SysML v2 Diagram** (`rstar` frustum culling, 3-tier LOD, drag-to-connect port wiring with green/amber/red compatibility checks, right-click block context menu), **`.sysml` Code** (live CRDT editor + severity-colored diagnostics), **Traceability** (requirements, `satisfy` links, live `Satisfied` / `Violated` verdicts).
 * `examples/rover-system/` — `power.sysml`, `chassis.sysml`, `vehicle.sysml`, `views.sysml`.

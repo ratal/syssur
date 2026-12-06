@@ -110,3 +110,5 @@ export-copy-mermaid = Copia Mermaid
 export-theme-label = Tema:
 export-theme-light = Chiaro
 export-theme-dark = Scuro
+cjk-font-loading = Caricamento font CJK...
+cjk-font-unavailable = Font CJK non disponibile (installa Noto Sans CJK o inseriscilo in fonts/)
