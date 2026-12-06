@@ -23,6 +23,7 @@ struct ExplorerActions<'a> {
     pending_cmd: Option<SyssurCommand>,
     pending_clipboard: Option<(ElementId, ExplorerClipboardMode)>,
     pending_transfer: Option<(ElementId, ElementId, TransferMode)>,
+    split_pkg_req: Option<ElementId>,
     pending_status: Option<String>,
     hover_drag_hint: Option<(String, bool)>,
     locale: Locale,
@@ -130,6 +131,7 @@ impl SyssurApp {
                     pending_cmd: None,
                     pending_clipboard: None,
                     pending_transfer: None,
+                    split_pkg_req: None,
                     pending_status: None,
                     hover_drag_hint: None,
                     locale,
@@ -163,6 +165,7 @@ impl SyssurApp {
                             ui,
                             &self.graph,
                             &pkg,
+                            0,
                             &self.selected_target,
                             &mut self.explorer_search,
                             &mut actions,
@@ -470,6 +473,8 @@ impl SyssurApp {
                 }
                 if let Some((source_id, target_pkg_id, mode)) = actions.pending_transfer {
                     self.transfer_element_to_package(&source_id, &target_pkg_id, mode);
+                } else if let Some(pid) = actions.split_pkg_req {
+                    self.open_split_package_dialog(pid);
                 } else if let Some(msg) = actions.pending_status {
                     self.status_line = msg;
                 }
@@ -490,6 +495,7 @@ fn render_explorer_package(
     ui: &mut Ui,
     graph: &DefinitionGraph,
     pkg: &PackageNode,
+    depth: usize,
     selected_target: &SelectedTarget,
     explorer_search: &mut String,
     actions: &mut ExplorerActions<'_>,
@@ -509,6 +515,7 @@ fn render_explorer_package(
         ui,
         ("exp_pkg", pkg.id.as_str()),
         true,
+        depth,
         pkg_selected,
         CatalogCategory::NamespacesAndAnnotations,
         "package",
@@ -517,6 +524,7 @@ fn render_explorer_package(
         draggable_pkg,
         is_cut_in_clipboard(clipboard, &pkg.id),
         |ui| {
+        let child_depth = depth + 1;
         // Direct child sub-packages first
         let mut child_pkgs: Vec<_> = graph
             .packages
@@ -530,6 +538,7 @@ fn render_explorer_package(
                 ui,
                 graph,
                 &child_pkg,
+                child_depth,
                 selected_target,
                 explorer_search,
                 actions,
@@ -552,6 +561,7 @@ fn render_explorer_package(
             };
             let resp = explorer_icon_row(
                 ui,
+                child_depth,
                 selected,
                 CatalogCategory::ViewsAndMetadata,
                 "view",
@@ -604,6 +614,7 @@ fn render_explorer_package(
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pd.id);
             let resp = explorer_icon_row(
                 ui,
+                child_depth,
                 selected,
                 CatalogCategory::Structure,
                 "part",
@@ -636,6 +647,7 @@ fn render_explorer_package(
             render_explorer_part(
                 ui,
                 pu,
+                child_depth,
                 true,
                 selected_target,
                 actions,
@@ -651,6 +663,7 @@ fn render_explorer_package(
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pdef.id);
             let resp = explorer_icon_row(
                 ui,
+                child_depth,
                 selected,
                 CatalogCategory::PortsAndInterfaces,
                 "port",
@@ -682,6 +695,7 @@ fn render_explorer_package(
             render_explorer_action(
                 ui,
                 act,
+                child_depth,
                 selected_target,
                 actions,
             );
@@ -696,6 +710,7 @@ fn render_explorer_package(
             render_explorer_state(
                 ui,
                 st,
+                child_depth,
                 selected_target,
                 actions,
             );
@@ -715,6 +730,7 @@ fn render_explorer_package(
                 .unwrap_or_default();
             let resp = explorer_icon_row(
                 ui,
+                child_depth,
                 selected,
                 CatalogCategory::CalcConstraintsRequirements,
                 "requirement",
@@ -770,6 +786,7 @@ fn render_explorer_package(
             };
             let resp = explorer_icon_row(
                 ui,
+                child_depth,
                 selected,
                 cat,
                 kw,
@@ -810,21 +827,33 @@ fn render_explorer_package(
         }
 
         if !pkg.filtered_members.is_empty() {
-            egui::CollapsingHeader::new(format!(
-                "Filtered Imports ({})",
-                pkg.filtered_members.len()
-            ))
-            .id_salt(("pkg_filtered", &pkg.id.0))
-            .default_open(true)
-            .show(ui, |ui| {
-                for mid in &pkg.filtered_members {
-                    let selected =
-                        matches!(selected_target, SelectedTarget::Element(id) if id == mid);
-                    if ui.selectable_label(selected, mid.short_name()).clicked() {
-                        actions.select_elem = Some(mid.clone());
+            explorer_collapsing_with_icon(
+                ui,
+                ("pkg_filtered", &pkg.id.0),
+                true,
+                child_depth,
+                false,
+                CatalogCategory::NamespacesAndAnnotations,
+                "filter",
+                false,
+                format!("Filtered Imports ({})", pkg.filtered_members.len()),
+                None,
+                false,
+                |ui| {
+                    let row_h = explorer_row_height(ui);
+                    for mid in &pkg.filtered_members {
+                        let selected =
+                            matches!(selected_target, SelectedTarget::Element(id) if id == mid);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            paint_tree_indent(ui, child_depth + 1, row_h, false);
+                            if ui.selectable_label(selected, mid.short_name()).clicked() {
+                                actions.select_elem = Some(mid.clone());
+                            }
+                        });
                     }
-                }
-            });
+                },
+            );
         }
     });
 
@@ -955,6 +984,12 @@ fn render_explorer_package(
         ui.separator();
         if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
             actions.rename_req = Some((pkg.id.clone(), pkg.span.file.clone()));
+            ui.close();
+        }
+        if !(pkg.is_library && pkg.is_standard)
+            && ui.button(tr(locale, TextKey::CtxMovePackageToFile)).clicked()
+        {
+            actions.split_pkg_req = Some(pkg.id.clone());
             ui.close();
         }
         if ui
@@ -1119,8 +1154,71 @@ fn generic_element_icon_spec(kind: SysmlElementKind) -> (CatalogCategory, &'stat
     }
 }
 
+const EXPLORER_INDENT_STEP: f32 = 14.0;
+const EXPLORER_TOGGLE_W: f32 = 14.0;
+
+fn explorer_row_height(ui: &Ui) -> f32 {
+    let font_id = egui::TextStyle::Body.resolve(ui.style());
+    (font_id.size * 1.45).max(19.0)
+}
+
+fn explorer_gutter_width(depth: usize, has_toggle: bool) -> f32 {
+    let base = (depth as f32) * EXPLORER_INDENT_STEP;
+    if has_toggle {
+        base
+    } else {
+        base + EXPLORER_TOGGLE_W
+    }
+}
+
+fn paint_tree_indent(ui: &mut Ui, depth: usize, row_height: f32, has_toggle: bool) {
+    let gutter_w = explorer_gutter_width(depth, has_toggle);
+    if gutter_w <= 0.0 {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(gutter_w, row_height), egui::Sense::hover());
+    if depth > 0 && ui.is_rect_visible(rect) {
+        let guide_color = ui
+            .visuals()
+            .widgets
+            .noninteractive
+            .bg_stroke
+            .color
+            .gamma_multiply(0.55);
+        for lvl in 0..depth {
+            let x = rect.left() + (lvl as f32) * EXPLORER_INDENT_STEP + EXPLORER_TOGGLE_W * 0.5;
+            ui.painter().line_segment(
+                [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+                Stroke::new(1.0, guide_color),
+            );
+        }
+    }
+}
+
+fn paint_tree_chevron(ui: &Ui, rect: egui::Rect, openness: f32, hovered: bool) {
+    let color = if hovered {
+        ui.visuals().strong_text_color()
+    } else {
+        ui.visuals().text_color().gamma_multiply(0.75)
+    };
+    let center = rect.center();
+    let r = (rect.width().min(rect.height()) * 0.24).clamp(2.5, 4.5);
+    let angle = std::f32::consts::FRAC_PI_2 * openness;
+    let cos_a = angle.cos();
+    let sin_a = angle.sin();
+    let rot = |dx: f32, dy: f32| {
+        egui::pos2(
+            center.x + dx * cos_a - dy * sin_a,
+            center.y + dx * sin_a + dy * cos_a,
+        )
+    };
+    let pts = vec![rot(-r * 0.6, -r), rot(r * 0.85, 0.0), rot(-r * 0.6, r)];
+    ui.painter()
+        .add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+}
+
 #[allow(clippy::too_many_arguments)]
-fn explorer_icon_row(
+fn explorer_icon_row_inner(
     ui: &mut Ui,
     selected: bool,
     category: CatalogCategory,
@@ -1142,7 +1240,7 @@ fn explorer_icon_row(
     let font_id = egui::TextStyle::Body.resolve(ui.style());
     let row_height = (font_id.size * 1.45).max(19.0);
     let icon_size = (font_id.size * 0.95).clamp(11.0, 22.0);
-    let width = ui.available_width().max(120.0);
+    let width = ui.available_width().max(40.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_height), sense);
 
     if ui.is_rect_visible(rect) {
@@ -1176,10 +1274,41 @@ fn explorer_icon_row(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn explorer_icon_row(
+    ui: &mut Ui,
+    depth: usize,
+    selected: bool,
+    category: CatalogCategory,
+    keyword: &str,
+    is_def: bool,
+    label: impl Into<String>,
+    payload: Option<ElementId>,
+    dimmed: bool,
+) -> egui::Response {
+    let row_height = explorer_row_height(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        paint_tree_indent(ui, depth, row_height, false);
+        explorer_icon_row_inner(
+            ui,
+            selected,
+            category,
+            keyword,
+            is_def,
+            label,
+            payload,
+            dimmed,
+        )
+    })
+    .inner
+}
+
+#[allow(clippy::too_many_arguments)]
 fn explorer_collapsing_with_icon(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     default_open: bool,
+    depth: usize,
     selected: bool,
     category: CatalogCategory,
     keyword: &str,
@@ -1191,14 +1320,25 @@ fn explorer_collapsing_with_icon(
 ) -> egui::Response {
     let label = label.into();
     let id = ui.make_persistent_id(id_salt);
-    let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+    let row_height = explorer_row_height(ui);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
         ui.ctx(),
         id,
         default_open,
     );
-    let (_, header_inner, _) = state
-        .show_header(ui, |ui| {
-            explorer_icon_row(
+    let header_resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            paint_tree_indent(ui, depth, row_height, true);
+            let (toggle_rect, toggle_resp) = ui.allocate_exact_size(
+                egui::vec2(EXPLORER_TOGGLE_W, row_height),
+                egui::Sense::click(),
+            );
+            if toggle_resp.clicked() {
+                state.toggle(ui);
+            }
+            paint_tree_chevron(ui, toggle_rect, state.openness(ui.ctx()), toggle_resp.hovered());
+            explorer_icon_row_inner(
                 ui,
                 selected,
                 category,
@@ -1209,13 +1349,16 @@ fn explorer_collapsing_with_icon(
                 dimmed,
             )
         })
-        .body(add_body);
-    header_inner.inner
+        .inner;
+    state.show_body_unindented(ui, add_body);
+    state.store(ui.ctx());
+    header_resp
 }
 
 fn render_explorer_part(
     ui: &mut Ui,
     part: &syssur_model::PartUsage,
+    depth: usize,
     is_top_level: bool,
     selected_target: &SelectedTarget,
     actions: &mut ExplorerActions<'_>,
@@ -1230,6 +1373,7 @@ fn render_explorer_part(
     if part.nested_parts.is_empty() {
         let resp = explorer_icon_row(
             ui,
+            depth,
             selected,
             CatalogCategory::Structure,
             "part",
@@ -1258,6 +1402,7 @@ fn render_explorer_part(
             ui,
             ("exp_part", part.id.as_str()),
             false,
+            depth,
             selected,
             CatalogCategory::Structure,
             "part",
@@ -1270,6 +1415,7 @@ fn render_explorer_part(
                     render_explorer_part(
                         ui,
                         child,
+                        depth + 1,
                         false,
                         selected_target,
                         actions,
@@ -1298,6 +1444,7 @@ fn render_explorer_part(
 fn render_explorer_action(
     ui: &mut Ui,
     act: &ActionNode,
+    depth: usize,
     selected_target: &SelectedTarget,
     actions: &mut ExplorerActions<'_>,
 ) {
@@ -1325,6 +1472,7 @@ fn render_explorer_action(
     if act.children.is_empty() {
         let resp = explorer_icon_row(
             ui,
+            depth,
             selected,
             CatalogCategory::ActionsAndControl,
             prefix,
@@ -1350,6 +1498,7 @@ fn render_explorer_action(
             ui,
             ("exp_act", act.id.as_str()),
             false,
+            depth,
             selected,
             CatalogCategory::ActionsAndControl,
             prefix,
@@ -1362,6 +1511,7 @@ fn render_explorer_action(
                     render_explorer_action(
                         ui,
                         child,
+                        depth + 1,
                         selected_target,
                         actions,
                     );
@@ -1387,6 +1537,7 @@ fn render_explorer_action(
 fn render_explorer_state(
     ui: &mut Ui,
     st: &StateNode,
+    depth: usize,
     selected_target: &SelectedTarget,
     actions: &mut ExplorerActions<'_>,
 ) {
@@ -1398,6 +1549,7 @@ fn render_explorer_state(
     if st.children.is_empty() {
         let resp = explorer_icon_row(
             ui,
+            depth,
             selected,
             CatalogCategory::StatesAndTransitions,
             "state",
@@ -1423,6 +1575,7 @@ fn render_explorer_state(
             ui,
             ("exp_st", st.id.as_str()),
             false,
+            depth,
             selected,
             CatalogCategory::StatesAndTransitions,
             "state",
@@ -1435,6 +1588,7 @@ fn render_explorer_state(
                     render_explorer_state(
                         ui,
                         child,
+                        depth + 1,
                         selected_target,
                         actions,
                     );
@@ -1484,6 +1638,26 @@ fn render_instance_tree_ui(
                 render_instance_tree_ui(ui, child, selected);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explorer_indentation_scales_monotonically_and_aligns_leaf_and_collapsible_siblings() {
+        for depth in 0..=4 {
+            assert_eq!(
+                explorer_gutter_width(depth, true) + EXPLORER_TOGGLE_W,
+                explorer_gutter_width(depth, false),
+                "sibling leaf and collapsible icons must align at depth {depth}"
+            );
+            assert_eq!(
+                explorer_gutter_width(depth + 1, false) - explorer_gutter_width(depth, false),
+                EXPLORER_INDENT_STEP
+            );
+        }
     }
 }
 

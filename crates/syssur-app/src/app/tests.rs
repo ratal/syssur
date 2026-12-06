@@ -1267,4 +1267,110 @@ package PkgB {
         assert_eq!(app.collab.files["power.sysml"].text(), moved_power);
         assert_eq!(app.collab.files["chassis.sysml"].text(), moved_chassis);
     }
+
+    #[test]
+    fn explorer_extract_package_to_new_file_with_imports_and_atomic_undo_redo() {
+        let mut app = SyssurApp::default();
+        let initial = "\
+import ScalarValues::*;
+
+package System {
+    package Propulsion {
+        part def Thruster {
+            attribute thrustN : Real = 500.0;
+        }
+    }
+    part thruster : Propulsion::Thruster;
+}
+";
+        let temp_dir =
+            std::env::temp_dir().join(format!("syssur_split_pkg_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        std::fs::write(temp_dir.join("model.sysml"), initial).unwrap();
+
+        app.open_imported_files_with_target(
+            vec![("model.sysml".to_string(), initial.to_string())],
+            true,
+            Some(crate::io::SaveTarget::Folder(temp_dir.clone())),
+        );
+        assert!(app
+            .graph
+            .part_defs
+            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+
+        app.open_split_package_dialog(ElementId::new("System::Propulsion"));
+        let dlg = app
+            .split_package_dialog
+            .as_ref()
+            .expect("split dialog opened");
+        assert_eq!(dlg.new_filename, "propulsion.sysml");
+        assert!(dlg.is_subpackage);
+        app.split_package_dialog = None;
+
+        app.extract_package_to_new_file(
+            &ElementId::new("System::Propulsion"),
+            "propulsion.sysml",
+            syssur_cmd::SplitPackageOptions {
+                add_import_in_parent: true,
+                preserve_parent_imports: true,
+            },
+            true,
+            true,
+            None,
+        )
+        .expect("extract package to new file");
+
+        assert!(app.collab.files.contains_key("propulsion.sysml"));
+        let new_src = app.collab.files["propulsion.sysml"].text();
+        let old_src = app.collab.files["model.sysml"].text();
+        assert!(new_src.starts_with("package Propulsion {\n"));
+        assert!(new_src.contains("import ScalarValues::*;"));
+        assert!(new_src.contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
+        assert!(!old_src.contains("package Propulsion"));
+        assert!(old_src.contains("    private import Propulsion::*;"));
+        assert_eq!(app.active_file, "propulsion.sysml");
+
+        // Reparsed workspace keeps all references valid across both files
+        assert!(app
+            .graph
+            .part_defs
+            .contains_key(&ElementId::new("Propulsion::Thruster")));
+        assert!(!app
+            .graph
+            .part_defs
+            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+        let errors: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == syssur_model::DiagnosticSeverity::Error)
+            .collect();
+        assert!(errors.is_empty(), "unexpected errors after split: {errors:?}");
+
+        // Folder target saved both files on disk automatically
+        assert!(temp_dir.join("propulsion.sysml").exists());
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.join("propulsion.sysml")).unwrap(),
+            new_src
+        );
+
+        // Single Undo removes the created file and restores model.sysml atomically
+        app.undo();
+        assert!(!app.collab.files.contains_key("propulsion.sysml"));
+        assert_eq!(app.collab.files["model.sysml"].text(), initial);
+        assert_eq!(app.active_file, "model.sysml");
+        assert!(app
+            .graph
+            .part_defs
+            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+
+        // Single Redo recreates propulsion.sysml cleanly
+        app.redo();
+        assert!(app.collab.files.contains_key("propulsion.sysml"));
+        assert_eq!(app.collab.files["propulsion.sysml"].text(), new_src);
+        assert_eq!(app.collab.files["model.sysml"].text(), old_src);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 }

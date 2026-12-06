@@ -1,13 +1,16 @@
-use super::{ExplorerClipboard, ExplorerClipboardMode, SyssurApp, WireMode};
+use super::{ExplorerClipboard, ExplorerClipboardMode, SplitPackageDialog, SyssurApp, WireMode};
 use crate::canvas::PortEndpoint;
 use crate::catalog::SysmlCatalogItem;
 use crate::ui::inspector::SelectedTarget;
 use crate::views::ViewScope;
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::BTreeMap;
 use syssur_cmd::{
-    apply_text_edit, format_sysml_name, plan_text_edit, plan_transfer_span_to_package,
-    HistoryEntry, SyssurCommand, TransferMode,
+    apply_text_edit, format_sysml_name, plan_extract_package_to_file, plan_text_edit,
+    plan_transfer_span_to_package, suggest_package_filename, HistoryEntry, SplitPackageOptions,
+    SyssurCommand, TransferMode,
 };
-use syssur_model::{ElementId, InstancePath, SysmlElementKind, ViewKind};
+use syssur_model::{DiagnosticSeverity, ElementId, InstancePath, SysmlElementKind, ViewKind};
 
 impl SyssurApp {
     pub(crate) fn execute_command(&mut self, cmd: SyssurCommand) {
@@ -183,25 +186,224 @@ impl SyssurApp {
     pub(crate) fn undo(&mut self) {
         if let Some(entry) = self.history.undo() {
             self.status_line = format!("Undo: {}", entry.summary);
-            let files: Vec<(&str, &str)> = entry
-                .all_files()
-                .into_iter()
-                .map(|(file, before, _)| (file, before))
+            let deltas = entry.all_deltas();
+            let ops: Vec<(&str, Option<&str>)> = deltas
+                .iter()
+                .map(|d| {
+                    (
+                        d.file.as_str(),
+                        d.existed_before.then_some(d.before.as_str()),
+                    )
+                })
                 .collect();
-            self.apply_and_broadcast_texts(&files);
+            self.apply_and_broadcast_file_ops(&ops);
         }
     }
 
     pub(crate) fn redo(&mut self) {
         if let Some(entry) = self.history.redo() {
             self.status_line = format!("Redo: {}", entry.summary);
-            let files: Vec<(&str, &str)> = entry
-                .all_files()
-                .into_iter()
-                .map(|(file, _, after)| (file, after))
+            let deltas = entry.all_deltas();
+            let ops: Vec<(&str, Option<&str>)> = deltas
+                .iter()
+                .map(|d| (d.file.as_str(), d.exists_after.then_some(d.after.as_str())))
                 .collect();
-            self.apply_and_broadcast_texts(&files);
+            self.apply_and_broadcast_file_ops(&ops);
         }
+    }
+
+    fn parent_package_of(&self, pkg_id: &ElementId) -> Option<ElementId> {
+        let prefix_target = pkg_id.as_str();
+        self.graph
+            .packages
+            .keys()
+            .filter(|pid| {
+                pid.as_str() != prefix_target
+                    && prefix_target.starts_with(&format!("{}::", pid.as_str()))
+            })
+            .max_by_key(|pid| pid.as_str().len())
+            .cloned()
+    }
+
+    pub(crate) fn open_split_package_dialog(&mut self, package_id: ElementId) {
+        let Some(pkg) = self.graph.packages.get(&package_id).cloned() else {
+            self.status_line = "Cannot split: selected item is not a package".to_string();
+            return;
+        };
+        if pkg.is_library && pkg.is_standard {
+            self.status_line = "Cannot extract a standard library package".to_string();
+            return;
+        }
+        if pkg.span.start >= pkg.span.end || !self.collab.files.contains_key(&pkg.span.file) {
+            self.status_line = format!("Source file '{}' is not editable", pkg.span.file);
+            return;
+        }
+        let is_subpackage = self.parent_package_of(&package_id).is_some();
+        let suggested = suggest_package_filename(&pkg.name, &pkg.span.file);
+        let mut candidate = suggested.clone();
+        if self.collab.files.contains_key(&candidate) {
+            let (stem, ext) = suggested
+                .rsplit_once('.')
+                .unwrap_or((suggested.as_str(), "sysml"));
+            for idx in 2..=99 {
+                let next = format!("{stem}_{idx}.{ext}");
+                if !self.collab.files.contains_key(&next) {
+                    candidate = next;
+                    break;
+                }
+            }
+        }
+        self.split_package_dialog = Some(SplitPackageDialog {
+            package_id,
+            package_name: pkg.name,
+            source_file: pkg.span.file,
+            is_subpackage,
+            new_filename: candidate,
+            add_import_in_parent: is_subpackage,
+            preserve_parent_imports: true,
+            switch_to_new_file: true,
+            save_to_disk_now: false,
+            custom_disk_path: None,
+            error: None,
+        });
+    }
+
+    pub(crate) fn extract_package_to_new_file(
+        &mut self,
+        package_id: &ElementId,
+        new_filename: &str,
+        options: SplitPackageOptions,
+        switch_to_new_file: bool,
+        save_to_disk_now: bool,
+        custom_disk_path: Option<std::path::PathBuf>,
+    ) -> Result<(), String> {
+        let pkg = self
+            .graph
+            .packages
+            .get(package_id)
+            .cloned()
+            .ok_or_else(|| format!("Package '{}' not found", package_id.short_name()))?;
+        if pkg.is_library && pkg.is_standard {
+            return Err("Cannot extract a standard library package".to_string());
+        }
+        let source_text = self
+            .collab
+            .files
+            .get(&pkg.span.file)
+            .map(|d| d.text())
+            .ok_or_else(|| format!("Source file '{}' is not open", pkg.span.file))?;
+
+        let clean_new = new_filename.trim().to_string();
+        if clean_new.is_empty() {
+            return Err("Target filename cannot be empty".to_string());
+        }
+        if !(clean_new.ends_with(".sysml") || clean_new.ends_with(".kerml")) {
+            return Err("Filename must end with .sysml or .kerml".to_string());
+        }
+        if self.collab.files.contains_key(&clean_new) {
+            return Err(format!("Workspace already contains '{clean_new}'"));
+        }
+        if clean_new.split(['/', '\\']).any(|seg| seg == "..") {
+            return Err("Filename cannot contain '..'".to_string());
+        }
+
+        let parent_pkg_span = self
+            .parent_package_of(package_id)
+            .and_then(|pid| self.graph.packages.get(&pid))
+            .map(|p| (p.span.start, p.span.end));
+
+        let deltas = plan_extract_package_to_file(
+            &pkg.span.file,
+            &source_text,
+            &pkg.name,
+            (pkg.span.start, pkg.span.end),
+            parent_pkg_span,
+            &clean_new,
+            options,
+        )
+        .map_err(|e| e.to_string())?;
+
+        let summary = format!("split package {} -> {clean_new}", pkg.name);
+        let entry = HistoryEntry::from_deltas(summary.clone(), deltas.clone())
+            .ok_or_else(|| "No file changes generated".to_string())?;
+        self.history.record(entry);
+
+        let ops: Vec<(&str, Option<&str>)> = deltas
+            .iter()
+            .map(|d| (d.file.as_str(), d.exists_after.then_some(d.after.as_str())))
+            .collect();
+        self.apply_and_broadcast_file_ops(&ops);
+
+        if switch_to_new_file {
+            self.active_file = clean_new.clone();
+        }
+        let promoted_id = ElementId::new(&pkg.name);
+        if self.graph.packages.contains_key(&promoted_id) {
+            self.selected_target = SelectedTarget::Element(promoted_id);
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(dest) = custom_disk_path {
+                match &mut self.save_target {
+                    Some(crate::io::SaveTarget::FileMap(map)) => {
+                        map.insert(clean_new.clone(), dest);
+                    }
+                    Some(crate::io::SaveTarget::SingleFile {
+                        workspace_file,
+                        path,
+                    }) => {
+                        let mut map = BTreeMap::new();
+                        map.insert(workspace_file.clone(), path.clone());
+                        map.insert(clean_new.clone(), dest);
+                        self.save_target = Some(crate::io::SaveTarget::FileMap(map));
+                    }
+                    Some(crate::io::SaveTarget::Folder(dir)) => {
+                        if !dest.starts_with(dir.as_path()) {
+                            let mut map = BTreeMap::new();
+                            for f in self.collab.files.keys() {
+                                map.insert(f.clone(), dir.join(f));
+                            }
+                            map.insert(clean_new.clone(), dest);
+                            self.save_target = Some(crate::io::SaveTarget::FileMap(map));
+                        }
+                    }
+                    None => {
+                        let mut map = BTreeMap::new();
+                        map.insert(clean_new.clone(), dest);
+                        self.save_target = Some(crate::io::SaveTarget::FileMap(map));
+                    }
+                }
+            }
+            if save_to_disk_now {
+                if self.save_target.is_some() {
+                    self.save_model();
+                } else {
+                    self.save_model_as();
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (save_to_disk_now, custom_disk_path);
+
+        let err_count = self
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                d.severity == DiagnosticSeverity::Error
+                    && (d.span.file == clean_new || d.span.file == pkg.span.file)
+            })
+            .count();
+        if err_count > 0 {
+            self.status_line = format!(
+                "Moved '{}' to '{clean_new}' ({err_count} diagnostic error(s) — check Diagnostics)",
+                pkg.name
+            );
+        } else {
+            self.status_line = format!("Moved package '{}' to '{clean_new}'", pkg.name);
+        }
+        Ok(())
     }
 
     pub(crate) fn can_transfer_element_to_package(

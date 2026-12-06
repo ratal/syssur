@@ -129,6 +129,21 @@ pub(crate) struct RenameDialog {
     pub(crate) new_name: String,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct SplitPackageDialog {
+    pub(crate) package_id: ElementId,
+    pub(crate) package_name: String,
+    pub(crate) source_file: String,
+    pub(crate) is_subpackage: bool,
+    pub(crate) new_filename: String,
+    pub(crate) add_import_in_parent: bool,
+    pub(crate) preserve_parent_imports: bool,
+    pub(crate) switch_to_new_file: bool,
+    pub(crate) save_to_disk_now: bool,
+    pub(crate) custom_disk_path: Option<std::path::PathBuf>,
+    pub(crate) error: Option<String>,
+}
+
 pub(crate) struct ViewTabState {
     pub(crate) title: String,
     pub(crate) scope: ViewScope,
@@ -456,6 +471,7 @@ pub struct SyssurApp {
     pub(crate) settings: AppSettings,
     pub(crate) io_modal: IoModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
+    pub(crate) split_package_dialog: Option<SplitPackageDialog>,
     pub(crate) save_target: Option<SaveTarget>,
     pub(crate) has_unsaved_changes: bool,
     pub(crate) llm: crate::llm::LlmAssistantState,
@@ -524,6 +540,7 @@ impl Default for SyssurApp {
             settings: AppSettings::default(),
             io_modal: IoModalState::default(),
             rename_dialog: None,
+            split_package_dialog: None,
             save_target: None,
             has_unsaved_changes: false,
             llm: crate::llm::LlmAssistantState::load(),
@@ -595,6 +612,7 @@ impl eframe::App for SyssurApp {
 
         self.show_settings_window(&ctx);
         self.show_rename_window(&ctx);
+        self.show_split_package_window(&ctx);
         let texts = self.collab.snapshot_texts();
         let active_scene = self.active_diagram_scene();
         if let Some(io_act) = show_io_modal(

@@ -640,3 +640,110 @@ fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
     assert_eq!(undone.all_files().len(), 2);
     assert!(history.redo().is_some());
 }
+
+#[test]
+fn suggest_package_filename_and_extract_package_to_new_file() {
+    assert_eq!(
+        suggest_package_filename("PropulsionSystem", "vehicle.sysml"),
+        "propulsion_system.sysml"
+    );
+    assert_eq!(
+        suggest_package_filename("Power Train", "sub/vehicle.sysml"),
+        "sub/power_train.sysml"
+    );
+
+    let src = "\
+import ScalarValues::*;
+
+package System {
+    private import SI::*;
+
+    package Propulsion {
+        part def Thruster {
+            attribute thrustN : Real = 500.0;
+        }
+    }
+
+    part thruster : Propulsion::Thruster;
+}
+";
+    let sys_span = pkg_span(src, "System");
+    let prop_span = pkg_span(src, "Propulsion");
+
+    // 1. Sub-package extraction with import back-link + preserved imports
+    let deltas = plan_extract_package_to_file(
+        "model.sysml",
+        src,
+        "Propulsion",
+        prop_span,
+        Some(sys_span),
+        "propulsion.sysml",
+        SplitPackageOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(deltas.len(), 2);
+
+    let created = &deltas[0];
+    assert_eq!(created.file, "propulsion.sysml");
+    assert!(!created.existed_before);
+    assert!(created.exists_after);
+    assert!(created.after.starts_with("package Propulsion {\n"));
+    assert!(created.after.contains("import ScalarValues::*;"));
+    assert!(created.after.contains("private import SI::*;"));
+    assert!(created.after.contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
+
+    let updated_src = &deltas[1];
+    assert_eq!(updated_src.file, "model.sysml");
+    assert!(updated_src.existed_before && updated_src.exists_after);
+    assert!(!updated_src.after.contains("package Propulsion"));
+    assert!(updated_src.after.contains("    private import Propulsion::*;"));
+
+    let hist = HistoryEntry::from_deltas("extract Propulsion", deltas).unwrap();
+    let all_deltas = hist.all_deltas();
+    assert_eq!(all_deltas.len(), 2);
+    assert!(!all_deltas[0].existed_before && all_deltas[0].exists_after);
+    assert!(all_deltas[1].existed_before && all_deltas[1].exists_after);
+
+    // 2. Top-level semicolon package extraction expands braces for imports
+    let top_src = "import ScalarValues::*;\n\npackage EmptyPkg;\npackage Other {}\n";
+    let top_deltas = plan_extract_package_to_file(
+        "main.sysml",
+        top_src,
+        "EmptyPkg",
+        pkg_span(top_src, "EmptyPkg"),
+        None,
+        "empty_pkg.sysml",
+        SplitPackageOptions::default(),
+    )
+    .unwrap();
+    assert!(top_deltas[0]
+        .after
+        .contains("package EmptyPkg {\n    import ScalarValues::*;\n}"));
+    assert!(!top_deltas[1].after.contains("EmptyPkg"));
+
+    // 3. Rejects invalid filenames
+    assert!(matches!(
+        plan_extract_package_to_file(
+            "main.sysml",
+            top_src,
+            "EmptyPkg",
+            pkg_span(top_src, "EmptyPkg"),
+            None,
+            "main.sysml",
+            SplitPackageOptions::default(),
+        ),
+        Err(CommandError::InvalidOperation(_))
+    ));
+    assert!(matches!(
+        plan_extract_package_to_file(
+            "main.sysml",
+            top_src,
+            "EmptyPkg",
+            pkg_span(top_src, "EmptyPkg"),
+            None,
+            "../escape.sysml",
+            SplitPackageOptions::default(),
+        ),
+        Err(CommandError::InvalidOperation(_))
+    ));
+}

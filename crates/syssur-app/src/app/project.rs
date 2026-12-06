@@ -549,15 +549,48 @@ impl SyssurApp {
     }
 
     pub(crate) fn apply_and_broadcast_texts(&mut self, updates: &[(&str, &str)]) {
+        let ops: Vec<(&str, Option<&str>)> = updates.iter().map(|&(f, t)| (f, Some(t))).collect();
+        self.apply_and_broadcast_file_ops(&ops);
+    }
+
+    pub(crate) fn apply_and_broadcast_file_ops(&mut self, ops: &[(&str, Option<&str>)]) {
         let mut any_changed = false;
-        for &(file, new_text) in updates {
-            if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
-                self.has_unsaved_changes = true;
-                self.send_sync_msg(&SyncMessage::Delta {
-                    file: file.to_string(),
-                    bytes: delta,
-                });
-                any_changed = true;
+        for &(file, maybe_text) in ops {
+            match maybe_text {
+                Some(new_text) => {
+                    if self.collab.files.contains_key(file) {
+                        if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
+                            self.has_unsaved_changes = true;
+                            self.send_sync_msg(&SyncMessage::Delta {
+                                file: file.to_string(),
+                                bytes: delta,
+                            });
+                            any_changed = true;
+                        }
+                    } else if self.collab.open_file(file, new_text).is_ok() {
+                        self.has_unsaved_changes = true;
+                        if let Some(doc) = self.collab.files.get(file) {
+                            if let Ok(bytes) = doc.export_snapshot() {
+                                self.send_sync_msg(&SyncMessage::Delta {
+                                    file: file.to_string(),
+                                    bytes,
+                                });
+                            }
+                        }
+                        any_changed = true;
+                    }
+                }
+                None => {
+                    if self.collab.files.remove(file).is_some() {
+                        self.has_unsaved_changes = true;
+                        if self.active_file == file {
+                            if let Some(next_file) = self.collab.files.keys().next().cloned() {
+                                self.active_file = next_file;
+                            }
+                        }
+                        any_changed = true;
+                    }
+                }
             }
         }
         if any_changed {

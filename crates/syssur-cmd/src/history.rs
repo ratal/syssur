@@ -3,6 +3,43 @@ pub struct FileTextDelta {
     pub file: String,
     pub before: String,
     pub after: String,
+    pub existed_before: bool,
+    pub exists_after: bool,
+}
+
+impl FileTextDelta {
+    /// Constructs a delta representing an in-place modification to an existing file.
+    pub fn modified(file: impl Into<String>, before: String, after: String) -> Self {
+        Self {
+            file: file.into(),
+            before,
+            after,
+            existed_before: true,
+            exists_after: true,
+        }
+    }
+
+    /// Constructs a delta representing a newly created file.
+    pub fn created(file: impl Into<String>, after: String) -> Self {
+        Self {
+            file: file.into(),
+            before: String::new(),
+            after,
+            existed_before: false,
+            exists_after: true,
+        }
+    }
+
+    /// Constructs a delta representing a deleted file.
+    pub fn deleted(file: impl Into<String>, before: String) -> Self {
+        Self {
+            file: file.into(),
+            before,
+            after: String::new(),
+            existed_before: true,
+            exists_after: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,6 +48,8 @@ pub struct HistoryEntry {
     pub file: String,
     pub before: String,
     pub after: String,
+    pub existed_before: bool,
+    pub exists_after: bool,
     pub additional_files: Vec<FileTextDelta>,
 }
 
@@ -27,6 +66,8 @@ impl HistoryEntry {
             file: file.into(),
             before,
             after,
+            existed_before: true,
+            exists_after: true,
             additional_files: Vec::new(),
         }
     }
@@ -42,6 +83,8 @@ impl HistoryEntry {
             file: first.file,
             before: first.before,
             after: first.after,
+            existed_before: first.existed_before,
+            exists_after: first.exists_after,
             additional_files: deltas,
         })
     }
@@ -57,6 +100,20 @@ impl HistoryEntry {
                 extra.after.as_str(),
             ));
         }
+        out
+    }
+
+    /// Returns all file deltas (including file creation/deletion flags) covered by this entry.
+    pub fn all_deltas(&self) -> Vec<FileTextDelta> {
+        let mut out = Vec::with_capacity(1 + self.additional_files.len());
+        out.push(FileTextDelta {
+            file: self.file.clone(),
+            before: self.before.clone(),
+            after: self.after.clone(),
+            existed_before: self.existed_before,
+            exists_after: self.exists_after,
+        });
+        out.extend(self.additional_files.iter().cloned());
         out
     }
 }

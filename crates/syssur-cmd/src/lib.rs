@@ -17,4 +17,7 @@ pub use command::{CommandError, SyssurCommand, TextEdit};
 pub use format::{format_sysml_name, format_sysml_path};
 pub use history::{CommandHistory, FileTextDelta, HistoryEntry};
 pub use planner::{apply_text_edit, plan_text_edit};
-pub use transforms::{plan_transfer_span_to_package, TransferMode};
+pub use transforms::{
+    plan_extract_package_to_file, plan_transfer_span_to_package, suggest_package_filename,
+    SplitPackageOptions, TransferMode,
+};
