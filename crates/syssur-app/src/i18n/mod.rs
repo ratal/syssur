@@ -1,7 +1,8 @@
 //! Modular Project Fluent (`.ftl`) internationalization subsystem for `syssur-app`.
 //!
 //! Each supported BCP-47 locale lives under `crates/syssur-app/locales/<locale>/`
-//! split by UI domain (`common.ftl`, `explorer.ftl`, `inspector.ftl`, `io.ftl`).
+//! split by UI domain (`common.ftl`, `explorer.ftl`, `inspector.ftl`, `io.ftl`,
+//! `editor.ftl`, `verification.ftl`, `ai.ftl`).
 
 pub mod ftl;
 pub mod keys;
@@ -97,6 +98,9 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("explorer.ftl", include_str!("../../locales/en-US/explorer.ftl")),
             ("inspector.ftl", include_str!("../../locales/en-US/inspector.ftl")),
             ("io.ftl", include_str!("../../locales/en-US/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/en-US/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/en-US/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/en-US/ai.ftl")),
         ],
     },
     EmbeddedLocaleSource {
@@ -106,6 +110,9 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("explorer.ftl", include_str!("../../locales/fr/explorer.ftl")),
             ("inspector.ftl", include_str!("../../locales/fr/inspector.ftl")),
             ("io.ftl", include_str!("../../locales/fr/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/fr/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/fr/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/fr/ai.ftl")),
         ],
     },
     EmbeddedLocaleSource {
@@ -115,6 +122,9 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("explorer.ftl", include_str!("../../locales/de/explorer.ftl")),
             ("inspector.ftl", include_str!("../../locales/de/inspector.ftl")),
             ("io.ftl", include_str!("../../locales/de/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/de/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/de/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/de/ai.ftl")),
         ],
     },
     EmbeddedLocaleSource {
@@ -124,6 +134,9 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("explorer.ftl", include_str!("../../locales/es/explorer.ftl")),
             ("inspector.ftl", include_str!("../../locales/es/inspector.ftl")),
             ("io.ftl", include_str!("../../locales/es/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/es/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/es/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/es/ai.ftl")),
         ],
     },
     EmbeddedLocaleSource {
@@ -133,6 +146,9 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
             ("explorer.ftl", include_str!("../../locales/it/explorer.ftl")),
             ("inspector.ftl", include_str!("../../locales/it/inspector.ftl")),
             ("io.ftl", include_str!("../../locales/it/io.ftl")),
+            ("editor.ftl", include_str!("../../locales/it/editor.ftl")),
+            ("verification.ftl", include_str!("../../locales/it/verification.ftl")),
+            ("ai.ftl", include_str!("../../locales/it/ai.ftl")),
         ],
     },
 ];

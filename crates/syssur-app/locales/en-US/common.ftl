@@ -72,3 +72,41 @@ status-saved-files = { $count ->
     [one] Saved 1 file to { $target }
    *[other] Saved { $count } files to { $target }
 }
+
+
+save-to-target-tip = Save to { $target } (Ctrl+S)
+save-model-tip = Save model... (Ctrl+S)
+sync-display-name = Display Name:
+sync-your-name-hint = Your name
+sync-ws-url = Server WebSocket URL:
+sync-git-requested = Requested Git snapshot commit...
+sync-peer-file = File
+sync-peer-view = View
+sync-peer-selected = Selected
+status-ready = Ready
+
+split-pkg-subtitle = Package: { $pkg } (from { $file })
+split-pkg-new-file = New workspace file (.sysml):
+split-pkg-browse = Browse...
+split-pkg-add-import = Add `private import { $pkg }::*;` in parent package
+split-pkg-preserve-imports = Preserve enclosing file/package imports
+split-pkg-switch-file = Switch editor active file to new file
+split-pkg-save-disk = Save new file to disk immediately
+split-pkg-disk-path = Disk path: { $path }
+
+view-textual = Textual
+view-textual-tip = Render view as canonical SysML v2 textual notation (Views::asTextualNotation)
+view-flip-orientation-tip = Flip TB / LR
+view-save-layout-view-tip = Save node positions, sizes, ports, and wiring as @DiagramLayout inside this view in .sysml
+view-save-layout-root-tip = Create a new SysML view block exposing this root and save @DiagramLayout into .sysml
+export-menu = Export...
+export-save-svg = Save SVG...
+export-save-png = Save PNG...
+export-save-puml = Save PlantUML (.puml)...
+export-save-mermaid = Save Mermaid (.mmd)...
+export-copy-svg = Copy SVG
+export-copy-puml = Copy PlantUML
+export-copy-mermaid = Copy Mermaid
+export-theme-label = Theme:
+export-theme-light = Light
+export-theme-dark = Dark

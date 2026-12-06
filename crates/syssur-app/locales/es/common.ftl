@@ -72,3 +72,41 @@ status-saved-files = { $count ->
     [one] Se guardó 1 archivo en { $target }
    *[other] Se guardaron { $count } archivos en { $target }
 }
+
+
+save-to-target-tip = Guardar en { $target } (Ctrl+S)
+save-model-tip = Guardar modelo... (Ctrl+S)
+sync-display-name = Nombre visible:
+sync-your-name-hint = Tu nombre
+sync-ws-url = URL WebSocket del servidor:
+sync-git-requested = Commit de instantánea Git solicitado...
+sync-peer-file = Archivo
+sync-peer-view = Vista
+sync-peer-selected = Seleccionado
+status-ready = Listo
+
+split-pkg-subtitle = Paquete: { $pkg } (de { $file })
+split-pkg-new-file = Nuevo archivo del espacio de trabajo (.sysml):
+split-pkg-browse = Examinar...
+split-pkg-add-import = Añadir `private import { $pkg }::*;` en el paquete padre
+split-pkg-preserve-imports = Conservar los imports del archivo o paquete contenedor
+split-pkg-switch-file = Cambiar el archivo activo del editor al nuevo archivo
+split-pkg-save-disk = Guardar el nuevo archivo en disco inmediatamente
+split-pkg-disk-path = Ruta en disco: { $path }
+
+view-textual = Textual
+view-textual-tip = Mostrar la vista en notación textual canónica SysML v2 (Views::asTextualNotation)
+view-flip-orientation-tip = Alternar AS / ID
+view-save-layout-view-tip = Guardar posiciones, tamaños, puertos y trazado como @DiagramLayout dentro de esta vista .sysml
+view-save-layout-root-tip = Crear un nuevo bloque view SysML exponiendo esta raíz y guardar @DiagramLayout en .sysml
+export-menu = Exportar...
+export-save-svg = Guardar SVG...
+export-save-png = Guardar PNG...
+export-save-puml = Guardar PlantUML (.puml)...
+export-save-mermaid = Guardar Mermaid (.mmd)...
+export-copy-svg = Copiar SVG
+export-copy-puml = Copiar PlantUML
+export-copy-mermaid = Copiar Mermaid
+export-theme-label = Tema:
+export-theme-light = Claro
+export-theme-dark = Oscuro

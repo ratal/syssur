@@ -391,6 +391,7 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
                             &mut llm,
                             "Active file: vehicle.sysml • Selected: RoverSystem::veryLongElementPath",
                             false,
+                            crate::i18n::Locale::En,
                         );
                         inspector_min_rect = ui.min_rect();
                     });
@@ -723,7 +724,7 @@ fn settings_window_renders_ai_assistant_tab_with_detected_backends() {
     };
     let mut out = ctx.run_ui(raw, |ui| {
         egui::Window::new("Settings").show(ui.ctx(), |ui| {
-            let _ = show_ai_settings_panel(ui, &mut llm);
+            let _ = show_ai_settings_panel(ui, &mut llm, crate::i18n::Locale::En);
         });
     });
     out.textures_delta.clear();

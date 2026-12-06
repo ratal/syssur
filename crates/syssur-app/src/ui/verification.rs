@@ -1,4 +1,5 @@
 use crate::app::SyssurApp;
+use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeSet;
@@ -91,15 +92,20 @@ impl SyssurApp {
         if let Some(res) = finished {
             self.verification.server_verify_in_flight = false;
             self.verification.server_verify_rx = None;
+            let locale = self.settings.locale;
             match res {
                 Ok(report) => {
                     self.verification.solver_error = None;
                     self.verification.solver_report = Some(report);
-                    self.status_line = "Server verification finished".to_string();
+                    self.status_line = tr(locale, TextKey::VerifyServerCompleted).to_string();
                 }
                 Err(err) => {
                     self.verification.solver_error = Some(err.clone());
-                    self.status_line = format!("Server verify failed: {err}");
+                    self.status_line = tr_args(
+                        locale,
+                        "verify-server-failed",
+                        &[("error", FluentValue::from(err.as_str()))],
+                    );
                 }
             }
         }
@@ -171,19 +177,27 @@ fn kpi_card(ui: &mut Ui, title: &str, value: &str, sub: &str, accent: Color32) {
         });
 }
 
-fn status_badge(ui: &mut Ui, status: &VerificationStatus) {
+fn status_badge(ui: &mut Ui, status: &VerificationStatus, locale: Locale) {
     match status {
         VerificationStatus::Satisfied => {
-            ui.label(RichText::new("Satisfied").color(Color32::from_rgb(90, 215, 130)));
+            ui.label(
+                RichText::new(tr(locale, TextKey::VerdictSatisfied))
+                    .color(Color32::from_rgb(90, 215, 130)),
+            );
         }
         VerificationStatus::Violated => {
-            ui.label(RichText::new("Violated").color(Color32::from_rgb(245, 100, 100)));
+            ui.label(
+                RichText::new(tr(locale, TextKey::VerdictViolated))
+                    .color(Color32::from_rgb(245, 100, 100)),
+            );
         }
         VerificationStatus::Undecided(reason) => {
-            ui.label(
-                RichText::new(format!("Undecided ({reason})"))
-                    .color(Color32::from_rgb(240, 190, 85)),
+            let msg = tr_args(
+                locale,
+                "verdict-undecided",
+                &[("reason", FluentValue::from(reason.as_str()))],
             );
+            ui.label(RichText::new(msg).color(Color32::from_rgb(240, 190, 85)));
         }
     }
 }
@@ -204,6 +218,7 @@ fn verdict_rank_matches(
 
 pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
     let ctx = ui.ctx().clone();
+    let locale = app.settings.locale;
     let total_reqs = app.graph.requirements.len();
     let satisfied_reqs: BTreeSet<String> = app
         .graph
@@ -288,12 +303,38 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         .count();
 
     ScrollArea::vertical().show(ui, |ui| {
+        let sat_ratio = tr_args(
+            locale,
+            "verify-reqs-ratio",
+            &[
+                ("covered", FluentValue::from(sat_cov_cnt)),
+                ("total", FluentValue::from(total_reqs)),
+            ],
+        );
+        let ver_ratio = tr_args(
+            locale,
+            "verify-reqs-ratio",
+            &[
+                ("covered", FluentValue::from(ver_cov_cnt)),
+                ("total", FluentValue::from(total_reqs)),
+            ],
+        );
+        let eval_sub = tr_args(
+            locale,
+            "verify-total-evaluated",
+            &[("count", FluentValue::from(app.graph.verdicts.len()))],
+        );
+        let msg_sub = tr_args(
+            locale,
+            "verify-total-messages",
+            &[("count", FluentValue::from(app.graph.diagnostics.len()))],
+        );
         ui.horizontal_wrapped(|ui| {
             kpi_card(
                 ui,
-                "Satisfy Coverage",
+                tr(locale, TextKey::VerifySatisfyCoverage),
                 &format!("{sat_pct:.0}%"),
-                &format!("{sat_cov_cnt} / {total_reqs} reqs"),
+                &sat_ratio,
                 if total_reqs > 0 && sat_cov_cnt == total_reqs {
                     Color32::from_rgb(90, 215, 130)
                 } else {
@@ -302,9 +343,9 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             );
             kpi_card(
                 ui,
-                "Verify Coverage",
+                tr(locale, TextKey::VerifyVerifyCoverage),
                 &format!("{ver_pct:.0}%"),
-                &format!("{ver_cov_cnt} / {total_reqs} reqs"),
+                &ver_ratio,
                 if total_reqs > 0 && ver_cov_cnt == total_reqs {
                     Color32::from_rgb(90, 215, 130)
                 } else {
@@ -313,9 +354,9 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             );
             kpi_card(
                 ui,
-                "Constraints",
+                tr(locale, TextKey::VerifyConstraints),
                 &format!("{c_sat}S / {c_viol}V / {c_undec}U"),
-                &format!("{} total evaluated", app.graph.verdicts.len()),
+                &eval_sub,
                 if c_viol > 0 {
                     Color32::from_rgb(245, 100, 100)
                 } else if c_undec > 0 {
@@ -326,9 +367,9 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             );
             kpi_card(
                 ui,
-                "Diagnostics",
+                tr(locale, TextKey::Diagnostics),
                 &format!("{diag_err}E / {diag_warn}W"),
-                &format!("{} total messages", app.graph.diagnostics.len()),
+                &msg_sub,
                 if diag_err > 0 {
                     Color32::from_rgb(245, 100, 100)
                 } else if diag_warn > 0 {
@@ -341,11 +382,11 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut app.verification.use_z3, "Use Z3 SMT (when available)");
+            ui.checkbox(&mut app.verification.use_z3, tr(locale, TextKey::VerifyUseZ3));
             #[cfg(not(target_arch = "wasm32"))]
             if ui
-                .button("Run Interval / SMT Verify")
-                .on_hover_text("Run interval propagation & optional local Z3 solver across workspace")
+                .button(tr(locale, TextKey::VerifyRunLocal))
+                .on_hover_text(tr(locale, TextKey::VerifyRunLocalTip))
                 .clicked()
             {
                 let texts = app.collab.snapshot_texts();
@@ -356,19 +397,19 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                 );
                 app.verification.solver_error = None;
                 app.verification.solver_report = Some(res);
-                app.status_line = "Local solver verification completed".to_string();
+                app.status_line = tr(locale, TextKey::VerifyLocalCompleted).to_string();
             }
 
             let srv_label = if app.verification.server_verify_in_flight {
-                "Verifying on Server..."
+                tr(locale, TextKey::VerifyRunningServer)
             } else {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    "Run Interval / SMT Verify (Server)"
+                    tr(locale, TextKey::VerifyRunServerWasm)
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    "Verify on Server"
+                    tr(locale, TextKey::VerifyRunServer)
                 }
             };
             if ui
@@ -376,7 +417,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     !app.verification.server_verify_in_flight,
                     egui::Button::new(srv_label),
                 )
-                .on_hover_text("POST workspace to syssur-server /api/v1/verify (interval + Z3)")
+                .on_hover_text(tr(locale, TextKey::VerifyRunServerTip))
                 .clicked()
             {
                 app.trigger_server_verify(&ctx);
@@ -384,32 +425,48 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         });
 
         if let Some(ref err) = app.verification.solver_error {
-            ui.label(RichText::new(format!("Solver error: {err}")).color(Color32::from_rgb(245, 100, 100)));
+            let err_msg = tr_args(
+                locale,
+                "verify-solver-error",
+                &[("error", FluentValue::from(err.as_str()))],
+            );
+            ui.label(RichText::new(err_msg).color(Color32::from_rgb(245, 100, 100)));
         }
 
         if let Some(ref report) = app.verification.solver_report {
             ui.add_space(4.0);
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.strong(format!("Solver Report — {}", report.engine));
+                    let report_title = tr_args(
+                        locale,
+                        "verify-solver-report",
+                        &[("engine", FluentValue::from(report.engine.as_str()))],
+                    );
+                    ui.strong(report_title);
                     if let Some(ref ver) = report.z3_version {
                         ui.label(RichText::new(format!("({ver})")).small().weak());
                     }
-                    ui.label(format!(
-                        "| Satisfied: {}  Violated: {}  Undecided: {}",
-                        report.satisfied, report.violated, report.undecided
-                    ));
+                    let summary_txt = tr_args(
+                        locale,
+                        "verify-solver-summary",
+                        &[
+                            ("satisfied", FluentValue::from(report.satisfied)),
+                            ("violated", FluentValue::from(report.violated)),
+                            ("undecided", FluentValue::from(report.undecided)),
+                        ],
+                    );
+                    ui.label(summary_txt);
                 });
 
                 if !report.constraints.is_empty() {
                     egui::Grid::new("smt_constraints_grid")
                         .striped(true)
                         .show(ui, |ui| {
-                            ui.strong("Constraint");
-                            ui.strong("File");
-                            ui.strong("Eval");
-                            ui.strong("Interval Propagation");
-                            ui.strong("Z3 SMT / Witnesses");
+                            ui.strong(tr(locale, TextKey::VerifyColConstraint));
+                            ui.strong(tr(locale, TextKey::VerifyColFile));
+                            ui.strong(tr(locale, TextKey::VerifyColEval));
+                            ui.strong(tr(locale, TextKey::VerifyColInterval));
+                            ui.strong(tr(locale, TextKey::VerifyColSmt));
                             ui.end_row();
 
                             for c in &report.constraints {
@@ -444,10 +501,10 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
                 if !report.narrowed_ranges.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Narrowed Feature Domains").strong());
+                    ui.label(RichText::new(tr(locale, TextKey::VerifyNarrowedDomains)).strong());
                     egui::Grid::new("smt_ranges_grid").striped(true).show(ui, |ui| {
-                        ui.strong("Feature");
-                        ui.strong("Narrowed Domain");
+                        ui.strong(tr(locale, TextKey::VerifyColFeature));
+                        ui.strong(tr(locale, TextKey::VerifyColNarrowedDomain));
                         ui.end_row();
                         for r in &report.narrowed_ranges {
                             ui.label(&r.feature);
@@ -461,27 +518,31 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.strong("Requirements & Constraint Verdicts");
-            ui.selectable_value(&mut app.verification.filter, VerificationFilter::All, "All");
+            ui.strong(tr(locale, TextKey::VerifyReqsHeading));
+            ui.selectable_value(
+                &mut app.verification.filter,
+                VerificationFilter::All,
+                tr(locale, TextKey::VerifyFilterAll),
+            );
             ui.selectable_value(
                 &mut app.verification.filter,
                 VerificationFilter::Violated,
-                "Violated",
+                tr(locale, TextKey::VerdictViolated),
             );
             ui.selectable_value(
                 &mut app.verification.filter,
                 VerificationFilter::Satisfied,
-                "Satisfied",
+                tr(locale, TextKey::VerdictSatisfied),
             );
             ui.selectable_value(
                 &mut app.verification.filter,
                 VerificationFilter::Undecided,
-                "Undecided",
+                tr(locale, TextKey::VerdictUndecidedShort),
             );
             ui.selectable_value(
                 &mut app.verification.filter,
                 VerificationFilter::Unlinked,
-                "Unlinked",
+                tr(locale, TextKey::VerifyFilterUnlinked),
             );
         });
 
@@ -489,12 +550,12 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         let mut select_req: Option<ElementId> = None;
 
         egui::Grid::new("verify_req_grid").striped(true).show(ui, |ui| {
-            ui.strong("ID");
-            ui.strong("Requirement");
-            ui.strong("Coverage");
-            ui.strong("Linked Elements");
-            ui.strong("Verdict");
-            ui.strong("Source");
+            ui.strong(tr(locale, TextKey::VerifyColId));
+            ui.strong(tr(locale, TextKey::VerifyColRequirement));
+            ui.strong(tr(locale, TextKey::VerifyColCoverage));
+            ui.strong(tr(locale, TextKey::VerifyColLinkedElements));
+            ui.strong(tr(locale, TextKey::VerifyColVerdict));
+            ui.strong(tr(locale, TextKey::VerifyColSource));
             ui.end_row();
 
             for req in app.graph.requirements.values() {
@@ -521,10 +582,10 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     satisfied_reqs.contains(req.name.as_str()),
                     verified_reqs.contains(req.name.as_str()),
                 ) {
-                    (true, true) => "Satisfied + Verified",
-                    (true, false) => "Satisfied",
-                    (false, true) => "Verified",
-                    (false, false) => "Open",
+                    (true, true) => tr(locale, TextKey::VerifyCovSatVer),
+                    (true, false) => tr(locale, TextKey::VerdictSatisfied),
+                    (false, true) => tr(locale, TextKey::VerifyCovVerified),
+                    (false, false) => tr(locale, TextKey::VerifyCovOpen),
                 };
                 ui.label(cov_lbl);
 
@@ -542,7 +603,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                 });
 
                 if let Some(v) = req_verdict {
-                    status_badge(ui, &v.status);
+                    status_badge(ui, &v.status, locale);
                 } else {
                     ui.label("-");
                 }
@@ -568,7 +629,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         }
 
         ui.separator();
-        ui.label(RichText::new("Expression & Unit Evaluation Workbench").strong());
+        ui.label(RichText::new(tr(locale, TextKey::VerifyWorkbenchHeading)).strong());
         egui::Frame::group(ui.style()).show(ui, |ui| {
             let mut scope_options: Vec<String> = Vec::new();
             scope_options.extend(
@@ -582,9 +643,9 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
             let mut run_eval = false;
             ui.horizontal_wrapped(|ui| {
-                ui.label("Scope:");
+                ui.label(tr(locale, TextKey::VerifyScopeLabel));
                 let scope_lbl = if app.verification.expr_scope.is_empty() {
-                    "<Workspace Root>".to_string()
+                    tr(locale, TextKey::VerifyWorkspaceRoot).to_string()
                 } else {
                     app.verification.expr_scope.clone()
                 };
@@ -594,7 +655,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                         ui.selectable_value(
                             &mut app.verification.expr_scope,
                             String::new(),
-                            "<Workspace Root>",
+                            tr(locale, TextKey::VerifyWorkspaceRoot),
                         );
                         for opt in &scope_options {
                             ui.selectable_value(&mut app.verification.expr_scope, opt.clone(), opt);
@@ -604,12 +665,12 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                 let resp = ui.add(
                     TextEdit::singleline(&mut app.verification.expr_input)
                         .desired_width(300.0)
-                        .hint_text("e.g. 10 [mm] + 2 [cm] or Pkg::part.mass"),
+                        .hint_text(tr(locale, TextKey::VerifyExprHint)),
                 );
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     run_eval = true;
                 }
-                if ui.button("Evaluate").clicked() {
+                if ui.button(tr(locale, TextKey::VerifyEvaluate)).clicked() {
                     run_eval = true;
                 }
             });
@@ -630,9 +691,9 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             if !app.verification.eval_history.is_empty() {
                 ui.add_space(4.0);
                 egui::Grid::new("eval_history_grid").striped(true).show(ui, |ui| {
-                    ui.strong("Expression");
-                    ui.strong("Scope");
-                    ui.strong("Result / SI");
+                    ui.strong(tr(locale, TextKey::VerifyColExpression));
+                    ui.strong(tr(locale, TextKey::VerifyColScope));
+                    ui.strong(tr(locale, TextKey::VerifyColResultSi));
                     ui.end_row();
 
                     for item in &app.verification.eval_history {
@@ -657,7 +718,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.strong("Unit Converter:");
+                ui.strong(tr(locale, TextKey::VerifyUnitConverter));
                 ui.add(
                     TextEdit::singleline(&mut app.verification.unit_val_input).desired_width(80.0),
                 );
@@ -694,7 +755,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                         }
                     });
 
-                if ui.button("Convert").clicked() {
+                if ui.button(tr(locale, TextKey::VerifyConvert)).clicked() {
                     let parsed = app
                         .verification
                         .unit_val_input
@@ -723,7 +784,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                                 ),
                             }
                         }),
-                        Err(_) => Err("Invalid numeric value".to_string()),
+                        Err(_) => Err(tr(locale, TextKey::VerifyInvalidNumber).to_string()),
                     };
                     app.verification.unit_result = Some(outcome);
                 }
@@ -746,16 +807,16 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         });
 
         ui.add_space(4.0);
-        egui::CollapsingHeader::new("Model Attributes & Quantity SI Hints")
+        egui::CollapsingHeader::new(tr(locale, TextKey::VerifyAttrUnitsHeading))
             .default_open(false)
             .show(ui, |ui| {
                 egui::Grid::new("model_attr_units_grid")
                     .striped(true)
                     .show(ui, |ui| {
-                        ui.strong("Owner");
-                        ui.strong("Attribute");
-                        ui.strong("Value");
-                        ui.strong("SI Hint");
+                        ui.strong(tr(locale, TextKey::VerifyColOwner));
+                        ui.strong(tr(locale, TextKey::VerifyColAttribute));
+                        ui.strong(tr(locale, TextKey::VerifyColValue));
+                        ui.strong(tr(locale, TextKey::VerifyColSiHint));
                         ui.end_row();
 
                         for pd in app.graph.part_defs.values() {

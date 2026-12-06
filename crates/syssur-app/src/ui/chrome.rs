@@ -1,5 +1,6 @@
 use crate::i18n::{
-    detect_system_locale, save_locale_preference, tr, Locale, LocalePreference, TextKey,
+    detect_system_locale, save_locale_preference, tr, tr_args, FluentValue, Locale,
+    LocalePreference, TextKey,
 };
 use crate::io::{IoModalKind, ProjectPreset};
 use crate::ui::dock::CenterTab;
@@ -36,7 +37,7 @@ impl SyssurApp {
                     ui.selectable_value(
                         &mut self.settings.settings_tab,
                         SettingsTab::Editor,
-                        "Editor",
+                        tr(locale, TextKey::SettingsTabEditor),
                     );
                     let ai_clicked = ui
                         .selectable_value(
@@ -145,33 +146,33 @@ impl SyssurApp {
                         }
                     }
                     SettingsTab::Editor => {
-                        ui.label(RichText::new("SysML v2 Code Editor").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::EditorHeading)).strong());
                         ui.checkbox(
                             &mut self.settings.editor.syntax_highlighting,
-                            "AST-aware SysML v2 syntax highlighting",
+                            tr(locale, TextKey::EditorSyntaxHighlighting),
                         );
                         ui.checkbox(
                             &mut self.settings.editor.show_line_numbers,
-                            "Show line numbers & gutter severity dots",
+                            tr(locale, TextKey::EditorLineNumbers),
                         );
                         ui.checkbox(
                             &mut self.settings.editor.auto_indent,
-                            "Auto-indent on Enter",
+                            tr(locale, TextKey::EditorAutoIndent),
                         );
 
                         ui.separator();
-                        ui.label(RichText::new("Linter (sysmlv2-lint)").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::EditorLinterHeading)).strong());
                         if ui
                             .checkbox(
                                 &mut self.settings.editor.linter_enabled,
-                                "Enable live sysmlv2-lint diagnostics & Quick Fixes",
+                                tr(locale, TextKey::EditorLinterEnable),
                             )
                             .changed()
                         {
                             self.reparse_and_relayout();
                         }
 
-                        egui::CollapsingHeader::new("Built-in sysmlv2-lint rules")
+                        egui::CollapsingHeader::new(tr(locale, TextKey::EditorLinterRules))
                             .default_open(false)
                             .show(ui, |ui| {
                                 egui::ScrollArea::vertical()
@@ -193,33 +194,34 @@ impl SyssurApp {
                             });
 
                         ui.separator();
-                        ui.label(RichText::new("Autocomplete").strong());
+                        ui.label(
+                            RichText::new(tr(locale, TextKey::EditorAutocompleteHeading)).strong(),
+                        );
                         ui.checkbox(
                             &mut self.settings.editor.autocomplete_enabled,
-                            "Enable context-aware SysML v2 autocomplete",
+                            tr(locale, TextKey::EditorAutocompleteEnable),
                         );
                         ui.add_enabled_ui(self.settings.editor.autocomplete_enabled, |ui| {
                             ui.indent("ac_sub_opts", |ui| {
                                 ui.checkbox(
                                     &mut self.settings.editor.autocomplete_auto_trigger,
-                                    "Auto-open popup while typing (:: . : :> @ import)",
+                                    tr(locale, TextKey::EditorAutocompleteAutoTrigger),
                                 );
                                 ui.checkbox(
                                     &mut self.settings.editor.autocomplete_include_stdlib,
-                                    "Include OMG SysML v2 Standard Library symbols",
+                                    tr(locale, TextKey::EditorAutocompleteIncludeStdlib),
                                 );
                             });
                         });
                         ui.label(
-                            RichText::new(
-                                "Shortcuts: Ctrl+Space (Autocomplete) · Tab/Enter (Accept) · Esc (Close) · Ctrl+F (Find)",
-                            )
-                            .weak()
-                            .small(),
+                            RichText::new(tr(locale, TextKey::EditorShortcutsHint))
+                                .weak()
+                                .small(),
                         );
                     }
                     SettingsTab::AiAssistant => {
-                        if let Some(act) = crate::llm::ui::show_ai_settings_panel(ui, &mut self.llm)
+                        if let Some(act) =
+                            crate::llm::ui::show_ai_settings_panel(ui, &mut self.llm, locale)
                         {
                             match act {
                                 crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save() {
@@ -314,17 +316,21 @@ impl SyssurApp {
             .resizable(false)
             .default_width(380.0)
             .show(ctx, |ui| {
+                let subtitle = tr_args(
+                    locale,
+                    "split-pkg-subtitle",
+                    &[
+                        ("pkg", FluentValue::from(dlg.package_id.as_str())),
+                        ("file", FluentValue::from(dlg.source_file.as_str())),
+                    ],
+                );
                 ui.label(
-                    RichText::new(format!(
-                        "Package: {} (from {})",
-                        dlg.package_id.as_str(),
-                        dlg.source_file
-                    ))
-                    .small()
-                    .color(Color32::from_gray(185)),
+                    RichText::new(subtitle)
+                        .small()
+                        .color(Color32::from_gray(185)),
                 );
                 ui.add_space(4.0);
-                ui.label("New workspace file (.sysml):");
+                ui.label(tr(locale, TextKey::SplitPkgNewFile));
                 ui.horizontal(|ui| {
                     let resp = ui.add(
                         TextEdit::singleline(&mut dlg.new_filename).desired_width(240.0),
@@ -333,7 +339,7 @@ impl SyssurApp {
                         confirmed = true;
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    if ui.button("Browse...").clicked() {
+                    if ui.button(tr(locale, TextKey::SplitPkgBrowse)).clicked() {
                         let initial_dir = match &self.save_target {
                             Some(crate::io::SaveTarget::Folder(dir)) => Some(dir.clone()),
                             Some(crate::io::SaveTarget::SingleFile { path, .. }) => {
@@ -374,36 +380,53 @@ impl SyssurApp {
 
                 ui.add_space(4.0);
                 if dlg.is_subpackage {
-                    ui.checkbox(
-                        &mut dlg.add_import_in_parent,
-                        format!("Add `private import {}::*;` in parent package", dlg.package_name),
+                    let add_imp_lbl = tr_args(
+                        locale,
+                        "split-pkg-add-import",
+                        &[("pkg", FluentValue::from(dlg.package_name.as_str()))],
                     );
+                    ui.checkbox(&mut dlg.add_import_in_parent, add_imp_lbl);
                 }
                 ui.checkbox(
                     &mut dlg.preserve_parent_imports,
-                    "Preserve enclosing file/package imports",
+                    tr(locale, TextKey::SplitPkgPreserveImports),
                 );
                 ui.checkbox(
                     &mut dlg.switch_to_new_file,
-                    "Switch editor active file to new file",
+                    tr(locale, TextKey::SplitPkgSwitchFile),
                 );
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    ui.checkbox(&mut dlg.save_to_disk_now, "Save new file to disk immediately");
+                    ui.checkbox(
+                        &mut dlg.save_to_disk_now,
+                        tr(locale, TextKey::SplitPkgSaveDisk),
+                    );
                     if let Some(dest) = &dlg.custom_disk_path {
+                        let path_lbl = tr_args(
+                            locale,
+                            "split-pkg-disk-path",
+                            &[("path", FluentValue::from(dest.display().to_string()))],
+                        );
                         ui.label(
-                            RichText::new(format!("Disk path: {}", dest.display()))
+                            RichText::new(path_lbl)
                                 .small()
                                 .color(Color32::from_gray(170)),
                         );
                     } else if let Some(crate::io::SaveTarget::Folder(dir)) = &self.save_target {
+                        let path_lbl = tr_args(
+                            locale,
+                            "split-pkg-disk-path",
+                            &[(
+                                "path",
+                                FluentValue::from(
+                                    dir.join(dlg.new_filename.trim()).display().to_string(),
+                                ),
+                            )],
+                        );
                         ui.label(
-                            RichText::new(format!(
-                                "Disk path: {}",
-                                dir.join(dlg.new_filename.trim()).display()
-                            ))
-                            .small()
-                            .color(Color32::from_gray(170)),
+                            RichText::new(path_lbl)
+                                .small()
+                                .color(Color32::from_gray(170)),
                         );
                     }
                 }
@@ -531,8 +554,12 @@ impl SyssurApp {
                     RichText::new(tr(locale, TextKey::Save))
                 };
                 let save_tip = match &self.save_target {
-                    Some(target) => format!("Save to {} (Ctrl+S)", target.display_label()),
-                    None => "Save model... (Ctrl+S)".to_string(),
+                    Some(target) => tr_args(
+                        locale,
+                        "save-to-target-tip",
+                        &[("target", FluentValue::from(target.display_label()))],
+                    ),
+                    None => tr(locale, TextKey::SaveModelTip).to_string(),
                 };
                 if ui.button(save_label).on_hover_text(save_tip).clicked() {
                     self.save_model();
@@ -589,15 +616,15 @@ impl SyssurApp {
                                     .color(Color32::from_rgb(cr, cg, cb))
                                     .strong(),
                             );
-                            ui.label("Display Name:");
+                            ui.label(tr(locale, TextKey::SyncDisplayName));
                             ui.add(
                                 TextEdit::singleline(&mut self.local_display_name)
                                     .desired_width(150.0)
-                                    .hint_text("Your name"),
+                                    .hint_text(tr(locale, TextKey::SyncYourNameHint)),
                             );
                         });
                         ui.separator();
-                        ui.label("Server WebSocket URL:");
+                        ui.label(tr(locale, TextKey::SyncWsUrl));
                         ui.add(
                             TextEdit::singleline(&mut self.ws_url)
                                 .desired_width(250.0)
@@ -627,7 +654,7 @@ impl SyssurApp {
                                 self.send_sync_msg(&SyncMessage::CommitSnapshot {
                                     message: summary,
                                 });
-                                self.status_line = "Requested Git snapshot commit...".to_string();
+                                self.status_line = tr(locale, TextKey::SyncGitRequested).to_string();
                                 ui.close();
                             }
                         });
@@ -643,10 +670,13 @@ impl SyssurApp {
                         };
                         let col = Color32::from_rgb(pr, pg, pb);
                         let tip = format!(
-                            "{}\nFile: {}\nView: {}\nSelected: {}",
+                            "{}\n{}: {}\n{}: {}\n{}: {}",
                             peer.display_name,
+                            tr(locale, TextKey::SyncPeerFile),
                             peer.active_file.as_deref().unwrap_or("-"),
+                            tr(locale, TextKey::SyncPeerView),
                             peer.active_view.as_deref().unwrap_or("-"),
+                            tr(locale, TextKey::SyncPeerSelected),
                             peer.selected_instance.as_deref().unwrap_or("-")
                         );
                         egui::Frame::NONE
@@ -752,7 +782,7 @@ impl SyssurApp {
                     .entries()
                     .last()
                     .map(|e| e.summary.as_str())
-                    .unwrap_or("Ready");
+                    .unwrap_or(tr(locale, TextKey::StatusReady));
                 ui.label(
                     RichText::new(format!(
                         "{}: {latest} | {}",

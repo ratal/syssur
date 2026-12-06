@@ -10,7 +10,7 @@ use self::autocomplete::{
 };
 use self::highlight::{build_code_layout_job, find_code_matches, severity_color, CodeMatch};
 use crate::app::EditorSettings;
-use crate::i18n::{tr, Locale, TextKey};
+use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::inspector::{InspectorAction, InspectorDraft, SelectedTarget};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeMap;
@@ -244,19 +244,37 @@ pub fn show_code_tab(
                         .corner_radius(8.0)
                         .inner_margin(egui::Margin::symmetric(6, 1))
                         .show(ui, |ui| {
+                            let peer_tip = tr_args(
+                                locale,
+                                "editor-peer-editing",
+                                &[
+                                    ("file", FluentValue::from(active_file)),
+                                    (
+                                        "selected",
+                                        FluentValue::from(
+                                            peer.selected_instance.as_deref().unwrap_or("-"),
+                                        ),
+                                    ),
+                                ],
+                            );
                             ui.label(RichText::new(format!("● {}", peer.display_name)).small().color(col))
-                                .on_hover_text(format!(
-                                    "Editing {active_file} (selected: {})",
-                                    peer.selected_instance.as_deref().unwrap_or("-")
-                                ));
+                                .on_hover_text(peer_tip);
                         });
                 }
             }
         }
     });
     if let Some((ref lib_path, ref lib_pkg, _)) = library_view {
+        let banner = tr_args(
+            locale,
+            "editor-readonly-library",
+            &[
+                ("pkg", FluentValue::from(lib_pkg.as_str())),
+                ("path", FluentValue::from(lib_path.as_str())),
+            ],
+        );
         ui.label(
-            RichText::new(format!("Read-Only Library Source: {lib_pkg} ({lib_path})"))
+            RichText::new(banner)
                 .small()
                 .color(Color32::from_rgb(130, 210, 195)),
         );
@@ -313,7 +331,7 @@ pub fn show_code_tab(
         let search_resp = ui.add(
             TextEdit::singleline(&mut draft.code_search)
                 .id(search_id)
-                .hint_text("Search in .sysml… (Ctrl+F)")
+                .hint_text(tr(locale, TextKey::EditorSearchHint))
                 .desired_width(175.0),
         );
         if draft.code_search_focus_req {
@@ -357,7 +375,7 @@ pub fn show_code_tab(
 
         if ui
             .selectable_label(draft.code_search_case_sensitive, "Aa")
-            .on_hover_text("Match case")
+            .on_hover_text(tr(locale, TextKey::EditorMatchCase))
             .clicked()
         {
             draft.code_search_case_sensitive = !draft.code_search_case_sensitive;
@@ -374,7 +392,7 @@ pub fn show_code_tab(
         let has_matches = !matches.is_empty();
         if ui
             .add_enabled(has_matches, egui::Button::new("▲").small())
-            .on_hover_text("Previous match (Shift+F3 / Shift+Enter)")
+            .on_hover_text(tr(locale, TextKey::EditorPrevMatch))
             .clicked()
         {
             draft.code_search_index =
@@ -383,7 +401,7 @@ pub fn show_code_tab(
         }
         if ui
             .add_enabled(has_matches, egui::Button::new("▼").small())
-            .on_hover_text("Next match (F3 / Enter)")
+            .on_hover_text(tr(locale, TextKey::EditorNextMatch))
             .clicked()
         {
             draft.code_search_index = (draft.code_search_index + 1) % matches.len();
@@ -411,7 +429,7 @@ pub fn show_code_tab(
             }
             if ui
                 .small_button("✕")
-                .on_hover_text("Clear search")
+                .on_hover_text(tr(locale, TextKey::EditorClearSearch))
                 .clicked()
             {
                 draft.code_search.clear();
@@ -843,7 +861,7 @@ pub fn show_code_tab(
             ],
             egui::Stroke::new(2.0, bar_color),
         );
-        splitter_resp.on_hover_text("Drag to resize diagnostics");
+        splitter_resp.on_hover_text(tr(locale, TextKey::EditorDragResizeDiags));
 
         let error_count = graph
             .diagnostics
@@ -866,8 +884,13 @@ pub fn show_code_tab(
             })
             .count();
         ui.horizontal(|ui| {
+            let err_lbl = tr_args(
+                locale,
+                "editor-diag-errors",
+                &[("count", FluentValue::from(error_count))],
+            );
             ui.label(
-                RichText::new(format!("Errors: {error_count}"))
+                RichText::new(err_lbl)
                     .color(if error_count > 0 {
                         Color32::from_rgb(245, 115, 115)
                     } else {
@@ -876,8 +899,13 @@ pub fn show_code_tab(
                     .small()
                     .strong(),
             );
+            let warn_lbl = tr_args(
+                locale,
+                "editor-diag-warnings",
+                &[("count", FluentValue::from(warning_count))],
+            );
             ui.label(
-                RichText::new(format!("| Warnings: {warning_count}"))
+                RichText::new(warn_lbl)
                     .color(if warning_count > 0 {
                         Color32::from_rgb(240, 190, 85)
                     } else {
@@ -886,16 +914,21 @@ pub fn show_code_tab(
                     .small(),
             );
             if info_hint_count > 0 {
+                let info_lbl = tr_args(
+                    locale,
+                    "editor-diag-info-hints",
+                    &[("count", FluentValue::from(info_hint_count))],
+                );
                 ui.label(
-                    RichText::new(format!("| Info/Hints: {info_hint_count}"))
+                    RichText::new(info_lbl)
                         .color(Color32::from_rgb(120, 185, 240))
                         .small(),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .small_button("Copy All")
-                    .on_hover_text("Copy all diagnostics to clipboard")
+                    .small_button(tr(locale, TextKey::EditorCopyAll))
+                    .on_hover_text(tr(locale, TextKey::EditorCopyAllTip))
                     .clicked()
                 {
                     let all_text: String = graph
@@ -925,7 +958,7 @@ pub fn show_code_tab(
                             .frame(false),
                         );
                         if jump_resp
-                            .on_hover_text("Click to jump to location in editor")
+                            .on_hover_text(tr(locale, TextKey::EditorJumpDiagTip))
                             .clicked()
                             && collab.files.contains_key(&diag.span.file)
                         {
@@ -946,30 +979,35 @@ pub fn show_code_tab(
                                 )
                                 .selectable(true),
                             )
-                            .on_hover_text("Drag to select text or right-click to copy");
+                            .on_hover_text(tr(locale, TextKey::EditorDiagMsgTip));
                         let full_for_menu = full_line.clone();
                         let msg_for_menu = diag.message.clone();
                         msg_resp.context_menu(move |ui| {
-                            if ui.button("Copy diagnostic").clicked() {
+                            if ui.button(tr(locale, TextKey::EditorCopyDiag)).clicked() {
                                 ui.ctx().copy_text(full_for_menu.clone());
                                 ui.close();
                             }
-                            if ui.button("Copy message").clicked() {
+                            if ui.button(tr(locale, TextKey::EditorCopyMsg)).clicked() {
                                 ui.ctx().copy_text(msg_for_menu.clone());
                                 ui.close();
                             }
                         });
 
                         if ui
-                            .small_button("Copy")
-                            .on_hover_text("Copy diagnostic to clipboard")
+                            .small_button(tr(locale, TextKey::EditorCopy))
+                            .on_hover_text(tr(locale, TextKey::EditorCopyDiagTip))
                             .clicked()
                         {
                             ui.ctx().copy_text(full_line.clone());
                         }
 
                         for fix in &diag.fixes {
-                            let btn_text = RichText::new(format!("Fix: {}", fix.label))
+                            let fix_lbl = tr_args(
+                                locale,
+                                "editor-quick-fix",
+                                &[("label", FluentValue::from(fix.label.as_str()))],
+                            );
+                            let btn_text = RichText::new(fix_lbl)
                                 .small()
                                 .color(if fix.deletes {
                                     Color32::from_rgb(245, 165, 105)
@@ -977,9 +1015,9 @@ pub fn show_code_tab(
                                     Color32::from_rgb(125, 220, 165)
                                 });
                             let tip = if fix.deletes {
-                                "Warning: this Quick Fix removes model text (Ctrl+Z to undo)"
+                                tr(locale, TextKey::EditorQuickFixDeleteTip)
                             } else {
-                                "Apply Quick Fix (Ctrl+Z to undo)"
+                                tr(locale, TextKey::EditorQuickFixTip)
                             };
                             if ui.small_button(btn_text).on_hover_text(tip).clicked() {
                                 action = Some(InspectorAction::ApplyDiagnosticFix(fix.clone()));

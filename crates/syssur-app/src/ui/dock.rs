@@ -1,5 +1,5 @@
 use crate::app::{SyssurApp, WireMode};
-use crate::i18n::{tr, TextKey};
+use crate::i18n::{tr, tr_args, FluentValue, TextKey};
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
 use crate::views::{
     browser::show_browser_view, default_direction_for_view, geometry::show_geometry_view,
@@ -109,8 +109,8 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
 
                         ui.separator();
-                        ui.toggle_value(&mut vtab.render_as_textual, "Textual")
-                            .on_hover_text("Render view as canonical SysML v2 textual notation (Views::asTextualNotation)");
+                        ui.toggle_value(&mut vtab.render_as_textual, tr(locale, TextKey::ViewTextual))
+                            .on_hover_text(tr(locale, TextKey::ViewTextualTip));
 
                         let is_diagram_canvas = !vtab.render_as_textual
                             && !matches!(
@@ -123,7 +123,11 @@ impl TabViewer for CenterTabViewer<'_> {
                                 LayoutDirection::TopToBottom => tr(locale, TextKey::OrientationTB),
                                 LayoutDirection::LeftToRight => tr(locale, TextKey::OrientationLR),
                             };
-                            if ui.button(dir_lbl).on_hover_text("Flip TB / LR").clicked() {
+                            if ui
+                                .button(dir_lbl)
+                                .on_hover_text(tr(locale, TextKey::ViewFlipOrientationTip))
+                                .clicked()
+                            {
                                 vtab.direction = match vtab.direction {
                                     LayoutDirection::TopToBottom => LayoutDirection::LeftToRight,
                                     LayoutDirection::LeftToRight => LayoutDirection::TopToBottom,
@@ -142,8 +146,8 @@ impl TabViewer for CenterTabViewer<'_> {
                                 tr(locale, TextKey::SaveLayout).to_string()
                             };
                             let save_hint = match &vtab.scope {
-                                ViewScope::SysmlView(_) => "Save node positions, sizes, ports, and wiring as @DiagramLayout inside this view in .sysml",
-                                ViewScope::AdHocRoot(_) => "Create a new SysML view block exposing this root and save @DiagramLayout into .sysml",
+                                ViewScope::SysmlView(_) => tr(locale, TextKey::ViewSaveLayoutViewTip),
+                                ViewScope::AdHocRoot(_) => tr(locale, TextKey::ViewSaveLayoutRootTip),
                             };
                             if ui.button(save_lbl).on_hover_text(save_hint).clicked() {
                                 save_layout_clicked = true;
@@ -155,48 +159,48 @@ impl TabViewer for CenterTabViewer<'_> {
                             ui.toggle_value(&mut vtab.palette_open, tr(locale, TextKey::Palette));
 
                             ui.separator();
-                            ui.menu_button("Export...", |ui| {
-                                if ui.button("Save SVG...").clicked() {
+                            ui.menu_button(tr(locale, TextKey::ExportMenu), |ui| {
+                                if ui.button(tr(locale, TextKey::ExportSaveSvg)).clicked() {
                                     export_req = Some(ToolbarExport::SaveSvg);
                                     ui.close();
                                 }
-                                if ui.button("Save PNG...").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportSavePng)).clicked() {
                                     export_req = Some(ToolbarExport::SavePng);
                                     ui.close();
                                 }
-                                if ui.button("Save PlantUML (.puml)...").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportSavePuml)).clicked() {
                                     export_req = Some(ToolbarExport::SavePlantUml);
                                     ui.close();
                                 }
-                                if ui.button("Save Mermaid (.mmd)...").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportSaveMermaid)).clicked() {
                                     export_req = Some(ToolbarExport::SaveMermaid);
                                     ui.close();
                                 }
                                 ui.separator();
-                                if ui.button("Copy SVG").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportCopySvg)).clicked() {
                                     export_req = Some(ToolbarExport::CopySvg);
                                     ui.close();
                                 }
-                                if ui.button("Copy PlantUML").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportCopyPuml)).clicked() {
                                     export_req = Some(ToolbarExport::CopyPlantUml);
                                     ui.close();
                                 }
-                                if ui.button("Copy Mermaid").clicked() {
+                                if ui.button(tr(locale, TextKey::ExportCopyMermaid)).clicked() {
                                     export_req = Some(ToolbarExport::CopyMermaid);
                                     ui.close();
                                 }
                                 ui.separator();
                                 ui.horizontal(|ui| {
-                                    ui.label("Theme:");
+                                    ui.label(tr(locale, TextKey::ExportThemeLabel));
                                     ui.selectable_value(
                                         &mut self.app.io_modal.diagram_theme,
                                         syssur_export::ExportTheme::Light,
-                                        "Light",
+                                        tr(locale, TextKey::ExportThemeLight),
                                     );
                                     ui.selectable_value(
                                         &mut self.app.io_modal.diagram_theme,
                                         syssur_export::ExportTheme::Dark,
-                                        "Dark",
+                                        tr(locale, TextKey::ExportThemeDark),
                                     );
                                 });
                                 ui.horizontal(|ui| {
@@ -455,11 +459,11 @@ impl TabViewer for CenterTabViewer<'_> {
                         .collect();
 
                     egui::Grid::new("trace_grid").striped(true).show(ui, |ui| {
-                        ui.strong("ID");
-                        ui.strong("Requirement");
-                        ui.strong("Link");
-                        ui.strong("Linked Elements");
-                        ui.strong("Constraint Verdict");
+                        ui.strong(tr(locale, TextKey::VerifyColId));
+                        ui.strong(tr(locale, TextKey::VerifyColRequirement));
+                        ui.strong(tr(locale, TextKey::VerifyColLink));
+                        ui.strong(tr(locale, TextKey::VerifyColLinkedElements));
+                        ui.strong(tr(locale, TextKey::VerifyColConstraintVerdict));
                         ui.end_row();
 
                         for req in self.app.graph.requirements.values() {
@@ -468,7 +472,11 @@ impl TabViewer for CenterTabViewer<'_> {
                                 self.app.selected_target = SelectedTarget::Element(req.id.clone());
                             }
                             let is_linked = linked.contains(req.name.as_str());
-                            ui.label(if is_linked { "Linked" } else { "Open" });
+                            ui.label(if is_linked {
+                                tr(locale, TextKey::VerifyCovLinked)
+                            } else {
+                                tr(locale, TextKey::VerifyCovOpen)
+                            });
                             let targets: Vec<String> = self
                                 .app
                                 .graph
@@ -492,20 +500,24 @@ impl TabViewer for CenterTabViewer<'_> {
                             match req_verdict.map(|v| &v.status) {
                                 Some(VerificationStatus::Satisfied) => {
                                     ui.label(
-                                        RichText::new("Satisfied")
+                                        RichText::new(tr(locale, TextKey::VerdictSatisfied))
                                             .color(Color32::from_rgb(90, 215, 130)),
                                     );
                                 }
                                 Some(VerificationStatus::Violated) => {
                                     ui.label(
-                                        RichText::new("Violated")
+                                        RichText::new(tr(locale, TextKey::VerdictViolated))
                                             .color(Color32::from_rgb(245, 100, 100)),
                                     );
                                 }
                                 Some(VerificationStatus::Undecided(reason)) => {
+                                    let msg = tr_args(
+                                        locale,
+                                        "verdict-undecided",
+                                        &[("reason", FluentValue::from(reason.as_str()))],
+                                    );
                                     ui.label(
-                                        RichText::new(format!("Undecided ({reason})"))
-                                            .color(Color32::from_rgb(240, 190, 85)),
+                                        RichText::new(msg).color(Color32::from_rgb(240, 190, 85)),
                                     );
                                 }
                                 None => {
@@ -518,11 +530,11 @@ impl TabViewer for CenterTabViewer<'_> {
 
                     if !self.app.graph.verdicts.is_empty() {
                         ui.separator();
-                        ui.label(RichText::new("Evaluated Constraint Verdicts").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::TraceEvaluatedVerdicts)).strong());
                         egui::Grid::new("verdict_grid").striped(true).show(ui, |ui| {
-                            ui.strong("Context");
-                            ui.strong("File");
-                            ui.strong("Verdict");
+                            ui.strong(tr(locale, TextKey::VerifyColContext));
+                            ui.strong(tr(locale, TextKey::VerifyColFile));
+                            ui.strong(tr(locale, TextKey::VerifyColVerdict));
                             ui.end_row();
 
                             for v in &self.app.graph.verdicts {
@@ -531,19 +543,24 @@ impl TabViewer for CenterTabViewer<'_> {
                                 match &v.status {
                                     VerificationStatus::Satisfied => {
                                         ui.label(
-                                            RichText::new("Satisfied")
+                                            RichText::new(tr(locale, TextKey::VerdictSatisfied))
                                                 .color(Color32::from_rgb(90, 215, 130)),
                                         );
                                     }
                                     VerificationStatus::Violated => {
                                         ui.label(
-                                            RichText::new("Violated")
+                                            RichText::new(tr(locale, TextKey::VerdictViolated))
                                                 .color(Color32::from_rgb(245, 100, 100)),
                                         );
                                     }
                                     VerificationStatus::Undecided(r) => {
+                                        let msg = tr_args(
+                                            locale,
+                                            "verdict-undecided",
+                                            &[("reason", FluentValue::from(r.as_str()))],
+                                        );
                                         ui.label(
-                                            RichText::new(format!("Undecided ({r})"))
+                                            RichText::new(msg)
                                                 .color(Color32::from_rgb(240, 190, 85)),
                                         );
                                     }

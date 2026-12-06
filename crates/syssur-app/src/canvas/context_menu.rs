@@ -39,16 +39,16 @@ impl DiagramCanvas {
                         );
                         ui.separator();
                         for (lbl, kw) in [
-                            ("Connection (connect)", "connection"),
-                            ("Interface", "interface"),
-                            ("Flow", "flow"),
-                            ("Succession", "succession"),
-                            ("State Transition", "transition"),
-                            ("Satisfy Requirement", "satisfy"),
-                            ("Verify Requirement", "verify"),
-                            ("Allocate", "allocate"),
-                            ("Dependency", "dependency"),
-                            ("Specialize (:>)", "specialization"),
+                            (tr(locale, TextKey::CanvasRelConnection), "connection"),
+                            (tr(locale, TextKey::CanvasRelInterface), "interface"),
+                            (tr(locale, TextKey::CanvasRelFlow), "flow"),
+                            (tr(locale, TextKey::CanvasRelSuccession), "succession"),
+                            (tr(locale, TextKey::CanvasRelTransition), "transition"),
+                            (tr(locale, TextKey::CanvasRelSatisfy), "satisfy"),
+                            (tr(locale, TextKey::CanvasRelVerify), "verify"),
+                            (tr(locale, TextKey::CanvasRelAllocate), "allocate"),
+                            (tr(locale, TextKey::CanvasRelDependency), "dependency"),
+                            (tr(locale, TextKey::CanvasRelSpecialize), "specialization"),
                         ] {
                             if ui.button(lbl).clicked() {
                                 *act_ref = Some(CanvasAction::CreateRelationship {
@@ -64,9 +64,10 @@ impl DiagramCanvas {
                             ui.add(
                                 egui::TextEdit::singleline(&mut choice.guard_draft)
                                     .desired_width(110.0)
-                                    .hint_text("guard expr"),
+                                    .hint_text(tr(locale, TextKey::CanvasGuardHint)),
                             );
-                            if ui.button("Guarded").clicked() && !choice.guard_draft.trim().is_empty()
+                            if ui.button(tr(locale, TextKey::CanvasGuarded)).clicked()
+                                && !choice.guard_draft.trim().is_empty()
                             {
                                 *act_ref = Some(CanvasAction::ConnectNodes {
                                     source_path: choice.source_path.clone(),
@@ -120,10 +121,10 @@ impl DiagramCanvas {
                     .map(|p| p.offset)
                     .unwrap_or(0.5);
                 for (lbl, side) in [
-                    ("Move to Top Border", PortSide::Top),
-                    ("Move to Right Border", PortSide::Right),
-                    ("Move to Bottom Border", PortSide::Bottom),
-                    ("Move to Left Border", PortSide::Left),
+                    (tr(locale, TextKey::CanvasPortTop), PortSide::Top),
+                    (tr(locale, TextKey::CanvasPortRight), PortSide::Right),
+                    (tr(locale, TextKey::CanvasPortBottom), PortSide::Bottom),
+                    (tr(locale, TextKey::CanvasPortLeft), PortSide::Left),
                 ] {
                     if ui.button(lbl).clicked() {
                         *action = Some(CanvasAction::MovePort {
@@ -137,7 +138,7 @@ impl DiagramCanvas {
                         ui.close();
                     }
                 }
-                if ui.button("Wire / Connect from Port...").clicked() {
+                if ui.button(tr(locale, TextKey::CanvasPortWire)).clicked() {
                     if let Some(pnode) = layout.nodes.get(&node_key) {
                         if let Some(pp) = pnode.ports.iter().find(|p| p.name == port_name) {
                             self.wire_armed_port = Some((
@@ -156,7 +157,7 @@ impl DiagramCanvas {
                     }
                     ui.close();
                 }
-                if ui.button("Reset Port Position (Auto)").clicked() {
+                if ui.button(tr(locale, TextKey::CanvasPortReset)).clicked() {
                     *action = Some(CanvasAction::MovePort {
                         node_key: node_key.clone(),
                         port_name: port_name.clone(),
@@ -165,9 +166,9 @@ impl DiagramCanvas {
                     ui.close();
                 }
                 ui.separator();
-                ui.menu_button("Direction", |ui| {
+                ui.menu_button(tr(locale, TextKey::CanvasPortDirection), |ui| {
                     for (lbl, d) in [
-                        ("Inherit (none)", None),
+                        (tr(locale, TextKey::CanvasPortInherit), None),
                         ("in", Some("in")),
                         ("out", Some("out")),
                         ("inout", Some("inout")),
@@ -182,7 +183,7 @@ impl DiagramCanvas {
                         }
                     }
                 });
-                if ui.button("Toggle Conjugation (~)").clicked() {
+                if ui.button(tr(locale, TextKey::CanvasPortToggleConj)).clicked() {
                     *action = Some(CanvasAction::TogglePortConjugation {
                         node_key: node_key.clone(),
                         port_name: port_name.clone(),
@@ -191,7 +192,7 @@ impl DiagramCanvas {
                 }
                 if ui
                     .button(
-                        RichText::new("Delete Port")
+                        RichText::new(tr(locale, TextKey::CanvasPortDelete))
                             .color(Color32::from_rgb(245, 115, 115)),
                     )
                     .clicked()
@@ -228,7 +229,7 @@ impl DiagramCanvas {
                     }
                     if ui
                         .button(
-                            RichText::new("Delete Connector")
+                            RichText::new(tr(locale, TextKey::CanvasEdgeDelete))
                                 .color(Color32::from_rgb(245, 115, 115)),
                         )
                         .clicked()
@@ -243,7 +244,7 @@ impl DiagramCanvas {
             ui.set_min_width(250.0);
             ui.add(
                 egui::TextEdit::singleline(&mut self.context_search)
-                    .hint_text("Search SysML v2 (create, relate, transform)..."),
+                    .hint_text(tr(locale, TextKey::CanvasSearchHint)),
             );
             let q = self.context_search.trim().to_ascii_lowercase();
             ui.separator();

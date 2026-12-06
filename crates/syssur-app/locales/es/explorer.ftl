@@ -17,3 +17,32 @@ ctx-jump-to-source = Abrir archivo .sysml
 ctx-copy-path = Copiar ruta de instancia
 ctx-fit-view = Ajustar diagrama a la vista
 split-package-title = Mover paquete a nuevo archivo
+
+
+explorer-cut-banner = Cortado: { $name }
+explorer-copied-banner = Copiado: { $name }
+explorer-clear-clipboard-tip = Vaciar portapapeles (Esc)
+explorer-instance-tree = Árbol contextual de instancias
+explorer-search-stdlib-hint = Buscar stdlib / símbolos...
+explorer-insert-import-tip = Insertar `private import { $target }::*;` en { $pkg }
+explorer-unmount-lib-tip = Desmontar biblioteca externa
+explorer-filtered-imports = Imports filtrados ({ $count })
+explorer-cut-tag = [cortado]
+
+explorer-dnd-move = Mover { $src } -> { $dst }
+explorer-dnd-blocked = Acción bloqueada: { $reason }
+explorer-err-not-package = El destino no es un paquete
+explorer-err-modify-stdlib = No se puede modificar un paquete de la biblioteca estándar
+explorer-err-move-stdlib = No se puede mover un paquete de la biblioteca estándar
+explorer-err-move-into-self = No se puede mover un paquete dentro de sí mismo o de un descendiente
+explorer-err-already-in-pkg = Ya se encuentra en este paquete
+
+explorer-open-pkg-diagram = Abrir diagrama del paquete
+explorer-search-create-hint = Buscar elemento SysML v2 para crear...
+explorer-create-in-pkg = Crear en paquete...
+explorer-transform-pkg = Transformar paquete...
+explorer-toggle-lib-pkg = Alternar paquete library
+explorer-toggle-stdlib-pkg = Alternar paquete standard library
+explorer-transform = Transformar...
+explorer-def-usage = Def <-> Usage
+explorer-toggle-modifier = Alternar { $modifier }

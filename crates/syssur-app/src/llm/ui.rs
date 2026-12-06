@@ -1,19 +1,15 @@
 use super::config::LlmProviderPreset;
 use super::detect::{apply_detected_backend, DetectedBackend};
 use super::{ChatEntry, LlmAssistantState, LlmUiAction};
+use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
-
-const STARTER_PROMPTS: &[&str] = &[
-    "Summarize this model architecture and list any warnings or errors.",
-    "Add a new Sensor subsystem part def with an output port and connect it in the system.",
-    "Check all requirements and explain any unsatisfied or violated constraints.",
-];
 
 pub fn show_ai_tab(
     ui: &mut Ui,
     state: &mut LlmAssistantState,
     context_badge: &str,
     can_undo_ai: bool,
+    locale: Locale,
 ) -> Option<LlmUiAction> {
     let mut action: Option<LlmUiAction> = None;
     let busy = state.is_busy();
@@ -29,21 +25,27 @@ pub fn show_ai_tab(
         ui.label(RichText::new(header_title).small().strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add_enabled(!busy && !state.chat_log.is_empty(), egui::Button::new("Clear"))
+                .add_enabled(
+                    !busy && !state.chat_log.is_empty(),
+                    egui::Button::new(tr(locale, TextKey::AiClear)),
+                )
                 .clicked()
             {
                 action = Some(LlmUiAction::ClearChat);
             }
             if ui
-                .add_enabled(can_undo_ai && !busy, egui::Button::new("Undo AI"))
-                .on_hover_text("Revert all model edits from the last AI turn")
+                .add_enabled(
+                    can_undo_ai && !busy,
+                    egui::Button::new(tr(locale, TextKey::AiUndo)),
+                )
+                .on_hover_text(tr(locale, TextKey::AiUndoTip))
                 .clicked()
             {
                 action = Some(LlmUiAction::UndoLastTurn);
             }
             if ui
-                .button("Settings")
-                .on_hover_text("Configure AI provider, CLI agent, or local LLM in Settings")
+                .button(tr(locale, TextKey::Settings))
+                .on_hover_text(tr(locale, TextKey::AiSettingsTip))
                 .clicked()
             {
                 action = Some(LlmUiAction::OpenSettings);
@@ -66,8 +68,11 @@ pub fn show_ai_tab(
             let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
 
             ui.horizontal(|ui| {
-                ui.checkbox(&mut state.include_context, "Include context")
-                    .on_hover_text(context_badge);
+                ui.checkbox(
+                    &mut state.include_context,
+                    tr(locale, TextKey::AiIncludeContext),
+                )
+                .on_hover_text(context_badge);
                 ui.add(egui::Label::new(RichText::new(context_badge).small().weak()).truncate());
             });
 
@@ -80,7 +85,7 @@ pub fn show_ai_tab(
                         TextEdit::multiline(&mut state.prompt_draft)
                             .desired_rows(3)
                             .desired_width(ui.available_width())
-                            .hint_text("Ask Syssur AI to edit parts, ports, requirements, states... (Enter to send, Shift+Enter for newline)"),
+                            .hint_text(tr(locale, TextKey::AiPromptHint)),
                     );
                     enter_send = !busy
                         && prompt_resp.has_focus()
@@ -89,13 +94,13 @@ pub fn show_ai_tab(
 
             ui.horizontal(|ui| {
                 if busy {
-                    if ui.button("Stop").clicked() {
+                    if ui.button(tr(locale, TextKey::AiStop)).clicked() {
                         action = Some(LlmUiAction::Cancel);
                     }
                 } else {
                     let can_send = !state.prompt_draft.trim().is_empty();
                     if ui
-                        .add_enabled(can_send, egui::Button::new("Send"))
+                        .add_enabled(can_send, egui::Button::new(tr(locale, TextKey::AiSend)))
                         .clicked()
                         || enter_send
                     {
@@ -121,14 +126,13 @@ pub fn show_ai_tab(
                     if state.chat_log.is_empty() && !busy {
                         ui.add_space(6.0);
                         ui.label(
-                            RichText::new(
-                                "Ask Syssur AI to inspect, create, or refactor your SysML v2 model:",
-                            )
-                            .small()
-                            .weak(),
+                            RichText::new(tr(locale, TextKey::AiEmptyHeading))
+                                .small()
+                                .weak(),
                         );
                         ui.add_space(4.0);
-                        for &starter in STARTER_PROMPTS {
+                        for key in [TextKey::AiStarter1, TextKey::AiStarter2, TextKey::AiStarter3] {
+                            let starter = tr(locale, key);
                             if ui
                                 .add(
                                     egui::Button::new(RichText::new(starter).small())
@@ -150,7 +154,7 @@ pub fn show_ai_tab(
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.label(
-                                            RichText::new("You")
+                                            RichText::new(tr(locale, TextKey::AiRoleUser))
                                                 .small()
                                                 .strong()
                                                 .color(Color32::from_rgb(145, 200, 255)),
@@ -231,13 +235,13 @@ pub fn show_ai_tab(
 
                     if !state.live_cli_log.is_empty() {
                         let log_text = state.live_cli_log.join("\n");
+                        let log_title = tr_args(
+                            locale,
+                            "ai-cli-debug-log",
+                            &[("count", FluentValue::from(state.live_cli_log.len()))],
+                        );
                         egui::CollapsingHeader::new(
-                            RichText::new(format!(
-                                "CLI Debug Log ({} lines)",
-                                state.live_cli_log.len()
-                            ))
-                            .small()
-                            .weak(),
+                            RichText::new(log_title).small().weak(),
                         )
                         .id_salt("ai_live_cli_debug_log")
                         .default_open(false)
@@ -260,17 +264,18 @@ pub fn show_ai_tab(
 pub fn show_ai_settings_panel(
     ui: &mut Ui,
     state: &mut LlmAssistantState,
+    locale: Locale,
 ) -> Option<LlmUiAction> {
     let mut action: Option<LlmUiAction> = None;
 
     // 1. Detected Local Agents & Providers
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Detected Local Agents & Providers").strong());
+            ui.label(RichText::new(tr(locale, TextKey::AiDetectedHeading)).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if state.detection_in_progress {
                     ui.spinner();
-                } else if ui.small_button("Rescan").clicked() {
+                } else if ui.small_button(tr(locale, TextKey::AiRescan)).clicked() {
                     action = Some(LlmUiAction::RescanBackends);
                 }
             });
@@ -279,9 +284,9 @@ pub fn show_ai_settings_panel(
         let backends: Vec<DetectedBackend> = state.detected_backends.clone();
         if backends.is_empty() {
             let msg = if state.detection_in_progress {
-                "Scanning for installed CLI agents, Ollama/LM Studio, and env API keys..."
+                tr(locale, TextKey::AiScanningHint)
             } else {
-                "No local CLI agent (claude, gemini, codex, opencode), running Ollama/LM Studio, or env API key detected."
+                tr(locale, TextKey::AiNoBackendsHint)
             };
             ui.label(RichText::new(msg).small().weak());
         } else {
@@ -299,7 +304,11 @@ pub fn show_ai_settings_panel(
                         egui::Label::new(RichText::new(&backend.detail).small().weak()).truncate(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let btn_text = if is_active { "Active" } else { "Use" };
+                        let btn_text = if is_active {
+                            tr(locale, TextKey::AiActive)
+                        } else {
+                            tr(locale, TextKey::AiUse)
+                        };
                         if ui
                             .push_id(idx, |ui| {
                                 ui.selectable_label(is_active, btn_text)
@@ -322,9 +331,9 @@ pub fn show_ai_settings_panel(
 
     // 2. Manual / Fine-Grained Provider Configuration
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.label(RichText::new("Provider Configuration").strong());
+        ui.label(RichText::new(tr(locale, TextKey::AiProviderConfig)).strong());
         ui.horizontal(|ui| {
-            ui.label("Provider:");
+            ui.label(tr(locale, TextKey::AiProviderLabel));
             let selected_text = state.config.preset.display_name();
             egui::ComboBox::from_id_salt("settings_llm_provider_preset")
                 .selected_text(selected_text)
@@ -354,14 +363,12 @@ pub fn show_ai_settings_panel(
 
         if state.config.preset.is_cli_agent() {
             ui.label(
-                RichText::new(
-                    "Uses your already authenticated local CLI agent (no API key required).",
-                )
-                .small()
-                .color(Color32::from_rgb(120, 210, 145)),
+                RichText::new(tr(locale, TextKey::AiCliAuthHint))
+                    .small()
+                    .color(Color32::from_rgb(120, 210, 145)),
             );
             ui.horizontal(|ui| {
-                ui.label("CLI Binary:");
+                ui.label(tr(locale, TextKey::AiCliBinaryLabel));
                 let hint = state.config.preset.cli_binary_name().unwrap_or("");
                 if ui
                     .add(
@@ -375,28 +382,28 @@ pub fn show_ai_settings_panel(
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Model override:");
+                ui.label(tr(locale, TextKey::AiModelOverrideLabel));
                 if ui
                     .add(
                         TextEdit::singleline(&mut state.config.model)
-                            .hint_text("Default (from CLI agent config)")
+                            .hint_text(tr(locale, TextKey::AiDefaultCliConfigHint))
                             .desired_width(200.0),
                     )
                     .changed()
                 {
                     state.user_modified_config = true;
                 }
-                if show_refresh_models_button(ui, fetching_models) {
+                if show_refresh_models_button(ui, fetching_models, locale) {
                     action = Some(LlmUiAction::FetchModels);
                 }
             });
-            show_available_models_selector(ui, state, &available_models, true);
+            show_available_models_selector(ui, state, &available_models, true, locale);
             ui.horizontal(|ui| {
-                ui.label("Extra flags:");
+                ui.label(tr(locale, TextKey::AiExtraFlagsLabel));
                 if ui
                     .add(
                         TextEdit::singleline(&mut state.config.cli_extra_args)
-                            .hint_text("Optional space-separated CLI flags")
+                            .hint_text(tr(locale, TextKey::AiExtraFlagsHint))
                             .desired_width(240.0),
                     )
                     .changed()
@@ -406,7 +413,7 @@ pub fn show_ai_settings_panel(
             });
         } else {
             ui.horizontal(|ui| {
-                ui.label("Base URL:");
+                ui.label(tr(locale, TextKey::AiBaseUrlLabel));
                 if ui
                     .add(TextEdit::singleline(&mut state.config.base_url).desired_width(250.0))
                     .changed()
@@ -416,25 +423,25 @@ pub fn show_ai_settings_panel(
             });
 
             ui.horizontal(|ui| {
-                ui.label("Model:");
+                ui.label(tr(locale, TextKey::AiModelLabel));
                 if ui
                     .add(TextEdit::singleline(&mut state.config.model).desired_width(200.0))
                     .changed()
                 {
                     state.user_modified_config = true;
                 }
-                if show_refresh_models_button(ui, fetching_models) {
+                if show_refresh_models_button(ui, fetching_models, locale) {
                     action = Some(LlmUiAction::FetchModels);
                 }
             });
 
-            show_available_models_selector(ui, state, &available_models, false);
+            show_available_models_selector(ui, state, &available_models, false, locale);
 
             if state.config.preset.requires_api_key()
                 || state.config.preset == LlmProviderPreset::CustomOpenAi
             {
                 ui.horizontal(|ui| {
-                    ui.label("API Key:");
+                    ui.label(tr(locale, TextKey::AiApiKeyLabel));
                     if ui
                         .add(
                             TextEdit::singleline(&mut state.config.api_key)
@@ -445,14 +452,18 @@ pub fn show_ai_settings_panel(
                                         .config
                                         .preset
                                         .env_var_name()
-                                        .unwrap_or("Optional"),
+                                        .unwrap_or(tr(locale, TextKey::AiOptional)),
                                 ),
                         )
                         .changed()
                     {
                         state.user_modified_config = true;
                     }
-                    let eye_lbl = if state.show_api_key { "Hide" } else { "Show" };
+                    let eye_lbl = if state.show_api_key {
+                        tr(locale, TextKey::AiHide)
+                    } else {
+                        tr(locale, TextKey::AiShow)
+                    };
                     if ui.small_button(eye_lbl).clicked() {
                         state.show_api_key = !state.show_api_key;
                     }
@@ -460,8 +471,14 @@ pub fn show_ai_settings_panel(
 
                 let (_, env_src) = state.config.effective_api_key();
                 if let Some(var) = env_src {
+                    let var_token = format!("${var}");
+                    let detected_msg = tr_args(
+                        locale,
+                        "ai-detected-env-var",
+                        &[("var", FluentValue::from(var_token))],
+                    );
                     ui.label(
-                        RichText::new(format!("Detected ${var} from environment"))
+                        RichText::new(detected_msg)
                             .small()
                             .color(Color32::from_rgb(120, 210, 145)),
                     );
@@ -469,7 +486,10 @@ pub fn show_ai_settings_panel(
 
                 ui.horizontal(|ui| {
                     if ui
-                        .checkbox(&mut state.config.remember_api_key, "Remember API key")
+                        .checkbox(
+                            &mut state.config.remember_api_key,
+                            tr(locale, TextKey::AiRememberApiKey),
+                        )
                         .changed()
                     {
                         state.user_modified_config = true;
@@ -477,7 +497,7 @@ pub fn show_ai_settings_panel(
                     ui.add(
                         egui::DragValue::new(&mut state.config.max_tool_steps)
                             .range(1..=20)
-                            .prefix("Max steps: "),
+                            .prefix(format!("{} ", tr(locale, TextKey::AiMaxStepsPrefix))),
                     );
                 });
             } else {
@@ -485,15 +505,15 @@ pub fn show_ai_settings_panel(
                     ui.add(
                         egui::DragValue::new(&mut state.config.max_tool_steps)
                             .range(1..=20)
-                            .prefix("Max steps: "),
+                            .prefix(format!("{} ", tr(locale, TextKey::AiMaxStepsPrefix))),
                     );
-                    ui.label(RichText::new("No API key required for local server").small().weak());
+                    ui.label(RichText::new(tr(locale, TextKey::AiNoKeyLocal)).small().weak());
                 });
             }
         }
 
         ui.add_space(4.0);
-        if ui.button("Save AI Settings").clicked() {
+        if ui.button(tr(locale, TextKey::AiSaveSettings)).clicked() {
             action = Some(LlmUiAction::SaveConfig);
         }
     });
@@ -501,13 +521,13 @@ pub fn show_ai_settings_panel(
     action
 }
 
-fn show_refresh_models_button(ui: &mut Ui, fetching: bool) -> bool {
+fn show_refresh_models_button(ui: &mut Ui, fetching: bool, locale: Locale) -> bool {
     if fetching {
         ui.spinner();
         false
     } else {
-        ui.small_button("Refresh")
-            .on_hover_text("Query available models from this CLI agent or provider API")
+        ui.small_button(tr(locale, TextKey::AiRefresh))
+            .on_hover_text(tr(locale, TextKey::AiRefreshTip))
             .clicked()
     }
 }
@@ -517,6 +537,7 @@ fn show_available_models_selector(
     state: &mut LlmAssistantState,
     models: &[String],
     allow_default_blank: bool,
+    locale: Locale,
 ) {
     if let Some(ref err) = state.models_fetch_error {
         ui.label(
@@ -529,13 +550,13 @@ fn show_available_models_selector(
         return;
     }
     ui.horizontal(|ui| {
-        ui.label("Available models:");
+        ui.label(tr(locale, TextKey::AiAvailableModels));
         let current_sel = state.config.model.trim().to_string();
         let selected_label = if current_sel.is_empty() {
             if allow_default_blank {
-                "Default (from CLI config)".to_string()
+                tr(locale, TextKey::AiDefaultCliConfig).to_string()
             } else {
-                "Choose model".to_string()
+                tr(locale, TextKey::AiChooseModel).to_string()
             }
         } else {
             current_sel
@@ -548,7 +569,7 @@ fn show_available_models_selector(
                         .selectable_value(
                             &mut state.config.model,
                             String::new(),
-                            "Default (from CLI config)",
+                            tr(locale, TextKey::AiDefaultCliConfig),
                         )
                         .clicked()
                 {

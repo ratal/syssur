@@ -212,7 +212,7 @@ pub(crate) fn show_inspector_panel(
             locale,
         ),
         InspectorTab::Ai => {
-            crate::llm::ui::show_ai_tab(ui, llm, llm_context_badge, can_undo_ai)
+            crate::llm::ui::show_ai_tab(ui, llm, llm_context_badge, can_undo_ai, locale)
                 .map(InspectorAction::Llm)
         }
     }
