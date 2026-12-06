@@ -11,30 +11,32 @@
 
 **[Open Syssur in your browser -> https://ratal.github.io/syssur/](https://ratal.github.io/syssur/)**
 
-The browser build runs 100% client-side via WebAssembly + WebGL (including the **Rover System** and **Doorbell System** presets, interactive multi-select diagrams, AST syntax-highlighted `.sysml` editor, `sysmlv2-lint` Quick Fixes, context-aware autocomplete, SVG/PNG/interchange exports, and HTTP AI providers).
+The browser build runs 100% client-side via WebAssembly + WebGL (including the **Rover System** and **Doorbell System** presets, interactive multi-select diagrams, AST syntax-highlighted `.sysml` editor with copyable `sysmlv2-lint` diagnostics & Quick Fixes, context-aware autocomplete, interactive Verification & Expression/Unit Dashboard, SVG/PNG/RDF/JSON-LD/interchange exports, HTTP AI providers, and optional `syssur-server` WebSocket CRDT sync + HTTP interval/Z3 SMT verification).
 
 See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and phased roadmap.
 
 ## Key Features
 
-- **Desktop & WebAssembly IDE (`syssur-app`)**: Dockable `egui` + `wgpu` workspace combining an AST syntax-highlighted `.sysml` editor with `sysmlv2-lint` diagnostics, one-click Quick Fixes, context-aware autocomplete, interactive multi-select/group-drag diagrams (`Package` grey, `part def` blue, `part` green), jump-to-source line navigation, Table 24/25 view editing (`expose`, `filter`, `render`, `satisfy viewpoint`, base views), undo/redo history, and multi-language UI support.
-- **Deterministic Layout & Inline `@DiagramLayout` Persistence (`syssur-layout`, `syssur-cmd`)**: Layered/tree auto-layout with border port pinning, orthogonal wire routing, interactive node positioning and manual wire-segment dragging, plus explicit **Save Layout** persisting single-line standard SysML v2 `@DiagramLayout { data = "..."; }` metadata inside `view { ... }` blocks (consumed by GUI, CLI, and exporters).
-- **Diagram & Interchange Exports (`syssur-export`, `syssur-lang`)**: Pure-Rust SVG and PNG (`resvg`/`tiny-skia`) rendering with Light/Dark themes and PNG scale control, PlantUML, and Mermaid diagram exports, alongside `.kpar`, compact/full JSON, XMI, and formatted `.sysml` outputs.
+- **Desktop & WebAssembly IDE (`syssur-app`)**: Dockable `egui` + `wgpu` workspace covering the SysML v2 view suite (**General**, **Interconnection**, **Action Flow**, **State Transition**, **Sequence**, **Use Case**, **Geometry**, **Grid**, **Browser**, and **Table 24/25** views), combining an AST syntax-highlighted `.sysml` editor, selectable/copyable diagnostics (`Copy` / `Copy All` + context menu) with one-click `sysmlv2-lint` Quick Fixes, context-aware autocomplete, interactive multi-select/group-drag diagrams (`Package` grey, `part def` blue, `part` green), jump-to-source line navigation, undo/redo history, and multi-language UI support.
+- **Verification, Expression & Unit Workbench (`syssur-app`, `syssur-lang`, `syssur-server`, `syssur-cli`)**: Dedicated **Verification** dashboard tab with satisfy/verify coverage & diagnostic KPI cards, verdict filters, jump-to-source links, an interactive scoped SysML v2 expression evaluator (`10 [mm] + 2 [cm]`, qualified model queries), cross-dimension unit converter, and **Interval Propagation + optional Z3 SMT solving** (`sysmlv2-solve`) locally on Desktop/CLI (`syssur verify --solve`) or via `syssur-server` (`POST /api/v1/verify`, `POST /api/v1/eval`) for Browser/WASM clients.
+- **Deterministic Layout & Inline `@DiagramLayout` Persistence (`syssur-layout`, `syssur-cmd`)**: Layered/tree auto-layout with border port pinning, orthogonal wire routing, interactive node positioning and manual wire-segment dragging, plus explicit **Save Layout** persisting single-line ambient `@DiagramLayout { data = "..."; }` metadata inside `view { ... }` blocks without unresolved-reference warnings (consumed by GUI, CLI, and exporters).
+- **Diagram & Interchange Exports (`syssur-export`, `syssur-lang`)**: Pure-Rust SVG and PNG (`resvg`/`tiny-skia`) rendering with Light/Dark themes and PNG scale control, PlantUML, and Mermaid diagram exports, alongside `.kpar`, compact/full JSON, XMI 2.5.1, **RDF/Turtle (`.ttl`)** & **JSON-LD (`.jsonld`)** OSLC semantic projections (with normative OMG §9.1 UUID v5 IRIs and `oslc_rm` traceability predicates), and formatted `.sysml` outputs.
 - **Built-in AI Assistant (`syssur-app`)**: Interactive chat assistant supporting OpenAI, Anthropic Claude, Google Gemini, Ollama, LM Studio, OpenRouter, and Mistral, plus desktop auto-detection of installed CLI agents (`agy`, `claude`, `gemini`, `codex`, `opencode`), live model discovery, workspace tools, and single-step undo.
-- **Headless CI/CD CLI & MCP Server (`syssur-cli`)**: `syssur` binary for `check`, `lint`, `trace`, `verify`, `impact`, `export`, `fmt`, `exec` (sandboxed Rhai Code Mode), and `mcp` (JSON/SARIF CI reporting and RBAC policy enforcement).
-- **Real-Time Collaboration (`syssur-collab`, `syssur-store`, `syssur-server`)**: Per-file `loro` CRDT collaboration over `axum` WebSockets with SQLite snapshot/delta persistence and Git-friendly `.sysml` materialization.
+- **Headless CI/CD CLI & MCP Server (`syssur-cli`)**: `syssur` binary for `check`, `lint`, `trace`, `verify --solve`, `impact`, `export` (including `rdf-turtle` and `json-ld`), `fmt`, `deps` (resolving pinned cross-repo Git dependencies from `syssur-deps.json` or inline `@GitDependency` with `syssur-deps.lock.json`), `sync-permissions` (syncing GitHub/GitLab/Gitea collaborator access into Syssur RBAC policy files), `exec` (sandboxed Rhai Code Mode), and `mcp` (JSON/SARIF CI reporting and RBAC policy enforcement).
+- **Real-Time Collaboration, OIDC/JWT Auth & Presence (`syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-server`)**: Per-file `loro` CRDT collaboration over `axum` WebSockets with live collaborator presence pills (top bar & code editor), remote node selection highlights, world-space diagram cursors, OIDC/JWKS & JWT Bearer/token validation (`syssur-auth`) with session identity propagation (anti-spoofing presence & Git commit author attribution), SQLite snapshot/delta persistence, and Git-friendly `.sysml` materialization.
 
 ## Workspace Crates
 
 - [`crates/syssur-model`](crates/syssur-model) — Core domain types (`ElementId`, `InstancePath`, `DefinitionGraph`, `InstanceTree`, `ViewFilter`, `TraceabilityGraph`, inline `DiagramLayout`)
-- [`crates/syssur-lang`](crates/syssur-lang) — Adapter over `Open-MBEE/sysml-toolkit` (`sysmlv2-syntax`) for parsing, diagnostics, formatting, interchange exports, and span-anchored extraction
+- [`crates/syssur-lang`](crates/syssur-lang) — Adapter over `Open-MBEE/sysml-toolkit` (`sysmlv2-syntax`, `sysmlv2-model`, `sysmlv2-lint`, native `sysmlv2-solve`) for parsing, diagnostics, formatting, expression/unit evaluation, interval/SMT verification, RDF/JSON-LD/XMI/KPAR exports, ambient `@DiagramLayout`, and span-anchored extraction
 - [`crates/syssur-layout`](crates/syssur-layout) — 100% deterministic `dagre` layout (canonical AST-span pre-sorter), border port pinning, orthogonal/manual wire router, and `@DiagramLayout` codec
 - [`crates/syssur-cmd`](crates/syssur-cmd) — Unified command engine (`SyssurCommand`, span-anchored `.sysml` text edits, undo/redo history)
 - [`crates/syssur-export`](crates/syssur-export) — Pure-Rust diagram scene builder and SVG, PNG (`resvg`/`tiny-skia`), PlantUML, and Mermaid exporters
-- [`crates/syssur-collab`](crates/syssur-collab) — Per-file `loro` CRDT collaboration and presence
-- [`crates/syssur-store`](crates/syssur-store) — Async `ProjectStore` trait with SQLite (`sqlx`) implementation (PostgreSQL-ready schema) and pure `.sysml` Git materializer
-- [`crates/syssur-server`](crates/syssur-server) — `axum` HTTP/WebSocket live sync hub
-- [`crates/syssur-cli`](crates/syssur-cli) — Headless CI/CD CLI (`syssur`), Rhai Code Mode runner, and SysML v2 MCP server (`syssur mcp` / `syssur-mcp`)
+- [`crates/syssur-collab`](crates/syssur-collab) — Per-file `loro` CRDT collaboration and live `UserPresence` cursor/selection awareness
+- [`crates/syssur-store`](crates/syssur-store) — Async `ProjectStore` trait with SQLite (`sqlx`) implementation (PostgreSQL-ready schema), pure `.sysml` Git materializer, cross-repo pinned Git-revision SysML v2 dependency resolver (`git_deps`), and GitHub/GitLab/Gitea permission sync (`forge`)
+- [`crates/syssur-auth`](crates/syssur-auth) — OIDC discovery, JWKS caching with rotation refresh, JWS cryptographic verification (`RS*`/`PS*`/`ES*`/`EdDSA`/`HS*`), and normalized `UserIdentity` claims
+- [`crates/syssur-server`](crates/syssur-server) — `axum` WebSocket CRDT/presence hub + OIDC/JWT session identity propagation + CORS HTTP APIs (`/api/v1/auth/me`, `/api/v1/projects/{id}/sessions`, `/api/v1/verify`, `/api/v1/eval`, `/api/v1/deps/resolve`, `/api/v1/forge/*`)
+- [`crates/syssur-cli`](crates/syssur-cli) — Headless CI/CD CLI (`syssur`), pinned Git dependency resolver (`deps`), forge RBAC sync (`sync-permissions`), Rhai Code Mode runner, and SysML v2 MCP server (`syssur mcp` / `syssur-mcp`)
 - [`crates/syssur-app`](crates/syssur-app) — Pure Rust `egui` + `wgpu` (`eframe` + `egui_dock` + `rstar`) desktop & WASM graphical editor with built-in AI assistant
 
 ## Quick Start
@@ -55,14 +57,28 @@ cargo build -p syssur-app --target wasm32-unknown-unknown
 # Run headless CI/CD checks (lint + traceability + constraint verification)
 cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system check
 
-# Export all diagram views as SVG
+# Run constraint verification with interval propagation & Z3 SMT solver (when available)
+cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system verify --solve
+
+# Export semantic graph (RDF/Turtle or JSON-LD) or all SVG diagram views
+cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system export --format rdf-turtle
+cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system export --format json-ld
 cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system export --format svg --all-views --out ./out
 
 # Start the SysML v2 MCP server (Code Mode)
 cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system mcp
 
-# Start the collaborative sync server
+# Start the collaborative sync & verification server
 cargo run -p syssur-server
+
+# Start syssur-server with OIDC/JWT authentication enforced
+SYSSUR_AUTH_MODE=required SYSSUR_OIDC_ISSUER=https://idp.example.com/realms/syssur SYSSUR_OIDC_AUDIENCE=syssur-server cargo run -p syssur-server
+
+# Resolve pinned cross-repo Git dependencies and write syssur-deps.lock.json
+cargo run -p syssur-cli --bin syssur -- --workspace . deps --write-lock
+
+# Sync GitHub/GitLab/Gitea collaborator permissions into an RBAC policy JSON file
+cargo run -p syssur-cli --bin syssur -- sync-permissions --forge github --repo owner/repo --user alice --out policy.json
 ```
 
 ## License

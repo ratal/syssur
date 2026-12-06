@@ -2,22 +2,58 @@ use super::SyssurApp;
 use crate::ui::inspector::SelectedTarget;
 use crate::views::split_port_ref;
 use syssur_cmd::SyssurCommand;
-use syssur_model::{ElementId, RelationshipKind};
+use syssur_model::{ElementId, PartUsage, RelationshipKind, Span};
+
+fn find_part_span_rec(parts: &[&PartUsage], eid: &ElementId) -> Option<Span> {
+    for p in parts {
+        if &p.id == eid {
+            return Some(p.span.clone());
+        }
+        let nested: Vec<&PartUsage> = p.nested_parts.iter().collect();
+        if let Some(found) = find_part_span_rec(&nested, eid) {
+            return Some(found);
+        }
+    }
+    None
+}
 
 impl SyssurApp {
-    pub(crate) fn file_for_element(&self, eid: &ElementId) -> String {
+    pub(crate) fn span_for_element(&self, eid: &ElementId) -> Option<Span> {
         self.graph
-            .requirements
+            .packages
             .get(eid)
-            .map(|r| r.span.file.clone())
-            .or_else(|| self.graph.resolve_action(eid).map(|a| a.span.file.clone()))
-            .or_else(|| self.graph.resolve_state(eid).map(|s| s.span.file.clone()))
-            .or_else(|| self.graph.generic_elements.get(eid).map(|g| g.span.file.clone()))
-            .or_else(|| self.graph.resolve_part_def(eid).map(|p| p.span.file.clone()))
-            .or_else(|| self.graph.top_level_parts.get(eid).map(|p| p.span.file.clone()))
-            .or_else(|| self.graph.packages.get(eid).map(|p| p.span.file.clone()))
-            .or_else(|| self.graph.views.get(eid).map(|v| v.span.file.clone()))
+            .map(|p| p.span.clone())
+            .or_else(|| self.graph.views.get(eid).map(|v| v.span.clone()))
+            .or_else(|| self.graph.resolve_part_def(eid).map(|p| p.span.clone()))
+            .or_else(|| self.graph.port_defs.get(eid).map(|p| p.span.clone()))
+            .or_else(|| self.graph.requirements.get(eid).map(|r| r.span.clone()))
+            .or_else(|| self.graph.generic_elements.get(eid).map(|g| g.span.clone()))
+            .or_else(|| self.graph.top_level_parts.get(eid).map(|p| p.span.clone()))
+            .or_else(|| {
+                let top: Vec<&PartUsage> = self.graph.top_level_parts.values().collect();
+                find_part_span_rec(&top, eid)
+            })
+            .or_else(|| self.graph.resolve_action(eid).map(|a| a.span.clone()))
+            .or_else(|| self.graph.resolve_state(eid).map(|s| s.span.clone()))
+    }
+
+    pub(crate) fn file_for_element(&self, eid: &ElementId) -> String {
+        self.span_for_element(eid)
+            .map(|s| s.file)
             .unwrap_or_else(|| self.active_file.clone())
+    }
+
+    /// Returns `eid` itself if it is a package, or the nearest enclosing package in `self.graph`.
+    pub(crate) fn enclosing_package_for(&self, eid: &ElementId) -> Option<ElementId> {
+        if self.graph.packages.contains_key(eid) {
+            return Some(eid.clone());
+        }
+        self.graph
+            .packages
+            .keys()
+            .filter(|pid| eid.as_str().starts_with(&format!("{}::", pid.as_str())))
+            .max_by_key(|pid| pid.as_str().len())
+            .cloned()
     }
 
 

@@ -8,7 +8,7 @@ use syssur_cli::analysis::{
     verify_report, LintReport, TraceabilityReport, VerifyReport,
 };
 use syssur_cli::code_mode::{execute_script, CodeModeLimits};
-use syssur_cli::policy::file_read_visibility;
+use syssur_cli::policy::{file_read_visibility, PackageVisibility};
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
 use syssur_export::{
     build_scene_for_scope_with_direction, export_mermaid, export_plantuml, export_png, export_svg,
@@ -92,6 +92,26 @@ impl From<CliDirection> for LayoutDirection {
         match value {
             CliDirection::Tb => LayoutDirection::TopToBottom,
             CliDirection::Lr => LayoutDirection::LeftToRight,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum CliForgeKind {
+    #[value(name = "github")]
+    GitHub,
+    #[value(name = "gitlab")]
+    GitLab,
+    #[value(name = "gitea")]
+    Gitea,
+}
+
+impl From<CliForgeKind> for syssur_store::forge::ForgeKind {
+    fn from(value: CliForgeKind) -> Self {
+        match value {
+            CliForgeKind::GitHub => Self::GitHub,
+            CliForgeKind::GitLab => Self::GitLab,
+            CliForgeKind::Gitea => Self::Gitea,
         }
     }
 }
@@ -193,6 +213,34 @@ enum Command {
         #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
         format: SimpleFormat,
     },
+    /// Resolve pinned Git-revision SysML v2 dependencies across repositories
+    Deps {
+        #[arg(long)]
+        write_lock: bool,
+        #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
+        format: SimpleFormat,
+    },
+    /// Sync repository permissions from GitHub, GitLab, or Gitea into a Syssur RBAC policy
+    SyncPermissions {
+        #[arg(long, value_enum)]
+        forge: CliForgeKind,
+        #[arg(long)]
+        repo: String,
+        #[arg(long)]
+        api_base: Option<String>,
+        #[arg(long, env = "SYSSUR_FORGE_TOKEN")]
+        token: Option<String>,
+        #[arg(long)]
+        user: Option<String>,
+        #[arg(long, value_enum, default_value_t = PackageVisibility::WhiteBox)]
+        default_visibility: PackageVisibility,
+        #[arg(long = "repo-pkg")]
+        repo_packages: Vec<String>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
+        format: SimpleFormat,
+    },
     /// Start the SysML v2 MCP server (Code Mode by default)
     Mcp(McpArgs),
 }
@@ -276,7 +324,86 @@ async fn main() -> ExitCode {
         };
     }
 
-    let (mut session, policy) = match cli.ws.open_session().await {
+    if let Command::SyncPermissions {
+        forge,
+        repo,
+        api_base,
+        token,
+        user,
+        default_visibility,
+        repo_packages,
+        out,
+        format,
+    } = &cli.cmd
+    {
+        let vis = match default_visibility {
+            PackageVisibility::WhiteBox => syssur_store::forge::ForgeVisibility::WhiteBox,
+            PackageVisibility::BlackBox => syssur_store::forge::ForgeVisibility::BlackBox,
+            PackageVisibility::Deny => syssur_store::forge::ForgeVisibility::Deny,
+        };
+        let cfg = syssur_store::forge::ForgeSyncConfig {
+            kind: (*forge).into(),
+            api_base_url: api_base.clone(),
+            repo: repo.clone(),
+            token: token.clone(),
+            username: user.clone(),
+            default_visibility: vis,
+            team_package_rules: Vec::new(),
+            repo_packages: repo_packages.clone(),
+        };
+        return match syssur_store::forge::sync_forge_permissions(&cfg).await {
+            Ok(synced) => {
+                if let Some(dest) = out {
+                    let payload = if let Some(ref pol) = synced.policy_for_user {
+                        serde_json::to_string_pretty(pol)
+                    } else {
+                        serde_json::to_string_pretty(&synced)
+                    }
+                    .unwrap_or_default();
+                    if let Err(e) = std::fs::write(dest, format!("{payload}\n")) {
+                        eprintln!("Write error: {e}");
+                        return ExitCode::from(2);
+                    }
+                    println!("Wrote synced permissions to {}", dest.display());
+                } else {
+                    match format {
+                        SimpleFormat::Json => {
+                            println!("{}", serde_json::to_string_pretty(&synced).unwrap_or_default());
+                        }
+                        SimpleFormat::Human => {
+                            println!(
+                                "Synced {:?} permissions for {} ({} member(s))",
+                                synced.forge,
+                                synced.repo,
+                                synced.members.len()
+                            );
+                            for m in &synced.members {
+                                println!(
+                                    "  {} -> role={:?} ({})",
+                                    m.username, m.role, m.forge_permission
+                                );
+                            }
+                            if let Some(ref pol) = synced.policy_for_user {
+                                println!(
+                                    "  User policy: role={:?}, default_visibility={:?}, packages={}",
+                                    pol.role,
+                                    pol.default_visibility,
+                                    pol.packages.len()
+                                );
+                            }
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("Forge sync failed: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    let (mut session, policy, dep_report) = match cli.ws.open_session_with_deps().await {
         Ok(res) => res,
         Err(e) => {
             eprintln!("Error loading workspace: {e}");
@@ -707,7 +834,51 @@ async fn main() -> ExitCode {
                 }
             }
         }
-        Command::Mcp(_) => unreachable!(),
+        Command::Deps { write_lock, format } => {
+            let report = dep_report.unwrap_or_default();
+            if write_lock {
+                let lock = syssur_store::git_deps::build_lockfile(&report);
+                let lock_dir = cli
+                    .ws
+                    .workspace_manifest_dir()
+                    .unwrap_or_else(|| PathBuf::from("."));
+                let lock_path = lock_dir.join(syssur_store::git_deps::LOCKFILE_FILENAME);
+                if let Err(e) = syssur_store::git_deps::write_lockfile(&lock_path, &lock) {
+                    eprintln!("Error writing lockfile: {e}");
+                    return ExitCode::from(2);
+                }
+            }
+            match format {
+                SimpleFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                }
+                SimpleFormat::Human => {
+                    println!(
+                        "Resolved {} pinned Git dependency(ies) ({} library file(s))",
+                        report.dependencies.len(),
+                        report.library_files.len()
+                    );
+                    for d in &report.dependencies {
+                        let sub = d
+                            .subdir
+                            .as_deref()
+                            .map(|s| format!(" subdir={s}"))
+                            .unwrap_or_default();
+                        println!(
+                            "  {} @ {} ({}){} -> {} file(s) [{}]",
+                            d.name,
+                            d.requested_rev,
+                            d.resolved_commit,
+                            sub,
+                            d.files.len(),
+                            d.content_digest
+                        );
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Command::SyncPermissions { .. } | Command::Mcp(_) => unreachable!(),
     }
 }
 

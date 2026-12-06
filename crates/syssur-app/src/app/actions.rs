@@ -501,6 +501,7 @@ impl SyssurApp {
 
         let wants_kb = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.explorer_clipboard = None;
             for tab in self.view_tabs.values_mut() {
                 tab.active_tool = None;
                 tab.canvas.cancel_interactions();
@@ -518,6 +519,28 @@ impl SyssurApp {
             }
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Y)) {
                 self.redo();
+            }
+            if matches!(self.selected_target, SelectedTarget::Element(_)) {
+                let cut_pressed = ctx.input(|i| {
+                    (i.modifiers.command && i.key_pressed(egui::Key::X))
+                        || i.events.iter().any(|e| matches!(e, egui::Event::Cut))
+                });
+                let copy_pressed = ctx.input(|i| {
+                    (i.modifiers.command && i.key_pressed(egui::Key::C))
+                        || i.events.iter().any(|e| matches!(e, egui::Event::Copy))
+                });
+                let paste_pressed = self.explorer_clipboard.is_some()
+                    && ctx.input(|i| {
+                        (i.modifiers.command && i.key_pressed(egui::Key::V))
+                            || i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))
+                    });
+                if cut_pressed {
+                    self.cut_selected_explorer_element();
+                } else if copy_pressed {
+                    self.copy_selected_explorer_element();
+                } else if paste_pressed {
+                    self.paste_into_selected_explorer_package();
+                }
             }
         }
     }

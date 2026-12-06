@@ -3,7 +3,7 @@ use crate::canvas::{CanvasAction, PortEndpoint};
 use crate::io::ProjectPreset;
 use crate::ui::inspector::SelectedTarget;
 use syssur_layout::{LayoutDirection, Point2};
-use syssur_model::ViewKind;
+use syssur_model::{ElementId, ViewKind};
 
 #[cfg(test)]
 mod tests {
@@ -1157,5 +1157,114 @@ mod tests {
         assert_eq!(app.collab.presences.len(), 1);
         app.disconnect_ws();
         assert!(app.collab.presences.is_empty());
+    }
+
+    #[test]
+    fn explorer_same_file_move_copy_and_subpackage_transfer_with_undo_redo() {
+        let mut app = SyssurApp::default();
+        let initial = "\
+package PkgA {
+    package SubPkg {
+        part def Sensor {
+            attribute hz : ScalarValues::Real = 10.0;
+        }
+    }
+    part def Controller;
+}
+
+package PkgB {
+}
+";
+        app.open_imported_files(vec![("model.sysml".to_string(), initial.to_string())], true);
+
+        // 1. Move element Sensor from PkgA::SubPkg -> PkgB (simulates Explorer drag/drop)
+        assert!(app.transfer_element_to_package(
+            &ElementId::new("PkgA::SubPkg::Sensor"),
+            &ElementId::new("PkgB"),
+            syssur_cmd::TransferMode::Move,
+        ));
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgB::Sensor")));
+        assert!(!app.graph.part_defs.contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
+        let after_elem_move = app.collab.files["model.sysml"].text();
+        let pkg_b_pos = after_elem_move.find("package PkgB").unwrap();
+        assert!(!after_elem_move[..pkg_b_pos].contains("part def Sensor"));
+        assert!(after_elem_move[pkg_b_pos..].contains("    part def Sensor {"));
+
+        // Undo / Redo restores exact initial text and re-applies cleanly
+        app.undo();
+        assert_eq!(app.collab.files["model.sysml"].text(), initial);
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
+        app.redo();
+        assert_eq!(app.collab.files["model.sysml"].text(), after_elem_move);
+
+        // 2. Cut + Paste sub-package PkgA::SubPkg into PkgB
+        app.cut_explorer_element(ElementId::new("PkgA::SubPkg"));
+        assert!(app.explorer_clipboard.is_some());
+        assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
+        assert!(
+            app.explorer_clipboard.is_none(),
+            "Cut+Paste should clear explorer clipboard after move"
+        );
+        assert!(app.graph.packages.contains_key(&ElementId::new("PkgB::SubPkg")));
+        assert!(!app.graph.packages.contains_key(&ElementId::new("PkgA::SubPkg")));
+        let after_subpkg_move = app.collab.files["model.sysml"].text();
+        let b_pos2 = after_subpkg_move.find("package PkgB").unwrap();
+        assert!(!after_subpkg_move[..b_pos2].contains("package SubPkg"));
+        assert!(after_subpkg_move[b_pos2..].contains("    package SubPkg {"));
+
+        // 3. Reject moving a package into itself or a descendant sub-package
+        assert!(!app.transfer_element_to_package(
+            &ElementId::new("PkgB"),
+            &ElementId::new("PkgB::SubPkg"),
+            syssur_cmd::TransferMode::Move,
+        ));
+        assert!(!app.transfer_element_to_package(
+            &ElementId::new("PkgB"),
+            &ElementId::new("PkgB"),
+            syssur_cmd::TransferMode::Move,
+        ));
+
+        // 4. Copy + Paste keeps clipboard and duplicates element in target package
+        app.copy_explorer_element(ElementId::new("PkgA::Controller"));
+        assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
+        assert!(
+            app.explorer_clipboard.is_some(),
+            "Copy+Paste should keep explorer clipboard for repeated pastes"
+        );
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgA::Controller")));
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgB::Controller")));
+    }
+
+    #[test]
+    fn explorer_cross_file_move_updates_both_files_with_atomic_undo_redo() {
+        let mut app = SyssurApp::default();
+        let orig_power = app.collab.files["power.sysml"].text();
+        let orig_chassis = app.collab.files["chassis.sysml"].text();
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
+
+        assert!(app.transfer_element_to_package(
+            &ElementId::new("Power::ElectricMotor"),
+            &ElementId::new("ChassisPkg"),
+            syssur_cmd::TransferMode::Move,
+        ));
+
+        let moved_power = app.collab.files["power.sysml"].text();
+        let moved_chassis = app.collab.files["chassis.sysml"].text();
+        assert!(!moved_power.contains("part def ElectricMotor"));
+        assert!(moved_chassis.contains("    part def ElectricMotor {"));
+        assert!(!app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
+
+        // A single Undo atomically restores BOTH source and target files
+        app.undo();
+        assert_eq!(app.collab.files["power.sysml"].text(), orig_power);
+        assert_eq!(app.collab.files["chassis.sysml"].text(), orig_chassis);
+        assert!(app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
+        assert!(!app.graph.part_defs.contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
+
+        // And Redo re-applies BOTH
+        app.redo();
+        assert_eq!(app.collab.files["power.sysml"].text(), moved_power);
+        assert_eq!(app.collab.files["chassis.sysml"].text(), moved_chassis);
     }
 }

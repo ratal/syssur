@@ -27,6 +27,8 @@ pub enum CommandError {
     MissingFile(String),
     #[error("container '{0}' not found in '{1}'")]
     MissingContainer(String, String),
+    #[error("invalid operation: {0}")]
+    InvalidOperation(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

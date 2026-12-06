@@ -602,12 +602,12 @@ impl SyssurApp {
             if before == new_text {
                 continue;
             }
-            self.history.record(HistoryEntry {
-                summary: format!("AI ({preset_name}): edit {file}"),
-                file: file.clone(),
+            self.history.record(HistoryEntry::single(
+                format!("AI ({preset_name}): edit {file}"),
+                file.clone(),
                 before,
-                after: new_text.clone(),
-            });
+                new_text.clone(),
+            ));
             self.llm.current_turn_undo_steps += 1;
             self.apply_and_broadcast_text(&file, &new_text);
             self.active_file = file.clone();
@@ -635,12 +635,12 @@ impl SyssurApp {
                     .push(ChatEntry::Error(format!("Failed to open created '{file}': {e}")));
                 continue;
             }
-            self.history.record(HistoryEntry {
-                summary: format!("AI ({preset_name}): create {file}"),
-                file: file.clone(),
-                before: String::new(),
-                after: content,
-            });
+            self.history.record(HistoryEntry::single(
+                format!("AI ({preset_name}): create {file}"),
+                file.clone(),
+                String::new(),
+                content,
+            ));
             self.llm.current_turn_undo_steps += 1;
             self.has_unsaved_changes = true;
             self.active_file = file.clone();

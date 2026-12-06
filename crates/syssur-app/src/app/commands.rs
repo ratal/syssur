@@ -1,9 +1,12 @@
-use super::{SyssurApp, WireMode};
+use super::{ExplorerClipboard, ExplorerClipboardMode, SyssurApp, WireMode};
 use crate::canvas::PortEndpoint;
 use crate::catalog::SysmlCatalogItem;
 use crate::ui::inspector::SelectedTarget;
 use crate::views::ViewScope;
-use syssur_cmd::{apply_text_edit, format_sysml_name, plan_text_edit, HistoryEntry, SyssurCommand};
+use syssur_cmd::{
+    apply_text_edit, format_sysml_name, plan_text_edit, plan_transfer_span_to_package,
+    HistoryEntry, SyssurCommand, TransferMode,
+};
 use syssur_model::{ElementId, InstancePath, SysmlElementKind, ViewKind};
 
 impl SyssurApp {
@@ -17,12 +20,12 @@ impl SyssurApp {
         match plan_text_edit(&cmd, &before) {
             Ok(edit) => {
                 let after = apply_text_edit(&before, &edit);
-                self.history.record(HistoryEntry {
-                    summary: cmd.summary(),
-                    file: file.clone(),
+                self.history.record(HistoryEntry::single(
+                    cmd.summary(),
+                    file.clone(),
                     before,
-                    after: after.clone(),
-                });
+                    after.clone(),
+                ));
                 self.status_line = format!("Executed: {}", cmd.summary());
                 self.apply_and_broadcast_text(&file, &after);
             }
@@ -180,14 +183,221 @@ impl SyssurApp {
     pub(crate) fn undo(&mut self) {
         if let Some(entry) = self.history.undo() {
             self.status_line = format!("Undo: {}", entry.summary);
-            self.apply_and_broadcast_text(&entry.file, &entry.before);
+            let files: Vec<(&str, &str)> = entry
+                .all_files()
+                .into_iter()
+                .map(|(file, before, _)| (file, before))
+                .collect();
+            self.apply_and_broadcast_texts(&files);
         }
     }
 
     pub(crate) fn redo(&mut self) {
         if let Some(entry) = self.history.redo() {
             self.status_line = format!("Redo: {}", entry.summary);
-            self.apply_and_broadcast_text(&entry.file, &entry.after);
+            let files: Vec<(&str, &str)> = entry
+                .all_files()
+                .into_iter()
+                .map(|(file, _, after)| (file, after))
+                .collect();
+            self.apply_and_broadcast_texts(&files);
+        }
+    }
+
+    pub(crate) fn can_transfer_element_to_package(
+        &self,
+        source_id: &ElementId,
+        target_pkg_id: &ElementId,
+        mode: TransferMode,
+    ) -> Result<(), String> {
+        let target_pkg = self
+            .graph
+            .packages
+            .get(target_pkg_id)
+            .ok_or_else(|| format!("Target '{}' is not a package", target_pkg_id.short_name()))?;
+        if target_pkg.is_library && target_pkg.is_standard {
+            return Err("Cannot modify standard library package".to_string());
+        }
+        if target_pkg.span.start >= target_pkg.span.end
+            || !self.collab.files.contains_key(&target_pkg.span.file)
+        {
+            return Err(format!(
+                "Target package file '{}' is not editable",
+                target_pkg.span.file
+            ));
+        }
+
+        if let Some(src_pkg) = self.graph.packages.get(source_id) {
+            if src_pkg.is_library && src_pkg.is_standard {
+                return Err("Cannot transfer standard library package".to_string());
+            }
+        }
+        let src_span = self
+            .span_for_element(source_id)
+            .ok_or_else(|| format!("Element '{}' has no editable source span", source_id.short_name()))?;
+        if src_span.start >= src_span.end || !self.collab.files.contains_key(&src_span.file) {
+            return Err(format!("Source file '{}' is not editable", src_span.file));
+        }
+
+        if source_id == target_pkg_id
+            || target_pkg_id
+                .as_str()
+                .starts_with(&format!("{}::", source_id.as_str()))
+        {
+            return Err("Cannot transfer a package into itself or a descendant".to_string());
+        }
+
+        if mode == TransferMode::Move
+            && source_id
+                .as_str()
+                .rsplit_once("::")
+                .map(|(parent, _)| parent)
+                == Some(target_pkg_id.as_str())
+        {
+            return Err("Element is already directly inside that package".to_string());
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn transfer_element_to_package(
+        &mut self,
+        source_id: &ElementId,
+        target_pkg_id: &ElementId,
+        mode: TransferMode,
+    ) -> bool {
+        if let Err(reason) = self.can_transfer_element_to_package(source_id, target_pkg_id, mode) {
+            self.status_line = format!("Transfer blocked: {reason}");
+            return false;
+        }
+        let Some(src_span) = self.span_for_element(source_id) else {
+            return false;
+        };
+        let Some(target_pkg) = self.graph.packages.get(target_pkg_id).cloned() else {
+            return false;
+        };
+        let Some(source_text) = self.collab.files.get(&src_span.file).map(|d| d.text()) else {
+            return false;
+        };
+        let Some(target_text) = self
+            .collab
+            .files
+            .get(&target_pkg.span.file)
+            .map(|d| d.text())
+        else {
+            return false;
+        };
+
+        let deltas = match plan_transfer_span_to_package(
+            mode,
+            &src_span.file,
+            &source_text,
+            (src_span.start, src_span.end),
+            &target_pkg.span.file,
+            &target_text,
+            (target_pkg.span.start, target_pkg.span.end),
+        ) {
+            Ok(d) => d,
+            Err(err) => {
+                self.status_line = format!("Transfer failed: {err}");
+                return false;
+            }
+        };
+
+        let verb = match mode {
+            TransferMode::Move => "move",
+            TransferMode::Copy => "copy",
+        };
+        let summary = format!(
+            "{verb} {} -> {}",
+            source_id.short_name(),
+            target_pkg.name
+        );
+        let Some(entry) = HistoryEntry::from_deltas(summary.clone(), deltas.clone()) else {
+            return false;
+        };
+        self.history.record(entry);
+
+        let updates: Vec<(&str, &str)> = deltas
+            .iter()
+            .map(|d| (d.file.as_str(), d.after.as_str()))
+            .collect();
+        self.apply_and_broadcast_texts(&updates);
+
+        if mode == TransferMode::Move
+            && self
+                .explorer_clipboard
+                .as_ref()
+                .is_some_and(|cb| cb.mode == ExplorerClipboardMode::Cut && &cb.element_id == source_id)
+        {
+            self.explorer_clipboard = None;
+        }
+
+        let new_id = target_pkg_id.child(source_id.short_name());
+        if self.span_for_element(&new_id).is_some() {
+            self.selected_target = SelectedTarget::Element(new_id);
+        } else {
+            self.selected_target = SelectedTarget::Element(target_pkg_id.clone());
+        }
+        self.status_line = format!("Executed: {summary}");
+        true
+    }
+
+    pub(crate) fn cut_explorer_element(&mut self, id: ElementId) {
+        self.explorer_clipboard = Some(ExplorerClipboard {
+            element_id: id.clone(),
+            mode: ExplorerClipboardMode::Cut,
+        });
+        self.status_line = format!("Cut '{}' (right-click target package to paste)", id.short_name());
+    }
+
+    pub(crate) fn copy_explorer_element(&mut self, id: ElementId) {
+        self.explorer_clipboard = Some(ExplorerClipboard {
+            element_id: id.clone(),
+            mode: ExplorerClipboardMode::Copy,
+        });
+        self.status_line = format!(
+            "Copied '{}' (right-click target package to paste)",
+            id.short_name()
+        );
+    }
+
+    pub(crate) fn paste_explorer_into_package(&mut self, target_pkg_id: ElementId) -> bool {
+        let Some(cb) = self.explorer_clipboard.clone() else {
+            self.status_line = "Explorer clipboard is empty".to_string();
+            return false;
+        };
+        let mode = match cb.mode {
+            ExplorerClipboardMode::Cut => TransferMode::Move,
+            ExplorerClipboardMode::Copy => TransferMode::Copy,
+        };
+        self.transfer_element_to_package(&cb.element_id, &target_pkg_id, mode)
+    }
+
+    pub(crate) fn cut_selected_explorer_element(&mut self) {
+        if let SelectedTarget::Element(id) = &self.selected_target {
+            if self.span_for_element(id).is_some() {
+                self.cut_explorer_element(id.clone());
+            }
+        }
+    }
+
+    pub(crate) fn copy_selected_explorer_element(&mut self) {
+        if let SelectedTarget::Element(id) = &self.selected_target {
+            if self.span_for_element(id).is_some() {
+                self.copy_explorer_element(id.clone());
+            }
+        }
+    }
+
+    pub(crate) fn paste_into_selected_explorer_package(&mut self) -> bool {
+        let target = match &self.selected_target {
+            SelectedTarget::Element(id) => self.enclosing_package_for(id),
+            _ => None,
+        };
+        match target {
+            Some(pkg_id) => self.paste_explorer_into_package(pkg_id),
+            None => false,
         }
     }
 

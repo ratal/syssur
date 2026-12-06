@@ -432,12 +432,12 @@ fn exec_apply_command(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     let changed = after != before;
     let mut undo_steps_added = 0;
     if changed {
-        app.history.record(HistoryEntry {
-            summary: format!("AI: {summary}"),
-            file: file.clone(),
+        app.history.record(HistoryEntry::single(
+            format!("AI: {summary}"),
+            file.clone(),
             before,
-            after: after.clone(),
-        });
+            after.clone(),
+        ));
         undo_steps_added = 1;
         app.apply_and_broadcast_text(&file, &after);
         app.status_line = format!("AI applied: {summary}");
@@ -495,12 +495,12 @@ fn exec_edit_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     let changed = after != before;
     let mut undo_steps_added = 0;
     if changed {
-        app.history.record(HistoryEntry {
-            summary: format!("AI: edit {file}"),
-            file: file.to_string(),
+        app.history.record(HistoryEntry::single(
+            format!("AI: edit {file}"),
+            file.to_string(),
             before,
-            after: after.clone(),
-        });
+            after.clone(),
+        ));
         undo_steps_added = 1;
         app.apply_and_broadcast_text(file, &after);
         app.active_file = file.to_string();
@@ -543,12 +543,12 @@ fn exec_create_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     if let Err(e) = app.collab.open_file(file, content) {
         return err_outcome(format!("Failed to create '{file}': {e}"));
     }
-    app.history.record(HistoryEntry {
-        summary: format!("AI: create {file}"),
-        file: file.to_string(),
-        before: String::new(),
-        after: content.to_string(),
-    });
+    app.history.record(HistoryEntry::single(
+        format!("AI: create {file}"),
+        file.to_string(),
+        String::new(),
+        content.to_string(),
+    ));
     app.has_unsaved_changes = true;
     app.active_file = file.to_string();
     app.reparse_and_relayout();
@@ -585,12 +585,12 @@ fn exec_format_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     let changed = after != before;
     let mut undo_steps_added = 0;
     if changed {
-        app.history.record(HistoryEntry {
-            summary: format!("AI: format {file}"),
-            file: file.clone(),
+        app.history.record(HistoryEntry::single(
+            format!("AI: format {file}"),
+            file.clone(),
             before,
-            after: after.clone(),
-        });
+            after.clone(),
+        ));
         undo_steps_added = 1;
         app.apply_and_broadcast_text(&file, &after);
         app.status_line = format!("AI formatted {file}");

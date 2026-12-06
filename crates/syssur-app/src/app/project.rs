@@ -449,12 +449,12 @@ impl SyssurApp {
             if before == after {
                 continue;
             }
-            self.history.record(HistoryEntry {
-                summary: format!("Quick Fix: {}", fix.label),
-                file: file.clone(),
+            self.history.record(HistoryEntry::single(
+                format!("Quick Fix: {}", fix.label),
+                file.clone(),
                 before,
-                after: after.clone(),
-            });
+                after.clone(),
+            ));
             self.apply_and_broadcast_text(&file, &after);
             applied_files.push(file);
         }
@@ -545,12 +545,22 @@ impl SyssurApp {
     }
 
     pub(crate) fn apply_and_broadcast_text(&mut self, file: &str, new_text: &str) {
-        if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
-            self.has_unsaved_changes = true;
-            self.send_sync_msg(&SyncMessage::Delta {
-                file: file.to_string(),
-                bytes: delta,
-            });
+        self.apply_and_broadcast_texts(&[(file, new_text)]);
+    }
+
+    pub(crate) fn apply_and_broadcast_texts(&mut self, updates: &[(&str, &str)]) {
+        let mut any_changed = false;
+        for &(file, new_text) in updates {
+            if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
+                self.has_unsaved_changes = true;
+                self.send_sync_msg(&SyncMessage::Delta {
+                    file: file.to_string(),
+                    bytes: delta,
+                });
+                any_changed = true;
+            }
+        }
+        if any_changed {
             self.reparse_and_relayout();
         }
     }

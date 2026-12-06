@@ -1,6 +1,6 @@
 # Syssur — Architecture & Implementation Plan
 
-> **Implementation Status:** Core Platform, Language Engine, Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Enterprise **PostgreSQL** and **OIDC/JWT Authentication & Server-Side RBAC** are explicitly deferred to the Enterprise Persistence & Authentication phase.
+> **Implementation Status:** Core Platform, Language Engine, Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, Pinned Git Dependencies & Forge Permission Sync, OIDC/JWT Authentication (`syssur-auth` in `syssur-server`), and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Enterprise **PostgreSQL** and **Server-Side RBAC & Visibility Enforcement** remain in the Enterprise Persistence & Authorization phase.
 
 ## Goal Description
 
@@ -15,7 +15,7 @@
 | **Concurrency Model** | **CRDT-based live sync** (`loro` in pure Rust + WASM) on canonical `.sysml` text per module, with live peer presence & Git snapshot commits. | Implemented (`syssur-collab`, `syssur-server` WS hub, and live collaborator cursors/selections UI). |
 | **Composability & Process** | **Native SysML v2 Composition & Views:** `part def`/`port def`/`interface def` vs. contextual usages, packages, `import`, `:>`/`:>>`, `~` conjugation, `DefinitionGraph` + `InstancePath`, `view`/`viewpoint` `expose` filters. | Implemented across `syssur-model`, `syssur-lang`, `syssur-layout`, and `syssur-app`. |
 | **GUI & Platform** | **Pure Rust `egui` + `wgpu`** (`eframe` + `egui_dock`) with SolidCraft chrome, SysON/Clause 7 views, `rstar` R-tree frustum culling + LOD, Native + WASM (`trunk`). | Implemented in `syssur-app`, deployed to GitHub Pages via CI/CD. |
-| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; PostgreSQL + OIDC/JWT Auth deferred. | SQLite + Git materialization implemented in `syssur-store`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & OIDC/JWT deferred. |
+| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; **OIDC/JWT Auth (`syssur-auth`)**; PostgreSQL & Server RBAC deferred. | SQLite + Git materialization implemented in `syssur-store`; OIDC/JWT token validation & identity propagation implemented in `syssur-auth` / `syssur-server`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & Server-Side RBAC deferred. |
 | **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`): UI, CLI, LLM assistant, and MCP server (with sandboxed Rhai Code Mode) share typed span-anchored commands. | Implemented across `syssur-cmd`, `syssur-app`, `syssur-cli`, and `syssur-mcp`. |
 
 ---
@@ -40,7 +40,7 @@ flowchart TB
         SolveHTTP["HTTP Analysis API (/api/v1/verify, /api/v1/eval)\nInterval Propagation + Z3 SMT Offload for WASM"]
         GitSync["Git Materializer\nCommits canonical .sysml to Git"]
         MCP["syssur-mcp (stdio + HTTP)\nHybrid Tools + Sandboxed Rhai Code Mode"]
-        Auth["[Deferred] OIDC / JWT Auth & Server RBAC"]
+        Auth["OIDC / JWT Auth (syssur-auth)\nJWKS Discovery, Token Validation & Identity Propagation\n([Deferred] Server RBAC)"]
         WS --> Auth
         Auth --> GitSync
         MCP --> CmdClient
@@ -86,8 +86,9 @@ syssur/
 │   ├── syssur-layout/          # Deterministic Dagre layout (AST-span pre-sort) + orthogonal router + @DiagramLayout DSL
 │   ├── syssur-cmd/             # Unified command engine + planner + undo/redo history
 │   ├── syssur-collab/          # Loro CRDT document sync + UserPresence awareness (Native + WASM)
-│   ├── syssur-store/           # Async ProjectStore trait + SQLite implementation + Git snapshot materializer
-│   ├── syssur-server/          # Axum WebSocket CRDT hub + Git sync + /api/v1/verify & /api/v1/eval HTTP API
+│   ├── syssur-store/           # Async ProjectStore trait + SQLite, Git snapshot materializer, pinned Git dep resolver & forge sync
+│   ├── syssur-auth/            # OIDC discovery, JWKS caching, JWS cryptographic verification & UserIdentity claims
+│   ├── syssur-server/          # Axum WS CRDT hub + Git sync + OIDC/JWT auth + /api/v1/{auth/me,projects/*/sessions,verify,eval,deps/resolve,forge/*} APIs
 │   ├── syssur-export/          # Pure-Rust SVG, PNG (resvg/tiny-skia), PlantUML, and Mermaid diagram exporters
 │   ├── syssur-cli/             # Headless CI/CD CLI (`syssur`) & MCP Server (`syssur-mcp` + Rhai Code Mode + LocalPolicy)
 │   └── syssur-app/             # Pure Rust egui + wgpu/WebGL2 app compiling natively and to WASM via trunk
@@ -111,17 +112,18 @@ syssur/
 - [x] **MCP Server (`syssur-mcp`):** `stdio` and Streamable HTTP transports, Hybrid tools (`list_packages`, `get_sysml_source`, `query_traceability`, `get_diagnostics`, `impact_analysis`, `apply_command`, `propose_sysml_edit`), and sandboxed Rhai Code Mode (`sysml` policy/transactional commit/rollback).
 - [x] **Local RBAC Policy Engine (`syssur-cli/src/policy.rs`):** Role (`Viewer`, `Editor`, `Verifier`, `Admin`) and package visibility (`WhiteBox` vs. `BlackBox`) gating for CLI/MCP operations.
 - [x] **Normative Interchange & Semantic Exports:** OMG SysML v2 Compact/Full JSON + JSON import, XMI 2.5.1, `.kpar` archive import/export, **RDF/Turtle (`.ttl`)** and **JSON-LD (`.jsonld`)** OSLC semantic projections, plus SVG/PNG/PlantUML/Mermaid diagram exports.
+- [x] **Cross-Repo Pinned Git-Revision Module Resolver (`syssur-store/src/git_deps.rs`, `syssur deps`, `POST /api/v1/deps/resolve`):** Discovers `syssur-deps.json` manifests and ambient `@GitDependency` annotations in `.sysml` files, resolves transitive pinned commits/tags/SHAs with subdir support and cycle detection into bare Git object caches, and generates reproducible `syssur-deps.lock.json` lockfiles.
+- [x] **GitHub / GitLab / Gitea Permission Sync (`syssur-store/src/forge.rs`, `syssur sync-permissions`, `POST /api/v1/forge/sync-permissions`):** Queries collaborator/member permissions across GitHub, GitLab, and Gitea APIs and translates them into Syssur RBAC roles (`Viewer`/`Verifier`/`Editor`/`Admin`) and `PolicyFileSpec`-compatible package visibility rules (`white-box`/`black-box`/`deny`).
 
 ### Phase 3 — Extended SysML v2 Views, Verification & CI/CD (Completed)
 - [x] **Full SysML v2 Diagram Suite:** General, Interconnection, Action Flow, State Transition, Sequence, Use Case, Package/Comment, Geometry (3-view orthographic), Grid (tabular), Browser, and Table 24/25 View rendering.
 - [x] **Verification & Expression/Unit Dashboard (`CenterTab::Verification`):** Requirements/constraints KPI cards, verdict filters, jump-to-source links, interactive scoped SysML v2 expression evaluator, cross-dimension unit converter, and local/server **Interval Propagation + Z3 SMT solver** reports with witness values and narrowed feature domains.
 - [x] **Headless CI/CD & Releases (`syssur` CLI + GitHub Actions):** `syssur check`/`lint`/`trace`/`verify --solve`/`export`/`fmt`/`impact` with SARIF output, CI workflow, cross-platform binary releases, and automated GitHub Pages WASM deployment.
 
-### Deferred / Future Phase — Enterprise Persistence & Authentication
+### Deferred / Future Phase — Enterprise Persistence & Authorization
 - [ ] **PostgreSQL `ProjectStore` Backend:** Implement `PostgresStore` behind `syssur-store::ProjectStore` using the existing ANSI-compatible schema.
-- [ ] **OIDC / JWT Authentication (`syssur-auth`):** Token validation, user session identity claims, and identity propagation into `syssur-server`.
+- [x] **OIDC / JWT Authentication (`syssur-auth`):** Token validation, user session identity claims, and identity propagation into `syssur-server` (including WebSocket presence anti-spoofing and Git snapshot author attribution).
 - [ ] **Server-Side RBAC & Visibility Enforcement:** Enforce `Viewer` / `Editor` / `Verifier` / `Admin` and `BlackBox` / `WhiteBox` package policies inside `syssur-server` WebSocket rooms and HTTP endpoints.
-- [ ] **Cross-Repo Module Resolver & Git Forge Sync:** Resolve pinned Git-revision SysML v2 dependencies across repositories and sync permissions with GitHub/GitLab/Gitea (optional).
 
 ---
 

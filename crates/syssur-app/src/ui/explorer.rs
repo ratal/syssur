@@ -1,17 +1,72 @@
-use crate::app::{RenameDialog, SyssurApp};
+use crate::app::{ExplorerClipboard, ExplorerClipboardMode, RenameDialog, SyssurApp};
 use crate::catalog::{
     paint_kind_icon, show_create_submenus, CatalogCategory, CreateContext, SysmlCatalogItem,
 };
 use crate::i18n::{tr, Locale, TextKey};
 use crate::io::IoModalKind;
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
-use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
-use syssur_cmd::SyssurCommand;
+use egui::{Color32, RichText, ScrollArea, Stroke, StrokeKind, TextEdit, Ui};
+use syssur_cmd::{SyssurCommand, TransferMode};
 use syssur_lang::{parse_library_symbols, stdlib_catalog, LibraryCategory, LibrarySymbol};
 use syssur_model::{
     ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstanceNode,
     InstancePath, PackageNode, StateNode, SysmlElementKind, ViewKind,
 };
+
+struct ExplorerActions<'a> {
+    clipboard: Option<&'a ExplorerClipboard>,
+    select_elem: Option<ElementId>,
+    open_view_id: Option<ElementId>,
+    open_root_id: Option<(ElementId, ViewKind)>,
+    rename_req: Option<(ElementId, String)>,
+    pending_catalog: Option<(&'static SysmlCatalogItem, Option<String>, String)>,
+    pending_cmd: Option<SyssurCommand>,
+    pending_clipboard: Option<(ElementId, ExplorerClipboardMode)>,
+    pending_transfer: Option<(ElementId, ElementId, TransferMode)>,
+    pending_status: Option<String>,
+    hover_drag_hint: Option<(String, bool)>,
+    locale: Locale,
+}
+
+fn is_cut_in_clipboard(clipboard: Option<&ExplorerClipboard>, id: &ElementId) -> bool {
+    clipboard.is_some_and(|cb| cb.mode == ExplorerClipboardMode::Cut && &cb.element_id == id)
+}
+
+fn can_transfer_in_explorer(
+    graph: &DefinitionGraph,
+    source_id: &ElementId,
+    target_pkg_id: &ElementId,
+    mode: TransferMode,
+) -> Result<(), &'static str> {
+    let Some(target_pkg) = graph.packages.get(target_pkg_id) else {
+        return Err("Target is not a package");
+    };
+    if target_pkg.is_library && target_pkg.is_standard {
+        return Err("Cannot modify standard library package");
+    }
+    if let Some(src_pkg) = graph.packages.get(source_id) {
+        if src_pkg.is_library && src_pkg.is_standard {
+            return Err("Cannot move standard library package");
+        }
+    }
+    if source_id == target_pkg_id
+        || target_pkg_id
+            .as_str()
+            .starts_with(&format!("{}::", source_id.as_str()))
+    {
+        return Err("Cannot move package into itself or a descendant");
+    }
+    if mode == TransferMode::Move
+        && source_id
+            .as_str()
+            .rsplit_once("::")
+            .map(|(parent, _)| parent)
+            == Some(target_pkg_id.as_str())
+    {
+        return Err("Already in this package");
+    }
+    Ok(())
+}
 
 impl SyssurApp {
     pub(crate) fn show_left_explorer(&mut self, ui: &mut Ui) {
@@ -42,15 +97,45 @@ impl SyssurApp {
                 });
                 ui.separator();
 
-                let mut pending_cmd: Option<SyssurCommand> = None;
-                let mut pending_catalog: Option<(&'static SysmlCatalogItem, Option<String>, String)> =
-                    None;
-                let mut open_view_id: Option<ElementId> = None;
-                let mut open_root_id: Option<(ElementId, ViewKind)> = None;
-                let mut select_elem: Option<ElementId> = None;
+                let mut clear_clipboard = false;
+                if let Some(cb) = &self.explorer_clipboard {
+                    let prefix = match cb.mode {
+                        ExplorerClipboardMode::Cut => "Cut",
+                        ExplorerClipboardMode::Copy => "Copied",
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("{prefix}: {}", cb.element_id.short_name()))
+                                .small()
+                                .color(Color32::from_rgb(130, 195, 255)),
+                        );
+                        if ui.small_button("×").on_hover_text("Clear clipboard (Esc)").clicked() {
+                            clear_clipboard = true;
+                        }
+                    });
+                    ui.separator();
+                }
+                if clear_clipboard {
+                    self.explorer_clipboard = None;
+                }
+
+                let clipboard_snapshot = self.explorer_clipboard.clone();
+                let mut actions = ExplorerActions {
+                    clipboard: clipboard_snapshot.as_ref(),
+                    select_elem: None,
+                    open_view_id: None,
+                    open_root_id: None,
+                    rename_req: None,
+                    pending_catalog: None,
+                    pending_cmd: None,
+                    pending_clipboard: None,
+                    pending_transfer: None,
+                    pending_status: None,
+                    hover_drag_hint: None,
+                    locale,
+                };
                 let mut select_target: Option<SelectedTarget> = None;
                 let mut select_target_tab: Option<InspectorTab> = None;
-                let mut rename_req: Option<(ElementId, String)> = None;
                 let mut unmount_lib: Option<String> = None;
                 #[allow(unused_mut)]
                 let mut mount_req_files: Option<Vec<(String, String)>> = None;
@@ -80,13 +165,7 @@ impl SyssurApp {
                             &pkg,
                             &self.selected_target,
                             &mut self.explorer_search,
-                            &mut select_elem,
-                            &mut open_view_id,
-                            &mut open_root_id,
-                            &mut rename_req,
-                            &mut pending_catalog,
-                            &mut pending_cmd,
-                            locale,
+                            &mut actions,
                         );
                     }
 
@@ -192,7 +271,7 @@ impl SyssurApp {
                                                 ))
                                                 .clicked()
                                             {
-                                                pending_cmd =
+                                                actions.pending_cmd =
                                                     Some(SyssurCommand::AddPackageImport {
                                                         file: pkg_file.clone(),
                                                         package_name: pkg_name.clone(),
@@ -323,13 +402,32 @@ impl SyssurApp {
                     });
                 });
 
+                if let Some((hint, valid)) = actions.hover_drag_hint.take() {
+                    if let Some(pos) = ui.ctx().pointer_latest_pos() {
+                        let color = if valid {
+                            Color32::from_rgb(130, 200, 255)
+                        } else {
+                            Color32::from_rgb(245, 125, 125)
+                        };
+                        egui::Area::new(ui.make_persistent_id("explorer_dnd_hint"))
+                            .order(egui::Order::Tooltip)
+                            .interactable(false)
+                            .fixed_pos(pos + egui::vec2(14.0, 14.0))
+                            .show(ui.ctx(), |ui| {
+                                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                                    ui.label(RichText::new(hint).small().color(color));
+                                });
+                            });
+                    }
+                }
+
                 if let Some(target) = select_target {
                     self.selected_target = target;
                     if let Some(tab) = select_target_tab {
                         self.inspector_tab = tab;
                     }
                 }
-                if let Some(elem) = select_elem {
+                if let Some(elem) = actions.select_elem {
                     self.selected_target = SelectedTarget::Element(elem);
                     self.inspector_tab = InspectorTab::Details;
                 }
@@ -344,13 +442,13 @@ impl SyssurApp {
                     self.io_modal.mount_as_library = true;
                     self.io_modal.open = true;
                 }
-                if let Some(vid) = open_view_id {
+                if let Some(vid) = actions.open_view_id {
                     self.open_or_focus_view(&vid);
                 }
-                if let Some((rid, rkind)) = open_root_id {
+                if let Some((rid, rkind)) = actions.open_root_id {
                     self.open_or_focus_root(&rid, rkind);
                 }
-                if let Some((eid, file)) = rename_req {
+                if let Some((eid, file)) = actions.rename_req {
                     let old_name = eid.short_name().to_string();
                     self.rename_dialog = Some(RenameDialog {
                         new_name: old_name.clone(),
@@ -358,11 +456,22 @@ impl SyssurApp {
                         file,
                     });
                 }
-                if let Some((item, cname, file)) = pending_catalog {
+                if let Some((item, cname, file)) = actions.pending_catalog {
                     self.place_catalog_item(item, cname, file);
                 }
-                if let Some(cmd) = pending_cmd {
+                if let Some(cmd) = actions.pending_cmd {
                     self.execute_command(cmd);
+                }
+                if let Some((id, mode)) = actions.pending_clipboard {
+                    match mode {
+                        ExplorerClipboardMode::Cut => self.cut_explorer_element(id),
+                        ExplorerClipboardMode::Copy => self.copy_explorer_element(id),
+                    }
+                }
+                if let Some((source_id, target_pkg_id, mode)) = actions.pending_transfer {
+                    self.transfer_element_to_package(&source_id, &target_pkg_id, mode);
+                } else if let Some(msg) = actions.pending_status {
+                    self.status_line = msg;
                 }
             });
     }
@@ -377,21 +486,16 @@ fn is_direct_pkg_child(parent_id: &ElementId, child_id: &ElementId) -> bool {
         .is_some_and(|rest| !rest.contains("::"))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_explorer_package(
     ui: &mut Ui,
     graph: &DefinitionGraph,
     pkg: &PackageNode,
     selected_target: &SelectedTarget,
     explorer_search: &mut String,
-    select_elem: &mut Option<ElementId>,
-    open_view_id: &mut Option<ElementId>,
-    open_root_id: &mut Option<(ElementId, ViewKind)>,
-    rename_req: &mut Option<(ElementId, String)>,
-    pending_catalog: &mut Option<(&'static SysmlCatalogItem, Option<String>, String)>,
-    pending_cmd: &mut Option<SyssurCommand>,
-    locale: Locale,
+    actions: &mut ExplorerActions<'_>,
 ) {
+    let locale = actions.locale;
+    let clipboard = actions.clipboard;
     let pkg_selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pkg.id);
     let pkg_prefix_lbl = if pkg.is_library && pkg.is_standard {
         format!("std lib {}", pkg.name)
@@ -400,6 +504,7 @@ fn render_explorer_package(
     } else {
         format!("pkg {}", pkg.name)
     };
+    let draggable_pkg = (!pkg.is_library || !pkg.is_standard).then(|| pkg.id.clone());
     let header_resp = explorer_collapsing_with_icon(
         ui,
         ("exp_pkg", pkg.id.as_str()),
@@ -409,6 +514,8 @@ fn render_explorer_package(
         "package",
         false,
         pkg_prefix_lbl,
+        draggable_pkg,
+        is_cut_in_clipboard(clipboard, &pkg.id),
         |ui| {
         // Direct child sub-packages first
         let mut child_pkgs: Vec<_> = graph
@@ -425,13 +532,7 @@ fn render_explorer_package(
                 &child_pkg,
                 selected_target,
                 explorer_search,
-                select_elem,
-                open_view_id,
-                open_root_id,
-                rename_req,
-                pending_catalog,
-                pending_cmd,
-                locale,
+                actions,
             );
         }
 
@@ -456,15 +557,25 @@ fn render_explorer_package(
                 "view",
                 !v.is_usage,
                 view_label,
-                None,
+                Some(v.id.clone()),
+                is_cut_in_clipboard(clipboard, &v.id),
             );
             if resp.clicked() {
-                *open_view_id = Some(v.id.clone());
-                *select_elem = Some(v.id.clone());
+                actions.open_view_id = Some(v.id.clone());
+                actions.select_elem = Some(v.id.clone());
             }
             resp.context_menu(|ui| {
+                if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
+                    actions.pending_clipboard = Some((v.id.clone(), ExplorerClipboardMode::Cut));
+                    ui.close();
+                }
+                if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
+                    actions.pending_clipboard = Some((v.id.clone(), ExplorerClipboardMode::Copy));
+                    ui.close();
+                }
+                ui.separator();
                 if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
-                    *rename_req = Some((v.id.clone(), v.span.file.clone()));
+                    actions.rename_req = Some((v.id.clone(), v.span.file.clone()));
                     ui.close();
                 }
                 if ui
@@ -474,7 +585,7 @@ fn render_explorer_package(
                     )
                     .clicked()
                 {
-                    *pending_cmd = Some(SyssurCommand::DeleteElement {
+                    actions.pending_cmd = Some(SyssurCommand::DeleteElement {
                         file: v.span.file.clone(),
                         kind_hint: Some(if v.is_usage { "view" } else { "view def" }.into()),
                         name: v.name.clone(),
@@ -499,10 +610,11 @@ fn render_explorer_package(
                 true,
                 format!("part def {}", pd.name),
                 Some(pd.id.clone()),
+                is_cut_in_clipboard(clipboard, &pd.id),
             );
             if resp.clicked() {
-                *select_elem = Some(pd.id.clone());
-                *open_root_id = Some((pd.id.clone(), ViewKind::General));
+                actions.select_elem = Some(pd.id.clone());
+                actions.open_root_id = Some((pd.id.clone(), ViewKind::General));
             }
             explorer_element_context_menu(
                 &resp,
@@ -511,10 +623,7 @@ fn render_explorer_package(
                 "part def",
                 &pd.span.file,
                 Some(ViewKind::General),
-                pending_cmd,
-                rename_req,
-                open_root_id,
-                locale,
+                actions,
             );
         }
 
@@ -529,11 +638,7 @@ fn render_explorer_package(
                 pu,
                 true,
                 selected_target,
-                select_elem,
-                rename_req,
-                open_root_id,
-                pending_cmd,
-                locale,
+                actions,
             );
         }
 
@@ -552,9 +657,10 @@ fn render_explorer_package(
                 true,
                 format!("port def {}", pdef.name),
                 Some(pdef.id.clone()),
+                is_cut_in_clipboard(clipboard, &pdef.id),
             );
             if resp.clicked() {
-                *select_elem = Some(pdef.id.clone());
+                actions.select_elem = Some(pdef.id.clone());
             }
             explorer_element_context_menu(
                 &resp,
@@ -563,10 +669,7 @@ fn render_explorer_package(
                 "port def",
                 &pdef.span.file,
                 None,
-                pending_cmd,
-                rename_req,
-                open_root_id,
-                locale,
+                actions,
             );
         }
 
@@ -580,11 +683,7 @@ fn render_explorer_package(
                 ui,
                 act,
                 selected_target,
-                select_elem,
-                rename_req,
-                open_root_id,
-                pending_cmd,
-                locale,
+                actions,
             );
         }
 
@@ -598,11 +697,7 @@ fn render_explorer_package(
                 ui,
                 st,
                 selected_target,
-                select_elem,
-                rename_req,
-                open_root_id,
-                pending_cmd,
-                locale,
+                actions,
             );
         }
 
@@ -626,9 +721,10 @@ fn render_explorer_package(
                 !req.is_usage,
                 format!("req {badge}{}", req.name),
                 Some(req.id.clone()),
+                is_cut_in_clipboard(clipboard, &req.id),
             );
             if resp.clicked() {
-                *select_elem = Some(req.id.clone());
+                actions.select_elem = Some(req.id.clone());
             }
             explorer_element_context_menu(
                 &resp,
@@ -641,10 +737,7 @@ fn render_explorer_package(
                 },
                 &req.span.file,
                 None,
-                pending_cmd,
-                rename_req,
-                open_root_id,
-                locale,
+                actions,
             );
         }
 
@@ -683,6 +776,7 @@ fn render_explorer_package(
                 elem.is_def,
                 display_label,
                 Some(elem.id.clone()),
+                is_cut_in_clipboard(clipboard, &elem.id),
             );
             let inspect_kind = if graph.sequences.contains_key(&elem.id) {
                 Some(ViewKind::Sequence)
@@ -699,9 +793,9 @@ fn render_explorer_package(
                 None
             };
             if resp.clicked() {
-                *select_elem = Some(elem.id.clone());
+                actions.select_elem = Some(elem.id.clone());
                 if let Some(kind) = inspect_kind {
-                    *open_root_id = Some((elem.id.clone(), kind));
+                    actions.open_root_id = Some((elem.id.clone(), kind));
                 }
             }
             explorer_element_context_menu(
@@ -711,10 +805,7 @@ fn render_explorer_package(
                 tag,
                 &elem.span.file,
                 inspect_kind,
-                pending_cmd,
-                rename_req,
-                open_root_id,
-                locale,
+                actions,
             );
         }
 
@@ -730,22 +821,66 @@ fn render_explorer_package(
                     let selected =
                         matches!(selected_target, SelectedTarget::Element(id) if id == mid);
                     if ui.selectable_label(selected, mid.short_name()).clicked() {
-                        *select_elem = Some(mid.clone());
+                        actions.select_elem = Some(mid.clone());
                     }
                 }
             });
         }
     });
 
+    if let Some(dragged) = header_resp.dnd_hover_payload::<ElementId>() {
+        let check = can_transfer_in_explorer(graph, &dragged, &pkg.id, TransferMode::Move);
+        let valid = check.is_ok();
+        if ui.is_rect_visible(header_resp.rect) {
+            if valid {
+                ui.painter().rect_filled(
+                    header_resp.rect,
+                    3.0,
+                    Color32::from_rgba_unmultiplied(66, 150, 250, 45),
+                );
+                ui.painter().rect_stroke(
+                    header_resp.rect,
+                    3.0,
+                    Stroke::new(1.5, Color32::from_rgb(96, 175, 255)),
+                    StrokeKind::Inside,
+                );
+            } else {
+                ui.painter().rect_stroke(
+                    header_resp.rect,
+                    3.0,
+                    Stroke::new(1.5, Color32::from_rgb(235, 95, 95)),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+        let hint = match check {
+            Ok(()) => format!("Move {} -> {}", dragged.short_name(), pkg.name),
+            Err(reason) => reason.to_string(),
+        };
+        actions.hover_drag_hint = Some((hint, valid));
+    }
+
+    if let Some(dropped) = header_resp.dnd_release_payload::<ElementId>() {
+        match can_transfer_in_explorer(graph, &dropped, &pkg.id, TransferMode::Move) {
+            Ok(()) => {
+                actions.pending_transfer =
+                    Some(((*dropped).clone(), pkg.id.clone(), TransferMode::Move));
+            }
+            Err(reason) => {
+                actions.pending_status = Some(format!("Drop blocked: {reason}"));
+            }
+        }
+    }
+
     if header_resp.clicked() {
-        *select_elem = Some(pkg.id.clone());
+        actions.select_elem = Some(pkg.id.clone());
     }
     egui::Popup::context_menu(&header_resp)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
         ui.set_min_width(240.0);
         if ui.button("Open Package Diagram").clicked() {
-            *open_root_id = Some((pkg.id.clone(), ViewKind::General));
+            actions.open_root_id = Some((pkg.id.clone(), ViewKind::General));
             ui.close();
         }
         ui.separator();
@@ -757,19 +892,19 @@ fn render_explorer_package(
 
         if !q.is_empty() {
             if let Some(item) = show_create_submenus(ui, &q, CreateContext::PackageExplorer) {
-                *pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
+                actions.pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
                 ui.close();
             }
         } else {
             ui.menu_button("Create in Package...", |ui| {
                 if let Some(item) = show_create_submenus(ui, "", CreateContext::PackageExplorer) {
-                    *pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
+                    actions.pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
                     ui.close();
                 }
             });
             ui.menu_button("Transform Package...", |ui| {
                 if ui.button("Toggle library package").clicked() {
-                    *pending_cmd = Some(SyssurCommand::ToggleModifier {
+                    actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
                         file: pkg.span.file.clone(),
                         element_name: pkg.name.clone(),
                         modifier: "library".to_string(),
@@ -777,7 +912,7 @@ fn render_explorer_package(
                     ui.close();
                 }
                 if ui.button("Toggle standard library package").clicked() {
-                    *pending_cmd = Some(SyssurCommand::ToggleModifier {
+                    actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
                         file: pkg.span.file.clone(),
                         element_name: pkg.name.clone(),
                         modifier: "standard".to_string(),
@@ -788,8 +923,38 @@ fn render_explorer_package(
         }
 
         ui.separator();
+        if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
+            actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Cut));
+            ui.close();
+        }
+        if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
+            actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Copy));
+            ui.close();
+        }
+        if let Some(cb) = clipboard {
+            let mode = match cb.mode {
+                ExplorerClipboardMode::Cut => TransferMode::Move,
+                ExplorerClipboardMode::Copy => TransferMode::Copy,
+            };
+            let can_paste =
+                can_transfer_in_explorer(graph, &cb.element_id, &pkg.id, mode).is_ok();
+            let paste_lbl = format!(
+                "{} '{}'",
+                tr(locale, TextKey::CtxPaste),
+                cb.element_id.short_name()
+            );
+            if ui
+                .add_enabled(can_paste, egui::Button::new(paste_lbl))
+                .clicked()
+            {
+                actions.pending_transfer = Some((cb.element_id.clone(), pkg.id.clone(), mode));
+                ui.close();
+            }
+        }
+
+        ui.separator();
         if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
-            *rename_req = Some((pkg.id.clone(), pkg.span.file.clone()));
+            actions.rename_req = Some((pkg.id.clone(), pkg.span.file.clone()));
             ui.close();
         }
         if ui
@@ -799,7 +964,7 @@ fn render_explorer_package(
             )
             .clicked()
         {
-            *pending_cmd = Some(SyssurCommand::DeleteElement {
+            actions.pending_cmd = Some(SyssurCommand::DeleteElement {
                 file: pkg.span.file.clone(),
                 kind_hint: Some("package".to_string()),
                 name: pkg.name.clone(),
@@ -809,7 +974,6 @@ fn render_explorer_package(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn explorer_element_context_menu(
     resp: &egui::Response,
     id: &ElementId,
@@ -817,21 +981,28 @@ fn explorer_element_context_menu(
     kind_hint: &str,
     file: &str,
     inspect_kind: Option<ViewKind>,
-    pending_cmd: &mut Option<SyssurCommand>,
-    rename_req: &mut Option<(ElementId, String)>,
-    open_root_id: &mut Option<(ElementId, ViewKind)>,
-    locale: Locale,
+    actions: &mut ExplorerActions<'_>,
 ) {
+    let locale = actions.locale;
     resp.context_menu(|ui| {
         if let Some(vk) = inspect_kind {
             if ui.button(tr(locale, TextKey::CtxInspectAsRoot)).clicked() {
-                *open_root_id = Some((id.clone(), vk));
+                actions.open_root_id = Some((id.clone(), vk));
                 ui.close();
             }
         }
+        if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
+            actions.pending_clipboard = Some((id.clone(), ExplorerClipboardMode::Cut));
+            ui.close();
+        }
+        if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
+            actions.pending_clipboard = Some((id.clone(), ExplorerClipboardMode::Copy));
+            ui.close();
+        }
+        ui.separator();
         ui.menu_button("Transform...", |ui| {
             if ui.button("Def <-> Usage").clicked() {
-                *pending_cmd = Some(SyssurCommand::ToggleDefUsage {
+                actions.pending_cmd = Some(SyssurCommand::ToggleDefUsage {
                     file: file.to_string(),
                     element_name: name.to_string(),
                 });
@@ -839,7 +1010,7 @@ fn explorer_element_context_menu(
             }
             for m in ["abstract", "variation", "variant", "individual", "ref"] {
                 if ui.button(format!("Toggle {m}")).clicked() {
-                    *pending_cmd = Some(SyssurCommand::ToggleModifier {
+                    actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
                         file: file.to_string(),
                         element_name: name.to_string(),
                         modifier: m.to_string(),
@@ -849,7 +1020,7 @@ fn explorer_element_context_menu(
             }
         });
         if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
-            *rename_req = Some((id.clone(), file.to_string()));
+            actions.rename_req = Some((id.clone(), file.to_string()));
             ui.close();
         }
         if ui
@@ -859,7 +1030,7 @@ fn explorer_element_context_menu(
             )
             .clicked()
         {
-            *pending_cmd = Some(SyssurCommand::DeleteElement {
+            actions.pending_cmd = Some(SyssurCommand::DeleteElement {
                 file: file.to_string(),
                 kind_hint: Some(kind_hint.to_string()),
                 name: name.to_string(),
@@ -948,6 +1119,7 @@ fn generic_element_icon_spec(kind: SysmlElementKind) -> (CatalogCategory, &'stat
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn explorer_icon_row(
     ui: &mut Ui,
     selected: bool,
@@ -956,8 +1128,12 @@ fn explorer_icon_row(
     is_def: bool,
     label: impl Into<String>,
     payload: Option<ElementId>,
+    dimmed: bool,
 ) -> egui::Response {
-    let label = label.into();
+    let mut label = label.into();
+    if dimmed {
+        label.push_str(" [cut]");
+    }
     let sense = if payload.is_some() {
         egui::Sense::click_and_drag()
     } else {
@@ -979,12 +1155,17 @@ fn explorer_icon_row(
             egui::vec2(icon_size, icon_size),
         );
         paint_kind_icon(ui.painter(), icon_rect, category, keyword, is_def, false);
+        let text_color = if dimmed {
+            Color32::from_gray(135)
+        } else {
+            visuals.text_color()
+        };
         ui.painter().text(
             egui::pos2(icon_rect.right() + 4.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
             font_id,
-            visuals.text_color(),
+            text_color,
         );
     }
 
@@ -1004,6 +1185,8 @@ fn explorer_collapsing_with_icon(
     keyword: &str,
     is_def: bool,
     label: impl Into<String>,
+    drag_payload: Option<ElementId>,
+    dimmed: bool,
     add_body: impl FnOnce(&mut Ui),
 ) -> egui::Response {
     let label = label.into();
@@ -1015,25 +1198,30 @@ fn explorer_collapsing_with_icon(
     );
     let (_, header_inner, _) = state
         .show_header(ui, |ui| {
-            explorer_icon_row(ui, selected, category, keyword, is_def, label, None)
+            explorer_icon_row(
+                ui,
+                selected,
+                category,
+                keyword,
+                is_def,
+                label,
+                drag_payload,
+                dimmed,
+            )
         })
         .body(add_body);
     header_inner.inner
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_explorer_part(
     ui: &mut Ui,
     part: &syssur_model::PartUsage,
     is_top_level: bool,
     selected_target: &SelectedTarget,
-    select_elem: &mut Option<ElementId>,
-    rename_req: &mut Option<(ElementId, String)>,
-    open_root_id: &mut Option<(ElementId, ViewKind)>,
-    pending_cmd: &mut Option<SyssurCommand>,
-    locale: Locale,
+    actions: &mut ExplorerActions<'_>,
 ) {
     let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &part.id);
+    let dimmed = is_cut_in_clipboard(actions.clipboard, &part.id);
     let label = match &part.type_def {
         Some(td) => format!("part {} : {}", part.name, td.short_name()),
         None => format!("part {}", part.name),
@@ -1048,11 +1236,12 @@ fn render_explorer_part(
             false,
             label,
             Some(part.id.clone()),
+            dimmed,
         );
         if resp.clicked() {
-            *select_elem = Some(part.id.clone());
+            actions.select_elem = Some(part.id.clone());
             if is_top_level {
-                *open_root_id = Some((part.id.clone(), ViewKind::General));
+                actions.open_root_id = Some((part.id.clone(), ViewKind::General));
             }
         }
         explorer_element_context_menu(
@@ -1062,10 +1251,7 @@ fn render_explorer_part(
             "part",
             &part.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     } else {
         let header_resp = explorer_collapsing_with_icon(
@@ -1077,6 +1263,8 @@ fn render_explorer_part(
             "part",
             false,
             label,
+            Some(part.id.clone()),
+            dimmed,
             |ui| {
                 for child in &part.nested_parts {
                     render_explorer_part(
@@ -1084,19 +1272,15 @@ fn render_explorer_part(
                         child,
                         false,
                         selected_target,
-                        select_elem,
-                        rename_req,
-                        open_root_id,
-                        pending_cmd,
-                        locale,
+                        actions,
                     );
                 }
             },
         );
         if header_resp.clicked() {
-            *select_elem = Some(part.id.clone());
+            actions.select_elem = Some(part.id.clone());
             if is_top_level {
-                *open_root_id = Some((part.id.clone(), ViewKind::General));
+                actions.open_root_id = Some((part.id.clone(), ViewKind::General));
             }
         }
         explorer_element_context_menu(
@@ -1106,26 +1290,19 @@ fn render_explorer_part(
             "part",
             &part.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_explorer_action(
     ui: &mut Ui,
     act: &ActionNode,
     selected_target: &SelectedTarget,
-    select_elem: &mut Option<ElementId>,
-    rename_req: &mut Option<(ElementId, String)>,
-    open_root_id: &mut Option<(ElementId, ViewKind)>,
-    pending_cmd: &mut Option<SyssurCommand>,
-    locale: Locale,
+    actions: &mut ExplorerActions<'_>,
 ) {
     let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &act.id);
+    let dimmed = is_cut_in_clipboard(actions.clipboard, &act.id);
     let prefix = match act.kind {
         ActionNodeKind::Action => "action",
         ActionNodeKind::Perform => "perform",
@@ -1154,9 +1331,10 @@ fn render_explorer_action(
             false,
             label,
             Some(act.id.clone()),
+            dimmed,
         );
         if resp.clicked() {
-            *select_elem = Some(act.id.clone());
+            actions.select_elem = Some(act.id.clone());
         }
         explorer_element_context_menu(
             &resp,
@@ -1165,10 +1343,7 @@ fn render_explorer_action(
             prefix,
             &act.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     } else {
         let header_resp = explorer_collapsing_with_icon(
@@ -1180,24 +1355,22 @@ fn render_explorer_action(
             prefix,
             false,
             label,
+            Some(act.id.clone()),
+            dimmed,
             |ui| {
                 for child in &act.children {
                     render_explorer_action(
                         ui,
                         child,
                         selected_target,
-                        select_elem,
-                        rename_req,
-                        open_root_id,
-                        pending_cmd,
-                        locale,
+                        actions,
                     );
                 }
             },
         );
         if header_resp.clicked() {
-            *select_elem = Some(act.id.clone());
-            *open_root_id = Some((act.id.clone(), ViewKind::ActionFlow));
+            actions.select_elem = Some(act.id.clone());
+            actions.open_root_id = Some((act.id.clone(), ViewKind::ActionFlow));
         }
         explorer_element_context_menu(
             &header_resp,
@@ -1206,26 +1379,19 @@ fn render_explorer_action(
             prefix,
             &act.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_explorer_state(
     ui: &mut Ui,
     st: &StateNode,
     selected_target: &SelectedTarget,
-    select_elem: &mut Option<ElementId>,
-    rename_req: &mut Option<(ElementId, String)>,
-    open_root_id: &mut Option<(ElementId, ViewKind)>,
-    pending_cmd: &mut Option<SyssurCommand>,
-    locale: Locale,
+    actions: &mut ExplorerActions<'_>,
 ) {
     let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &st.id);
+    let dimmed = is_cut_in_clipboard(actions.clipboard, &st.id);
     let kw = if st.is_def { "state def" } else { "state" };
     let label = format!("{kw} {}", st.name);
     let inspect_kind = (!st.children.is_empty()).then_some(ViewKind::StateTransition);
@@ -1238,9 +1404,10 @@ fn render_explorer_state(
             st.is_def,
             label,
             Some(st.id.clone()),
+            dimmed,
         );
         if resp.clicked() {
-            *select_elem = Some(st.id.clone());
+            actions.select_elem = Some(st.id.clone());
         }
         explorer_element_context_menu(
             &resp,
@@ -1249,10 +1416,7 @@ fn render_explorer_state(
             kw,
             &st.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     } else {
         let header_resp = explorer_collapsing_with_icon(
@@ -1264,24 +1428,22 @@ fn render_explorer_state(
             "state",
             st.is_def,
             label,
+            Some(st.id.clone()),
+            dimmed,
             |ui| {
                 for child in &st.children {
                     render_explorer_state(
                         ui,
                         child,
                         selected_target,
-                        select_elem,
-                        rename_req,
-                        open_root_id,
-                        pending_cmd,
-                        locale,
+                        actions,
                     );
                 }
             },
         );
         if header_resp.clicked() {
-            *select_elem = Some(st.id.clone());
-            *open_root_id = Some((st.id.clone(), ViewKind::StateTransition));
+            actions.select_elem = Some(st.id.clone());
+            actions.open_root_id = Some((st.id.clone(), ViewKind::StateTransition));
         }
         explorer_element_context_menu(
             &header_resp,
@@ -1290,10 +1452,7 @@ fn render_explorer_state(
             kw,
             &st.span.file,
             inspect_kind,
-            pending_cmd,
-            rename_req,
-            open_root_id,
-            locale,
+            actions,
         );
     }
 }

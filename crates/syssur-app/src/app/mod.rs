@@ -110,6 +110,18 @@ impl AppSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExplorerClipboardMode {
+    Cut,
+    Copy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExplorerClipboard {
+    pub(crate) element_id: ElementId,
+    pub(crate) mode: ExplorerClipboardMode,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct RenameDialog {
     pub(crate) old_name: String,
@@ -422,6 +434,7 @@ pub struct SyssurApp {
     pub(crate) graph: DefinitionGraph,
     pub(crate) explorer_open: bool,
     pub(crate) explorer_search: String,
+    pub(crate) explorer_clipboard: Option<ExplorerClipboard>,
     pub(crate) external_libraries: BTreeMap<String, String>,
     pub(crate) lib_browser_search: String,
     pub(crate) cached_lib_symbols: BTreeMap<String, Vec<LibrarySymbol>>,
@@ -489,6 +502,7 @@ impl Default for SyssurApp {
             graph: DefinitionGraph::default(),
             explorer_open: true,
             explorer_search: String::new(),
+            explorer_clipboard: None,
             external_libraries: BTreeMap::new(),
             lib_browser_search: String::new(),
             cached_lib_symbols: BTreeMap::new(),

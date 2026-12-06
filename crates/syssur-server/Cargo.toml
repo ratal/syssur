@@ -9,6 +9,7 @@ syssur-model = { workspace = true }
 syssur-lang = { workspace = true }
 syssur-collab = { workspace = true }
 syssur-store = { workspace = true }
+syssur-auth = { workspace = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 serde = { workspace = true }
@@ -19,3 +20,5 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
+ring = { workspace = true }
+base64 = { workspace = true }

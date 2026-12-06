@@ -1,6 +1,11 @@
 //! Persistence abstraction (`ProjectStore`) with a zero-config SQLite
 //! implementation using ANSI-compatible SQL migrations ready for PostgreSQL,
-//! plus a pure `.sysml` Git-ready directory materializer.
+//! plus a pure `.sysml` Git-ready directory materializer, cross-repository
+//! pinned Git-revision SysML v2 dependency resolver, and GitHub/GitLab/Gitea
+//! permission synchronization.
+
+pub mod forge;
+pub mod git_deps;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -134,6 +139,20 @@ impl SqliteStore {
         repo_dir: &Path,
         message: &str,
     ) -> Result<(String, Vec<String>), StoreError> {
+        self.commit_git_snapshot_as(project_id, repo_dir, message, None, None)
+            .await
+    }
+
+    /// Materializes pure `.sysml` files into `repo_dir` and creates a Git commit with
+    /// optional explicit author attribution (`Name <email>`).
+    pub async fn commit_git_snapshot_as(
+        &self,
+        project_id: &str,
+        repo_dir: &Path,
+        message: &str,
+        author_name: Option<&str>,
+        author_email: Option<&str>,
+    ) -> Result<(String, Vec<String>), StoreError> {
         tokio::fs::create_dir_all(repo_dir).await?;
         if !repo_dir.join(".git").exists() {
             run_git(repo_dir, &["init"]).await?;
@@ -153,9 +172,29 @@ impl SqliteStore {
             return Ok((head.trim().to_string(), file_list));
         }
 
-        run_git(repo_dir, &["commit", "-m", message]).await?;
+        if author_name.is_some() || author_email.is_some() {
+            let clean_name = sanitize_git_field(author_name.unwrap_or(""), "Syssur User");
+            let clean_email = sanitize_git_field(author_email.unwrap_or(""), "syssur@local");
+            let author = format!("{clean_name} <{clean_email}>");
+            run_git(repo_dir, &["commit", "--author", &author, "-m", message]).await?;
+        } else {
+            run_git(repo_dir, &["commit", "-m", message]).await?;
+        }
         let sha = run_git(repo_dir, &["rev-parse", "--short", "HEAD"]).await?;
         Ok((sha.trim().to_string(), file_list))
+    }
+}
+
+fn sanitize_git_field(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '<' | '>'))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 
@@ -341,13 +380,23 @@ mod tests {
         let temp_repo = std::env::temp_dir().join(format!("syssur_git_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_repo);
         let (sha, files) = store
-            .commit_git_snapshot("rover", &temp_repo, "Initial snapshot")
+            .commit_git_snapshot_as(
+                "rover",
+                &temp_repo,
+                "Initial snapshot",
+                Some("Alice Engineer"),
+                Some("alice@syssur.example"),
+            )
             .await
             .unwrap();
         assert!(!sha.is_empty());
         assert_eq!(files, vec!["power.sysml".to_string()]);
         assert!(temp_repo.join(".git").exists());
         assert!(temp_repo.join("power.sysml").exists());
+        let log_author = run_git(&temp_repo, &["log", "-1", "--format=%an <%ae>"])
+            .await
+            .unwrap();
+        assert_eq!(log_author.trim(), "Alice Engineer <alice@syssur.example>");
         let _ = std::fs::remove_dir_all(&temp_repo);
     }
 }

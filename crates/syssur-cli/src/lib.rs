@@ -12,12 +12,23 @@ use clap::Args;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use syssur_store::git_deps::{
+    discover_dependencies, resolve_dependencies, DependencyResolutionReport, DEFAULT_MAX_DEPTH,
+};
 
 #[derive(Args, Clone, Debug)]
 pub struct WorkspaceCliArgs {
     /// Local .sysml/.kerml directory or single file
     #[arg(long, global = true, env = "SYSSUR_WORKSPACE")]
     pub workspace: Option<PathBuf>,
+
+    /// Cache directory for pinned cross-repo Git dependencies
+    #[arg(long, global = true, env = "SYSSUR_DEPS_CACHE")]
+    pub deps_cache: Option<PathBuf>,
+
+    /// Resolve pinned Git dependencies purely from local cache without fetching
+    #[arg(long, global = true)]
+    pub offline_deps: bool,
 
     /// SQLite database URL (requires --project)
     #[arg(long, global = true, env = "SYSSUR_DB")]
@@ -91,10 +102,63 @@ impl WorkspaceCliArgs {
         Ok(Arc::new(p))
     }
 
-    pub async fn open_session(&self) -> Result<(WorkspaceSession, Arc<LocalPolicy>), String> {
+    pub fn effective_deps_cache(&self) -> PathBuf {
+        if let Some(ref p) = self.deps_cache {
+            return p.clone();
+        }
+        match self.workspace.as_deref() {
+            Some(p) if p.is_dir() => p.join(".syssur-deps-cache"),
+            Some(p) => p
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(".syssur-deps-cache"),
+            None => PathBuf::from(".syssur-deps-cache"),
+        }
+    }
+
+    pub fn workspace_manifest_dir(&self) -> Option<PathBuf> {
+        if self.server_ws.is_some() || self.db.is_some() {
+            return None;
+        }
+        let path = self
+            .workspace
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("."));
+        if path.is_file() {
+            path.parent().map(PathBuf::from)
+        } else {
+            Some(path)
+        }
+    }
+
+    pub async fn open_session_with_deps(
+        &self,
+    ) -> Result<(WorkspaceSession, Arc<LocalPolicy>, Option<DependencyResolutionReport>), String> {
         let source = self.resolve_source()?;
         let policy = self.build_policy()?;
-        let session = WorkspaceSession::load(source, BTreeMap::new()).await?;
+        let mut session = WorkspaceSession::load(source, BTreeMap::new()).await?;
+        let ws_dir = self.workspace_manifest_dir();
+        let specs = discover_dependencies(ws_dir.as_deref(), &session.files)
+            .map_err(|e| format!("Failed to discover workspace dependencies: {e}"))?;
+        let dep_report = if specs.is_empty() {
+            None
+        } else {
+            let cache_dir = self.effective_deps_cache();
+            let report = resolve_dependencies(&specs, &cache_dir, self.offline_deps, DEFAULT_MAX_DEPTH)
+                .await
+                .map_err(|e| format!("Failed to resolve Git dependencies: {e}"))?;
+            if !report.library_files.is_empty() {
+                session.external_libraries.extend(report.library_files.clone());
+                session.graph = session.parse_files(&session.files);
+            }
+            Some(report)
+        };
+        Ok((session, policy, dep_report))
+    }
+
+    pub async fn open_session(&self) -> Result<(WorkspaceSession, Arc<LocalPolicy>), String> {
+        let (session, policy, _) = self.open_session_with_deps().await?;
         Ok((session, policy))
     }
 }

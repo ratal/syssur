@@ -1,0 +1,352 @@
+//! JWK / JWKS parsing, OIDC discovery HTTP fetching, and `ring`-backed JWS verification.
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use ring::{hmac, signature};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::AuthError;
+
+/// Supported JWS signing algorithms (explicitly excludes `"none"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum JwtAlgorithm {
+    #[serde(rename = "HS256")]
+    Hs256,
+    #[serde(rename = "HS384")]
+    Hs384,
+    #[serde(rename = "HS512")]
+    Hs512,
+    #[serde(rename = "RS256")]
+    Rs256,
+    #[serde(rename = "RS384")]
+    Rs384,
+    #[serde(rename = "RS512")]
+    Rs512,
+    #[serde(rename = "PS256")]
+    Ps256,
+    #[serde(rename = "PS384")]
+    Ps384,
+    #[serde(rename = "PS512")]
+    Ps512,
+    #[serde(rename = "ES256")]
+    Es256,
+    #[serde(rename = "ES384")]
+    Es384,
+    #[serde(rename = "EdDSA")]
+    EdDsa,
+}
+
+impl JwtAlgorithm {
+    /// Parses a JOSE `alg` header string, rejecting `"none"` and unsupported algorithms.
+    pub fn parse_alg(alg: &str) -> Result<Self, AuthError> {
+        match alg {
+            "HS256" => Ok(Self::Hs256),
+            "HS384" => Ok(Self::Hs384),
+            "HS512" => Ok(Self::Hs512),
+            "RS256" => Ok(Self::Rs256),
+            "RS384" => Ok(Self::Rs384),
+            "RS512" => Ok(Self::Rs512),
+            "PS256" => Ok(Self::Ps256),
+            "PS384" => Ok(Self::Ps384),
+            "PS512" => Ok(Self::Ps512),
+            "ES256" => Ok(Self::Es256),
+            "ES384" => Ok(Self::Es384),
+            "EdDSA" => Ok(Self::EdDsa),
+            other => Err(AuthError::UnsupportedAlgorithm(other.to_string())),
+        }
+    }
+
+    /// Returns `true` for symmetric HMAC algorithms (`HS256`, `HS384`, `HS512`).
+    pub fn is_symmetric(self) -> bool {
+        matches!(self, Self::Hs256 | Self::Hs384 | Self::Hs512)
+    }
+
+    /// Returns the canonical JOSE algorithm name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hs256 => "HS256",
+            Self::Hs384 => "HS384",
+            Self::Hs512 => "HS512",
+            Self::Rs256 => "RS256",
+            Self::Rs384 => "RS384",
+            Self::Rs512 => "RS512",
+            Self::Ps256 => "PS256",
+            Self::Ps384 => "PS384",
+            Self::Ps512 => "PS512",
+            Self::Es256 => "ES256",
+            Self::Es384 => "ES384",
+            Self::EdDsa => "EdDSA",
+        }
+    }
+
+    /// All supported asymmetric OIDC/JWKS algorithms.
+    pub fn all_asymmetric() -> Vec<Self> {
+        vec![
+            Self::Rs256,
+            Self::Rs384,
+            Self::Rs512,
+            Self::Ps256,
+            Self::Ps384,
+            Self::Ps512,
+            Self::Es256,
+            Self::Es384,
+            Self::EdDsa,
+        ]
+    }
+
+    /// All supported symmetric HMAC algorithms.
+    pub fn all_symmetric() -> Vec<Self> {
+        vec![Self::Hs256, Self::Hs384, Self::Hs512]
+    }
+}
+
+/// JSON Web Key (RFC 7517) supporting RSA, EC, OKP (Ed25519), and symmetric `oct` keys.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Jwk {
+    pub kty: String,
+    #[serde(default)]
+    pub kid: Option<String>,
+    #[serde(default)]
+    pub alg: Option<String>,
+    #[serde(default, rename = "use")]
+    pub r#use: Option<String>,
+    #[serde(default)]
+    pub n: Option<String>,
+    #[serde(default)]
+    pub e: Option<String>,
+    #[serde(default)]
+    pub crv: Option<String>,
+    #[serde(default)]
+    pub x: Option<String>,
+    #[serde(default)]
+    pub y: Option<String>,
+    #[serde(default)]
+    pub k: Option<String>,
+}
+
+/// JSON Web Key Set returned by an OIDC JWKS endpoint.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JwkSet {
+    #[serde(default)]
+    pub keys: Vec<Jwk>,
+}
+
+/// Subset of the OpenID Connect Provider Metadata document (RFC 8414 / OIDC Discovery 1.0).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OidcDiscoveryDocument {
+    pub issuer: String,
+    pub jwks_uri: String,
+    #[serde(default)]
+    pub authorization_endpoint: Option<String>,
+    #[serde(default)]
+    pub token_endpoint: Option<String>,
+    #[serde(default)]
+    pub userinfo_endpoint: Option<String>,
+}
+
+/// Verifies an HMAC JWS signature against raw signing input bytes (`header_b64.payload_b64`).
+pub fn verify_hmac(
+    alg: JwtAlgorithm,
+    secret_bytes: &[u8],
+    signing_input: &[u8],
+    sig: &[u8],
+) -> Result<(), AuthError> {
+    let hmac_alg = match alg {
+        JwtAlgorithm::Hs256 => hmac::HMAC_SHA256,
+        JwtAlgorithm::Hs384 => hmac::HMAC_SHA384,
+        JwtAlgorithm::Hs512 => hmac::HMAC_SHA512,
+        other => return Err(AuthError::UnsupportedAlgorithm(other.as_str().to_string())),
+    };
+    let key = hmac::Key::new(hmac_alg, secret_bytes);
+    hmac::verify(&key, signing_input, sig).map_err(|_| AuthError::InvalidSignature)
+}
+
+/// Verifies a JWS signature using a [`Jwk`], enforcing key-type and algorithm consistency.
+pub fn verify_with_jwk(
+    alg: JwtAlgorithm,
+    jwk: &Jwk,
+    signing_input: &[u8],
+    sig: &[u8],
+) -> Result<(), AuthError> {
+    if let Some(key_use) = jwk.r#use.as_deref() {
+        if key_use != "sig" {
+            return Err(AuthError::InvalidSignature);
+        }
+    }
+    if let Some(key_alg) = jwk.alg.as_deref() {
+        if key_alg != alg.as_str() {
+            return Err(AuthError::InvalidSignature);
+        }
+    }
+
+    match alg {
+        JwtAlgorithm::Hs256 | JwtAlgorithm::Hs384 | JwtAlgorithm::Hs512 => {
+            if jwk.kty != "oct" {
+                return Err(AuthError::InvalidSignature);
+            }
+            let k_b64 = jwk.k.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let secret = decode_b64u(k_b64).map_err(|_| AuthError::InvalidSignature)?;
+            verify_hmac(alg, &secret, signing_input, sig)
+        }
+        JwtAlgorithm::Rs256
+        | JwtAlgorithm::Rs384
+        | JwtAlgorithm::Rs512
+        | JwtAlgorithm::Ps256
+        | JwtAlgorithm::Ps384
+        | JwtAlgorithm::Ps512 => {
+            if jwk.kty != "RSA" {
+                return Err(AuthError::InvalidSignature);
+            }
+            let n_b64 = jwk.n.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let e_b64 = jwk.e.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let n = decode_b64u(n_b64).map_err(|_| AuthError::InvalidSignature)?;
+            let e = decode_b64u(e_b64).map_err(|_| AuthError::InvalidSignature)?;
+            let rsa_alg: &'static signature::RsaParameters = match alg {
+                JwtAlgorithm::Rs256 => &signature::RSA_PKCS1_2048_8192_SHA256,
+                JwtAlgorithm::Rs384 => &signature::RSA_PKCS1_2048_8192_SHA384,
+                JwtAlgorithm::Rs512 => &signature::RSA_PKCS1_2048_8192_SHA512,
+                JwtAlgorithm::Ps256 => &signature::RSA_PSS_2048_8192_SHA256,
+                JwtAlgorithm::Ps384 => &signature::RSA_PSS_2048_8192_SHA384,
+                JwtAlgorithm::Ps512 => &signature::RSA_PSS_2048_8192_SHA512,
+                _ => unreachable!(),
+            };
+            signature::RsaPublicKeyComponents { n, e }
+                .verify(rsa_alg, signing_input, sig)
+                .map_err(|_| AuthError::InvalidSignature)
+        }
+        JwtAlgorithm::Es256 | JwtAlgorithm::Es384 => {
+            if jwk.kty != "EC" {
+                return Err(AuthError::InvalidSignature);
+            }
+            let (expected_crv, coord_len, ec_alg): (
+                &str,
+                usize,
+                &'static dyn signature::VerificationAlgorithm,
+            ) = match alg {
+                JwtAlgorithm::Es256 => ("P-256", 32, &signature::ECDSA_P256_SHA256_FIXED),
+                JwtAlgorithm::Es384 => ("P-384", 48, &signature::ECDSA_P384_SHA384_FIXED),
+                _ => unreachable!(),
+            };
+            if jwk.crv.as_deref() != Some(expected_crv) {
+                return Err(AuthError::InvalidSignature);
+            }
+            let x_b64 = jwk.x.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let y_b64 = jwk.y.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let x = left_pad_coord(&decode_b64u(x_b64)?, coord_len)?;
+            let y = left_pad_coord(&decode_b64u(y_b64)?, coord_len)?;
+            let mut sec1 = Vec::with_capacity(1 + coord_len * 2);
+            sec1.push(0x04);
+            sec1.extend_from_slice(&x);
+            sec1.extend_from_slice(&y);
+            signature::UnparsedPublicKey::new(ec_alg, &sec1)
+                .verify(signing_input, sig)
+                .map_err(|_| AuthError::InvalidSignature)
+        }
+        JwtAlgorithm::EdDsa => {
+            if jwk.kty != "OKP" || jwk.crv.as_deref() != Some("Ed25519") {
+                return Err(AuthError::InvalidSignature);
+            }
+            let x_b64 = jwk.x.as_deref().ok_or(AuthError::InvalidSignature)?;
+            let pub_bytes = decode_b64u(x_b64)?;
+            signature::UnparsedPublicKey::new(&signature::ED25519, &pub_bytes)
+                .verify(signing_input, sig)
+                .map_err(|_| AuthError::InvalidSignature)
+        }
+    }
+}
+
+fn left_pad_coord(bytes: &[u8], expected_len: usize) -> Result<Vec<u8>, AuthError> {
+    if bytes.len() > expected_len {
+        return Err(AuthError::InvalidSignature);
+    }
+    let mut padded = vec![0u8; expected_len - bytes.len()];
+    padded.extend_from_slice(bytes);
+    Ok(padded)
+}
+
+/// Decodes unpadded base64url bytes.
+pub(crate) fn decode_b64u(input: &str) -> Result<Vec<u8>, AuthError> {
+    URL_SAFE_NO_PAD
+        .decode(input.as_bytes())
+        .map_err(|e| AuthError::MalformedToken(format!("invalid base64url segment: {e}")))
+}
+
+fn fetch_json_bytes_sync(url: &str) -> Result<Vec<u8>, String> {
+    let req = ehttp::Request::new(
+        ehttp::Method::GET,
+        url.to_string(),
+        ehttp::Headers {
+            headers: vec![
+                ("User-Agent".to_string(), "syssur-auth".to_string()),
+                ("Accept".to_string(), "application/json".to_string()),
+            ],
+        },
+    );
+    let resp = ehttp::fetch_blocking(&req).map_err(|e| format!("HTTP request failed: {e}"))?;
+    if !resp.ok {
+        let body = String::from_utf8_lossy(&resp.bytes);
+        return Err(format!("HTTP {}: {}", resp.status, body.trim()));
+    }
+    Ok(resp.bytes)
+}
+
+/// Fetches an OpenID Connect Discovery document from `<issuer_url>/.well-known/openid-configuration`.
+pub async fn fetch_oidc_discovery(issuer_url: &str) -> Result<OidcDiscoveryDocument, AuthError> {
+    let base = issuer_url.trim_end_matches('/');
+    let url = format!("{base}/.well-known/openid-configuration");
+    let url_clone = url.clone();
+    let bytes = tokio::task::spawn_blocking(move || fetch_json_bytes_sync(&url_clone))
+        .await
+        .map_err(|e| AuthError::DiscoveryError(format!("task join error for {url}: {e}")))?
+        .map_err(|e| AuthError::DiscoveryError(format!("{url}: {e}")))?;
+    serde_json::from_slice::<OidcDiscoveryDocument>(&bytes)
+        .map_err(|e| AuthError::DiscoveryError(format!("invalid discovery JSON from {url}: {e}")))
+}
+
+/// Fetches a JSON Web Key Set from `jwks_uri`.
+pub async fn fetch_jwks(jwks_uri: &str) -> Result<JwkSet, AuthError> {
+    let url = jwks_uri.to_string();
+    let url_clone = url.clone();
+    let bytes = tokio::task::spawn_blocking(move || fetch_json_bytes_sync(&url_clone))
+        .await
+        .map_err(|e| AuthError::JwksFetchError(format!("task join error for {url}: {e}")))?
+        .map_err(|e| AuthError::JwksFetchError(format!("{url}: {e}")))?;
+    serde_json::from_slice::<JwkSet>(&bytes)
+        .map_err(|e| AuthError::JwksFetchError(format!("invalid JWKS JSON from {url}: {e}")))
+}
+
+/// Signs a compact JWT using an HMAC algorithm (`HS256`, `HS384`, or `HS512`).
+pub fn sign_hs_jwt(
+    alg: JwtAlgorithm,
+    secret: &[u8],
+    kid: Option<&str>,
+    claims: &Value,
+) -> Result<String, AuthError> {
+    let hmac_alg = match alg {
+        JwtAlgorithm::Hs256 => hmac::HMAC_SHA256,
+        JwtAlgorithm::Hs384 => hmac::HMAC_SHA384,
+        JwtAlgorithm::Hs512 => hmac::HMAC_SHA512,
+        other => return Err(AuthError::UnsupportedAlgorithm(other.as_str().to_string())),
+    };
+    let header = serde_json::json!({
+        "alg": alg.as_str(),
+        "typ": "JWT",
+        "kid": kid,
+    });
+    let header_bytes = serde_json::to_vec(&header)
+        .map_err(|e| AuthError::MalformedToken(format!("serialize header: {e}")))?;
+    let claims_bytes = serde_json::to_vec(claims)
+        .map_err(|e| AuthError::MalformedToken(format!("serialize claims: {e}")))?;
+    let signing_input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(header_bytes),
+        URL_SAFE_NO_PAD.encode(claims_bytes)
+    );
+    let key = hmac::Key::new(hmac_alg, secret);
+    let tag = hmac::sign(&key, signing_input.as_bytes());
+    Ok(format!(
+        "{signing_input}.{}",
+        URL_SAFE_NO_PAD.encode(tag.as_ref())
+    ))
+}

@@ -9,7 +9,7 @@ use syssur_cli::analysis::{
 };
 use syssur_cli::code_mode::{execute_script, search_api, CodeModeLimits};
 use syssur_cli::mcp::{handle_jsonrpc, mcp_http_router, McpMode, McpServerState};
-use syssur_cli::policy::{LocalPolicy, PackageVisibility, Role};
+use syssur_cli::policy::{AccessPolicy, LocalPolicy, PackageVisibility, Role};
 use syssur_cli::workspace::{WorkspaceSession, WorkspaceSource};
 use tower::util::ServiceExt;
 
@@ -659,4 +659,96 @@ async fn code_mode_exports_rdf_turtle_and_json_ld() {
     let ld_json: serde_json::Value =
         serde_json::from_str(ld_out.value.as_str().unwrap()).expect("valid JSON-LD");
     assert!(ld_json["@graph"].as_array().is_some_and(|a| !a.is_empty()));
+}
+
+#[tokio::test]
+async fn cli_resolves_pinned_cross_repo_git_deps_and_synced_forge_policy() {
+    let root = std::env::temp_dir().join(format!("syssur_cli_git_dep_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lib_repo = root.join("remote-power");
+    let app_ws = root.join("app-ws");
+    std::fs::create_dir_all(&lib_repo).unwrap();
+    std::fs::create_dir_all(&app_ws).unwrap();
+
+    for args in [
+        vec!["init"],
+        vec!["config", "user.name", "Test"],
+        vec!["config", "user.email", "test@syssur.local"],
+    ] {
+        assert!(tokio::process::Command::new("git")
+            .args(&args)
+            .current_dir(&lib_repo)
+            .status()
+            .await
+            .unwrap()
+            .success());
+    }
+    std::fs::write(
+        lib_repo.join("power_pack.sysml"),
+        "package RemotePower {\n    part def HighVoltagePack;\n}\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["add", "-A"],
+        vec!["commit", "-m", "pin v1"],
+        vec!["tag", "v1.0.0"],
+    ] {
+        assert!(tokio::process::Command::new("git")
+            .args(&args)
+            .current_dir(&lib_repo)
+            .status()
+            .await
+            .unwrap()
+            .success());
+    }
+
+    std::fs::write(
+        app_ws.join("vehicle.sysml"),
+        format!(
+            "@GitDependency {{\n    name = \"remote-power\";\n    repo = \"file://{}\";\n    rev = \"v1.0.0\";\n}}\npackage AppVehicle {{\n    import RemotePower::*;\n    part def EV {{\n        part battery : HighVoltagePack;\n    }}\n}}\n",
+            lib_repo.display()
+        ),
+    )
+    .unwrap();
+
+    let args = syssur_cli::WorkspaceCliArgs {
+        workspace: Some(app_ws.clone()),
+        deps_cache: Some(root.join("cache")),
+        offline_deps: false,
+        db: None,
+        project: None,
+        server_ws: None,
+        role: None,
+        policy: None,
+        allow_pkgs: Vec::new(),
+        black_box_pkgs: Vec::new(),
+        deny_pkgs: Vec::new(),
+    };
+    let (session, policy, report) = args.open_session_with_deps().await.unwrap();
+    let report = report.expect("dependency report populated");
+    assert_eq!(report.dependencies.len(), 1);
+    let lint = lint_report(&session.files, &session.graph, &*policy, true);
+    assert_eq!(lint.error_count, 0, "lint errors: {:?}", lint.diagnostics);
+    assert_eq!(lint.warning_count, 0, "lint warnings: {:?}", lint.diagnostics);
+
+    // Verify SyncedPolicySpec JSON loads cleanly into LocalPolicy::from_cli
+    let synced = syssur_store::forge::SyncedPolicySpec {
+        role: syssur_store::forge::ForgeRole::Verifier,
+        default_visibility: syssur_store::forge::ForgeVisibility::WhiteBox,
+        packages: BTreeMap::from([(
+            "RemotePower".to_string(),
+            syssur_store::forge::ForgeVisibility::BlackBox,
+        )]),
+    };
+    let policy_path = root.join("synced-policy.json");
+    std::fs::write(&policy_path, serde_json::to_string_pretty(&synced).unwrap()).unwrap();
+    let loaded_policy =
+        LocalPolicy::from_cli(None, Some(&policy_path), &[], &[], &[]).expect("parse synced policy");
+    assert_eq!(loaded_policy.role(), Role::Verifier);
+    assert_eq!(
+        loaded_policy.package_visibility("RemotePower"),
+        PackageVisibility::BlackBox
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
 }

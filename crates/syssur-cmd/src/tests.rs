@@ -16,12 +16,12 @@ fn command_inserts_part_usage_and_undo_restores_exact_source() {
     assert!(updated.contains("part sensor : Lidar;"));
 
     let mut history = CommandHistory::default();
-    history.record(HistoryEntry {
-        summary: cmd.summary(),
-        file: "rover.sysml".into(),
-        before: initial.into(),
-        after: updated.clone(),
-    });
+    history.record(HistoryEntry::single(
+        cmd.summary(),
+        "rover.sysml",
+        initial.into(),
+        updated.clone(),
+    ));
     assert_eq!(history.undo().unwrap().before, initial);
     assert_eq!(history.redo().unwrap().after, updated);
 }
@@ -512,4 +512,131 @@ fn toggle_def_usage_and_change_element_kind_roundtrip() {
         &change_element_kind_edit("p.sysml", src, "Sensor", "item").unwrap(),
     );
     assert!(rekinded.contains("    item def Sensor {\n"));
+}
+
+fn pkg_span(text: &str, name: &str) -> (usize, usize) {
+    let hdr = find_header_index(text, &["package"], name).unwrap();
+    let end = match find_body_span(text, hdr) {
+        BodySpan::Semicolon(s) => s + 1,
+        BodySpan::Braces { close, .. } => close + 1,
+        other => panic!("unexpected body span for {name}: {other:?}"),
+    };
+    (hdr, end)
+}
+
+#[test]
+fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
+    let same = "package PkgA {\n    package Sub {\n        part def Motor {\n            attribute mass : Real = 2.0;\n        }\n    }\n    part def Battery;\n}\n\npackage PkgB {\n}\n";
+
+    // 1. Move nested element (Motor) from Sub into ancestor PkgA
+    let motor_start = same.find("part def Motor").unwrap();
+    let motor_end = match find_body_span(same, motor_start) {
+        BodySpan::Braces { close, .. } => close + 1,
+        _ => panic!(),
+    };
+    let deltas = plan_transfer_span_to_package(
+        TransferMode::Move,
+        "a.sysml",
+        same,
+        (motor_start, motor_end),
+        "a.sysml",
+        same,
+        pkg_span(same, "PkgA"),
+    )
+    .unwrap();
+    assert_eq!(deltas.len(), 1);
+    let moved_up = &deltas[0].after;
+    assert!(!moved_up[..moved_up.find("    part def Battery").unwrap()].contains("part def Motor"));
+    assert!(moved_up.contains("\n    part def Motor {\n        attribute mass : Real = 2.0;\n    }\n}\n"));
+
+    // 2. Move sub-package (Sub) from PkgA to PkgB
+    let sub_span = pkg_span(same, "Sub");
+    let move_sub = plan_transfer_span_to_package(
+        TransferMode::Move,
+        "a.sysml",
+        same,
+        sub_span,
+        "a.sysml",
+        same,
+        pkg_span(same, "PkgB"),
+    )
+    .unwrap();
+    let moved_sub_txt = &move_sub[0].after;
+    let b_pos = moved_sub_txt.find("package PkgB").unwrap();
+    assert!(!moved_sub_txt[..b_pos].contains("package Sub"));
+    assert!(moved_sub_txt[b_pos..].contains("    package Sub {\n        part def Motor {"));
+
+    // 3. Move PkgB -> PkgA (target BEFORE source), including single-line & semicolon packages
+    let single_line = "package Src {\n    part def Radar;\n}\npackage Empty;\npackage OneLine {}\n";
+    let radar_start = single_line.find("part def Radar").unwrap();
+    let radar_end = radar_start + "part def Radar;".len();
+    let to_semi = plan_transfer_span_to_package(
+        TransferMode::Move,
+        "s.sysml",
+        single_line,
+        (radar_start, radar_end),
+        "s.sysml",
+        single_line,
+        pkg_span(single_line, "Empty"),
+    )
+    .unwrap();
+    assert!(to_semi[0].after.contains("package Empty {\n    part def Radar;\n}"));
+
+    let copy_oneline = plan_transfer_span_to_package(
+        TransferMode::Copy,
+        "s.sysml",
+        single_line,
+        (radar_start, radar_end),
+        "s.sysml",
+        single_line,
+        pkg_span(single_line, "OneLine"),
+    )
+    .unwrap();
+    assert!(copy_oneline[0].after.contains("package OneLine {\n    part def Radar;\n}"));
+    // Original preserved on Copy
+    assert!(copy_oneline[0].after[..copy_oneline[0].after.find("package Empty").unwrap()]
+        .contains("part def Radar;"));
+
+    // 4. Reject moving a package into itself or a descendant sub-package
+    let self_err = plan_transfer_span_to_package(
+        TransferMode::Move,
+        "a.sysml",
+        same,
+        pkg_span(same, "PkgA"),
+        "a.sysml",
+        same,
+        pkg_span(same, "Sub"),
+    )
+    .unwrap_err();
+    assert!(matches!(self_err, CommandError::InvalidOperation(_)));
+
+    // 5. Cross-file move & single-entry multi-file undo/redo
+    let file_a = "package Power {\n    part def Cell {\n        attribute volts : Real = 3.7;\n    }\n}\n";
+    let file_b = "package Chassis {\n}\n";
+    let cell_start = file_a.find("part def Cell").unwrap();
+    let cell_end = match find_body_span(file_a, cell_start) {
+        BodySpan::Braces { close, .. } => close + 1,
+        _ => panic!(),
+    };
+    let cross = plan_transfer_span_to_package(
+        TransferMode::Move,
+        "power.sysml",
+        file_a,
+        (cell_start, cell_end),
+        "chassis.sysml",
+        file_b,
+        pkg_span(file_b, "Chassis"),
+    )
+    .unwrap();
+    assert_eq!(cross.len(), 2);
+    assert!(cross[0].file == "chassis.sysml" && cross[0].after.contains("    part def Cell {\n"));
+    assert!(cross[1].file == "power.sysml" && !cross[1].after.contains("part def Cell"));
+
+    let mut history = CommandHistory::default();
+    let entry = HistoryEntry::from_deltas("move Cell -> Chassis", cross).unwrap();
+    assert_eq!(entry.all_files().len(), 2);
+    history.record(entry);
+    let undone = history.undo().unwrap();
+    assert_eq!(undone.all_files().len(), 2);
+    assert!(history.redo().is_some());
 }

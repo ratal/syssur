@@ -15,5 +15,6 @@ mod tests;
 
 pub use command::{CommandError, SyssurCommand, TextEdit};
 pub use format::{format_sysml_name, format_sysml_path};
-pub use history::{CommandHistory, HistoryEntry};
+pub use history::{CommandHistory, FileTextDelta, HistoryEntry};
 pub use planner::{apply_text_edit, plan_text_edit};
+pub use transforms::{plan_transfer_span_to_package, TransferMode};

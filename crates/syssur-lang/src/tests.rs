@@ -1853,3 +1853,30 @@ fn evaluates_expressions_units_and_interval_solver() {
     assert_eq!(verified.constraints.len(), 1);
     assert!(!verified.narrowed_ranges.is_empty() || verified.undecided + verified.satisfied + verified.violated == 1);
 }
+
+#[test]
+fn ambient_git_dependency_metadata_parses_without_warnings() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "deps.sysml".into(),
+        r#"package CrossRepoDemo {
+    @GitDependency {
+        name = "power-lib";
+        repo = "https://example.com/lib.git";
+        rev = "v1.0.0";
+    }
+    part def Controller;
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let diags: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .collect();
+    assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+}

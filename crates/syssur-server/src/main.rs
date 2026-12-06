@@ -3,8 +3,9 @@
 //! and pure `.sysml` Git snapshot commits.
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -12,10 +13,16 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use syssur_collab::{ProjectCollab, SyncMessage};
+use syssur_auth::{AuthConfig, TokenValidator, UserIdentity};
+use syssur_collab::{color_for_user_id, ProjectCollab, SyncMessage};
 use syssur_lang::eval::{evaluate_expression, verify_workspace_with_solver};
 use syssur_lang::SysmlEngine;
+use syssur_store::forge::{sync_forge_permissions, ForgePermissionSyncResult, ForgeSyncConfig};
+use syssur_store::git_deps::{
+    discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
+};
 use syssur_store::{ProjectStore, SqliteStore, StoredFileSnapshot};
 use tokio::sync::{broadcast, mpsc, Mutex};
 use tracing::{info, warn};
@@ -23,12 +30,17 @@ use tracing::{info, warn};
 struct RoomState {
     collab: Mutex<ProjectCollab>,
     tx: broadcast::Sender<String>,
+    sessions: Mutex<HashMap<u64, UserIdentity>>,
+    next_session_id: AtomicU64,
 }
 
 #[derive(Clone)]
 struct AppState {
     store: SqliteStore,
     git_root: PathBuf,
+    deps_cache: PathBuf,
+    auth: TokenValidator,
+    synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
     rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
 }
 
@@ -36,6 +48,83 @@ struct AppState {
 struct HealthResponse {
     status: &'static str,
     service: &'static str,
+    auth_mode: &'static str,
+}
+
+/// Extractor authenticating HTTP and WebSocket upgrade requests via `TokenValidator`.
+struct AuthenticatedUser(UserIdentity);
+
+impl FromRequestParts<AppState> for AuthenticatedUser {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let auth_header = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok());
+        let query_token = parts.uri.query().and_then(|q| {
+            extract_query_param(q, "access_token").or_else(|| extract_query_param(q, "token"))
+        });
+
+        match state
+            .auth
+            .authenticate_request(auth_header, query_token.as_deref())
+            .await
+        {
+            Ok(identity) => Ok(AuthenticatedUser(identity)),
+            Err(err) => {
+                let mut resp = (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({
+                        "error": "unauthorized",
+                        "message": err.to_string(),
+                    })),
+                )
+                    .into_response();
+                resp.headers_mut().insert(
+                    header::WWW_AUTHENTICATE,
+                    HeaderValue::from_static("Bearer realm=\"syssur\""),
+                );
+                Err(with_cors(resp))
+            }
+        }
+    }
+}
+
+fn extract_query_param(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        if k == key {
+            return Some(percent_decode(v));
+        }
+    }
+    None
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &raw[i + 1..i + 3];
+            if let Ok(b) = u8::from_str_radix(hex, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        if bytes[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }
 
 #[tokio::main]
@@ -51,11 +140,22 @@ async fn main() {
     let git_root = PathBuf::from(
         std::env::var("SYSSUR_GIT_DIR").unwrap_or_else(|_| ".syssur-repos".to_string()),
     );
+    let deps_cache = PathBuf::from(
+        std::env::var("SYSSUR_DEPS_CACHE").unwrap_or_else(|_| ".syssur-deps-cache".to_string()),
+    );
+    let auth_config = AuthConfig::from_env().expect("load OIDC/JWT auth config");
+    let auth = TokenValidator::new(auth_config).expect("initialize TokenValidator");
+    info!(
+        auth_mode = auth.mode().as_str(),
+        issuer = ?auth.config().issuer,
+        "initialized syssur-server auth"
+    );
+
     let store = SqliteStore::connect(&db_url)
         .await
         .expect("connect sqlite store");
 
-    let app = build_router(store, git_root);
+    let app = build_router_with_auth(store, git_root, deps_cache, auth);
 
     let addr = std::env::var("SYSSUR_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -65,18 +165,51 @@ async fn main() {
     axum::serve(listener, app).await.expect("serve axum");
 }
 
+#[cfg(test)]
 fn build_router(store: SqliteStore, git_root: PathBuf) -> Router {
+    let deps_cache = git_root.join(".deps-cache");
+    build_router_with_cache(store, git_root, deps_cache)
+}
+
+#[cfg(test)]
+fn build_router_with_cache(store: SqliteStore, git_root: PathBuf, deps_cache: PathBuf) -> Router {
+    build_router_with_auth(store, git_root, deps_cache, TokenValidator::disabled())
+}
+
+fn build_router_with_auth(
+    store: SqliteStore,
+    git_root: PathBuf,
+    deps_cache: PathBuf,
+    auth: TokenValidator,
+) -> Router {
     let state = AppState {
         store,
         git_root,
+        deps_cache,
+        auth,
+        synced_permissions: Arc::new(Mutex::new(HashMap::new())),
         rooms: Arc::new(Mutex::new(HashMap::new())),
     };
 
     Router::new()
         .route("/health", get(health))
         .route("/ws/projects/{project_id}", get(ws_handler))
+        .route("/api/v1/auth/me", get(api_auth_me).options(cors_preflight))
+        .route(
+            "/api/v1/projects/{project_id}/sessions",
+            get(api_project_sessions).options(cors_preflight),
+        )
         .route("/api/v1/verify", post(api_verify).options(cors_preflight))
         .route("/api/v1/eval", post(api_eval).options(cors_preflight))
+        .route("/api/v1/deps/resolve", post(api_deps_resolve).options(cors_preflight))
+        .route(
+            "/api/v1/forge/sync-permissions",
+            post(api_forge_sync_permissions).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/forge/permissions/{project_id}",
+            get(api_forge_get_permissions).options(cors_preflight),
+        )
         .with_state(state)
 }
 
@@ -85,13 +218,21 @@ fn with_cors(mut resp: Response) -> Response {
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("POST, OPTIONS"),
+        HeaderValue::from_static("GET, POST, OPTIONS"),
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("content-type"),
+        HeaderValue::from_static("content-type, authorization"),
     );
     resp
+}
+
+fn with_cors_and_identity(mut resp: Response, user: &UserIdentity) -> Response {
+    if let Ok(val) = HeaderValue::from_str(&user.subject) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("x-syssur-subject"), val);
+    }
+    with_cors(resp)
 }
 
 async fn cors_preflight() -> Response {
@@ -121,18 +262,53 @@ struct EvalHttpRequest {
     expression: String,
 }
 
-async fn api_verify(Json(req): Json<VerifyHttpRequest>) -> Response {
+async fn api_auth_me(AuthenticatedUser(user): AuthenticatedUser) -> Response {
+    with_cors_and_identity(Json(&user).into_response(), &user)
+}
+
+async fn api_project_sessions(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Response {
+    let rooms = state.rooms.lock().await;
+    let sessions: Vec<UserIdentity> = match rooms.get(&project_id).cloned() {
+        Some(room) => {
+            drop(rooms);
+            let guard = room.sessions.lock().await;
+            let mut entries: Vec<(u64, UserIdentity)> =
+                guard.iter().map(|(id, u)| (*id, u.clone())).collect();
+            entries.sort_by_key(|(id, _)| *id);
+            entries.into_iter().map(|(_, u)| u).collect()
+        }
+        None => Vec::new(),
+    };
+    with_cors_and_identity(Json(sessions).into_response(), &user)
+}
+
+async fn api_verify(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<VerifyHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/verify");
     match tokio::task::spawn_blocking(move || {
         verify_workspace_with_solver(&req.files, &req.external_libraries, req.use_z3)
     })
     .await
     {
-        Ok(res) => with_cors(Json(res).into_response()),
-        Err(err) => with_cors((StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response()),
+        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
     }
 }
 
-async fn api_eval(Json(req): Json<EvalHttpRequest>) -> Response {
+async fn api_eval(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<EvalHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/eval");
     match tokio::task::spawn_blocking(move || {
         evaluate_expression(
             &req.files,
@@ -143,24 +319,114 @@ async fn api_eval(Json(req): Json<EvalHttpRequest>) -> Response {
     })
     .await
     {
-        Ok(res) => with_cors(Json(res).into_response()),
-        Err(err) => with_cors((StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response()),
+        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
     }
 }
 
-async fn health() -> Json<HealthResponse> {
+#[derive(Deserialize)]
+struct DepsResolveHttpRequest {
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    dependencies: Vec<GitDependencySpec>,
+    #[serde(default)]
+    offline: bool,
+    #[serde(default = "default_max_depth")]
+    max_depth: usize,
+}
+
+fn default_max_depth() -> usize {
+    DEFAULT_MAX_DEPTH
+}
+
+async fn api_deps_resolve(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(req): Json<DepsResolveHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/deps/resolve");
+    let mut specs = match discover_dependencies(None, &req.files) {
+        Ok(s) => s,
+        Err(err) => {
+            return with_cors_and_identity(
+                (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
+                &user,
+            );
+        }
+    };
+    for dep in req.dependencies {
+        if !specs.iter().any(|s| s.repo == dep.repo && s.rev == dep.rev && s.subdir == dep.subdir) {
+            specs.push(dep);
+        }
+    }
+    match resolve_dependencies(&specs, &state.deps_cache, req.offline, req.max_depth).await {
+        Ok(report) => with_cors_and_identity(Json(report).into_response(), &user),
+        Err(err) => {
+            with_cors_and_identity((StatusCode::BAD_GATEWAY, err.to_string()).into_response(), &user)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ForgeSyncHttpRequest {
+    #[serde(default)]
+    project_id: Option<String>,
+    config: ForgeSyncConfig,
+}
+
+async fn api_forge_sync_permissions(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Json(req): Json<ForgeSyncHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/forge/sync-permissions");
+    match sync_forge_permissions(&req.config).await {
+        Ok(result) => {
+            if let Some(pid) = req.project_id.filter(|s| !s.trim().is_empty()) {
+                state.synced_permissions.lock().await.insert(pid, result.clone());
+            }
+            with_cors_and_identity(Json(result).into_response(), &user)
+        }
+        Err(err) => {
+            with_cors_and_identity((StatusCode::BAD_GATEWAY, err.to_string()).into_response(), &user)
+        }
+    }
+}
+
+async fn api_forge_get_permissions(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Response {
+    let guard = state.synced_permissions.lock().await;
+    match guard.get(&project_id) {
+        Some(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        None => with_cors_and_identity(
+            (StatusCode::NOT_FOUND, "No synced permissions for project").into_response(),
+            &user,
+        ),
+    }
+}
+
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         service: "syssur-server",
+        auth_mode: state.auth.mode().as_str(),
     })
 }
 
 async fn ws_handler(
+    AuthenticatedUser(user): AuthenticatedUser,
     Path(project_id): Path<String>,
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(project_id, socket, state))
+    ws.on_upgrade(move |socket| handle_socket(project_id, socket, state, user))
 }
 
 async fn get_or_load_room(state: &AppState, project_id: &str) -> Arc<RoomState> {
@@ -184,13 +450,31 @@ async fn get_or_load_room(state: &AppState, project_id: &str) -> Arc<RoomState> 
     let room = Arc::new(RoomState {
         collab: Mutex::new(collab),
         tx,
+        sessions: Mutex::new(HashMap::new()),
+        next_session_id: AtomicU64::new(1),
     });
     rooms.insert(project_id.to_string(), room.clone());
     room
 }
 
-async fn handle_socket(project_id: String, socket: WebSocket, state: AppState) {
+async fn handle_socket(
+    project_id: String,
+    socket: WebSocket,
+    state: AppState,
+    user: UserIdentity,
+) {
     let room = get_or_load_room(&state, &project_id).await;
+    let session_id = room.next_session_id.fetch_add(1, Ordering::Relaxed);
+    room.sessions.lock().await.insert(session_id, user.clone());
+    info!(
+        project_id = %project_id,
+        session_id,
+        subject = %user.subject,
+        display_name = %user.display_name,
+        authenticated = user.authenticated,
+        "websocket peer connected"
+    );
+
     let mut room_rx = room.tx.subscribe();
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<String>();
@@ -243,6 +527,13 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState) {
                 }
             }
             SyncMessage::Delta { ref file, ref bytes } => {
+                info!(
+                    project_id = %project_id,
+                    subject = %user.subject,
+                    file = %file,
+                    bytes = bytes.len(),
+                    "applying CRDT delta"
+                );
                 let mut collab = room.collab.lock().await;
                 if let Err(err) = collab.import_file_delta(file, bytes) {
                     warn!("failed to apply CRDT delta for {file}: {err}");
@@ -270,11 +561,31 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState) {
             }
             SyncMessage::CommitSnapshot { message } => {
                 let repo_dir = state.git_root.join(&project_id);
-                match state
-                    .store
-                    .commit_git_snapshot(&project_id, &repo_dir, &message)
-                    .await
-                {
+                let commit_result = if user.authenticated {
+                    let (author_name, author_email) = user.git_author();
+                    info!(
+                        project_id = %project_id,
+                        subject = %user.subject,
+                        author = %format!("{author_name} <{author_email}>"),
+                        "committing Git snapshot"
+                    );
+                    state
+                        .store
+                        .commit_git_snapshot_as(
+                            &project_id,
+                            &repo_dir,
+                            &message,
+                            Some(&author_name),
+                            Some(&author_email),
+                        )
+                        .await
+                } else {
+                    state
+                        .store
+                        .commit_git_snapshot(&project_id, &repo_dir, &message)
+                        .await
+                };
+                match commit_result {
                     Ok((commit_id, files)) => {
                         if let Ok(json) = serde_json::to_string(&SyncMessage::CommitResult {
                             commit_id,
@@ -300,12 +611,33 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState) {
                     }
                 }
             }
-            SyncMessage::Presence(_) | SyncMessage::CommitResult { .. } => {
+            SyncMessage::Presence(mut presence) => {
+                if user.authenticated {
+                    presence.user_id = user.subject.clone();
+                    presence.display_name = user.display_name.clone();
+                    if presence.color_rgb == [0, 0, 0] {
+                        presence.color_rgb = color_for_user_id(&user.subject);
+                    }
+                    if let Ok(sanitized) = serde_json::to_string(&SyncMessage::Presence(presence)) {
+                        let _ = room.tx.send(sanitized);
+                    }
+                } else {
+                    let _ = room.tx.send(text.to_string());
+                }
+            }
+            SyncMessage::CommitResult { .. } => {
                 let _ = room.tx.send(text.to_string());
             }
         }
     }
 
+    room.sessions.lock().await.remove(&session_id);
+    info!(
+        project_id = %project_id,
+        session_id,
+        subject = %user.subject,
+        "websocket peer disconnected"
+    );
     send_task.abort();
 }
 
@@ -475,5 +807,419 @@ mod tests {
 
         server_task.abort();
         let _ = std::fs::remove_dir_all(&git_root);
+    }
+
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> (u16, String, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).await.unwrap();
+        let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        (status, head.to_string(), payload.to_string())
+    }
+
+    #[tokio::test]
+    async fn api_v1_deps_resolve_and_forge_sync_endpoints_work() {
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let root = std::env::temp_dir().join(format!("syssur_srv_deps_forge_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let lib_repo = root.join("lib-repo");
+        std::fs::create_dir_all(&lib_repo).unwrap();
+        for args in [
+            vec!["init"],
+            vec!["config", "user.name", "Test"],
+            vec!["config", "user.email", "test@syssur.local"],
+        ] {
+            let ok = tokio::process::Command::new("git")
+                .args(&args)
+                .current_dir(&lib_repo)
+                .status()
+                .await
+                .unwrap()
+                .success();
+            assert!(ok);
+        }
+        std::fs::write(
+            lib_repo.join("sensors.sysml"),
+            "package RemoteSensors {\n    part def Radar;\n}\n",
+        )
+        .unwrap();
+        for args in [
+            vec!["add", "-A"],
+            vec!["commit", "-m", "v1"],
+            vec!["tag", "v1.0.0"],
+        ] {
+            let ok = tokio::process::Command::new("git")
+                .args(&args)
+                .current_dir(&lib_repo)
+                .status()
+                .await
+                .unwrap()
+                .success();
+            assert!(ok);
+        }
+
+        // Mock GitHub endpoint on its own port
+        async fn mock_gh_perm() -> impl IntoResponse {
+            Json(serde_json::json!({ "permission": "write" }))
+        }
+        let mock_gh = Router::new().route(
+            "/repos/{owner}/{repo}/collaborators/{user}/permission",
+            get(mock_gh_perm),
+        );
+        let gh_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gh_addr = gh_listener.local_addr().unwrap();
+        let gh_task = tokio::spawn(async move {
+            let _ = axum::serve(gh_listener, mock_gh).await;
+        });
+
+        let git_root = root.join("git");
+        let deps_cache = root.join("deps-cache");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router_with_cache(store, git_root, deps_cache);
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let resolve_body = serde_json::json!({
+            "files": {
+                "top.sysml": format!(
+                    "@GitDependency {{ name = \"sensors\"; repo = \"file://{}\"; rev = \"v1.0.0\"; }}\n",
+                    lib_repo.display()
+                )
+            }
+        })
+        .to_string();
+        let (d_status, _, d_payload) = http_post_json(addr, "/api/v1/deps/resolve", &resolve_body).await;
+        assert_eq!(d_status, 200, "deps resolve payload: {d_payload}");
+        let dep_rep: syssur_store::git_deps::DependencyResolutionReport =
+            serde_json::from_str(&d_payload).unwrap();
+        assert_eq!(dep_rep.dependencies.len(), 1);
+        assert!(dep_rep
+            .library_files
+            .contains_key("deps/sensors/sensors.sysml"));
+
+        let sync_body = serde_json::json!({
+            "project_id": "rover-proj",
+            "config": {
+                "kind": "github",
+                "api_base_url": format!("http://{gh_addr}"),
+                "repo": "acme/rover",
+                "username": "bob",
+                "repo_packages": ["RoverSystem"]
+            }
+        })
+        .to_string();
+        let (f_status, _, f_payload) =
+            http_post_json(addr, "/api/v1/forge/sync-permissions", &sync_body).await;
+        assert_eq!(f_status, 200, "forge sync payload: {f_payload}");
+        let synced: ForgePermissionSyncResult = serde_json::from_str(&f_payload).unwrap();
+        assert_eq!(
+            synced.policy_for_user.unwrap().role,
+            syssur_store::forge::ForgeRole::Editor
+        );
+
+        let (g_status, _, g_payload) = http_get(addr, "/api/v1/forge/permissions/rover-proj").await;
+        assert_eq!(g_status, 200);
+        let cached: ForgePermissionSyncResult = serde_json::from_str(&g_payload).unwrap();
+        assert_eq!(cached.repo, "acme/rover");
+
+        gh_task.abort();
+        server_task.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn http_get_with_auth(
+        addr: std::net::SocketAddr,
+        path: &str,
+        bearer: Option<&str>,
+    ) -> (u16, String, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth_line = bearer
+            .map(|tok| format!("Authorization: Bearer {tok}\r\n"))
+            .unwrap_or_default();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Connection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).await.unwrap();
+        let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        (status, head.to_string(), payload.to_string())
+    }
+
+    async fn http_post_with_auth(
+        addr: std::net::SocketAddr,
+        path: &str,
+        bearer: Option<&str>,
+        body: &str,
+    ) -> (u16, String, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth_line = bearer
+            .map(|tok| format!("Authorization: Bearer {tok}\r\n"))
+            .unwrap_or_default();
+        let req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).await.unwrap();
+        let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        (status, head.to_string(), payload.to_string())
+    }
+
+    #[tokio::test]
+    async fn oidc_jwt_auth_enforces_http_and_ws_and_propagates_identity() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+        use ring::rand::SystemRandom;
+        use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+        use std::time::{SystemTime, UNIX_EPOCH};
+        use syssur_auth::{AuthMode, Jwk, JwkSet};
+        use syssur_collab::UserPresence;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap();
+        let pub_bytes = kp.public_key().as_ref();
+        let jwk = Jwk {
+            kty: "EC".to_string(),
+            kid: Some("oidc-es256-1".to_string()),
+            alg: Some("ES256".to_string()),
+            r#use: Some("sig".to_string()),
+            crv: Some("P-256".to_string()),
+            x: Some(URL_SAFE_NO_PAD.encode(&pub_bytes[1..33])),
+            y: Some(URL_SAFE_NO_PAD.encode(&pub_bytes[33..65])),
+            ..Default::default()
+        };
+        let jwks = JwkSet { keys: vec![jwk] };
+
+        let oidc_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oidc_addr = oidc_listener.local_addr().unwrap();
+        let issuer = format!("http://{oidc_addr}");
+        let issuer_for_route = issuer.clone();
+        let jwks_for_route = jwks.clone();
+        let oidc_app = Router::new()
+            .route(
+                "/.well-known/openid-configuration",
+                get(move || {
+                    let iss = issuer_for_route.clone();
+                    async move {
+                        Json(serde_json::json!({
+                            "issuer": iss,
+                            "jwks_uri": format!("{iss}/jwks.json"),
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/jwks.json",
+                get(move || {
+                    let set = jwks_for_route.clone();
+                    async move { Json(set) }
+                }),
+            );
+        let oidc_task = tokio::spawn(async move {
+            let _ = axum::serve(oidc_listener, oidc_app).await;
+        });
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let claims = serde_json::json!({
+            "sub": "usr-alice-99",
+            "iss": issuer,
+            "aud": "syssur-server",
+            "exp": now + 600,
+            "name": "Alice OIDC",
+            "preferred_username": "alice",
+            "email": "alice.oidc@syssur.example",
+            "email_verified": true,
+            "roles": ["Editor"],
+            "groups": ["systems-team"],
+            "scope": "openid profile email"
+        });
+        let hdr = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "oidc-es256-1" });
+        let signing_input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&hdr).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap())
+        );
+        let sig = kp.sign(&rng, signing_input.as_bytes()).unwrap();
+        let jwt = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()));
+
+        let root = std::env::temp_dir().join(format!("syssur_srv_oidc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let auth = TokenValidator::new(AuthConfig {
+            mode: AuthMode::Required,
+            issuer: Some(issuer.clone()),
+            audience: Some("syssur-server".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        let app = build_router_with_auth(store, root.clone(), root.join("deps-cache"), auth);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        // 1. /health remains public and reports auth_mode = "required"
+        let (h_status, _, h_payload) = http_get_with_auth(addr, "/health", None).await;
+        assert_eq!(h_status, 200);
+        let health_json: serde_json::Value = serde_json::from_str(&h_payload).unwrap();
+        assert_eq!(health_json["auth_mode"], "required");
+
+        // 2. Unauthenticated & bad-token HTTP/WS requests fail with 401
+        let (unauth_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", None).await;
+        assert_eq!(unauth_me, 401);
+        let (bad_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", Some("bad.jwt.token")).await;
+        assert_eq!(bad_me, 401);
+        let unauth_ws_err = connect_async(&format!("ws://{addr}/ws/projects/auth-proj"))
+            .await
+            .expect_err("unauthenticated websocket should be rejected");
+        match unauth_ws_err {
+            tokio_tungstenite::tungstenite::Error::Http(resp) => {
+                assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+            }
+            other => panic!("expected HTTP 401 WS rejection, got {other:?}"),
+        }
+
+        // 3. Valid JWT works on /api/v1/auth/me and /api/v1/verify with x-syssur-subject header
+        let (me_status, me_headers, me_payload) =
+            http_get_with_auth(addr, "/api/v1/auth/me", Some(&jwt)).await;
+        assert_eq!(me_status, 200);
+        assert!(me_headers
+            .to_ascii_lowercase()
+            .contains("x-syssur-subject: usr-alice-99"));
+        let me: UserIdentity = serde_json::from_str(&me_payload).unwrap();
+        assert_eq!(me.subject, "usr-alice-99");
+        assert_eq!(me.display_name, "Alice OIDC");
+        assert!(me.authenticated);
+
+        let verify_body = serde_json::json!({
+            "files": {
+                "m.sysml": "package P { attribute a : ScalarValues::Real = 5.0; }"
+            },
+            "use_z3": false
+        })
+        .to_string();
+        let (v_status, v_headers, _) =
+            http_post_with_auth(addr, "/api/v1/verify", Some(&jwt), &verify_body).await;
+        assert_eq!(v_status, 200);
+        assert!(v_headers
+            .to_ascii_lowercase()
+            .contains("x-syssur-subject: usr-alice-99"));
+
+        // 4. WebSocket connection via ?access_token= AND Authorization: Bearer header
+        let ws_url_query = format!("ws://{addr}/ws/projects/auth-proj?access_token={jwt}");
+        let (ws_q, _) = connect_async(&ws_url_query).await.unwrap();
+        let (mut tx_q, mut rx_q) = ws_q.split();
+        assert!(matches!(read_sync_msg(&mut rx_q).await, SyncMessage::Hello { .. }));
+
+        let mut req_hdr = format!("ws://{addr}/ws/projects/auth-proj")
+            .into_client_request()
+            .unwrap();
+        req_hdr.headers_mut().insert(
+            "Authorization",
+            format!("Bearer {jwt}").parse().unwrap(),
+        );
+        let (ws_h, _) = connect_async(req_hdr).await.unwrap();
+        let (_tx_h, mut rx_h) = ws_h.split();
+        assert!(matches!(read_sync_msg(&mut rx_h).await, SyncMessage::Hello { .. }));
+
+        // 5. /api/v1/projects/{id}/sessions reports the authenticated sessions
+        let (s_status, _, s_payload) =
+            http_get_with_auth(addr, "/api/v1/projects/auth-proj/sessions", Some(&jwt)).await;
+        assert_eq!(s_status, 200);
+        let sessions: Vec<UserIdentity> = serde_json::from_str(&s_payload).unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.iter().all(|s| s.subject == "usr-alice-99"));
+
+        // 6. Spoofed Presence is overwritten with the authenticated JWT identity
+        let spoofed = serde_json::to_string(&SyncMessage::Presence(UserPresence {
+            user_id: "spoofed-admin".to_string(),
+            display_name: "Mallory".to_string(),
+            active_file: Some("vehicle.sysml".to_string()),
+            selected_instance: None,
+            color_rgb: [0, 0, 0],
+            active_view: None,
+            cursor_world: None,
+        }))
+        .unwrap();
+        tx_q.send(WsMsg::Text(spoofed.into())).await.unwrap();
+        match read_sync_msg(&mut rx_h).await {
+            SyncMessage::Presence(p) => {
+                assert_eq!(p.user_id, "usr-alice-99");
+                assert_eq!(p.display_name, "Alice OIDC");
+            }
+            other => panic!("expected Presence, got {other:?}"),
+        }
+
+        // 7. CommitSnapshot attributes the Git commit to the authenticated JWT user
+        let mut collab = ProjectCollab::default();
+        collab
+            .open_file("vehicle.sysml", "package Vehicle { part def Rover; }\n")
+            .unwrap();
+        let snap = collab.files["vehicle.sysml"].export_snapshot().unwrap();
+        let delta_msg = serde_json::to_string(&SyncMessage::Delta {
+            file: "vehicle.sysml".into(),
+            bytes: snap,
+        })
+        .unwrap();
+        tx_q.send(WsMsg::Text(delta_msg.into())).await.unwrap();
+        let _ = read_sync_msg(&mut rx_h).await;
+
+        let commit_msg = serde_json::to_string(&SyncMessage::CommitSnapshot {
+            message: "Authenticated commit".into(),
+        })
+        .unwrap();
+        tx_q.send(WsMsg::Text(commit_msg.into())).await.unwrap();
+        match read_sync_msg(&mut rx_h).await {
+            SyncMessage::CommitResult { commit_id, .. } => assert!(!commit_id.is_empty()),
+            other => panic!("expected CommitResult, got {other:?}"),
+        }
+
+        let log_out = tokio::process::Command::new("git")
+            .args(["log", "-1", "--format=%an <%ae>"])
+            .current_dir(root.join("auth-proj"))
+            .output()
+            .await
+            .unwrap();
+        assert!(log_out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&log_out.stdout).trim(),
+            "Alice OIDC <alice.oidc@syssur.example>"
+        );
+
+        oidc_task.abort();
+        server_task.abort();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

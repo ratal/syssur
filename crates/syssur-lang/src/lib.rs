@@ -47,8 +47,16 @@ use sysmlv2_syntax::print::print_source;
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
 
 const SYSSUR_AMBIENT_NAME: &str = "syssur-ambient/DiagramLayout.sysml";
-const SYSSUR_AMBIENT_METADATA: &str =
-    "metadata def DiagramLayout {\n    attribute data : ScalarValues::String;\n}\n";
+const SYSSUR_AMBIENT_METADATA: &str = "metadata def DiagramLayout {
+    attribute data : ScalarValues::String;
+}
+metadata def GitDependency {
+    attribute name : ScalarValues::String;
+    attribute repo : ScalarValues::String;
+    attribute rev : ScalarValues::String;
+    attribute subdir : ScalarValues::String;
+}
+";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn stdlib_content_key() -> u64 {

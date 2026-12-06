@@ -7,6 +7,7 @@ members = [
     "crates/syssur-cmd",
     "crates/syssur-collab",
     "crates/syssur-store",
+    "crates/syssur-auth",
     "crates/syssur-server",
     "crates/syssur-app",
     "crates/syssur-export",
@@ -25,6 +26,7 @@ syssur-layout = { path = "crates/syssur-layout" }
 syssur-cmd = { path = "crates/syssur-cmd" }
 syssur-collab = { path = "crates/syssur-collab" }
 syssur-store = { path = "crates/syssur-store" }
+syssur-auth = { path = "crates/syssur-auth" }
 syssur-export = { path = "crates/syssur-export" }
 
 sysmlv2-syntax = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }
@@ -40,22 +42,27 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["full"] }
 async-trait = "0.1"
 futures-util = "0.3"
-loro = "1.19"
+loro = "1.20"
 dagre = "0.1.2"
 rstar = "0.14"
-egui = { version = "0.37", features = ["default_fonts"] }
-eframe = "0.37"
-egui_dock = "0.22"
+egui = { version = "0.38", features = ["default_fonts"] }
+eframe = "0.38"
+egui_dock = "0.23"
 ewebsock = "0.8"
 axum = { version = "0.8", features = ["ws"] }
-sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = [
+    "sqlite",
+    "runtime-tokio",
+] }
 clap = { version = "4", features = ["derive", "env"] }
 rhai = { version = "1.21", features = ["sync", "serde"] }
-tokio-tungstenite = "0.29"
-epaint_default_fonts = "0.37"
-resvg = { version = "0.45", default-features = false, features = ["text"] }
-tiny-skia = "0.11"
-ehttp = "0.7"
+tokio-tungstenite = "0.30"
+epaint_default_fonts = "0.38"
+resvg = { version = "0.50", default-features = false, features = ["text"] }
+tiny-skia = "0.12"
+ehttp = "0.8"
+base64 = "0.22"
+ring = "0.17"
 
 [profile.dev]
 debug = "line-tables-only"
@@ -70,4 +77,3 @@ strip = false
 lto = "thin"
 codegen-units = 1
 opt-level = "s"
-
