@@ -420,6 +420,17 @@ impl SyssurApp {
     }
 
     pub(crate) fn apply_display_settings(&mut self, ctx: &egui::Context) {
+        if !self.settings.fonts_initialized {
+            self.settings.fonts_initialized = true;
+            if !cfg!(test) {
+                ctx.set_fonts(crate::i18n::fonts::base_font_definitions());
+            }
+        }
+        if self.settings.last_applied_theme != Some(self.settings.theme) {
+            crate::ui::theme::apply_theme(ctx, self.settings.theme);
+            self.settings.last_applied_theme = Some(self.settings.theme);
+        }
+
         let native_ppp = ctx.native_pixels_per_point().unwrap_or(1.0);
         if !self.settings.initialized_dpi {
             self.settings.initialized_dpi = true;
@@ -477,6 +488,20 @@ impl SyssurApp {
     }
 
     pub(crate) fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
+        let cmd_palette_pressed = ctx.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::COMMAND,
+                egui::Key::K,
+            ))
+        });
+        if cmd_palette_pressed {
+            if self.command_palette.open {
+                self.command_palette.close();
+            } else {
+                self.command_palette.open_fresh();
+            }
+            return;
+        }
         let save_as_pressed =
             ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::S));
         let save_pressed =
@@ -501,6 +526,10 @@ impl SyssurApp {
 
         let wants_kb = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.command_palette.open {
+                self.command_palette.close();
+                return;
+            }
             self.explorer_clipboard = None;
             for tab in self.view_tabs.values_mut() {
                 tab.active_tool = None;

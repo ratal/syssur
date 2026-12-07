@@ -11,14 +11,17 @@ use crate::canvas::{DiagramCanvas, NodeMeta};
 use crate::catalog::SysmlCatalogItem;
 use crate::i18n::{load_locale_preference, tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
+use crate::ui::command_palette::{show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
+use crate::ui::explorer::ExplorerTab;
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
+use crate::ui::theme::{dock_style, load_theme_mode, paint_modal_backdrop, save_theme_mode, ThemeMode};
 use crate::views::{
     browser::BrowserViewState, default_direction_for_view, geometry::GeometryViewState,
     grid::GridViewState, ViewScope,
 };
 use egui::Ui;
-use egui_dock::{DockArea, DockState, Style};
+use egui_dock::{DockArea, DockState};
 use std::collections::BTreeMap;
 use syssur_cmd::CommandHistory;
 use syssur_collab::ProjectCollab;
@@ -73,6 +76,9 @@ pub(crate) struct AppSettings {
     pub(crate) ui_scale: f32,
     pub(crate) base_font_size: f32,
     pub(crate) auto_hidpi: bool,
+    pub(crate) theme: ThemeMode,
+    pub(crate) last_applied_theme: Option<ThemeMode>,
+    pub(crate) fonts_initialized: bool,
     pub(crate) locale_pref: LocalePreference,
     pub(crate) locale: Locale,
     pub(crate) editor: EditorSettings,
@@ -89,6 +95,9 @@ impl Default for AppSettings {
             ui_scale: 1.15,
             base_font_size: 14.5,
             auto_hidpi: true,
+            theme: ThemeMode::Dark,
+            last_applied_theme: None,
+            fonts_initialized: false,
             locale_pref: LocalePreference::Auto,
             locale: Locale::En,
             editor: EditorSettings::default(),
@@ -105,6 +114,7 @@ impl AppSettings {
     pub(crate) fn load_initial() -> Self {
         let locale_pref = load_locale_preference();
         Self {
+            theme: load_theme_mode(),
             locale: locale_pref.resolve(),
             locale_pref,
             ..Self::default()
@@ -459,6 +469,8 @@ pub struct SyssurApp {
     pub(crate) wire_mode: WireMode,
     pub(crate) graph: DefinitionGraph,
     pub(crate) explorer_open: bool,
+    pub(crate) explorer_tab: ExplorerTab,
+    pub(crate) explorer_filter: String,
     pub(crate) explorer_search: String,
     pub(crate) explorer_clipboard: Option<ExplorerClipboard>,
     pub(crate) external_libraries: BTreeMap<String, String>,
@@ -473,7 +485,8 @@ pub struct SyssurApp {
     pub(crate) active_view_tab: Option<usize>,
     pub(crate) center_dock: DockState<CenterTab>,
     pub(crate) history: CommandHistory,
-    pub(crate) command_input: String,
+    pub(crate) command_palette: CommandPaletteState,
+    pub(crate) responsive_layout_applied: bool,
     pub(crate) ws_url: String,
     pub(crate) ws_client: Option<WsClient>,
     pub(crate) conn_status: ConnStatus,
@@ -494,6 +507,8 @@ pub struct SyssurApp {
     pub(crate) last_presence_sent: f64,
     pub(crate) last_sent_presence: Option<syssur_collab::UserPresence>,
     pub(crate) cjk_fonts: crate::i18n::CjkFontManager,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) pending_dropped_files: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
     pub(crate) status_line: String,
 }
 
@@ -529,6 +544,8 @@ impl Default for SyssurApp {
             wire_mode: WireMode::Connect,
             graph: DefinitionGraph::default(),
             explorer_open: true,
+            explorer_tab: ExplorerTab::Model,
+            explorer_filter: String::new(),
             explorer_search: String::new(),
             explorer_clipboard: None,
             external_libraries: BTreeMap::new(),
@@ -543,7 +560,8 @@ impl Default for SyssurApp {
             active_view_tab: None,
             center_dock: DockState::new(vec![CenterTab::Traceability]),
             history: CommandHistory::default(),
-            command_input: String::new(),
+            command_palette: CommandPaletteState::default(),
+            responsive_layout_applied: false,
             ws_url: "ws://127.0.0.1:8090/ws/projects/rover-system".to_string(),
             ws_client: None,
             conn_status: ConnStatus::Offline,
@@ -564,6 +582,8 @@ impl Default for SyssurApp {
             last_presence_sent: -100.0,
             last_sent_presence: None,
             cjk_fonts: crate::i18n::CjkFontManager::default(),
+            #[cfg(target_arch = "wasm32")]
+            pending_dropped_files: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         };
         app.load_preset(ProjectPreset::RoverSystem);
@@ -595,13 +615,178 @@ impl SyssurApp {
     pub(crate) fn active_diagram_scene(&self) -> Option<syssur_export::DiagramScene> {
         self.active_view_tab.and_then(|id| self.scene_for_tab(id))
     }
+
+    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let ready = {
+                let mut q = self.pending_dropped_files.borrow_mut();
+                std::mem::take(&mut *q)
+            };
+            if !ready.is_empty() {
+                let count = ready.len();
+                self.open_imported_files_with_target(ready, false, None);
+                self.status_line = tr_args(
+                    self.settings.locale,
+                    "status-imported-files",
+                    &[("count", count.into())],
+                );
+            }
+        }
+
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if dropped.is_empty() {
+            return;
+        }
+        #[allow(unused_mut)]
+        let mut imported = Vec::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut path_map = BTreeMap::new();
+        for f in dropped {
+            let path_ref = f.path();
+            let name = path_ref
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("dropped.sysml")
+                .to_string();
+            let lower = name.to_ascii_lowercase();
+            if !lower.ends_with(".sysml") && !lower.ends_with(".kerml") {
+                continue;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let txt = f
+                    .bytes()
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .or_else(|| std::fs::read_to_string(path_ref).ok());
+                if let Some(txt) = txt {
+                    if !path_ref.as_os_str().is_empty() {
+                        path_map.insert(name.clone(), path_ref.to_path_buf());
+                    }
+                    imported.push((name, txt));
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let pending = std::rc::Rc::clone(&self.pending_dropped_files);
+                let ctx_clone = ctx.clone();
+                let name_owned = name;
+                wasm_bindgen_futures::spawn_local(async move {
+                    if let Ok(bytes) = f.bytes_async().await {
+                        if let Ok(txt) = String::from_utf8(bytes) {
+                            pending.borrow_mut().push((name_owned, txt));
+                            ctx_clone.request_repaint();
+                        }
+                    }
+                });
+            }
+        }
+        if !imported.is_empty() {
+            let count = imported.len();
+            #[cfg(not(target_arch = "wasm32"))]
+            let target = (!path_map.is_empty()).then_some(SaveTarget::FileMap(path_map));
+            #[cfg(target_arch = "wasm32")]
+            let target = None;
+            self.open_imported_files_with_target(imported, false, target);
+            self.status_line = tr_args(
+                self.settings.locale,
+                "status-imported-files",
+                &[("count", count.into())],
+            );
+        }
+    }
+
+    fn handle_palette_outcome(&mut self, outcome: PaletteOutcome, ctx: &egui::Context) {
+        match outcome {
+            PaletteOutcome::SelectElement(id) => {
+                self.selected_target = SelectedTarget::Element(id);
+                self.inspector_open = true;
+                self.inspector_tab = InspectorTab::Details;
+            }
+            PaletteOutcome::OpenView(vid) => {
+                self.open_or_focus_view(&vid);
+            }
+            PaletteOutcome::RunQuickCli(raw) => {
+                self.run_quick_cli(&raw);
+            }
+            PaletteOutcome::RunCommand(cmd) => match cmd {
+                PaletteCommand::Save => self.save_model(),
+                PaletteCommand::AutoLayout => {
+                    if let Some(tid) = self.active_view_tab {
+                        if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                            tab.startup_autolayout_pending = false;
+                            tab.node_offsets.clear();
+                            tab.node_size_overrides.clear();
+                            tab.port_overrides.clear();
+                            tab.edge_overrides.clear();
+                            tab.saved_aspect_ratio = None;
+                            tab.recompute_layout_only();
+                            tab.needs_fit = true;
+                        }
+                    }
+                }
+                PaletteCommand::FitView => {
+                    if let Some(tid) = self.active_view_tab {
+                        if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                            tab.needs_fit = true;
+                        }
+                    }
+                }
+                PaletteCommand::ToggleTheme => {
+                    self.settings.theme = self.settings.theme.toggle();
+                    save_theme_mode(self.settings.theme);
+                }
+                PaletteCommand::ToggleExplorer => self.explorer_open = !self.explorer_open,
+                PaletteCommand::ToggleInspector => self.inspector_open = !self.inspector_open,
+                PaletteCommand::OpenVerification => self.focus_center_tab(CenterTab::Verification),
+                PaletteCommand::OpenTraceability => self.focus_center_tab(CenterTab::Traceability),
+                PaletteCommand::OpenAi => {
+                    self.inspector_open = true;
+                    self.inspector_tab = InspectorTab::Ai;
+                }
+                PaletteCommand::OpenSettings => {
+                    self.settings.settings_open = true;
+                    if self.settings.settings_tab == SettingsTab::AiAssistant
+                        && !self.llm.detection_started
+                    {
+                        self.trigger_llm_detection(ctx);
+                    }
+                }
+                PaletteCommand::ToggleFocusMode => {
+                    if let Some(tid) = self.active_view_tab {
+                        if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                            tab.canvas.focus_mode = !tab.canvas.focus_mode;
+                        }
+                    }
+                }
+                PaletteCommand::TogglePortLabels => {
+                    if let Some(tid) = self.active_view_tab {
+                        if let Some(tab) = self.view_tabs.get_mut(&tid) {
+                            tab.canvas.show_port_labels = !tab.canvas.show_port_labels;
+                        }
+                    }
+                }
+            },
+        }
+    }
 }
 
 impl eframe::App for SyssurApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if !self.responsive_layout_applied {
+            self.responsive_layout_applied = true;
+            if !cfg!(test) {
+                let w = ctx.content_rect().width();
+                if w > 100.0 && w < 1280.0 {
+                    self.inspector_open = false;
+                }
+            }
+        }
         self.apply_display_settings(&ctx);
         self.handle_global_shortcuts(&ctx);
+        self.handle_dropped_files(&ctx);
 
         let now = ui.input(|i| i.time);
         self.poll_ws(now);
@@ -620,15 +805,19 @@ impl eframe::App for SyssurApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
-        // Order: Top & Bottom bars -> Left & Right fixed-px sidebars -> Central scaling DockArea
+        // Order: Top bar -> Status bar -> Activity Rail -> Explorer -> Inspector -> Central DockArea
         self.show_top_bar(ui);
-        self.show_bottom_bar(ui);
+        self.show_status_bar(ui);
+        self.show_activity_rail(ui);
         self.show_left_explorer(ui);
         self.show_right_inspector(ui);
 
         self.show_settings_window(&ctx);
         self.show_rename_window(&ctx);
         self.show_split_package_window(&ctx);
+        if self.io_modal.open {
+            paint_modal_backdrop(&ctx, self.settings.theme);
+        }
         let texts = self.collab.snapshot_texts();
         let active_scene = self.active_diagram_scene();
         if let Some(io_act) = show_io_modal(
@@ -666,13 +855,26 @@ impl eframe::App for SyssurApp {
             }
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            let mut dock = std::mem::replace(&mut self.center_dock, DockState::new(vec![]));
-            let mut viewer = CenterTabViewer { app: self };
-            DockArea::new(&mut dock)
-                .style(Style::from_egui(ui.style().as_ref()))
-                .show_inside(ui, &mut viewer);
-            self.center_dock = dock;
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let theme = self.settings.theme;
+                let mut dock = std::mem::replace(&mut self.center_dock, DockState::new(vec![]));
+                let mut viewer = CenterTabViewer { app: self };
+                DockArea::new(&mut dock)
+                    .style(dock_style(theme, ui.style().as_ref()))
+                    .show_inside(ui, &mut viewer);
+                self.center_dock = dock;
+            });
+
+        if let Some(outcome) = show_command_palette(
+            &ctx,
+            &mut self.command_palette,
+            &self.graph,
+            self.settings.locale,
+            self.settings.theme,
+        ) {
+            self.handle_palette_outcome(outcome, &ctx);
+        }
     }
 }

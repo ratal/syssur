@@ -1,11 +1,30 @@
 use super::DiagramCanvas;
+use crate::ui::theme::ThemePalette;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use syssur_layout::RoutedEdge;
 use syssur_model::RelationshipKind;
 
+fn darken_for_light(c: Color32) -> Color32 {
+    let f = 0.58f32;
+    Color32::from_rgb(
+        (c.r() as f32 * f) as u8,
+        (c.g() as f32 * f) as u8,
+        (c.b() as f32 * f) as u8,
+    )
+}
+
+fn with_alpha(c: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
+}
+
 impl DiagramCanvas {
-    pub(super) fn edge_style(kind: RelationshipKind, selected: bool) -> (Color32, f32, bool, ArrowStyle) {
-        let base_color = match kind {
+    pub(super) fn edge_style(
+        kind: RelationshipKind,
+        selected: bool,
+        palette: &ThemePalette,
+        dimmed: bool,
+    ) -> (Color32, f32, bool, ArrowStyle) {
+        let dark_base = match kind {
             RelationshipKind::Interface => Color32::from_rgb(100, 210, 175),
             RelationshipKind::Connection => Color32::from_rgb(135, 175, 240),
             RelationshipKind::Flow | RelationshipKind::SuccessionFlow => {
@@ -31,11 +50,19 @@ impl DiagramCanvas {
             RelationshipKind::Expose => Color32::from_rgb(100, 195, 235),
             _ => Color32::from_gray(160),
         };
-        let color = if selected {
-            Color32::from_rgb(255, 235, 130)
+        let base_color = if palette.is_dark {
+            dark_base
+        } else {
+            darken_for_light(dark_base)
+        };
+        let mut color = if selected {
+            palette.selection_ring
         } else {
             base_color
         };
+        if dimmed && !selected {
+            color = with_alpha(color, 56);
+        }
         let stroke_w = if selected { 2.6 } else { 1.6 };
         // OMG SysML v2.0 Tables 2, 3, 4 & 11-26 + Chapter 9 Domain Connections:
         // - Connection / Interface / Binding / Subject: solid line, no arrowhead
@@ -99,11 +126,14 @@ impl DiagramCanvas {
         edge: &RoutedEdge,
         origin: Pos2,
         selected: bool,
+        palette: &ThemePalette,
+        dimmed: bool,
     ) {
         if edge.waypoints.len() < 2 {
             return;
         }
-        let (color, stroke_w, is_dashed, arrow_style) = Self::edge_style(edge.kind, selected);
+        let (color, stroke_w, is_dashed, arrow_style) =
+            Self::edge_style(edge.kind, selected, palette, dimmed);
         let pts: Vec<Pos2> = edge
             .waypoints
             .iter()
@@ -132,7 +162,7 @@ impl DiagramCanvas {
                     pts[n - 2],
                     pts[n - 1],
                     color,
-                    Color32::from_rgb(20, 24, 30),
+                    palette.canvas_bg,
                 );
             }
             ArrowStyle::FilledDiamondStart => {
@@ -144,7 +174,7 @@ impl DiagramCanvas {
                     pts[1],
                     pts[0],
                     Stroke::new(stroke_w, color),
-                    Color32::from_rgb(20, 24, 30),
+                    palette.canvas_bg,
                 );
             }
         }
@@ -159,8 +189,8 @@ impl DiagramCanvas {
                     painter.circle(
                         mid,
                         4.5,
-                        Color32::from_rgb(130, 200, 255),
-                        Stroke::new(1.2, Color32::from_rgb(20, 28, 40)),
+                        palette.info,
+                        Stroke::new(1.2, palette.canvas_bg),
                     );
                 }
             }
@@ -173,11 +203,13 @@ impl DiagramCanvas {
         edge: &RoutedEdge,
         origin: Pos2,
         selected: bool,
+        palette: &ThemePalette,
+        dimmed: bool,
     ) {
         if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none()) {
             return;
         }
-        let (color, _, _, _) = Self::edge_style(edge.kind, selected);
+        let (color, _, _, _) = Self::edge_style(edge.kind, selected, palette, dimmed);
         let pts: Vec<Pos2> = edge
             .waypoints
             .iter()
@@ -195,12 +227,19 @@ impl DiagramCanvas {
             }
         }
 
-        let (txt, fg, border) = if let Some(ref guard) = edge.guard {
-            (format!("[{guard}]"), Color32::from_rgb(255, 225, 140), color)
+        let (txt, mut fg, mut border) = if let Some(ref guard) = edge.guard {
+            (format!("[{guard}]"), palette.warning, color)
         } else if let Some(ref lbl) = edge.label {
-            (lbl.clone(), color, Color32::from_rgb(65, 76, 94))
+            (lbl.clone(), color, palette.border_hairline)
         } else {
             return;
+        };
+        let bg_alpha = if dimmed && !selected {
+            fg = with_alpha(fg, 56);
+            border = with_alpha(border, 56);
+            64
+        } else {
+            225
         };
         let font_sz = (10.5 * self.zoom).clamp(8.5, 13.0);
         let text_pos = if edge.kind == RelationshipKind::Message {
@@ -212,7 +251,7 @@ impl DiagramCanvas {
             text_pos,
             Vec2::new((txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0), font_sz + 6.0),
         );
-        painter.rect_filled(bg, 3.0, Color32::from_rgba_unmultiplied(20, 26, 34, 225));
+        painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
         painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
         painter.text(
             text_pos,

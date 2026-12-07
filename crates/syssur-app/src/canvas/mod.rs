@@ -19,16 +19,19 @@ pub use types::{CanvasAction, NodeMeta, PortEndpoint, RenderLod};
 use self::spatial::{IndexedEdge, IndexedNode};
 use self::types::{InteractionMode, RelationshipPickState};
 use crate::catalog::{show_optional_palette, SysmlCatalogItem};
-use crate::i18n::Locale;
-use egui::{Color32, Pos2, Sense, Ui, Vec2};
+use crate::i18n::{tr, Locale, TextKey};
+use crate::ui::theme::ThemePalette;
+use egui::{CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use rstar::{RTree, AABB};
 use std::collections::{BTreeMap, BTreeSet};
-use syssur_layout::{LayoutDirection, LayoutOutput, PositionedNode};
+use syssur_layout::{LayoutDirection, LayoutOutput, PositionedNode, RoutedEdge};
 use syssur_model::{check_port_direction_and_type, PortCompatibility, ViewKind};
 
 pub struct DiagramCanvas {
     pub pan: Vec2,
     pub zoom: f32,
+    pub focus_mode: bool,
+    pub show_port_labels: bool,
     pub selected: Option<syssur_model::InstancePath>,
     pub selected_nodes: BTreeSet<String>,
     pub selected_port: Option<(String, String)>,
@@ -47,6 +50,8 @@ pub struct DiagramCanvas {
     pub last_visible_nodes: usize,
     pub last_visible_edges: usize,
     pub last_hover_world: Option<Pos2>,
+    pub(super) hud_help_open: bool,
+    pub(super) last_hud_rect: Option<Rect>,
 }
 
 impl Default for DiagramCanvas {
@@ -54,6 +59,8 @@ impl Default for DiagramCanvas {
         Self {
             pan: Vec2::new(60.0, 60.0),
             zoom: 1.0,
+            focus_mode: true,
+            show_port_labels: true,
             selected: None,
             selected_nodes: BTreeSet::new(),
             selected_port: None,
@@ -72,6 +79,8 @@ impl Default for DiagramCanvas {
             last_visible_nodes: 0,
             last_visible_edges: 0,
             last_hover_world: None,
+            hud_help_open: false,
+            last_hud_rect: None,
         }
     }
 }
@@ -81,6 +90,67 @@ impl DiagramCanvas {
         self.mode = InteractionMode::Idle;
         self.wire_armed_port = None;
         self.rel_pick = None;
+    }
+
+    pub fn has_focus_selection(&self) -> bool {
+        self.selected.is_some()
+            || !self.selected_nodes.is_empty()
+            || self.selected_port.is_some()
+            || self.selected_edge.is_some()
+    }
+
+    pub fn is_edge_incident_to_selection(
+        &self,
+        edge_idx: usize,
+        edge: &RoutedEdge,
+        layout: &LayoutOutput,
+    ) -> bool {
+        if self.selected_edge == Some(edge_idx) {
+            return true;
+        }
+        let Some(first) = edge.waypoints.first() else {
+            return false;
+        };
+        let last = edge.waypoints.last().unwrap_or(first);
+        let hits_rect = |rect: &syssur_layout::Rect2, pt: &syssur_layout::Point2| {
+            let pad = 14.0;
+            pt.x >= rect.x - pad
+                && pt.x <= rect.x + rect.w + pad
+                && pt.y >= rect.y - pad
+                && pt.y <= rect.y + rect.h + pad
+        };
+        let hits_selected_key = |key: &str| {
+            layout
+                .nodes
+                .get(key)
+                .is_some_and(|node| hits_rect(&node.rect, first) || hits_rect(&node.rect, last))
+        };
+        if let Some(ref sel) = self.selected {
+            if hits_selected_key(&sel.canonical_key()) {
+                return true;
+            }
+        }
+        for key in &self.selected_nodes {
+            if hits_selected_key(key) {
+                return true;
+            }
+        }
+        if let Some((ref nk, ref pn)) = self.selected_port {
+            if let Some(node) = layout.nodes.get(nk) {
+                if let Some(port) = node.ports.iter().find(|p| &p.name == pn) {
+                    let dx1 = first.x - port.anchor.x;
+                    let dy1 = first.y - port.anchor.y;
+                    let dx2 = last.x - port.anchor.x;
+                    let dy2 = last.y - port.anchor.y;
+                    if (dx1 * dx1 + dy1 * dy1) <= 144.0 || (dx2 * dx2 + dy2 * dy2) <= 144.0 {
+                        return true;
+                    }
+                } else if hits_rect(&node.rect, first) || hits_rect(&node.rect, last) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn is_node_selected(&self, path: &syssur_model::InstancePath) -> bool {
@@ -239,10 +309,11 @@ impl DiagramCanvas {
     ) -> Option<CanvasAction> {
         let mut action = None;
 
+        let palette = ThemePalette::from_visuals(ui.visuals());
         if palette_open {
             ui.horizontal_top(|ui| {
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(26, 31, 39))
+                    .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::same(6))
                     .show(ui, |ui| {
                         ui.set_min_height(ui.available_height());
@@ -299,14 +370,19 @@ impl DiagramCanvas {
         locale: Locale,
     ) -> Option<CanvasAction> {
         let mut action = None;
+        let palette = ThemePalette::from_visuals(ui.visuals());
         let avail = ui.available_rect_before_wrap();
         let (response, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
-        painter.rect_filled(avail, 0.0, Color32::from_rgb(20, 24, 30));
+        painter.rect_filled(avail, 0.0, palette.canvas_bg);
 
         let origin = avail.min;
+        self.paint_dot_grid(&painter, avail, origin, &palette);
         let hover_screen = ui.input(|i| i.pointer.hover_pos());
+        let pointer_in_hud = self
+            .last_hud_rect
+            .is_some_and(|r| hover_screen.is_some_and(|p| r.contains(p)));
         self.last_hover_world = hover_screen
-            .filter(|pos| avail.contains(*pos))
+            .filter(|pos| avail.contains(*pos) && !pointer_in_hud)
             .map(|pos| self.screen_to_world(pos, origin));
         let world_tl = self.screen_to_world(avail.min, origin);
         let world_br = self.screen_to_world(avail.max, origin);
@@ -338,29 +414,37 @@ impl DiagramCanvas {
             &mut action,
         );
 
-        let (pointer_interact, pointer_world) = self.handle_pointer_drag_and_zoom(
-            ui,
-            &response,
-            layout,
-            &visible_nodes,
-            avail,
-            origin,
-            view_kind,
-            active_tool,
-            &mut action,
-        );
+        let (pointer_interact, pointer_world) = if pointer_in_hud {
+            (None, None)
+        } else {
+            self.handle_pointer_drag_and_zoom(
+                ui,
+                &response,
+                layout,
+                &visible_nodes,
+                avail,
+                origin,
+                view_kind,
+                active_tool,
+                &mut action,
+            )
+        };
 
-        let click_pos = self.handle_clicks_and_context_target(
-            &response,
-            layout,
-            &visible_nodes,
-            view_aabb,
-            origin,
-            meta_by_key,
-            active_tool,
-            active_file,
-            &mut action,
-        );
+        let click_pos = if pointer_in_hud {
+            None
+        } else {
+            self.handle_clicks_and_context_target(
+                &response,
+                layout,
+                &visible_nodes,
+                view_aabb,
+                origin,
+                meta_by_key,
+                active_tool,
+                active_file,
+                &mut action,
+            )
+        };
 
         let clipped = painter.with_clip_rect(avail);
         let hits = self.paint_layers(
@@ -375,6 +459,7 @@ impl DiagramCanvas {
             click_pos,
             action.is_some(),
             active_tool,
+            &palette,
         );
 
         if matches!(self.mode, InteractionMode::Idle)
@@ -411,19 +496,191 @@ impl DiagramCanvas {
             active_tool,
             remote_presences,
             view_title,
+            locale,
+            &palette,
         );
 
-        self.show_context_menu(
-            &response,
-            layout,
-            meta_by_key,
-            package_names,
-            active_file,
-            locale,
-            &mut action,
-        );
+        self.paint_floating_hud(ui, avail, layout, locale, &palette, view_title);
+
+        if !pointer_in_hud {
+            self.show_context_menu(
+                &response,
+                layout,
+                meta_by_key,
+                package_names,
+                active_file,
+                locale,
+                &mut action,
+            );
+        }
 
         action
+    }
+
+    fn zoom_centered(&mut self, new_zoom: f32, avail: Rect) {
+        let clamped = new_zoom.clamp(0.18, 3.0);
+        let center = avail.center();
+        let origin = avail.min;
+        let world_center = self.screen_to_world(center, origin);
+        self.zoom = clamped;
+        self.pan = (center - origin) - world_center.to_vec2() * self.zoom;
+    }
+
+    fn paint_dot_grid(
+        &self,
+        painter: &egui::Painter,
+        avail: Rect,
+        origin: Pos2,
+        palette: &ThemePalette,
+    ) {
+        let mut step = 28.0f32;
+        while step * self.zoom < 14.0 && step < 448.0 {
+            step *= 2.0;
+        }
+        if step * self.zoom < 8.0 {
+            return;
+        }
+        let world_tl = self.screen_to_world(avail.min, origin);
+        let world_br = self.screen_to_world(avail.max, origin);
+        let start_x = (world_tl.x / step).floor() * step;
+        let start_y = (world_tl.y / step).floor() * step;
+        let cols = (((world_br.x - start_x) / step).ceil() as i32).max(0);
+        let rows = (((world_br.y - start_y) / step).ceil() as i32).max(0);
+        if cols * rows > 4500 {
+            return;
+        }
+        let dot_r = (1.15 * self.zoom.sqrt()).clamp(0.9, 1.8);
+        let clipped = painter.with_clip_rect(avail);
+        let mut wy = start_y;
+        while wy <= world_br.y {
+            let sy = self.world_to_screen(Pos2::new(0.0, wy), origin).y;
+            let mut wx = start_x;
+            while wx <= world_br.x {
+                let sx = self.world_to_screen(Pos2::new(wx, 0.0), origin).x;
+                clipped.circle_filled(Pos2::new(sx, sy), dot_r, palette.canvas_dot);
+                wx += step;
+            }
+            wy += step;
+        }
+    }
+
+    fn paint_floating_hud(
+        &mut self,
+        ui: &mut Ui,
+        avail: Rect,
+        layout: &LayoutOutput,
+        locale: Locale,
+        palette: &ThemePalette,
+        view_title: &str,
+    ) {
+        if avail.width() < 220.0 || avail.height() < 90.0 {
+            self.last_hud_rect = None;
+            return;
+        }
+        let anchor = avail.right_bottom() - Vec2::new(12.0, 12.0);
+        let hud_resp = egui::Area::new(ui.scope_id().with(("syssur_canvas_hud", view_title)))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::RIGHT_BOTTOM)
+            .fixed_pos(anchor)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::NONE
+                    .fill(palette.modal_bg.gamma_multiply(0.96))
+                    .stroke(Stroke::new(1.0, palette.border_hairline))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if ui
+                                .button("−")
+                                .on_hover_text(tr(locale, TextKey::HudZoomOutTip))
+                                .clicked()
+                            {
+                                self.zoom_centered(self.zoom * 0.85, avail);
+                            }
+                            if ui
+                                .button(
+                                    RichText::new(format!("{:.0}%", self.zoom * 100.0))
+                                        .monospace()
+                                        .small(),
+                                )
+                                .on_hover_text(tr(locale, TextKey::HudZoomResetTip))
+                                .clicked()
+                            {
+                                self.zoom_centered(1.0, avail);
+                            }
+                            if ui
+                                .button("+")
+                                .on_hover_text(tr(locale, TextKey::HudZoomInTip))
+                                .clicked()
+                            {
+                                self.zoom_centered(self.zoom * 1.18, avail);
+                            }
+                            ui.separator();
+                            if ui
+                                .button(tr(locale, TextKey::Fit))
+                                .on_hover_text(tr(locale, TextKey::HudFitTip))
+                                .clicked()
+                            {
+                                self.fit_to_bounds(layout, avail.size());
+                            }
+                            ui.toggle_value(&mut self.focus_mode, tr(locale, TextKey::HudFocus))
+                                .on_hover_text(tr(locale, TextKey::HudFocusTip));
+                            ui.toggle_value(
+                                &mut self.show_port_labels,
+                                tr(locale, TextKey::HudPorts),
+                            )
+                            .on_hover_text(tr(locale, TextKey::HudPortsTip));
+                            if ui
+                                .toggle_value(&mut self.hud_help_open, "?")
+                                .on_hover_text(tr(locale, TextKey::HudHelpTip))
+                                .clicked()
+                            {}
+                        });
+                    });
+            });
+
+        let mut combined_rect = hud_resp.response.rect;
+        if self.hud_help_open {
+            let pop_anchor = Pos2::new(anchor.x, combined_rect.top() - 8.0);
+            let help_resp =
+                egui::Area::new(ui.scope_id().with(("syssur_canvas_hud_help", view_title)))
+                    .order(egui::Order::Foreground)
+                    .pivot(egui::Align2::RIGHT_BOTTOM)
+                    .fixed_pos(pop_anchor)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::NONE
+                            .fill(palette.modal_bg)
+                            .stroke(Stroke::new(1.0, palette.border_hairline))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_min_width(240.0);
+                                ui.label(
+                                    RichText::new(tr(locale, TextKey::HudHelpTitle))
+                                        .strong()
+                                        .color(palette.text_primary),
+                                );
+                                ui.separator();
+                                for key in [
+                                    TextKey::HudHelpPan,
+                                    TextKey::HudHelpZoom,
+                                    TextKey::HudHelpMove,
+                                    TextKey::HudHelpMultiselect,
+                                    TextKey::HudHelpWire,
+                                    TextKey::HudHelpPalette,
+                                ] {
+                                    ui.label(
+                                        RichText::new(tr(locale, key))
+                                            .small()
+                                            .color(palette.text_muted),
+                                    );
+                                }
+                            });
+                    });
+            combined_rect = combined_rect.union(help_resp.response.rect);
+        }
+        self.last_hud_rect = Some(combined_rect);
     }
 
     pub(crate) fn world_to_screen(&self, p: Pos2, origin: Pos2) -> Pos2 {

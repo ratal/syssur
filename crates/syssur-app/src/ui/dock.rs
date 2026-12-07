@@ -1,11 +1,12 @@
 use crate::app::{SyssurApp, WireMode};
 use crate::i18n::{tr, tr_args, FluentValue, TextKey};
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
+use crate::ui::theme::ThemePalette;
 use crate::views::{
     browser::show_browser_view, default_direction_for_view, geometry::show_geometry_view,
     grid::show_grid_view, ViewScope,
 };
-use egui::{Color32, Id, RichText, ScrollArea, Ui, WidgetText};
+use egui::{Id, RichText, ScrollArea, Ui, WidgetText};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::TabViewer;
 use std::collections::BTreeSet;
@@ -78,7 +79,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 let mut export_req: Option<ToolbarExport> = None;
 
                 if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let scope_lbl = match &vtab.scope {
                             ViewScope::SysmlView(id) => format!("view {}", id.short_name()),
                             ViewScope::AdHocRoot(id) => format!("root {}", id.short_name()),
@@ -86,7 +87,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         ui.label(RichText::new(scope_lbl).strong());
                         ui.separator();
 
-                        for (kind, key) in [
+                        let view_kinds = [
                             (ViewKind::General, TextKey::General),
                             (ViewKind::Interconnection, TextKey::Interconnection),
                             (ViewKind::ActionFlow, TextKey::ActionFlow),
@@ -95,18 +96,29 @@ impl TabViewer for CenterTabViewer<'_> {
                             (ViewKind::Geometry, TextKey::Geometry),
                             (ViewKind::Grid, TextKey::Grid),
                             (ViewKind::Browser, TextKey::Browser),
-                        ] {
-                            if ui
-                                .selectable_label(vtab.view_kind == kind, tr(locale, key))
-                                .clicked()
-                            {
-                                vtab.view_kind = kind;
-                                vtab.direction = default_direction_for_view(kind);
-                                vtab.render_as_textual = false;
-                                relayout_needed = true;
-                                fit_needed = true;
-                            }
-                        }
+                        ];
+                        let current_key = view_kinds
+                            .iter()
+                            .find(|(k, _)| *k == vtab.view_kind)
+                            .map(|(_, key)| *key)
+                            .unwrap_or(TextKey::General);
+                        egui::ComboBox::from_id_salt(("view_kind_combo", tab_id))
+                            .selected_text(tr(locale, current_key))
+                            .width(135.0)
+                            .show_ui(ui, |ui| {
+                                for (kind, key) in view_kinds {
+                                    if ui
+                                        .selectable_label(vtab.view_kind == kind, tr(locale, key))
+                                        .clicked()
+                                    {
+                                        vtab.view_kind = kind;
+                                        vtab.direction = default_direction_for_view(kind);
+                                        vtab.render_as_textual = false;
+                                        relayout_needed = true;
+                                        fit_needed = true;
+                                    }
+                                }
+                            });
 
                         ui.separator();
                         ui.toggle_value(&mut vtab.render_as_textual, tr(locale, TextKey::ViewTextual))
@@ -497,17 +509,18 @@ impl TabViewer for CenterTabViewer<'_> {
                                     ctx_short.eq_ignore_ascii_case(&req.name)
                                 })
                             });
+                            let palette = ThemePalette::from_visuals(ui.visuals());
                             match req_verdict.map(|v| &v.status) {
                                 Some(VerificationStatus::Satisfied) => {
                                     ui.label(
                                         RichText::new(tr(locale, TextKey::VerdictSatisfied))
-                                            .color(Color32::from_rgb(90, 215, 130)),
+                                            .color(palette.success),
                                     );
                                 }
                                 Some(VerificationStatus::Violated) => {
                                     ui.label(
                                         RichText::new(tr(locale, TextKey::VerdictViolated))
-                                            .color(Color32::from_rgb(245, 100, 100)),
+                                            .color(palette.danger),
                                     );
                                 }
                                 Some(VerificationStatus::Undecided(reason)) => {
@@ -516,9 +529,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                         "verdict-undecided",
                                         &[("reason", FluentValue::from(reason.as_str()))],
                                     );
-                                    ui.label(
-                                        RichText::new(msg).color(Color32::from_rgb(240, 190, 85)),
-                                    );
+                                    ui.label(RichText::new(msg).color(palette.warning));
                                 }
                                 None => {
                                     ui.label("-");
@@ -529,6 +540,7 @@ impl TabViewer for CenterTabViewer<'_> {
                     });
 
                     if !self.app.graph.verdicts.is_empty() {
+                        let palette = ThemePalette::from_visuals(ui.visuals());
                         ui.separator();
                         ui.label(RichText::new(tr(locale, TextKey::TraceEvaluatedVerdicts)).strong());
                         egui::Grid::new("verdict_grid").striped(true).show(ui, |ui| {
@@ -544,13 +556,13 @@ impl TabViewer for CenterTabViewer<'_> {
                                     VerificationStatus::Satisfied => {
                                         ui.label(
                                             RichText::new(tr(locale, TextKey::VerdictSatisfied))
-                                                .color(Color32::from_rgb(90, 215, 130)),
+                                                .color(palette.success),
                                         );
                                     }
                                     VerificationStatus::Violated => {
                                         ui.label(
                                             RichText::new(tr(locale, TextKey::VerdictViolated))
-                                                .color(Color32::from_rgb(245, 100, 100)),
+                                                .color(palette.danger),
                                         );
                                     }
                                     VerificationStatus::Undecided(r) => {
@@ -559,10 +571,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                             "verdict-undecided",
                                             &[("reason", FluentValue::from(r.as_str()))],
                                         );
-                                        ui.label(
-                                            RichText::new(msg)
-                                                .color(Color32::from_rgb(240, 190, 85)),
-                                        );
+                                        ui.label(RichText::new(msg).color(palette.warning));
                                     }
                                 }
                                 ui.end_row();

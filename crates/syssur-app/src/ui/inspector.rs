@@ -2,9 +2,10 @@
 //! Supports full OMG SysML v2 Clause 7 property editing, modifiers, visibility/direction,
 //! Def<->Usage transformation, deletion, and live `.sysml` text editing.
 
-use crate::i18n::{tr, Locale, TextKey};
+use crate::i18n::{tr, tr_args, Locale, TextKey};
+use crate::ui::theme::ThemePalette;
 use crate::views::annotations_for_element;
-use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
+use egui::{CornerRadius, RichText, ScrollArea, Stroke, TextEdit, Ui};
 use std::collections::BTreeMap;
 use syssur_cmd::SyssurCommand;
 use syssur_collab::ProjectCollab;
@@ -412,12 +413,13 @@ fn show_details_tab(
                         draft.effect = effect.clone().unwrap_or_default();
                     }
 
+                    let palette = ThemePalette::from_visuals(ui.visuals());
                     let (disp_name, sysml_kw, summary) = relationship_kind_info(*kind);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(disp_name).strong());
                         ui.label(
                             RichText::new(format!("[{sysml_kw}]"))
-                                .color(Color32::from_rgb(125, 200, 250))
+                                .color(palette.accent)
                                 .monospace()
                                 .small(),
                         );
@@ -433,12 +435,12 @@ fn show_details_tab(
                         .max_col_width(value_col_w)
                         .spacing([8.0, 4.0])
                         .show(ui, |ui| {
-                            ui.label(RichText::new("Type:").weak());
+                            ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldType))).weak());
                             wrapped_label(ui, format!("{disp_name} ({sysml_kw})"));
                             ui.end_row();
 
                             if let Some(n) = name {
-                                ui.label(RichText::new("Name:").weak());
+                                ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldName))).weak());
                                 wrapped_label(ui, n);
                                 ui.end_row();
                             }
@@ -550,10 +552,11 @@ fn show_details_tab(
                             });
                         }
                         if let Some(sp) = span {
+                            let palette = ThemePalette::from_visuals(ui.visuals());
                             if ui
                                 .button(
-                                    RichText::new("Delete Connector")
-                                        .color(Color32::from_rgb(245, 115, 115)),
+                                    RichText::new(tr(locale, TextKey::CanvasEdgeDelete))
+                                        .color(palette.danger),
                                 )
                                 .clicked()
                             {
@@ -623,14 +626,15 @@ fn show_details_tab(
                         draft.name = port_name.clone();
                     }
 
+                    let palette = ThemePalette::from_visuals(ui.visuals());
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Port Usage").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::InspPortUsage)).strong());
                         ui.label(
                             RichText::new(if eff_conj { "[~port]" } else { "[port]" })
                                 .color(if eff_conj {
-                                    Color32::from_rgb(245, 165, 95)
+                                    palette.port_conjugated
                                 } else {
-                                    Color32::from_rgb(110, 200, 245)
+                                    palette.port_normal
                                 })
                                 .monospace()
                                 .small(),
@@ -643,16 +647,16 @@ fn show_details_tab(
                         .max_col_width(value_col_w)
                         .spacing([8.0, 4.0])
                         .show(ui, |ui| {
-                            ui.label(RichText::new("Name:").weak());
+                            ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldName))).weak());
                             wrapped_label(ui, port_name);
                             ui.end_row();
 
-                            ui.label(RichText::new("Owner:").weak());
+                            ui.label(RichText::new(tr(locale, TextKey::InspOwner)).weak());
                             wrapped_label(ui, owner_label);
                             ui.end_row();
 
                             if let Some(ref pt) = eff_type {
-                                ui.label(RichText::new("Port Definition:").weak());
+                                ui.label(RichText::new(tr(locale, TextKey::InspPortDef)).weak());
                                 wrapped_label(
                                     ui,
                                     if eff_conj {
@@ -664,29 +668,29 @@ fn show_details_tab(
                                 ui.end_row();
                             }
 
-                            ui.label(RichText::new("Declared Dir:").weak());
+                            ui.label(RichText::new(tr(locale, TextKey::InspDeclaredDir)).weak());
                             let declared_label = match explicit_dir {
-                                Some(d) => format!("{d:?} (explicit)"),
+                                Some(d) => format!("{d:?}"),
                                 None if eff_type.is_some() => {
-                                    format!("{eff_base_dir:?} (from PortDef)")
+                                    format!("{eff_base_dir:?} (PortDef)")
                                 }
-                                None => "InOut (default)".to_string(),
+                                None => "InOut".to_string(),
                             };
                             wrapped_label(ui, declared_label);
                             ui.end_row();
 
-                            ui.label(RichText::new("Effective Dir:").weak());
+                            ui.label(RichText::new(tr(locale, TextKey::InspEffectiveDir)).weak());
                             wrapped_label(
                                 ui,
                                 format!(
                                     "{eff_dir:?}{}",
-                                    if eff_conj { " (conjugated ~)" } else { "" }
+                                    if eff_conj { " (~)" } else { "" }
                                 ),
                             );
                             ui.end_row();
 
                             if let Some(s) = eff_side {
-                                ui.label(RichText::new("Border Side:").weak());
+                                ui.label(RichText::new(tr(locale, TextKey::InspBorderSide)).weak());
                                 wrapped_label(ui, format!("{s:?}"));
                                 ui.end_row();
                             }
@@ -702,11 +706,13 @@ fn show_details_tab(
                     ui.separator();
                     ui.label(RichText::new(tr(locale, TextKey::FieldName)).strong());
                     ui.horizontal(|ui| {
-                        ui.add(
+                        let resp = ui.add(
                             TextEdit::singleline(&mut draft.name)
                                 .desired_width((panel_w - 86.0).max(80.0)),
                         );
-                        if ui.button(tr(locale, TextKey::Apply)).clicked()
+                        let commit = ui.button(tr(locale, TextKey::Apply)).clicked()
+                            || resp.lost_focus();
+                        if commit
                             && !draft.name.trim().is_empty()
                             && draft.name.trim() != port_name
                         {
@@ -721,7 +727,7 @@ fn show_details_tab(
 
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label("Direction:");
+                        ui.label(tr(locale, TextKey::InspDirection));
                         for (lbl, dir) in [
                             ("in", PortDirection::In),
                             ("out", PortDirection::Out),
@@ -740,8 +746,7 @@ fn show_details_tab(
                         }
                         if explicit_dir.is_some() && eff_type.is_some() {
                             if ui
-                                .small_button("Inherit")
-                                .on_hover_text("Inherit direction from PortDef")
+                                .small_button(tr(locale, TextKey::CanvasPortInherit))
                                 .clicked()
                             {
                                 action = Some(InspectorAction::ApplyCommand(
@@ -758,13 +763,13 @@ fn show_details_tab(
 
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Wire / Connect from Port...").clicked() {
+                        if ui.button(tr(locale, TextKey::CanvasPortWire)).clicked() {
                             action = Some(InspectorAction::ArmPortWire {
                                 node_key: node_key.clone(),
                                 port_name: port_name.clone(),
                             });
                         }
-                        if ui.button("Toggle Conjugation (~)").clicked() {
+                        if ui.button(tr(locale, TextKey::CanvasPortToggleConj)).clicked() {
                             action = Some(InspectorAction::ApplyCommand(
                                 SyssurCommand::TogglePortConjugation {
                                     file: decl_file.clone(),
@@ -776,14 +781,14 @@ fn show_details_tab(
                     });
 
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Border Position:").weak().small());
+                    ui.label(RichText::new(tr(locale, TextKey::InspBorderSide)).weak().small());
                     ui.horizontal_wrapped(|ui| {
                         let cur_offset = live_port.map_or(0.5, |p| p.offset);
                         for (lbl, target_side) in [
-                            ("Top", Some(PortSide::Top)),
-                            ("Right", Some(PortSide::Right)),
-                            ("Bottom", Some(PortSide::Bottom)),
-                            ("Left", Some(PortSide::Left)),
+                            ("T", Some(PortSide::Top)),
+                            ("R", Some(PortSide::Right)),
+                            ("B", Some(PortSide::Bottom)),
+                            ("L", Some(PortSide::Left)),
                             ("Auto", None),
                         ] {
                             let is_cur = match target_side {
@@ -817,8 +822,8 @@ fn show_details_tab(
                         }
                         if ui
                             .button(
-                                RichText::new("Delete Port")
-                                    .color(Color32::from_rgb(245, 115, 115)),
+                                RichText::new(tr(locale, TextKey::CanvasPortDelete))
+                                    .color(palette.danger),
                             )
                             .clicked()
                         {
@@ -880,10 +885,11 @@ fn show_details_tab(
                         .map(|s| s.normative_uuid.clone())
                         .unwrap_or_else(|| normative_library_uuid(&qn, is_kerml));
 
+                    let palette = ThemePalette::from_visuals(ui.visuals());
                     ui.label(
                         RichText::new(category.label())
                             .strong()
-                            .color(Color32::from_rgb(130, 210, 195)),
+                            .color(palette.info),
                     );
                     ui.separator();
 
@@ -1019,38 +1025,90 @@ fn render_element_details(
         draft.new_viewpoint.clear();
     }
 
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(&info.kind_label)
-                .strong()
-                .color(Color32::from_rgb(110, 200, 245)),
-        );
-        if info.supports_def_usage {
-            if ui.small_button("Def <-> Usage").clicked() {
-                action = Some(InspectorAction::ApplyCommand(SyssurCommand::ToggleDefUsage {
-                    file: info.source_file.clone(),
-                    element_name: info.short_name.clone(),
-                }));
-            }
-        }
-    });
-    if let Some(ref origin) = info.origin_label {
-        ui.scope(|ui| {
-            ui.set_max_width((panel_w - 16.0).max(160.0));
-            wrapped_label(ui, RichText::new(origin).small().weak());
-        });
-    }
-    ui.separator();
+    let palette = ThemePalette::from_visuals(ui.visuals());
 
-    // Name
+    // Sticky Element Header Card
+    egui::Frame::NONE
+        .fill(palette.elevated_bg)
+        .stroke(Stroke::new(1.0, palette.border_hairline))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(&info.kind_label)
+                        .small()
+                        .strong()
+                        .color(palette.accent),
+                );
+                if info.supports_def_usage {
+                    if ui.small_button("Def <-> Usage").clicked() {
+                        action =
+                            Some(InspectorAction::ApplyCommand(SyssurCommand::ToggleDefUsage {
+                                file: info.source_file.clone(),
+                                element_name: info.short_name.clone(),
+                            }));
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(&info.short_name)
+                    .size(15.0)
+                    .strong()
+                    .color(palette.text_primary),
+            );
+            wrapped_label(
+                ui,
+                RichText::new(&info.qualified_name)
+                    .small()
+                    .monospace()
+                    .color(palette.text_muted),
+            );
+            if let Some(ref origin) = info.origin_label {
+                wrapped_label(ui, RichText::new(origin).small().weak());
+            }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if !info.source_file.is_empty()
+                    && ui.small_button(tr(locale, TextKey::OpenInCode)).clicked()
+                {
+                    action = Some(match info.source_span {
+                        Some((start, end)) => InspectorAction::JumpToSpan {
+                            file: info.source_file.clone(),
+                            start,
+                            end,
+                        },
+                        None => InspectorAction::JumpToCode(info.source_file.clone()),
+                    });
+                }
+                if ui.small_button(tr(locale, TextKey::InspCopyId)).clicked() {
+                    ui.ctx().copy_text(info.qualified_name.clone());
+                }
+                if ui
+                    .small_button(
+                        RichText::new(tr(locale, TextKey::DeleteElement)).color(palette.danger),
+                    )
+                    .clicked()
+                {
+                    action = Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
+                        file: info.source_file.clone(),
+                        kind_hint: info.kind_hint.clone(),
+                        name: info.short_name.clone(),
+                    }));
+                }
+            });
+        });
+    ui.add_space(6.0);
+
+    // Name (auto-commit on Enter or focus lost when edited)
     ui.label(RichText::new(tr(locale, TextKey::FieldName)).strong());
     ui.horizontal(|ui| {
         let resp = ui.add(
             TextEdit::singleline(&mut draft.name)
                 .desired_width((panel_w - 86.0).max(80.0)),
         );
-        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if (ui.button(tr(locale, TextKey::Apply)).clicked() || enter)
+        let commit = ui.button(tr(locale, TextKey::Apply)).clicked() || resp.lost_focus();
+        if commit
             && !draft.name.trim().is_empty()
             && draft.name.trim() != info.short_name
         {
@@ -1067,11 +1125,14 @@ fn render_element_details(
         ui.add_space(4.0);
         ui.label(RichText::new(tr(locale, TextKey::FieldShortId)).strong());
         ui.horizontal(|ui| {
-            ui.add(
+            let resp = ui.add(
                 TextEdit::singleline(&mut draft.short_id)
                     .desired_width((panel_w - 86.0).max(80.0)),
             );
-            if ui.button(tr(locale, TextKey::Apply)).clicked() {
+            let cur_sid = info.short_id.as_deref().unwrap_or("");
+            let commit = ui.button(tr(locale, TextKey::Apply)).clicked()
+                || (resp.lost_focus() && draft.short_id.trim() != cur_sid);
+            if commit && draft.short_id.trim() != cur_sid {
                 action = Some(InspectorAction::ApplyCommand(
                     SyssurCommand::UpdateElementShortId {
                         file: info.source_file.clone(),
@@ -1087,14 +1148,19 @@ fn render_element_details(
     if info.supports_type {
         ui.add_space(4.0);
         ui.label(RichText::new(tr(locale, TextKey::FieldType)).strong());
-        ui.add(
+        let type_resp = ui.add(
             TextEdit::singleline(&mut draft.type_name)
                 .desired_width((panel_w - 18.0).max(120.0)),
         );
         ui.label(RichText::new(tr(locale, TextKey::FieldMultiplicity)).strong());
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut draft.multiplicity).desired_width(72.0));
-            if ui.button(tr(locale, TextKey::Apply)).clicked() {
+            let mult_resp = ui.add(TextEdit::singleline(&mut draft.multiplicity).desired_width(72.0));
+            let cur_type = info.type_name.as_deref().unwrap_or("");
+            let cur_mult = info.multiplicity.map(|m| m.to_string()).unwrap_or_default();
+            let changed = draft.type_name.trim() != cur_type || draft.multiplicity.trim() != cur_mult;
+            let commit = ui.button(tr(locale, TextKey::Apply)).clicked()
+                || ((type_resp.lost_focus() || mult_resp.lost_focus()) && changed);
+            if commit && changed {
                 let mult = draft.multiplicity.trim().parse::<u32>().ok();
                 action = Some(InspectorAction::ApplyCommand(
                     SyssurCommand::UpdatePartUsageType {
@@ -1111,13 +1177,17 @@ fn render_element_details(
     // Feature Value (= expr)
     if info.supports_modifiers {
         ui.add_space(4.0);
-        ui.label(RichText::new("Value (= expr)").strong());
+        ui.label(RichText::new(tr(locale, TextKey::InspValueExpr)).strong());
         ui.horizontal(|ui| {
-            ui.add(
+            let resp = ui.add(
                 TextEdit::singleline(&mut draft.value_expr)
                     .desired_width((panel_w - 86.0).max(80.0)),
             );
-            if ui.button(tr(locale, TextKey::Apply)).clicked() {
+            let cur_val = info.modifiers.value_expr.as_deref().unwrap_or("");
+            let changed = draft.value_expr != cur_val;
+            let commit =
+                ui.button(tr(locale, TextKey::Apply)).clicked() || (resp.lost_focus() && changed);
+            if commit && changed {
                 action = Some(InspectorAction::ApplyCommand(
                     SyssurCommand::SetFeatureValue {
                         file: info.source_file.clone(),
@@ -1129,9 +1199,13 @@ fn render_element_details(
         });
         if let Some(si_hint) = parse_quantity_to_si_hint(&draft.value_expr) {
             ui.label(
-                RichText::new(format!("SI equivalent: {si_hint}"))
-                    .small()
-                    .color(Color32::from_rgb(130, 210, 195)),
+                RichText::new(tr_args(
+                    locale,
+                    "insp-si-equivalent",
+                    &[("si", si_hint.into())],
+                ))
+                .small()
+                .color(palette.info),
             );
         }
     }
@@ -1139,17 +1213,17 @@ fn render_element_details(
     // Clause 7 Modifiers, Visibility & Direction
     if info.supports_modifiers {
         ui.add_space(4.0);
-        ui.collapsing("SysML v2 Modifiers & Visibility", |ui| {
+        ui.collapsing(tr(locale, TextKey::InspModifiersSection), |ui| {
             ui.horizontal(|ui| {
-                ui.label("Visibility:");
+                ui.label(tr(locale, TextKey::InspVisibility));
                 let cur_vis = info.modifiers.visibility.as_deref().unwrap_or("default");
-                for (label, val) in [
-                    ("default", None),
-                    ("public", Some("public")),
-                    ("private", Some("private")),
-                    ("protected", Some("protected")),
+                for (key_lbl, vis_id, val) in [
+                    (tr(locale, TextKey::InspDefault), "default", None),
+                    ("public", "public", Some("public")),
+                    ("private", "private", Some("private")),
+                    ("protected", "protected", Some("protected")),
                 ] {
-                    if ui.selectable_label(cur_vis == label, label).clicked() {
+                    if ui.selectable_label(cur_vis == vis_id, key_lbl).clicked() {
                         action = Some(InspectorAction::ApplyCommand(SyssurCommand::SetVisibility {
                             file: info.source_file.clone(),
                             element_name: info.short_name.clone(),
@@ -1165,15 +1239,15 @@ fn render_element_details(
                 .is_some_and(|k| k.ends_with(" def"))
             {
                 ui.horizontal(|ui| {
-                    ui.label("Direction:");
-                    for (label, dir_opt) in [
-                        ("none", None),
-                        ("in", Some(PortDirection::In)),
-                        ("out", Some(PortDirection::Out)),
-                        ("inout", Some(PortDirection::InOut)),
+                    ui.label(tr(locale, TextKey::InspDirection));
+                    for (btn_lbl, kw, dir_opt) in [
+                        (tr(locale, TextKey::InspNone), "none", None),
+                        ("in", "in", Some(PortDirection::In)),
+                        ("out", "out", Some(PortDirection::Out)),
+                        ("inout", "inout", Some(PortDirection::InOut)),
                     ] {
                         if ui
-                            .selectable_label(info.modifiers.direction == dir_opt, label)
+                            .selectable_label(info.modifiers.direction == dir_opt, btn_lbl)
                             .clicked()
                         {
                             action = Some(InspectorAction::ApplyCommand(
@@ -1181,7 +1255,7 @@ fn render_element_details(
                                     file: info.source_file.clone(),
                                     owner_name: None,
                                     element_name: info.short_name.clone(),
-                                    direction: dir_opt.map(|_| label.to_string()),
+                                    direction: dir_opt.map(|_| kw.to_string()),
                                 },
                             ));
                         }
@@ -1237,14 +1311,17 @@ fn render_element_details(
     if let Some(ref blk) = info.block_editor {
         if blk.is_part_def {
             ui.add_space(4.0);
-            ui.label(RichText::new("Specializes (:>)").strong());
+            ui.label(RichText::new(tr(locale, TextKey::InspSpecializes)).strong());
             ui.horizontal(|ui| {
-                ui.add(
+                let resp = ui.add(
                     TextEdit::singleline(&mut draft.specializes)
                         .hint_text("BasePartDef")
                         .desired_width((panel_w - 86.0).max(80.0)),
                 );
-                if ui.button(tr(locale, TextKey::Apply)).clicked() {
+                let changed = draft.specializes != blk.specializes;
+                let commit = ui.button(tr(locale, TextKey::Apply)).clicked()
+                    || (resp.lost_focus() && changed);
+                if commit && changed {
                     action = Some(InspectorAction::ApplyCommand(
                         SyssurCommand::UpdatePartDefSpecializes {
                             file: info.source_file.clone(),
@@ -1257,7 +1334,12 @@ fn render_element_details(
         }
 
         ui.add_space(4.0);
-        egui::CollapsingHeader::new(format!("Attributes / Properties ({})", blk.attributes.len()))
+        let attrs_heading = tr_args(
+            locale,
+            "insp-attributes-heading",
+            &[("count", blk.attributes.len().into())],
+        );
+        egui::CollapsingHeader::new(attrs_heading)
             .default_open(true)
             .show(ui, |ui| {
                 for (attr, is_inherited) in &blk.attributes {
@@ -1274,7 +1356,7 @@ fn render_element_details(
                     ui.push_id(&attr.name, |ui| {
                         ui.horizontal(|ui| {
                             if *is_inherited {
-                                ui.label(RichText::new("^").small().color(Color32::from_rgb(140, 190, 240)));
+                                ui.label(RichText::new("^").small().color(palette.info));
                             }
                             ui.add(TextEdit::singleline(&mut entry.0).desired_width(72.0).hint_text("name"));
                             ui.label(":");
@@ -1299,9 +1381,7 @@ fn render_element_details(
                             }
                             if !*is_inherited
                                 && ui
-                                    .small_button(
-                                        RichText::new("×").color(Color32::from_rgb(245, 115, 115)),
-                                    )
+                                    .small_button(RichText::new("×").color(palette.danger))
                                     .clicked()
                             {
                                 action = Some(InspectorAction::ApplyCommand(
@@ -1317,7 +1397,7 @@ fn render_element_details(
                             ui.label(
                                 RichText::new(format!("  SI: {si_hint}"))
                                     .small()
-                                    .color(Color32::from_rgb(130, 210, 195)),
+                                    .color(palette.info),
                             );
                         }
                     });
@@ -1328,7 +1408,8 @@ fn render_element_details(
                     ui.add(TextEdit::singleline(&mut draft.new_attr_name).desired_width(72.0).hint_text("newAttr"));
                     ui.add(TextEdit::singleline(&mut draft.new_attr_type).desired_width(64.0).hint_text("Real"));
                     ui.add(TextEdit::singleline(&mut draft.new_attr_value).desired_width(56.0).hint_text("0.0"));
-                    if ui.small_button("+ Add").clicked() && !draft.new_attr_name.trim().is_empty()
+                    if ui.small_button(tr(locale, TextKey::InspAdd)).clicked()
+                        && !draft.new_attr_name.trim().is_empty()
                     {
                         action = Some(InspectorAction::ApplyCommand(
                             SyssurCommand::CreateAttribute {
@@ -1349,7 +1430,12 @@ fn render_element_details(
             });
 
         ui.add_space(4.0);
-        egui::CollapsingHeader::new(format!("Ports ({})", blk.ports.len()))
+        let ports_heading = tr_args(
+            locale,
+            "insp-ports-heading",
+            &[("count", blk.ports.len().into())],
+        );
+        egui::CollapsingHeader::new(ports_heading)
             .default_open(!blk.ports.is_empty())
             .show(ui, |ui| {
                 let pnode = blk
@@ -1389,7 +1475,7 @@ fn render_element_details(
                             if port.explicit_direction.is_some() && port.type_name.is_some() {
                                 if ui
                                     .small_button("↺")
-                                    .on_hover_text("Inherit direction from PortDef")
+                                    .on_hover_text(tr(locale, TextKey::CanvasPortInherit))
                                     .clicked()
                                 {
                                     action = Some(InspectorAction::ApplyCommand(
@@ -1402,7 +1488,11 @@ fn render_element_details(
                                     ));
                                 }
                             }
-                            if ui.small_button("~").on_hover_text("Toggle conjugation").clicked() {
+                            if ui
+                                .small_button("~")
+                                .on_hover_text(tr(locale, TextKey::CanvasPortToggleConj))
+                                .clicked()
+                            {
                                 action = Some(InspectorAction::ApplyCommand(
                                     SyssurCommand::TogglePortConjugation {
                                         file: port.decl_file.clone(),
@@ -1412,8 +1502,8 @@ fn render_element_details(
                                 ));
                             }
                             if ui
-                                .small_button(RichText::new("×").color(Color32::from_rgb(245, 115, 115)))
-                                .on_hover_text("Delete port")
+                                .small_button(RichText::new("×").color(palette.danger))
+                                .on_hover_text(tr(locale, TextKey::CanvasPortDelete))
                                 .clicked()
                             {
                                 action = Some(InspectorAction::ApplyCommand(
@@ -1462,7 +1552,8 @@ fn render_element_details(
                     ui.add(TextEdit::singleline(&mut draft.new_port_name).desired_width(72.0).hint_text("portName"));
                     ui.add(TextEdit::singleline(&mut draft.new_port_type).desired_width(68.0).hint_text("PortDef"));
                     ui.checkbox(&mut draft.new_port_conjugated, "~");
-                    if ui.small_button("+ Add").clicked() && !draft.new_port_name.trim().is_empty()
+                    if ui.small_button(tr(locale, TextKey::InspAdd)).clicked()
+                        && !draft.new_port_name.trim().is_empty()
                     {
                         let pdef = if draft.new_port_type.trim().is_empty() {
                             "Port".to_string()
@@ -1487,9 +1578,9 @@ fn render_element_details(
     if let Some(pkg) = graph.packages.get(&elem_id) {
         ui.separator();
         ui.label(
-            RichText::new(format!("Package Kind: {}", pkg.stereotype()))
+            RichText::new(format!("{} {}", pkg.stereotype(), pkg.name))
                 .strong()
-                .color(Color32::from_rgb(130, 210, 195)),
+                .color(palette.info),
         );
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -1532,7 +1623,7 @@ fn render_element_details(
     }
 
     if let Some(view) = graph.views.get(&elem_id) {
-        if let Some(view_act) = render_view_editor(ui, view, draft, graph) {
+        if let Some(view_act) = render_view_editor(ui, view, draft, graph, &palette) {
             action = Some(view_act);
         }
     }
@@ -1546,9 +1637,9 @@ fn render_element_details(
             ui.separator();
             if st.is_parallel {
                 ui.label(
-                    RichText::new("Parallel State Regions")
+                    RichText::new("parallel state")
                         .strong()
-                        .color(Color32::from_rgb(190, 155, 245)),
+                        .color(palette.accent),
                 );
             }
             if let Some(ref e) = st.entry_action {
@@ -1567,10 +1658,10 @@ fn render_element_details(
         if act.detail.is_some() || act.return_param.is_some() {
             ui.separator();
             if let Some(ref d) = act.detail {
-                wrapped_label(ui, format!("Behavior: {d}"));
+                wrapped_label(ui, format!("do: {d}"));
             }
             if let Some(ref r) = act.return_param {
-                wrapped_label(ui, format!("Return: {r}"));
+                wrapped_label(ui, format!("return: {r}"));
             }
         }
     }
@@ -1604,7 +1695,12 @@ fn render_element_details(
     if let Some(pd) = graph.resolve_part_def(&elem_id) {
         if !pd.owned_features.is_empty() {
             ui.separator();
-            egui::CollapsingHeader::new(format!("Owned Features ({})", pd.owned_features.len()))
+            let heading = tr_args(
+                locale,
+                "insp-owned-features",
+                &[("count", pd.owned_features.len().into())],
+            );
+            egui::CollapsingHeader::new(heading)
                 .default_open(true)
                 .show(ui, |ui| {
                     for feat in &pd.owned_features {
@@ -1617,7 +1713,12 @@ fn render_element_details(
     if let Some(pdef) = graph.resolve_port_def(&elem_id) {
         if !pdef.features.is_empty() {
             ui.separator();
-            egui::CollapsingHeader::new(format!("Port Features ({})", pdef.features.len()))
+            let heading = tr_args(
+                locale,
+                "insp-port-features",
+                &[("count", pdef.features.len().into())],
+            );
+            egui::CollapsingHeader::new(heading)
                 .default_open(true)
                 .show(ui, |ui| {
                     for feat in &pdef.features {
@@ -1634,7 +1735,10 @@ fn render_element_details(
                 wrapped_label(ui, format!("  • {m}"));
             }
             if let Some(ref res) = elem.result_expr {
-                wrapped_label(ui, format!("Result: {res}"));
+                wrapped_label(
+                    ui,
+                    tr_args(locale, "insp-result", &[("value", res.as_str().into())]),
+                );
             }
         }
         if !elem.annotated_elements.is_empty() {
@@ -1644,7 +1748,11 @@ fn render_element_details(
                 .iter()
                 .map(|t| t.as_str())
                 .collect();
-            wrapped_label(ui, format!("About: {}", targets.join(", ")));
+            let joined = targets.join(", ");
+            wrapped_label(
+                ui,
+                tr_args(locale, "insp-about", &[("value", joined.as_str().into())]),
+            );
         }
         if let Some(sm) = graph.semantic_metadata_defs.get(&elem_id) {
             if sm.base_type.is_some() || !sm.annotated_element_types.is_empty() {
@@ -1655,7 +1763,7 @@ fn render_element_details(
                 if !sm.annotated_element_types.is_empty() {
                     wrapped_label(
                         ui,
-                        format!("Annotated elements: {}", sm.annotated_element_types.join(", ")),
+                        format!("annotatedElement: {}", sm.annotated_element_types.join(", ")),
                     );
                 }
             }
@@ -1675,9 +1783,13 @@ fn render_element_details(
                 .collect::<Vec<_>>()
                 .join(" ");
             ui.label(
-                RichText::new(format!("User Keyword: {kw_line}"))
-                    .strong()
-                    .color(Color32::from_rgb(185, 155, 240)),
+                RichText::new(tr_args(
+                    locale,
+                    "insp-user-keyword",
+                    &[("value", kw_line.as_str().into())],
+                ))
+                .strong()
+                .color(palette.accent),
             );
             for kw in keywords {
                 if let Some(sm) = graph.semantic_metadata_defs.values().find(|d| {
@@ -1693,7 +1805,7 @@ fn render_element_details(
                         wrapped_label(
                             ui,
                             format!(
-                                "Annotated elements (#{kw}): {}",
+                                "annotatedElement (#{kw}): {}",
                                 sm.annotated_element_types.join(", ")
                             ),
                         );
@@ -1706,7 +1818,12 @@ fn render_element_details(
     let anns = annotations_for_element(graph, &elem_id);
     if !anns.is_empty() {
         ui.separator();
-        egui::CollapsingHeader::new(format!("Domain Metadata ({})", anns.len()))
+        let heading = tr_args(
+            locale,
+            "insp-domain-metadata",
+            &[("count", anns.len().into())],
+        );
+        egui::CollapsingHeader::new(heading)
             .default_open(true)
             .show(ui, |ui| {
                 for ann in anns {
@@ -1714,7 +1831,7 @@ fn render_element_details(
                     ui.label(
                         RichText::new(format!("{prefix_sym}{}", ann.metaclass))
                             .strong()
-                            .color(Color32::from_rgb(235, 195, 110)),
+                            .color(palette.warning),
                     );
                     for (k, v) in &ann.properties {
                         wrapped_label(ui, format!("  {k} = {v}"));
@@ -1730,7 +1847,12 @@ fn render_element_details(
         .collect();
     if !owned_geoms.is_empty() {
         ui.separator();
-        egui::CollapsingHeader::new(format!("Geometry / ShapeItems ({})", owned_geoms.len()))
+        let heading = tr_args(
+            locale,
+            "insp-geometry-items",
+            &[("count", owned_geoms.len().into())],
+        );
+        egui::CollapsingHeader::new(heading)
             .default_open(true)
             .show(ui, |ui| {
                 for g in owned_geoms {
@@ -1747,22 +1869,27 @@ fn render_element_details(
 
     if let Some(ts) = graph.trade_studies.get(&elem_id) {
         ui.separator();
-        egui::CollapsingHeader::new(format!(
-            "TradeStudy Alternatives ({})",
-            ts.alternatives.len()
-        ))
-        .default_open(true)
-        .show(ui, |ui| {
-            if let Some(ref obj) = ts.objective {
-                wrapped_label(ui, format!("Objective: {obj}"));
-            }
-            for alt in &ts.alternatives {
-                ui.label(RichText::new(&alt.name).strong());
-                for (k, v) in &alt.attributes {
-                    wrapped_label(ui, format!("  {k} = {v}"));
+        let heading = tr_args(
+            locale,
+            "insp-trade-studies",
+            &[("count", ts.alternatives.len().into())],
+        );
+        egui::CollapsingHeader::new(heading)
+            .default_open(true)
+            .show(ui, |ui| {
+                if let Some(ref obj) = ts.objective {
+                    wrapped_label(
+                        ui,
+                        tr_args(locale, "insp-objective", &[("value", obj.as_str().into())]),
+                    );
                 }
-            }
-        });
+                for alt in &ts.alternatives {
+                    ui.label(RichText::new(&alt.name).strong());
+                    for (k, v) in &alt.attributes {
+                        wrapped_label(ui, format!("  {k} = {v}"));
+                    }
+                }
+            });
     }
 
     ui.separator();
@@ -1784,7 +1911,7 @@ fn render_element_details(
                     ui,
                     RichText::new(format!("UUID: {uuid_str}")).small().weak().monospace(),
                 );
-                if ui.small_button("Copy").clicked() {
+                if ui.small_button(tr(locale, TextKey::InspCopyId)).clicked() {
                     ui.ctx().copy_text(uuid_str.clone());
                 }
             });
@@ -1812,10 +1939,7 @@ fn render_element_details(
             });
         }
         if ui
-            .button(
-                RichText::new(tr(locale, TextKey::DeleteElement))
-                    .color(Color32::from_rgb(245, 115, 115)),
-            )
+            .button(RichText::new(tr(locale, TextKey::DeleteElement)).color(palette.danger))
             .clicked()
         {
             action = Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
@@ -2402,6 +2526,7 @@ fn render_view_editor(
     view: &syssur_model::ViewDef,
     draft: &mut InspectorDraft,
     graph: &DefinitionGraph,
+    palette: &ThemePalette,
 ) -> Option<InspectorAction> {
     let mut action = None;
     let file = view.span.file.clone();
@@ -2411,7 +2536,7 @@ fn render_view_editor(
         ui.label(
             RichText::new("View Specification (Table 24/25)")
                 .strong()
-                .color(Color32::from_rgb(125, 200, 240)),
+                .color(palette.accent),
         );
         if ui.small_button("Open View Diagram").clicked() {
             action = Some(InspectorAction::OpenView(view.id.clone()));

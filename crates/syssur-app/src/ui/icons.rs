@@ -1,0 +1,242 @@
+//! Minimal HiDPI vector icons painted via `egui::Painter` (zero external font/asset overhead).
+
+use super::theme::ThemePalette;
+use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiIcon {
+    Explorer,
+    Traceability,
+    Verification,
+    Ai,
+    Settings,
+    Search,
+    Save,
+    Undo,
+    Redo,
+    Sun,
+    Moon,
+    Inspector,
+    Fit,
+    Focus,
+    PortLabels,
+    Help,
+}
+
+pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
+    let s = rect.width().min(rect.height());
+    let c = rect.center();
+    let r = s * 0.38;
+    let stroke = Stroke::new((s * 0.085).clamp(1.2, 1.9), color);
+
+    match icon {
+        UiIcon::Explorer => {
+            // Folder/tree outline + 2 branches
+            let f_rect = Rect::from_center_size(c + vec2(0.0, s * 0.04), vec2(r * 1.9, r * 1.35));
+            painter.rect_stroke(f_rect, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            let tab_pts = [
+                pos2(f_rect.left(), f_rect.top() + 1.0),
+                pos2(f_rect.left() + r * 0.4, f_rect.top() - r * 0.28),
+                pos2(f_rect.left() + r * 1.05, f_rect.top() - r * 0.28),
+                pos2(f_rect.left() + r * 1.25, f_rect.top() + 1.0),
+            ];
+            for w in tab_pts.windows(2) {
+                painter.line_segment([w[0], w[1]], stroke);
+            }
+        }
+        UiIcon::Traceability => {
+            // Two linked nodes + diagonal link
+            let a = c + vec2(-r * 0.55, -r * 0.45);
+            let b = c + vec2(r * 0.55, r * 0.45);
+            painter.line_segment([a, b], stroke);
+            painter.rect_filled(Rect::from_center_size(a, vec2(r * 0.72, r * 0.52)), 2.0, color);
+            painter.rect_filled(Rect::from_center_size(b, vec2(r * 0.72, r * 0.52)), 2.0, color);
+        }
+        UiIcon::Verification => {
+            // Shield / badge with checkmark
+            let box_r = Rect::from_center_size(c, vec2(r * 1.7, r * 1.7));
+            painter.rect_stroke(box_r, CornerRadius::same(3), stroke, StrokeKind::Inside);
+            let p1 = pos2(c.x - r * 0.42, c.y + r * 0.05);
+            let p2 = pos2(c.x - r * 0.1, c.y + r * 0.38);
+            let p3 = pos2(c.x + r * 0.48, c.y - r * 0.34);
+            painter.line_segment([p1, p2], stroke);
+            painter.line_segment([p2, p3], stroke);
+        }
+        UiIcon::Ai => {
+            // Four-point sparkle diamond
+            let pts = [
+                pos2(c.x, c.y - r),
+                pos2(c.x + r * 0.28, c.y - r * 0.28),
+                pos2(c.x + r, c.y),
+                pos2(c.x + r * 0.28, c.y + r * 0.28),
+                pos2(c.x, c.y + r),
+                pos2(c.x - r * 0.28, c.y + r * 0.28),
+                pos2(c.x - r, c.y),
+                pos2(c.x - r * 0.28, c.y - r * 0.28),
+            ];
+            for i in 0..pts.len() {
+                painter.line_segment([pts[i], pts[(i + 1) % pts.len()]], stroke);
+            }
+        }
+        UiIcon::Settings => {
+            painter.circle_stroke(c, r * 0.48, stroke);
+            for i in 0..6 {
+                let ang = (i as f32) * std::f32::consts::FRAC_PI_3;
+                let dir = vec2(ang.cos(), ang.sin());
+                painter.line_segment([c + dir * (r * 0.58), c + dir * (r * 0.92)], stroke);
+            }
+        }
+        UiIcon::Search => {
+            let center = c - vec2(r * 0.15, r * 0.15);
+            painter.circle_stroke(center, r * 0.62, stroke);
+            painter.line_segment(
+                [center + vec2(r * 0.44, r * 0.44), c + vec2(r * 0.85, r * 0.85)],
+                stroke,
+            );
+        }
+        UiIcon::Save => {
+            let r_box = Rect::from_center_size(c, vec2(r * 1.7, r * 1.7));
+            painter.rect_stroke(r_box, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            let slot = Rect::from_min_max(
+                pos2(r_box.left() + r * 0.35, r_box.top() + 1.0),
+                pos2(r_box.right() - r * 0.35, r_box.top() + r * 0.62),
+            );
+            painter.rect_stroke(slot, CornerRadius::same(1), stroke, StrokeKind::Inside);
+        }
+        UiIcon::Undo => {
+            let p_tip = pos2(c.x - r * 0.75, c.y - r * 0.15);
+            let p_mid = pos2(c.x + r * 0.35, c.y - r * 0.15);
+            let p_bot = pos2(c.x + r * 0.35, c.y + r * 0.55);
+            let p_end = pos2(c.x - r * 0.35, c.y + r * 0.55);
+            painter.line_segment([p_tip, p_mid], stroke);
+            painter.line_segment([p_mid, p_bot], stroke);
+            painter.line_segment([p_bot, p_end], stroke);
+            painter.line_segment([p_tip, p_tip + vec2(r * 0.36, -r * 0.32)], stroke);
+            painter.line_segment([p_tip, p_tip + vec2(r * 0.36, r * 0.32)], stroke);
+        }
+        UiIcon::Redo => {
+            let p_tip = pos2(c.x + r * 0.75, c.y - r * 0.15);
+            let p_mid = pos2(c.x - r * 0.35, c.y - r * 0.15);
+            let p_bot = pos2(c.x - r * 0.35, c.y + r * 0.55);
+            let p_end = pos2(c.x + r * 0.35, c.y + r * 0.55);
+            painter.line_segment([p_tip, p_mid], stroke);
+            painter.line_segment([p_mid, p_bot], stroke);
+            painter.line_segment([p_bot, p_end], stroke);
+            painter.line_segment([p_tip, p_tip + vec2(-r * 0.36, -r * 0.32)], stroke);
+            painter.line_segment([p_tip, p_tip + vec2(-r * 0.36, r * 0.32)], stroke);
+        }
+        UiIcon::Sun => {
+            painter.circle_stroke(c, r * 0.45, stroke);
+            for i in 0..8 {
+                let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
+                let dir = vec2(ang.cos(), ang.sin());
+                painter.line_segment([c + dir * (r * 0.65), c + dir * (r * 0.95)], stroke);
+            }
+        }
+        UiIcon::Moon => {
+            painter.circle_stroke(c - vec2(r * 0.1, 0.0), r * 0.72, stroke);
+            painter.circle_filled(c + vec2(r * 0.38, -r * 0.25), r * 0.2, color);
+        }
+        UiIcon::Inspector => {
+            let r_box = Rect::from_center_size(c, vec2(r * 1.8, r * 1.55));
+            painter.rect_stroke(r_box, CornerRadius::same(2), stroke, StrokeKind::Inside);
+            let split_x = r_box.right() - r * 0.65;
+            painter.line_segment([pos2(split_x, r_box.top()), pos2(split_x, r_box.bottom())], stroke);
+        }
+        UiIcon::Fit => {
+            let b = r * 0.78;
+            let k = r * 0.35;
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = Pos2::new(c.x + sx * b, c.y + sy * b);
+                painter.line_segment([corner, corner - vec2(sx * k, 0.0)], stroke);
+                painter.line_segment([corner, corner - vec2(0.0, sy * k)], stroke);
+            }
+        }
+        UiIcon::Focus => {
+            painter.circle_stroke(c, r * 0.72, stroke);
+            painter.circle_filled(c, r * 0.26, color);
+        }
+        UiIcon::PortLabels => {
+            let tag = Rect::from_center_size(c, vec2(r * 1.75, r * 1.05));
+            painter.rect_stroke(tag, CornerRadius::same(3), stroke, StrokeKind::Inside);
+            painter.circle_filled(pos2(tag.left() + r * 0.42, c.y), r * 0.16, color);
+        }
+        UiIcon::Help => {
+            painter.circle_stroke(c, r * 0.82, stroke);
+            painter.text(
+                c,
+                egui::Align2::CENTER_CENTER,
+                "?",
+                egui::FontId::proportional((s * 0.56).max(10.0)),
+                color,
+            );
+        }
+    }
+}
+
+pub fn rail_button(
+    ui: &mut Ui,
+    icon: UiIcon,
+    active: bool,
+    tooltip: &str,
+    palette: &ThemePalette,
+) -> egui::Response {
+    let size = vec2(32.0, 32.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        if active {
+            ui.painter().rect_filled(rect, 6.0, palette.accent_soft);
+            let bar = Rect::from_min_max(
+                pos2(rect.left() - 3.0, rect.top() + 5.0),
+                pos2(rect.left(), rect.bottom() - 5.0),
+            );
+            ui.painter().rect_filled(bar, 1.5, palette.accent);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(rect, 6.0, palette.elevated_bg);
+        }
+        let color = if active {
+            palette.accent
+        } else if resp.hovered() {
+            palette.text_primary
+        } else {
+            palette.text_muted
+        };
+        paint_icon(ui.painter(), rect.shrink(6.0), icon, color);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+pub fn icon_button(
+    ui: &mut Ui,
+    icon: UiIcon,
+    active: bool,
+    enabled: bool,
+    tooltip: &str,
+    palette: &ThemePalette,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), sense);
+    if ui.is_rect_visible(rect) {
+        if active && enabled {
+            ui.painter().rect_filled(rect, 4.0, palette.accent_soft);
+        } else if resp.hovered() && enabled {
+            ui.painter().rect_filled(rect, 4.0, palette.elevated_bg);
+        }
+        let color = if !enabled {
+            palette.text_muted.gamma_multiply(0.45)
+        } else if active {
+            palette.accent
+        } else if resp.hovered() {
+            palette.text_primary
+        } else {
+            palette.text_muted
+        };
+        paint_icon(ui.painter(), rect.shrink(3.5), icon, color);
+    }
+    resp.on_hover_text(tooltip)
+}

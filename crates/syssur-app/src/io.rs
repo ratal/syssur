@@ -184,6 +184,7 @@ pub fn show_io_modal(
 
     egui::Window::new(tr(locale, TextKey::ImportExportTitle))
         .open(&mut open)
+        .order(egui::Order::Foreground)
         .resizable(true)
         .default_width(480.0)
         .show(ctx, |ui| {

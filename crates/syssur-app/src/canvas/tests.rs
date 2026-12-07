@@ -1335,3 +1335,105 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
             vec!["Other".to_string(), "Sys".to_string(), "Sys/SubA".to_string()]
         );
     }
+
+    #[test]
+    fn focus_mode_detects_incident_edges_for_selected_node_and_port() {
+        let (mut layout, _) = test_layout();
+        let id_c = ElementId::new("Pkg::BlockC");
+        let path_c = InstancePath::root(id_c);
+        layout.nodes.insert(
+            path_c.canonical_key(),
+            PositionedNode {
+                path: path_c,
+                label: "BlockC".into(),
+                shape: NodeShape::PartBlock,
+                rect: Rect2 { x: 100.0, y: 300.0, w: 180.0, h: 80.0 },
+                ports: vec![PositionedPort {
+                    name: "pOut".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    anchor: Point2 { x: 280.0, y: 340.0 },
+                    offset: 0.5,
+                    normal: Point2 { x: 1.0, y: 0.0 },
+                    side: PortSide::Right,
+                    type_label: None,
+                }],
+            },
+        );
+        layout.edges = vec![
+            RoutedEdge {
+                id: "e_ab".into(),
+                canonical_key: "e_ab".into(),
+                kind: RelationshipKind::Connection,
+                label: Some("ab".into()),
+                guard: None,
+                waypoints: vec![
+                    Point2 { x: 280.0, y: 140.0 },
+                    Point2 { x: 420.0, y: 140.0 },
+                ],
+            },
+            RoutedEdge {
+                id: "e_cd".into(),
+                canonical_key: "e_cd".into(),
+                kind: RelationshipKind::Connection,
+                label: Some("cd".into()),
+                guard: None,
+                waypoints: vec![
+                    Point2 { x: 280.0, y: 340.0 },
+                    Point2 { x: 600.0, y: 340.0 },
+                ],
+            },
+        ];
+
+        let mut canvas = DiagramCanvas::default();
+        assert!(!canvas.has_focus_selection());
+        canvas.selected = Some(InstancePath::root(ElementId::new("Pkg::BlockA")));
+        assert!(canvas.has_focus_selection());
+        assert!(canvas.is_edge_incident_to_selection(0, &layout.edges[0], &layout));
+        assert!(!canvas.is_edge_incident_to_selection(1, &layout.edges[1], &layout));
+
+        canvas.selected = None;
+        canvas.selected_port = Some(("Pkg::BlockC".into(), "pOut".into()));
+        assert!(!canvas.is_edge_incident_to_selection(0, &layout.edges[0], &layout));
+        assert!(canvas.is_edge_incident_to_selection(1, &layout.edges[1], &layout));
+    }
+
+    #[test]
+    fn visible_edges_count_deduplicates_multi_segment_rtree_entries() {
+        let ctx = egui::Context::default();
+        let (mut layout, meta) = test_layout();
+        layout.edges.push(RoutedEdge {
+            id: "multi_seg".into(),
+            canonical_key: "multi_seg".into(),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            waypoints: vec![
+                Point2 { x: 280.0, y: 120.0 },
+                Point2 { x: 350.0, y: 120.0 },
+                Point2 { x: 350.0, y: 160.0 },
+                Point2 { x: 420.0, y: 160.0 },
+            ],
+        });
+        let mut canvas = DiagramCanvas::default();
+        canvas.pan = Vec2::ZERO;
+        canvas.zoom = 1.0;
+        canvas.rebuild_spatial_index(&layout);
+        let mut tool = None;
+        let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+        assert_eq!(canvas.last_visible_edges, 1);
+    }
+
+    #[test]
+    fn canvas_renders_cleanly_in_light_and_dark_themes() {
+        let ctx = egui::Context::default();
+        let (layout, meta) = test_layout();
+        let mut canvas = DiagramCanvas::default();
+        canvas.rebuild_spatial_index(&layout);
+        let mut tool = None;
+        for mode in [crate::ui::theme::ThemeMode::Dark, crate::ui::theme::ThemeMode::Light] {
+            crate::ui::theme::apply_theme(&ctx, mode);
+            let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+            assert_eq!(canvas.last_visible_nodes, 2);
+        }
+    }

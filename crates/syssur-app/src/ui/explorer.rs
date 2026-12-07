@@ -5,6 +5,7 @@ use crate::catalog::{
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::io::IoModalKind;
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
+use crate::ui::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Stroke, StrokeKind, TextEdit, Ui};
 use syssur_cmd::{SyssurCommand, TransferMode};
 use syssur_lang::{parse_library_symbols, stdlib_catalog, LibraryCategory, LibrarySymbol};
@@ -12,6 +13,14 @@ use syssur_model::{
     ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstanceNode,
     InstancePath, PackageNode, StateNode, SysmlElementKind, ViewKind,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum ExplorerTab {
+    #[default]
+    Model,
+    Instances,
+    Libraries,
+}
 
 struct ExplorerActions<'a> {
     clipboard: Option<&'a ExplorerClipboard>,
@@ -86,6 +95,7 @@ impl SyssurApp {
             .default_size(255.0)
             .size_range(180.0..=440.0)
             .show(ui, |ui| {
+                let palette = ThemePalette::from_visuals(ui.visuals());
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr(locale, TextKey::TabExplorer)).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -104,6 +114,44 @@ impl SyssurApp {
                 });
                 ui.separator();
 
+                ui.horizontal(|ui| {
+                    ui.selectable_value(
+                        &mut self.explorer_tab,
+                        ExplorerTab::Model,
+                        tr(locale, TextKey::ExpTabModel),
+                    );
+                    ui.selectable_value(
+                        &mut self.explorer_tab,
+                        ExplorerTab::Instances,
+                        tr(locale, TextKey::ExpTabInstances),
+                    );
+                    ui.selectable_value(
+                        &mut self.explorer_tab,
+                        ExplorerTab::Libraries,
+                        tr(locale, TextKey::ExpTabLibs),
+                    );
+                });
+                ui.separator();
+
+                if self.explorer_tab == ExplorerTab::Model {
+                    ui.horizontal(|ui| {
+                        let clear_w = if self.explorer_filter.is_empty() {
+                            0.0
+                        } else {
+                            22.0
+                        };
+                        ui.add(
+                            TextEdit::singleline(&mut self.explorer_filter)
+                                .desired_width((ui.available_width() - clear_w).max(80.0))
+                                .hint_text(tr(locale, TextKey::ExpFilterHint)),
+                        );
+                        if !self.explorer_filter.is_empty() && ui.small_button("×").clicked() {
+                            self.explorer_filter.clear();
+                        }
+                    });
+                    ui.separator();
+                }
+
                 let mut clear_clipboard = false;
                 if let Some(cb) = &self.explorer_clipboard {
                     let banner_id = match cb.mode {
@@ -119,7 +167,7 @@ impl SyssurApp {
                         ui.label(
                             RichText::new(banner_text)
                                 .small()
-                                .color(Color32::from_rgb(130, 195, 255)),
+                                .color(palette.info),
                         );
                         if ui
                             .small_button("×")
@@ -159,36 +207,53 @@ impl SyssurApp {
                 #[allow(unused_mut)]
                 let mut open_mount_modal = false;
 
-                ScrollArea::vertical().show(ui, |ui| {
-                    let mut root_packages: Vec<_> = self
-                        .graph
-                        .packages
-                        .values()
-                        .filter(|p| {
-                            !self.graph.packages.keys().any(|other| {
-                                other != &p.id
-                                    && p.id
-                                        .as_str()
-                                        .starts_with(&format!("{}::", other.as_str()))
+                let filter_q = self.explorer_filter.trim().to_ascii_lowercase();
+                ScrollArea::vertical().show(ui, |ui| match self.explorer_tab {
+                    ExplorerTab::Model => {
+                        let mut root_packages: Vec<_> = self
+                            .graph
+                            .packages
+                            .values()
+                            .filter(|p| {
+                                !self.graph.packages.keys().any(|other| {
+                                    other != &p.id
+                                        && p.id
+                                            .as_str()
+                                            .starts_with(&format!("{}::", other.as_str()))
+                                })
                             })
-                        })
-                        .cloned()
-                        .collect();
-                    root_packages.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
-                    for pkg in root_packages {
-                        render_explorer_package(
-                            ui,
-                            &self.graph,
-                            &pkg,
-                            0,
-                            &self.selected_target,
-                            &mut self.explorer_search,
-                            &mut actions,
-                        );
+                            .cloned()
+                            .collect();
+                        root_packages
+                            .sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
+                        let mut rendered_any = false;
+                        for pkg in root_packages {
+                            if !filter_q.is_empty()
+                                && !package_matches_filter(&self.graph, &pkg, &filter_q)
+                            {
+                                continue;
+                            }
+                            rendered_any = true;
+                            render_explorer_package(
+                                ui,
+                                &self.graph,
+                                &pkg,
+                                0,
+                                &self.selected_target,
+                                &mut self.explorer_search,
+                                &filter_q,
+                                &mut actions,
+                            );
+                        }
+                        if !rendered_any && !filter_q.is_empty() {
+                            ui.add_space(12.0);
+                            ui.label(
+                                RichText::new(tr(locale, TextKey::ExpNoMatches))
+                                    .color(palette.text_muted),
+                            );
+                        }
                     }
-
-                    ui.separator();
-                    ui.collapsing(tr(locale, TextKey::ExplorerInstanceTree), |ui| {
+                    ExplorerTab::Instances => {
                         if let Some(tree) =
                             InstanceNode::expand_from_graph(&self.graph, &self.active_root, 4)
                         {
@@ -205,237 +270,255 @@ impl SyssurApp {
                                     };
                                 }
                             }
-                        }
-                    });
-
-                    ui.separator();
-                    let catalog = stdlib_catalog();
-                    egui::CollapsingHeader::new(format!(
-                        "{} ({})",
-                        tr(locale, TextKey::StandardLibraries),
-                        catalog.len()
-                    ))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                TextEdit::singleline(&mut self.lib_browser_search)
-                                    .desired_width(175.0)
-                                    .hint_text(tr(locale, TextKey::ExplorerSearchStdlibHint)),
+                        } else {
+                            ui.label(
+                                RichText::new(tr(locale, TextKey::ExpNoMatches))
+                                    .color(palette.text_muted),
                             );
-                            if !self.lib_browser_search.is_empty() && ui.small_button("×").clicked()
-                            {
-                                self.lib_browser_search.clear();
-                            }
-                        });
-                        let lib_q = self.lib_browser_search.trim().to_ascii_lowercase();
-                        let default_pkg_target = self
-                            .graph
-                            .packages
-                            .values()
-                            .find(|p| p.span.file == self.active_file)
-                            .or_else(|| self.graph.packages.values().next())
-                            .map(|p| (p.name.clone(), p.span.file.clone()));
+                        }
+                    }
+                    ExplorerTab::Libraries => {
+                        let catalog = stdlib_catalog();
+                        egui::CollapsingHeader::new(format!(
+                            "{} ({})",
+                            tr(locale, TextKey::StandardLibraries),
+                            catalog.len()
+                        ))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    TextEdit::singleline(&mut self.lib_browser_search)
+                                        .desired_width(175.0)
+                                        .hint_text(tr(locale, TextKey::ExplorerSearchStdlibHint)),
+                                );
+                                if !self.lib_browser_search.is_empty()
+                                    && ui.small_button("×").clicked()
+                                {
+                                    self.lib_browser_search.clear();
+                                }
+                            });
+                            let lib_q = self.lib_browser_search.trim().to_ascii_lowercase();
+                            let default_pkg_target = self
+                                .graph
+                                .packages
+                                .values()
+                                .find(|p| p.span.file == self.active_file)
+                                .or_else(|| self.graph.packages.values().next())
+                                .map(|p| (p.name.clone(), p.span.file.clone()));
 
-                        for cat in [
-                            LibraryCategory::Systems,
-                            LibraryCategory::Domain,
-                            LibraryCategory::Kernel,
-                        ] {
-                            let entries: Vec<_> = catalog
-                                .iter()
-                                .filter(|e| e.category == cat)
-                                .filter(|e| {
-                                    lib_q.is_empty()
-                                        || e.package_name.to_ascii_lowercase().contains(&lib_q)
-                                        || e.rel_path.to_ascii_lowercase().contains(&lib_q)
-                                })
-                                .collect();
-                            if entries.is_empty() {
-                                continue;
-                            }
-                            egui::CollapsingHeader::new(format!(
-                                "{} ({})",
-                                cat.label(),
-                                entries.len()
-                            ))
-                            .id_salt(("stdlib_cat", cat))
-                            .default_open(!lib_q.is_empty())
-                            .show(ui, |ui| {
-                                for entry in entries {
-                                    let is_pkg_sel = matches!(
-                                        &self.selected_target,
-                                        SelectedTarget::LibraryItem { rel_path, symbol_name: None, .. }
-                                        if rel_path == &entry.rel_path
-                                    );
-                                    let resp = egui::CollapsingHeader::new(
-                                        RichText::new(&entry.package_name)
-                                            .strong()
-                                            .color(Color32::from_rgb(150, 210, 200)),
-                                    )
-                                    .id_salt(("stdlib_pkg", &entry.rel_path))
-                                    .default_open(false)
-                                    .show(ui, |ui| {
-                                        if let Some((ref pkg_name, ref pkg_file)) = default_pkg_target
-                                        {
-                                            let import_tip = tr_args(
-                                                locale,
-                                                "explorer-insert-import-tip",
-                                                &[
-                                                    (
-                                                        "target",
-                                                        FluentValue::from(
-                                                            entry.package_name.as_str(),
+                            for cat in [
+                                LibraryCategory::Systems,
+                                LibraryCategory::Domain,
+                                LibraryCategory::Kernel,
+                            ] {
+                                let entries: Vec<_> = catalog
+                                    .iter()
+                                    .filter(|e| e.category == cat)
+                                    .filter(|e| {
+                                        lib_q.is_empty()
+                                            || e.package_name.to_ascii_lowercase().contains(&lib_q)
+                                            || e.rel_path.to_ascii_lowercase().contains(&lib_q)
+                                    })
+                                    .collect();
+                                if entries.is_empty() {
+                                    continue;
+                                }
+                                egui::CollapsingHeader::new(format!(
+                                    "{} ({})",
+                                    cat.label(),
+                                    entries.len()
+                                ))
+                                .id_salt(("stdlib_cat", cat))
+                                .default_open(!lib_q.is_empty())
+                                .show(ui, |ui| {
+                                    for entry in entries {
+                                        let is_pkg_sel = matches!(
+                                            &self.selected_target,
+                                            SelectedTarget::LibraryItem { rel_path, symbol_name: None, .. }
+                                            if rel_path == &entry.rel_path
+                                        );
+                                        let resp = egui::CollapsingHeader::new(
+                                            RichText::new(&entry.package_name)
+                                                .strong()
+                                                .color(palette.info),
+                                        )
+                                        .id_salt(("stdlib_pkg", &entry.rel_path))
+                                        .default_open(false)
+                                        .show(ui, |ui| {
+                                            if let Some((ref pkg_name, ref pkg_file)) =
+                                                default_pkg_target
+                                            {
+                                                let import_tip = tr_args(
+                                                    locale,
+                                                    "explorer-insert-import-tip",
+                                                    &[
+                                                        (
+                                                            "target",
+                                                            FluentValue::from(
+                                                                entry.package_name.as_str(),
+                                                            ),
                                                         ),
-                                                    ),
-                                                    ("pkg", FluentValue::from(pkg_name.as_str())),
-                                                ],
-                                            );
-                                            if ui
-                                                .small_button(format!(
-                                                    "+ import {}::*",
-                                                    entry.package_name
-                                                ))
-                                                .on_hover_text(import_tip)
-                                                .clicked()
-                                            {
-                                                actions.pending_cmd =
-                                                    Some(SyssurCommand::AddPackageImport {
-                                                        file: pkg_file.clone(),
-                                                        package_name: pkg_name.clone(),
-                                                        target: format!("{}::*", entry.package_name),
-                                                        is_private: true,
-                                                    });
+                                                        ("pkg", FluentValue::from(pkg_name.as_str())),
+                                                    ],
+                                                );
+                                                if ui
+                                                    .small_button(format!(
+                                                        "+ import {}::*",
+                                                        entry.package_name
+                                                    ))
+                                                    .on_hover_text(import_tip)
+                                                    .clicked()
+                                                {
+                                                    actions.pending_cmd =
+                                                        Some(SyssurCommand::AddPackageImport {
+                                                            file: pkg_file.clone(),
+                                                            package_name: pkg_name.clone(),
+                                                            target: format!(
+                                                                "{}::*",
+                                                                entry.package_name
+                                                            ),
+                                                            is_private: true,
+                                                        });
+                                                }
                                             }
-                                        }
-                                        let symbols: &Vec<LibrarySymbol> = self
-                                            .cached_lib_symbols
-                                            .entry(entry.rel_path.clone())
-                                            .or_insert_with(|| {
-                                                syssur_lang::stdlib_source(&entry.rel_path)
-                                                    .map(|src| {
-                                                        parse_library_symbols(
-                                                            &entry.rel_path,
-                                                            src,
-                                                            entry.category,
-                                                        )
-                                                    })
-                                                    .unwrap_or_default()
-                                            });
-                                        for sym in symbols.iter().filter(|s| s.kind != "standard library package").take(80) {
-                                            let sym_sel = matches!(
-                                                &self.selected_target,
-                                                SelectedTarget::LibraryItem { rel_path, symbol_name: Some(sn), .. }
-                                                if rel_path == &entry.rel_path && sn == &sym.name
-                                            );
-                                            if ui
-                                                .selectable_label(
-                                                    sym_sel,
-                                                    format!("{} {}", sym.kind, sym.name),
-                                                )
-                                                .clicked()
+                                            let symbols: &Vec<LibrarySymbol> = self
+                                                .cached_lib_symbols
+                                                .entry(entry.rel_path.clone())
+                                                .or_insert_with(|| {
+                                                    syssur_lang::stdlib_source(&entry.rel_path)
+                                                        .map(|src| {
+                                                            parse_library_symbols(
+                                                                &entry.rel_path,
+                                                                src,
+                                                                entry.category,
+                                                            )
+                                                        })
+                                                        .unwrap_or_default()
+                                                });
+                                            for sym in symbols
+                                                .iter()
+                                                .filter(|s| s.kind != "standard library package")
+                                                .take(80)
                                             {
+                                                let sym_sel = matches!(
+                                                    &self.selected_target,
+                                                    SelectedTarget::LibraryItem { rel_path, symbol_name: Some(sn), .. }
+                                                    if rel_path == &entry.rel_path && sn == &sym.name
+                                                );
+                                                if ui
+                                                    .selectable_label(
+                                                        sym_sel,
+                                                        format!("{} {}", sym.kind, sym.name),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    select_target =
+                                                        Some(SelectedTarget::LibraryItem {
+                                                            rel_path: entry.rel_path.clone(),
+                                                            package_name: entry
+                                                                .package_name
+                                                                .clone(),
+                                                            symbol_name: Some(sym.name.clone()),
+                                                            category: entry.category,
+                                                        });
+                                                    select_target_tab = Some(InspectorTab::Details);
+                                                }
+                                            }
+                                        });
+                                        if is_pkg_sel || resp.header_response.clicked() {
+                                            if resp.header_response.clicked() {
                                                 select_target = Some(SelectedTarget::LibraryItem {
                                                     rel_path: entry.rel_path.clone(),
                                                     package_name: entry.package_name.clone(),
-                                                    symbol_name: Some(sym.name.clone()),
+                                                    symbol_name: None,
                                                     category: entry.category,
                                                 });
                                                 select_target_tab = Some(InspectorTab::Details);
                                             }
                                         }
-                                    });
-                                    if is_pkg_sel || resp.header_response.clicked() {
-                                        if resp.header_response.clicked() {
-                                            select_target = Some(SelectedTarget::LibraryItem {
-                                                rel_path: entry.rel_path.clone(),
-                                                package_name: entry.package_name.clone(),
-                                                symbol_name: None,
-                                                category: entry.category,
-                                            });
-                                            select_target_tab = Some(InspectorTab::Details);
-                                        }
+                                    }
+                                });
+                            }
+                        });
+
+                        ui.separator();
+                        egui::CollapsingHeader::new(format!(
+                            "{} ({})",
+                            tr(locale, TextKey::ExternalLibraries),
+                            self.external_libraries.len()
+                        ))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            if ui.button(tr(locale, TextKey::MountLibrary)).clicked() {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    let picked = crate::io::pick_library_files_native();
+                                    if !picked.is_empty() {
+                                        mount_req_files = Some(picked);
                                     }
                                 }
-                            });
-                        }
-                    });
-
-                    egui::CollapsingHeader::new(format!(
-                        "{} ({})",
-                        tr(locale, TextKey::ExternalLibraries),
-                        self.external_libraries.len()
-                    ))
-                    .default_open(!self.external_libraries.is_empty())
-                    .show(ui, |ui| {
-                        if ui.button(tr(locale, TextKey::MountLibrary)).clicked() {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            {
-                                let picked = crate::io::pick_library_files_native();
-                                if !picked.is_empty() {
-                                    mount_req_files = Some(picked);
-                                }
-                            }
-                            #[cfg(target_arch = "wasm32")]
-                            {
-                                open_mount_modal = true;
-                            }
-                        }
-                        for (lib_name, lib_src) in &self.external_libraries {
-                            let pkg_name = std::path::Path::new(lib_name)
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or(lib_name)
-                                .to_string();
-                            ui.horizontal(|ui| {
-                                let sel = matches!(
-                                    &self.selected_target,
-                                    SelectedTarget::LibraryItem { rel_path, .. } if rel_path == lib_name
-                                );
-                                if ui.selectable_label(sel, lib_name).clicked() {
-                                    select_target = Some(SelectedTarget::LibraryItem {
-                                        rel_path: lib_name.clone(),
-                                        package_name: pkg_name.clone(),
-                                        symbol_name: None,
-                                        category: LibraryCategory::External,
-                                    });
-                                    select_target_tab = Some(InspectorTab::Details);
-                                }
-                                if ui
-                                    .small_button(RichText::new("×").color(Color32::from_rgb(245, 115, 115)))
-                                    .on_hover_text(tr(locale, TextKey::ExplorerUnmountLibTip))
-                                    .clicked()
+                                #[cfg(target_arch = "wasm32")]
                                 {
-                                    unmount_lib = Some(lib_name.clone());
+                                    open_mount_modal = true;
                                 }
-                            });
-                            let symbols: &Vec<LibrarySymbol> = self
-                                .cached_lib_symbols
-                                .entry(lib_name.clone())
-                                .or_insert_with(|| {
-                                    parse_library_symbols(
-                                        lib_name,
-                                        lib_src,
-                                        LibraryCategory::External,
-                                    )
-                                });
-                            for sym in symbols.iter().take(12) {
-                                ui.label(
-                                    RichText::new(format!("  {} {}", sym.kind, sym.name))
-                                        .small()
-                                        .color(Color32::from_gray(175)),
-                                );
                             }
-                        }
-                    });
+                            for (lib_name, lib_src) in &self.external_libraries {
+                                let pkg_name = std::path::Path::new(lib_name)
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or(lib_name)
+                                    .to_string();
+                                ui.horizontal(|ui| {
+                                    let sel = matches!(
+                                        &self.selected_target,
+                                        SelectedTarget::LibraryItem { rel_path, .. } if rel_path == lib_name
+                                    );
+                                    if ui.selectable_label(sel, lib_name).clicked() {
+                                        select_target = Some(SelectedTarget::LibraryItem {
+                                            rel_path: lib_name.clone(),
+                                            package_name: pkg_name.clone(),
+                                            symbol_name: None,
+                                            category: LibraryCategory::External,
+                                        });
+                                        select_target_tab = Some(InspectorTab::Details);
+                                    }
+                                    if ui
+                                        .small_button(RichText::new("×").color(palette.danger))
+                                        .on_hover_text(tr(locale, TextKey::ExplorerUnmountLibTip))
+                                        .clicked()
+                                    {
+                                        unmount_lib = Some(lib_name.clone());
+                                    }
+                                });
+                                let symbols: &Vec<LibrarySymbol> = self
+                                    .cached_lib_symbols
+                                    .entry(lib_name.clone())
+                                    .or_insert_with(|| {
+                                        parse_library_symbols(
+                                            lib_name,
+                                            lib_src,
+                                            LibraryCategory::External,
+                                        )
+                                    });
+                                for sym in symbols.iter().take(12) {
+                                    ui.label(
+                                        RichText::new(format!("  {} {}", sym.kind, sym.name))
+                                            .small()
+                                            .color(palette.text_muted),
+                                    );
+                                }
+                            }
+                        });
+                    }
                 });
 
                 if let Some((hint, valid)) = actions.hover_drag_hint.take() {
                     if let Some(pos) = ui.ctx().pointer_latest_pos() {
                         let color = if valid {
-                            Color32::from_rgb(130, 200, 255)
+                            palette.accent
                         } else {
-                            Color32::from_rgb(245, 125, 125)
+                            palette.danger
                         };
                         egui::Area::new(ui.make_persistent_id("explorer_dnd_hint"))
                             .order(egui::Order::Tooltip)
@@ -516,6 +599,112 @@ fn is_direct_pkg_child(parent_id: &ElementId, child_id: &ElementId) -> bool {
         .is_some_and(|rest| !rest.contains("::"))
 }
 
+fn matches_filter_fields(
+    q: &str,
+    name: &str,
+    id: &ElementId,
+    extra: Option<&str>,
+    kind: &str,
+) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    name.to_ascii_lowercase().contains(q)
+        || id.as_str().to_ascii_lowercase().contains(q)
+        || kind.to_ascii_lowercase().contains(q)
+        || extra.is_some_and(|e| e.to_ascii_lowercase().contains(q))
+}
+
+fn part_matches_filter(part: &syssur_model::PartUsage, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    let ty = part.type_def.as_ref().map(|t| t.as_str());
+    matches_filter_fields(q, &part.name, &part.id, ty, "part")
+        || part
+            .nested_parts
+            .iter()
+            .any(|c| part_matches_filter(c, q))
+}
+
+fn action_matches_filter(act: &ActionNode, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    matches_filter_fields(q, &act.name, &act.id, None, "action")
+        || act.children.iter().any(|c| action_matches_filter(c, q))
+}
+
+fn state_matches_filter(st: &StateNode, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    matches_filter_fields(q, &st.name, &st.id, None, "state")
+        || st.children.iter().any(|c| state_matches_filter(c, q))
+}
+
+fn package_matches_filter(graph: &DefinitionGraph, pkg: &PackageNode, q: &str) -> bool {
+    if matches_filter_fields(q, &pkg.name, &pkg.id, None, "pkg") {
+        return true;
+    }
+    graph
+        .packages
+        .values()
+        .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+        .any(|c| package_matches_filter(graph, c, q))
+        || graph
+            .views
+            .values()
+            .filter(|v| is_direct_pkg_child(&pkg.id, &v.id))
+            .any(|v| matches_filter_fields(q, &v.name, &v.id, None, "view"))
+        || graph
+            .part_defs
+            .values()
+            .filter(|d| is_direct_pkg_child(&pkg.id, &d.id))
+            .any(|d| matches_filter_fields(q, &d.name, &d.id, None, "part def"))
+        || graph
+            .top_level_parts
+            .values()
+            .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+            .any(|p| part_matches_filter(p, q))
+        || graph
+            .port_defs
+            .values()
+            .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+            .any(|p| matches_filter_fields(q, &p.name, &p.id, None, "port def"))
+        || graph
+            .actions
+            .values()
+            .filter(|a| is_direct_pkg_child(&pkg.id, &a.id))
+            .any(|a| action_matches_filter(a, q))
+        || graph
+            .states
+            .values()
+            .filter(|s| is_direct_pkg_child(&pkg.id, &s.id))
+            .any(|s| state_matches_filter(s, q))
+        || graph
+            .requirements
+            .values()
+            .filter(|r| is_direct_pkg_child(&pkg.id, &r.id))
+            .any(|r| {
+                matches_filter_fields(q, &r.name, &r.id, r.short_id.as_deref(), "requirement")
+            })
+        || graph
+            .generic_elements
+            .values()
+            .filter(|g| is_direct_pkg_child(&pkg.id, &g.id))
+            .any(|g| {
+                matches_filter_fields(
+                    q,
+                    &g.name,
+                    &g.id,
+                    g.type_ref.as_ref().map(|t| t.as_str()),
+                    short_kind_tag(g.kind, g.is_def),
+                )
+            })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_explorer_package(
     ui: &mut Ui,
     graph: &DefinitionGraph,
@@ -523,11 +712,15 @@ fn render_explorer_package(
     depth: usize,
     selected_target: &SelectedTarget,
     explorer_search: &mut String,
+    filter_q: &str,
     actions: &mut ExplorerActions<'_>,
 ) {
     let locale = actions.locale;
     let clipboard = actions.clipboard;
     let pkg_selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pkg.id);
+    let pkg_direct_match =
+        !filter_q.is_empty() && matches_filter_fields(filter_q, &pkg.name, &pkg.id, None, "pkg");
+    let child_filter = if pkg_direct_match { "" } else { filter_q };
     let pkg_prefix_lbl = if pkg.is_library && pkg.is_standard {
         format!("std lib {}", pkg.name)
     } else if pkg.is_library {
@@ -555,6 +748,7 @@ fn render_explorer_package(
             .packages
             .values()
             .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+            .filter(|p| child_filter.is_empty() || package_matches_filter(graph, p, child_filter))
             .cloned()
             .collect();
         child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
@@ -566,6 +760,7 @@ fn render_explorer_package(
                 child_depth,
                 selected_target,
                 explorer_search,
+                child_filter,
                 actions,
             );
         }
@@ -575,6 +770,7 @@ fn render_explorer_package(
             .views
             .values()
             .filter(|v| is_direct_pkg_child(&pkg.id, &v.id))
+            .filter(|v| matches_filter_fields(child_filter, &v.name, &v.id, None, "view"))
             .collect();
         pkg_views.sort_by_key(|v| (!v.is_usage, v.name.clone()));
         for v in pkg_views {
@@ -635,6 +831,7 @@ fn render_explorer_package(
             .part_defs
             .values()
             .filter(|d| is_direct_pkg_child(&pkg.id, &d.id))
+            .filter(|d| matches_filter_fields(child_filter, &d.name, &d.id, None, "part def"))
         {
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pd.id);
             let resp = explorer_icon_row(
@@ -668,6 +865,7 @@ fn render_explorer_package(
             .top_level_parts
             .values()
             .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+            .filter(|p| part_matches_filter(p, child_filter))
         {
             render_explorer_part(
                 ui,
@@ -684,6 +882,7 @@ fn render_explorer_package(
             .port_defs
             .values()
             .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+            .filter(|p| matches_filter_fields(child_filter, &p.name, &p.id, None, "port def"))
         {
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pdef.id);
             let resp = explorer_icon_row(
@@ -716,6 +915,7 @@ fn render_explorer_package(
             .actions
             .values()
             .filter(|a| is_direct_pkg_child(&pkg.id, &a.id))
+            .filter(|a| action_matches_filter(a, child_filter))
         {
             render_explorer_action(
                 ui,
@@ -731,6 +931,7 @@ fn render_explorer_package(
             .states
             .values()
             .filter(|s| is_direct_pkg_child(&pkg.id, &s.id))
+            .filter(|s| state_matches_filter(s, child_filter))
         {
             render_explorer_state(
                 ui,
@@ -746,6 +947,15 @@ fn render_explorer_package(
             .requirements
             .values()
             .filter(|r| is_direct_pkg_child(&pkg.id, &r.id))
+            .filter(|r| {
+                matches_filter_fields(
+                    child_filter,
+                    &r.name,
+                    &r.id,
+                    r.short_id.as_deref(),
+                    "requirement",
+                )
+            })
         {
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &req.id);
             let badge = req
@@ -787,6 +997,15 @@ fn render_explorer_package(
             .generic_elements
             .values()
             .filter(|g| is_direct_pkg_child(&pkg.id, &g.id))
+            .filter(|g| {
+                matches_filter_fields(
+                    child_filter,
+                    &g.name,
+                    &g.id,
+                    g.type_ref.as_ref().map(|t| t.as_str()),
+                    short_kind_tag(g.kind, g.is_def),
+                )
+            })
         {
             let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &elem.id);
             let tag = short_kind_tag(elem.kind, elem.is_def);
@@ -1276,12 +1495,9 @@ fn explorer_icon_row_inner(
     payload: Option<ElementId>,
     cut_tag: Option<&str>,
 ) -> egui::Response {
-    let mut label = label.into();
+    let label = label.into();
     let dimmed = cut_tag.is_some();
-    if let Some(tag) = cut_tag {
-        label.push(' ');
-        label.push_str(tag);
-    }
+    let palette = ThemePalette::from_visuals(ui.visuals());
     let sense = if payload.is_some() {
         egui::Sense::click_and_drag()
     } else {
@@ -1304,21 +1520,65 @@ fn explorer_icon_row_inner(
         );
         paint_kind_icon(ui.painter(), icon_rect, category, keyword, is_def, false);
         let text_color = if dimmed {
-            Color32::from_gray(135)
+            palette.text_muted.gamma_multiply(0.75)
         } else {
             visuals.text_color()
         };
-        ui.painter().text(
-            egui::pos2(icon_rect.right() + 4.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            font_id,
-            text_color,
+        let muted_color = palette.text_muted;
+        let mut job = egui::text::LayoutJob::default();
+        if let Some((head, type_suffix)) = label.split_once(" : ") {
+            job.append(
+                head,
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: text_color,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                &format!(" : {type_suffix}"),
+                0.0,
+                egui::TextFormat {
+                    font_id,
+                    color: muted_color,
+                    ..Default::default()
+                },
+            );
+        } else {
+            job.append(
+                &label,
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: text_color,
+                    ..Default::default()
+                },
+            );
+        }
+        if let Some(tag) = cut_tag {
+            job.append(
+                &format!(" {tag}"),
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(11.0),
+                    color: muted_color,
+                    ..Default::default()
+                },
+            );
+        }
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let galley_pos = egui::pos2(
+            icon_rect.right() + 4.0,
+            rect.center().y - galley.size().y * 0.5,
         );
+        ui.painter().galley(galley_pos, galley, text_color);
     }
 
     if let Some(p) = payload {
+        let tip = p.as_str().to_string();
         resp.dnd_set_drag_payload(p);
+        return resp.on_hover_text(tip);
     }
     resp
 }

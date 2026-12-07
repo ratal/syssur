@@ -11,6 +11,22 @@ use egui::{FontData, FontDefinitions, FontFamily};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{mpsc, Arc};
 
+const INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.otf");
+
+/// Builds the base `egui::FontDefinitions` using bundled SIL-OFL `Inter-Regular`
+/// as primary UI font (with `Ubuntu-Light` / `Hack` fallback).
+pub fn base_font_definitions() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    let name = "syssur_inter".to_owned();
+    fonts
+        .font_data
+        .insert(name.clone(), Arc::new(FontData::from_static(INTER_REGULAR)));
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
+        family.insert(0, name);
+    }
+    fonts
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CjkScript {
     Japanese,
@@ -40,13 +56,13 @@ pub fn has_valid_font_magic(bytes: &[u8]) -> bool {
 }
 
 /// Builds `egui::FontDefinitions` with CJK proportional and monospace fallbacks
-/// appended after the default Latin/symbol fonts (`Ubuntu-Light` / `Hack`).
+/// appended after the bundled `Inter` + default fonts.
 pub fn build_font_definitions_with_cjk(
     bytes: Arc<Vec<u8>>,
     face_index: u32,
     mono_index: Option<u32>,
 ) -> FontDefinitions {
-    let mut fonts = FontDefinitions::default();
+    let mut fonts = base_font_definitions();
     let blob: egui::epaint::text::Blob = bytes;
     let prop_name = "syssur_cjk_proportional".to_owned();
     fonts.font_data.insert(
@@ -337,6 +353,29 @@ fn fetch_wasm_font_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_font_definitions_installs_inter_first() {
+        let defs = base_font_definitions();
+        assert!(defs.font_data.contains_key("syssur_inter"));
+        let prop = defs.families.get(&FontFamily::Proportional).unwrap();
+        assert_eq!(prop.first().map(String::as_str), Some("syssur_inter"));
+        let ctx = egui::Context::default();
+        ctx.set_fonts(defs);
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(480.0, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                ui.label("Syssur Modern UI — Inter");
+            },
+        );
+        out.textures_delta.clear();
+    }
 
     #[test]
     fn font_magic_validation_accepts_ttf_otf_ttc_and_rejects_html() {

@@ -1,11 +1,12 @@
-use super::edges::paint_dashed_line;
-use super::edges::paint_arrowhead;
+use super::edges::{paint_arrowhead, paint_dashed_line};
 use super::types::{InteractionMode, NodeHandleDrag, NodeMeta, PortEndpoint, RenderLod, WireDraft};
 use super::DiagramCanvas;
 use crate::catalog::SysmlCatalogItem;
-use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use crate::i18n::Locale;
+use crate::ui::theme::ThemePalette;
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use rstar::AABB;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutDirection, LayoutOutput, NodeShape, PositionedNode, RoutedEdge};
 use syssur_model::{InstancePath, PortCompatibility};
 
@@ -31,6 +32,7 @@ impl DiagramCanvas {
         click_pos: Option<Pos2>,
         has_active_action: bool,
         active_tool: &Option<&'static SysmlCatalogItem>,
+        palette: &ThemePalette,
     ) -> ClickHits {
         let action_is_none = !has_active_action;
         // Partition visible nodes into compound containers vs leaf blocks so edges NEVER draw over leaf blocks.
@@ -110,6 +112,7 @@ impl DiagramCanvas {
                 true,
                 direction,
                 false,
+                palette,
             );
         }
 
@@ -133,18 +136,27 @@ impl DiagramCanvas {
                 false,
                 direction,
                 false,
+                palette,
             );
         }
 
-        // Layer 2: Frustum-culled edges (lines + arrowheads, underneath leaf blocks)
-        let visible_edges: Vec<(usize, &RoutedEdge)> = self
-            .edge_tree
-            .locate_in_envelope_intersecting(view_aabb)
-            .filter_map(|ie| layout.edges.get(ie.index).map(|e| (ie.index, e)))
-            .collect();
+        // Layer 2: Frustum-culled deduplicated edges (lines + arrowheads, underneath leaf blocks)
+        let mut seen_edges = BTreeSet::new();
+        let mut visible_edges: Vec<(usize, &RoutedEdge)> = Vec::new();
+        for ie in self.edge_tree.locate_in_envelope_intersecting(view_aabb) {
+            if seen_edges.insert(ie.index) {
+                if let Some(e) = layout.edges.get(ie.index) {
+                    visible_edges.push((ie.index, e));
+                }
+            }
+        }
+        visible_edges.sort_by_key(|(idx, _)| *idx);
         self.last_visible_edges = visible_edges.len();
 
+        let focus_active = self.focus_mode && self.has_focus_selection();
         let mut hit_edge_this_click = None;
+        let mut dimmed_edges: Vec<(usize, &RoutedEdge)> = Vec::new();
+        let mut focused_edges: Vec<(usize, &RoutedEdge)> = Vec::new();
         for &(idx, edge) in &visible_edges {
             if let Some(cp) = click_pos {
                 if action_is_none
@@ -157,8 +169,21 @@ impl DiagramCanvas {
                     hit_edge_this_click = Some(idx);
                 }
             }
+            let is_dimmed =
+                focus_active && !self.is_edge_incident_to_selection(idx, edge, layout);
+            if is_dimmed {
+                dimmed_edges.push((idx, edge));
+            } else {
+                focused_edges.push((idx, edge));
+            }
+        }
+        for &(idx, edge) in &dimmed_edges {
             let is_selected = self.selected_edge == Some(idx);
-            self.paint_edge_geometry(clipped, edge, origin, is_selected);
+            self.paint_edge_geometry(clipped, edge, origin, is_selected, palette, true);
+        }
+        for &(idx, edge) in &focused_edges {
+            let is_selected = self.selected_edge == Some(idx);
+            self.paint_edge_geometry(clipped, edge, origin, is_selected, palette, false);
         }
 
         // Layer 3: Opaque leaf blocks + their border ports ABOVE connectors
@@ -181,6 +206,7 @@ impl DiagramCanvas {
                 false,
                 direction,
                 true,
+                palette,
             );
         }
 
@@ -189,16 +215,20 @@ impl DiagramCanvas {
             for node in &container_nodes {
                 let nkey = node.path.canonical_key();
                 for port in &node.ports {
-                    self.paint_port(clipped, &nkey, port, origin);
+                    self.paint_port(clipped, &nkey, port, origin, palette);
                 }
             }
         }
 
         // Layer 5: Edge guard badges & relationship labels on top
         if lod == RenderLod::Micro {
-            for &(idx, edge) in &visible_edges {
+            for &(idx, edge) in &dimmed_edges {
                 let is_selected = self.selected_edge == Some(idx);
-                self.paint_edge_label(clipped, edge, origin, is_selected);
+                self.paint_edge_label(clipped, edge, origin, is_selected, palette, true);
+            }
+            for &(idx, edge) in &focused_edges {
+                let is_selected = self.selected_edge == Some(idx);
+                self.paint_edge_label(clipped, edge, origin, is_selected, palette, false);
             }
         }
         ClickHits {
@@ -217,13 +247,15 @@ impl DiagramCanvas {
         visible_nodes: &[&PositionedNode],
         avail: Rect,
         origin: Pos2,
-        lod: RenderLod,
+        _lod: RenderLod,
         pointer_interact: Option<Pos2>,
         pointer_world: Option<Pos2>,
         hover_pos: Option<Pos2>,
         active_tool: &Option<&'static SysmlCatalogItem>,
         remote_presences: &[syssur_collab::UserPresence],
         view_title: &str,
+        _locale: Locale,
+        palette: &ThemePalette,
     ) {
         let pan = self.pan;
         let zoom = self.zoom;
@@ -414,42 +446,50 @@ impl DiagramCanvas {
             }
         }
 
-        // HUD overlay
-        let tool_hint = if let Some((ref src_ep, rel_kw)) = self.wire_armed_port {
+        // Top-center unobtrusive banner ONLY during active wiring, tool placement, or multi-select
+        let active_banner = if let Some((ref src_ep, rel_kw)) = self.wire_armed_port {
             let kind_str = rel_kw.unwrap_or("connect");
-            format!(
-                " | Wiring ({kind_str}) from {}.{}: click target port (Esc to cancel)",
+            Some(format!(
+                "Wiring ({kind_str}) {}.{}: click target port · Esc",
                 src_ep.node_label, src_ep.port_name
-            )
+            ))
         } else if let Some(ref pick) = self.rel_pick {
-            format!(" | Wiring {}: click target node (Esc to cancel)", pick.rel_label)
+            Some(format!("{} · Esc", pick.rel_label))
         } else if let Some(t) = active_tool {
-            format!(" | Tool: {} (click canvas/container, Esc to cancel)", t.label)
+            Some(format!("{} · Esc", t.label))
         } else if self.multi_selection_count() > 1 {
-            format!(
-                " | Selected: {} nodes (drag any to move, Ctrl/Shift+Click toggle, Esc to clear)",
-                self.multi_selection_count()
-            )
+            Some(format!("{} selected · Esc", self.multi_selection_count()))
         } else {
-            " | Drag node to move | Ctrl/Shift+Click or Drag bg to multi-select | Shift+Drag port to wire".to_string()
+            None
         };
-        clipped.text(
-            avail.left_bottom() + Vec2::new(10.0, -10.0),
-            Align2::LEFT_BOTTOM,
-            format!(
-                "LOD: {:?} | Zoom: {:.0}% | Visible: {}/{} nodes, {}/{} edges{}",
-                lod,
-                self.zoom * 100.0,
-                self.last_visible_nodes,
-                layout.nodes.len(),
-                self.last_visible_edges,
-                layout.edges.len(),
-                tool_hint,
-            ),
-            FontId::monospace(11.5),
-            Color32::from_gray(155),
-        );
-
+        if let Some(banner) = active_banner {
+            let font = FontId::proportional(11.5);
+            let galley = clipped.layout_no_wrap(banner, font, palette.text_primary);
+            let center_top = Pos2::new(avail.center().x, avail.top() + 18.0);
+            let pill = Rect::from_center_size(
+                center_top,
+                galley.size() + Vec2::new(18.0, 8.0),
+            );
+            clipped.rect_filled(
+                pill,
+                CornerRadius::same(7),
+                palette.modal_bg.gamma_multiply(0.94),
+            );
+            clipped.rect_stroke(
+                pill,
+                CornerRadius::same(7),
+                Stroke::new(1.0, palette.accent),
+                StrokeKind::Inside,
+            );
+            clipped.galley(
+                Pos2::new(
+                    pill.left() + 9.0,
+                    pill.center().y - galley.size().y * 0.5,
+                ),
+                galley,
+                palette.text_primary,
+            );
+        }
     }
 
     pub(super) fn paint_selection_handles(&self, painter: &egui::Painter, node: &PositionedNode, origin: Pos2) {

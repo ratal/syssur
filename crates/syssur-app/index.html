@@ -59,6 +59,19 @@
         @keyframes syssur-spin {
             to { transform: rotate(360deg); }
         }
+        @media (prefers-color-scheme: light) {
+            html, body, #syssur_loading {
+                background: #f5f7fb;
+                color: #18212f;
+            }
+            .syssur-spinner {
+                border-color: #cbd5e2;
+                border-top-color: #2563eb;
+            }
+            .syssur-sub {
+                color: #5b677a;
+            }
+        }
     </style>
 </head>
 <body>
@@ -68,5 +81,14 @@
         <div class="syssur-title">Syssur — SysML v2</div>
         <div id="syssur_loading_text" class="syssur-sub">Loading WebAssembly &amp; OMG SysML v2 Standard Library…</div>
     </div>
+    <script>
+        window.addEventListener('keydown', function (e) {
+            if (!(e.ctrlKey || e.metaKey)) return;
+            var key = (e.key || '').toLowerCase();
+            if (key === 'k' || key === 's' || key === 'f' || key === 'o') {
+                e.preventDefault();
+            }
+        }, { capture: true });
+    </script>
 </body>
 </html>
