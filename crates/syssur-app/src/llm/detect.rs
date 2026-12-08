@@ -106,6 +106,68 @@ pub fn parse_gemini_api_models_json(body: &str) -> Vec<String> {
     out
 }
 
+/// Parses model choices from `copilot --help` output (e.g.
+/// `--model <model> ... (choices: "claude-sonnet-4.5", "gpt-5", "auto")`).
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn parse_copilot_help_models(raw: &str) -> Vec<String> {
+    let clean = strip_ansi(raw);
+    let mut block = String::new();
+    let mut in_model_opt = false;
+
+    for line in clean.lines() {
+        let trimmed = line.trim();
+        if !in_model_opt {
+            if trimmed.starts_with("--model")
+                || trimmed.contains("--model ")
+                || trimmed.contains("--model=")
+                || trimmed.contains("--model<")
+            {
+                in_model_opt = true;
+                block.push_str(trimmed);
+                block.push(' ');
+            }
+        } else {
+            if trimmed.is_empty() || trimmed.starts_with('-') {
+                break;
+            }
+            block.push_str(trimmed);
+            block.push(' ');
+        }
+    }
+
+    if block.is_empty() {
+        return Vec::new();
+    }
+
+    let Some(choices_start) = block
+        .char_indices()
+        .find_map(|(i, _)| {
+            block[i..]
+                .get(.."(choices:".len())
+                .filter(|s| s.eq_ignore_ascii_case("(choices:"))
+                .map(|_| i + "(choices:".len())
+        })
+    else {
+        return Vec::new();
+    };
+    let rest = &block[choices_start..];
+    let Some(close_idx) = rest.find(')') else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for item in rest[..close_idx].split([',', '|']) {
+        let tok = item
+            .trim()
+            .trim_matches(|c: char| matches!(c, '"' | '\'' | '`'))
+            .trim();
+        if !tok.is_empty() {
+            push_unique_model(&mut out, tok);
+        }
+    }
+    out
+}
+
 /// Extracts model IDs from CLI output (`agy models`, `gemini models -o json`, etc.),
 /// supporting JSON payloads or plain-text/bullet lists while filtering log noise.
 #[cfg(any(not(target_arch = "wasm32"), test))]
@@ -261,6 +323,7 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
         LlmProviderPreset::ClaudeCli,
         LlmProviderPreset::GeminiCli,
         LlmProviderPreset::CodexCli,
+        LlmProviderPreset::CopilotCli,
         LlmProviderPreset::OpenCodeCli,
     ] {
         if let Some(bin) = preset.cli_binary_name() {
@@ -271,6 +334,9 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
                     }
                     LlmProviderPreset::GeminiCli => {
                         query_cli_models_with_timeout(&resolved, &["models", "-o", "json"], 4000)
+                    }
+                    LlmProviderPreset::CopilotCli => {
+                        query_copilot_help_models_with_timeout(&resolved, 4000)
                     }
                     _ => Vec::new(),
                 };
@@ -355,21 +421,19 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn query_cli_models_with_timeout(program: &str, args: &[&str], timeout_ms: u64) -> Vec<String> {
+fn run_cli_stdout_with_timeout(program: &str, args: &[&str], timeout_ms: u64) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    let Ok(mut child) = Command::new(program)
+    let mut child = Command::new(program)
         .args(args)
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-    else {
-        return Vec::new();
-    };
+        .ok()?;
 
     let stdout_handle = child.stdout.take().map(|mut pipe| {
         std::thread::spawn(move || {
@@ -398,11 +462,21 @@ fn query_cli_models_with_timeout(program: &str, args: &[&str], timeout_ms: u64) 
     let raw = stdout_handle
         .and_then(|h| h.join().ok())
         .unwrap_or_default();
-    if ok || !raw.trim().is_empty() {
-        parse_cli_models_output(&raw)
-    } else {
-        Vec::new()
-    }
+    (ok || !raw.trim().is_empty()).then_some(raw)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_cli_models_with_timeout(program: &str, args: &[&str], timeout_ms: u64) -> Vec<String> {
+    run_cli_stdout_with_timeout(program, args, timeout_ms)
+        .map(|raw| parse_cli_models_output(&raw))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_copilot_help_models_with_timeout(program: &str, timeout_ms: u64) -> Vec<String> {
+    run_cli_stdout_with_timeout(program, &["--help"], timeout_ms)
+        .map(|raw| parse_copilot_help_models(&raw))
+        .unwrap_or_default()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -416,6 +490,7 @@ fn find_executable_in_system(name: &str) -> Option<String> {
         dirs.push(h.join(".local/bin"));
         dirs.push(h.join(".npm-global/bin"));
         dirs.push(h.join(".cargo/bin"));
+        dirs.push(h.join(".copilot/bin"));
         dirs.push(h.join("bin"));
     }
     #[cfg(unix)]

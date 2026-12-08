@@ -6,6 +6,7 @@ pub enum LlmProviderPreset {
     ClaudeCli,
     GeminiCli,
     CodexCli,
+    CopilotCli,
     OpenCodeCli,
     Ollama,
     LmStudio,
@@ -32,6 +33,7 @@ impl LlmProviderPreset {
         Self::ClaudeCli,
         Self::GeminiCli,
         Self::CodexCli,
+        Self::CopilotCli,
         Self::OpenCodeCli,
         Self::Ollama,
         Self::LmStudio,
@@ -49,6 +51,7 @@ impl LlmProviderPreset {
             Self::ClaudeCli => "Claude Code (CLI)",
             Self::GeminiCli => "Gemini CLI",
             Self::CodexCli => "Codex CLI",
+            Self::CopilotCli => "GitHub Copilot (CLI)",
             Self::OpenCodeCli => "OpenCode (CLI)",
             Self::Ollama => "Ollama (Local)",
             Self::LmStudio => "LM Studio (Local)",
@@ -68,6 +71,7 @@ impl LlmProviderPreset {
                 | Self::ClaudeCli
                 | Self::GeminiCli
                 | Self::CodexCli
+                | Self::CopilotCli
                 | Self::OpenCodeCli
         )
     }
@@ -78,6 +82,7 @@ impl LlmProviderPreset {
             Self::ClaudeCli => Some("claude"),
             Self::GeminiCli => Some("gemini"),
             Self::CodexCli => Some("codex"),
+            Self::CopilotCli => Some("copilot"),
             Self::OpenCodeCli => Some("opencode"),
             _ => None,
         }
@@ -89,6 +94,7 @@ impl LlmProviderPreset {
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
+            | Self::CopilotCli
             | Self::OpenCodeCli => WireProtocol::CliAgent,
             Self::Anthropic => WireProtocol::Anthropic,
             Self::Gemini => WireProtocol::Gemini,
@@ -107,6 +113,7 @@ impl LlmProviderPreset {
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
+            | Self::CopilotCli
             | Self::OpenCodeCli => "",
             Self::OpenAi => "https://api.openai.com/v1",
             Self::Anthropic => "https://api.anthropic.com",
@@ -125,6 +132,7 @@ impl LlmProviderPreset {
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
+            | Self::CopilotCli
             | Self::OpenCodeCli => "",
             Self::OpenAi => "gpt-4o",
             Self::Anthropic => "claude-sonnet-4-20250514",
@@ -148,6 +156,7 @@ impl LlmProviderPreset {
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
+            | Self::CopilotCli
             | Self::OpenCodeCli
             | Self::Ollama
             | Self::LmStudio

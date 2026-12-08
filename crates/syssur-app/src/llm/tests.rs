@@ -418,9 +418,9 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
 #[test]
 fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
     use super::detect::{
-        apply_detected_backend, parse_cli_models_output, parse_gemini_api_models_json,
-        parse_ollama_tags_json, parse_openai_models_json, pick_preferred_backend, DetectedBackend,
-        DetectedSourceKind,
+        apply_detected_backend, parse_cli_models_output, parse_copilot_help_models,
+        parse_gemini_api_models_json, parse_ollama_tags_json, parse_openai_models_json,
+        pick_preferred_backend, DetectedBackend, DetectedSourceKind,
     };
     use super::protocol::{build_list_models_request, parse_list_models_response};
 
@@ -470,6 +470,26 @@ fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
             "claude-sonnet-4-6".to_string()
         ]
     );
+
+    let copilot_help = concat!(
+        "Options:\n",
+        "  --output-format <format>   Output format (choices: \"text\", \"json\")\n",
+        "  \x1b[1m--model\x1b[0m <model>            AI model to use (choices:\n",
+        "                             \"claude-sonnet-4.5\", \"gpt-5\", \"auto\")\n",
+        "  -p, --prompt <prompt>      Execute a prompt non-interactively\n"
+    );
+    assert_eq!(
+        parse_copilot_help_models(copilot_help),
+        vec![
+            "claude-sonnet-4.5".to_string(),
+            "gpt-5".to_string(),
+            "auto".to_string()
+        ]
+    );
+    assert!(parse_copilot_help_models(
+        "Options:\n  --model <model>   AI model to use\n  -p <prompt>\n"
+    )
+    .is_empty());
 
     // List-models HTTP builders & parsers
     let mut cfg_gem = LlmConfig::default();
@@ -649,6 +669,119 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     );
     assert_eq!(ctext, "Done.");
     assert_eq!(csid.as_deref(), Some("th_7"));
+
+    // 3b. Copilot CLI invocation, config round-trip, streaming & JSONL parsing
+    assert_eq!(
+        LlmProviderPreset::CopilotCli.display_name(),
+        "GitHub Copilot (CLI)"
+    );
+    assert_eq!(
+        LlmProviderPreset::CopilotCli.cli_binary_name(),
+        Some("copilot")
+    );
+    assert!(LlmProviderPreset::CopilotCli.is_cli_agent());
+    assert_eq!(
+        LlmProviderPreset::CopilotCli.protocol(),
+        WireProtocol::CliAgent
+    );
+    cfg.apply_preset(LlmProviderPreset::CopilotCli);
+    assert_eq!(cfg.model, "");
+    let copilot_json = cfg.to_persisted_json().unwrap();
+    let copilot_loaded = LlmConfig::from_persisted_json(&copilot_json).unwrap();
+    assert_eq!(copilot_loaded.preset, LlmProviderPreset::CopilotCli);
+    assert_eq!(copilot_loaded.model, "");
+
+    cfg.cli_command = "/home/user/.copilot/bin/copilot".into();
+    cfg.model = "claude-sonnet-4.5".into();
+    cfg.cli_extra_args = "--no-alt-screen".into();
+    let inv_cp =
+        build_cli_invocation(&cfg, "Add LidarSensor", "/tmp/w_copilot", Some("cp_sess_1")).unwrap();
+    assert_eq!(inv_cp.program, "/home/user/.copilot/bin/copilot");
+    assert!(inv_cp.args.windows(2).any(|w| w == ["-p", "Add LidarSensor"]));
+    assert!(inv_cp.args.windows(2).any(|w| w == ["--output-format", "json"]));
+    assert!(inv_cp.args.contains(&"--allow-all-tools".to_string()));
+    assert!(inv_cp.args.windows(2).any(|w| w == ["--add-dir", "/tmp/w_copilot"]));
+    assert!(inv_cp.args.windows(2).any(|w| w == ["--model", "claude-sonnet-4.5"]));
+    assert!(inv_cp.args.windows(2).any(|w| w == ["--resume", "cp_sess_1"]));
+    assert!(inv_cp.args.contains(&"--no-alt-screen".to_string()));
+
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"session.start","data":{"sessionId":"cp_1","selectedModel":"gpt-5"}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): using gpt-5")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"tool.execution_start","data":{"toolName":"edit"}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): calling edit...")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"tool.execution_complete","data":{"success":true}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): tool done")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"tool.execution_complete","data":{"success":false}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): tool failed")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"assistant.message","data":{"content":"Done"}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): writing response...")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"session.task_complete","data":{"summary":"Finished"}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): finalizing...")
+    );
+    assert_eq!(
+        parse_stream_line(
+            LlmProviderPreset::CopilotCli,
+            r#"{"type":"session.error","data":{"message":"auth expired"}}"#
+        )
+        .as_deref(),
+        Some("GitHub Copilot (CLI): error (auth expired)")
+    );
+
+    let copilot_jsonl = concat!(
+        "{\"type\":\"session.start\",\"data\":{\"sessionId\":\"cp_42\",\"selectedModel\":\"claude-sonnet-4.5\"}}\n",
+        "{\"type\":\"assistant.message_delta\",\"data\":{\"deltaContent\":\"Added \"}}\n",
+        "{\"type\":\"assistant.message\",\"data\":{\"content\":\"Added LidarSensor to Vehicle.\"}}\n",
+        "{\"type\":\"session.task_complete\",\"data\":{\"summary\":\"Summary only fallback\"}}\n"
+    );
+    let (cp_text, cp_sid) = parse_cli_stdout(LlmProviderPreset::CopilotCli, copilot_jsonl);
+    assert_eq!(cp_text, "Added LidarSensor to Vehicle.");
+    assert_eq!(cp_sid.as_deref(), Some("cp_42"));
+
+    let (cp_sum_text, cp_sum_sid) = parse_cli_stdout(
+        LlmProviderPreset::CopilotCli,
+        "{\"type\":\"session.start\",\"data\":{\"sessionId\":\"cp_9\"}}\n{\"type\":\"session.task_complete\",\"data\":{\"summary\":\"Updated views.sysml.\"}}\n",
+    );
+    assert_eq!(cp_sum_text, "Updated views.sysml.");
+    assert_eq!(cp_sum_sid.as_deref(), Some("cp_9"));
+    assert_eq!(
+        parse_cli_stdout(LlmProviderPreset::CopilotCli, "Plain Copilot reply\n").0,
+        "Plain Copilot reply"
+    );
 
     // 4. OpenCode CLI invocation + plain text fallback
     cfg.apply_preset(LlmProviderPreset::OpenCodeCli);

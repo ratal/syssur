@@ -192,6 +192,26 @@ pub fn build_cli_invocation(
             args.extend(extra);
             args.push(prompt.to_string());
         }
+        LlmProviderPreset::CopilotCli => {
+            args.extend([
+                "-p".to_string(),
+                prompt.to_string(),
+                "--output-format".to_string(),
+                "json".to_string(),
+                "--allow-all-tools".to_string(),
+                "--add-dir".to_string(),
+                mirror_dir.to_string(),
+            ]);
+            if !model.is_empty() {
+                args.push("--model".to_string());
+                args.push(model.to_string());
+            }
+            if let Some(sid) = session_id.filter(|s| !s.trim().is_empty()) {
+                args.push("--resume".to_string());
+                args.push(sid.to_string());
+            }
+            args.extend(extra);
+        }
         LlmProviderPreset::OpenCodeCli => {
             args.push("run".to_string());
             if !model.is_empty() {
@@ -246,6 +266,7 @@ pub fn parse_stderr_status(preset: LlmProviderPreset, line: &str) -> Option<Stri
     } else if lower.contains("status 429")
         || lower.contains("\"code\":429")
         || lower.contains("resource_exhausted")
+        || lower.contains("rate limit")
     {
         Some(format!("{name}: rate limited (429 retrying...)"))
     } else if lower.contains("retrying with backoff") {
@@ -349,11 +370,71 @@ pub fn parse_stream_line(preset: LlmProviderPreset, line: &str) -> Option<String
             "item.completed" => Some(format!("{name}: completed step")),
             _ => None,
         },
+        LlmProviderPreset::CopilotCli => {
+            let data = val.get("data");
+            match ev_type {
+                "session.start" => {
+                    let model = data
+                        .and_then(|d| d.get("selectedModel").or_else(|| d.get("model")))
+                        .or_else(|| val.get("model"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    if model.is_empty() {
+                        Some(format!("{name}: initialized"))
+                    } else {
+                        Some(format!("{name}: using {model}"))
+                    }
+                }
+                "session.model_change" => {
+                    let model = data
+                        .and_then(|d| d.get("newModel").or_else(|| d.get("model")))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    (!model.is_empty()).then(|| format!("{name}: using {model}"))
+                }
+                "assistant.turn_start" => Some(format!("{name}: thinking...")),
+                "assistant.message" | "assistant.message_delta" => {
+                    Some(format!("{name}: writing response..."))
+                }
+                "tool.execution_start" => {
+                    let tool = data
+                        .and_then(|d| d.get("toolName").or_else(|| d.get("name")))
+                        .or_else(|| val.get("toolName").or_else(|| val.get("name")))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("tool");
+                    Some(format!("{name}: calling {tool}..."))
+                }
+                "tool.execution_complete" => {
+                    let failed = data
+                        .and_then(|d| d.get("success"))
+                        .and_then(|v| v.as_bool())
+                        == Some(false);
+                    if failed {
+                        Some(format!("{name}: tool failed"))
+                    } else {
+                        Some(format!("{name}: tool done"))
+                    }
+                }
+                "subagent.started" => Some(format!("{name}: running subagent...")),
+                "session.task_complete" | "session.shutdown" => {
+                    Some(format!("{name}: finalizing..."))
+                }
+                "error" | "session.error" => {
+                    let msg = data
+                        .and_then(|d| d.get("message"))
+                        .or_else(|| val.get("message"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("error");
+                    Some(format!("{name}: error ({msg})"))
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
 
-/// Parses stdout emitted by Claude Code, Gemini CLI, Codex CLI, or OpenCode CLI
+/// Parses stdout emitted by Claude Code, Gemini CLI, Codex CLI, GitHub Copilot CLI, or OpenCode CLI
 /// into `(assistant_text, optional_session_id)`. Supports both single-object JSON and NDJSON `stream-json`.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn parse_cli_stdout(preset: LlmProviderPreset, stdout: &str) -> (String, Option<String>) {
@@ -554,6 +635,86 @@ pub fn parse_cli_stdout(preset: LlmProviderPreset, stdout: &str) -> (String, Opt
                 (trimmed.to_string(), thread_id)
             } else {
                 (texts.join("\n\n"), thread_id)
+            }
+        }
+        LlmProviderPreset::CopilotCli => {
+            let mut sid: Option<String> = None;
+            let mut msg_parts: Vec<String> = Vec::new();
+            let mut delta_stream = String::new();
+            let mut task_summary: Option<String> = None;
+            let mut errors: Vec<String> = Vec::new();
+
+            for line in trimmed.lines() {
+                let Ok(val) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
+                    continue;
+                };
+                let data = val.get("data");
+                if sid.is_none() {
+                    sid = data
+                        .and_then(|d| d.get("sessionId").or_else(|| d.get("session_id")))
+                        .or_else(|| val.get("sessionId").or_else(|| val.get("session_id")))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                }
+                match val.get("type").and_then(|v| v.as_str()) {
+                    Some("assistant.message") => {
+                        if let Some(t) = data
+                            .and_then(|d| d.get("content").or_else(|| d.get("text")))
+                            .or_else(|| val.get("content"))
+                            .and_then(|v| v.as_str())
+                        {
+                            let cleaned = t.trim();
+                            if !cleaned.is_empty() {
+                                msg_parts.push(cleaned.to_string());
+                            }
+                        }
+                    }
+                    Some("assistant.message_delta") => {
+                        if let Some(chunk) = data
+                            .and_then(|d| d.get("deltaContent").or_else(|| d.get("delta")))
+                            .and_then(|v| v.as_str())
+                        {
+                            delta_stream.push_str(chunk);
+                        }
+                    }
+                    Some("session.task_complete") => {
+                        if let Some(s) = data
+                            .and_then(|d| d.get("summary").or_else(|| d.get("result")))
+                            .and_then(|v| v.as_str())
+                        {
+                            let cleaned = s.trim();
+                            if !cleaned.is_empty() {
+                                task_summary = Some(cleaned.to_string());
+                            }
+                        }
+                    }
+                    Some("error" | "session.error") => {
+                        if let Some(msg) = data
+                            .and_then(|d| d.get("message"))
+                            .or_else(|| val.get("message"))
+                            .and_then(|v| v.as_str())
+                        {
+                            let cleaned = msg.trim();
+                            if !cleaned.is_empty() {
+                                errors.push(cleaned.to_string());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            if !msg_parts.is_empty() {
+                (msg_parts.join("\n\n"), sid)
+            } else if !delta_stream.trim().is_empty() {
+                (delta_stream.trim().to_string(), sid)
+            } else if let Some(summary) = task_summary {
+                (summary, sid)
+            } else if !errors.is_empty() {
+                (errors.join("\n"), sid)
+            } else {
+                (trimmed.to_string(), sid)
             }
         }
         _ => (trimmed.to_string(), None),
