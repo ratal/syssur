@@ -509,6 +509,7 @@ pub struct SyssurApp {
     pub(crate) cjk_fonts: crate::i18n::CjkFontManager,
     #[cfg(target_arch = "wasm32")]
     pub(crate) pending_dropped_files: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
+    pub(crate) pending_initial_preset: Option<ProjectPreset>,
     pub(crate) status_line: String,
 }
 
@@ -533,10 +534,10 @@ fn default_local_identity() -> (String, String, [u8; 3]) {
     (user_id, display_name, color)
 }
 
-impl Default for SyssurApp {
-    fn default() -> Self {
+impl SyssurApp {
+    fn new_shell() -> Self {
         let (local_user_id, local_display_name, local_user_color) = default_local_identity();
-        let mut app = Self {
+        Self {
             project_name: "rover-system".to_string(),
             collab: ProjectCollab::default(),
             active_file: "vehicle.sysml".to_string(),
@@ -584,8 +585,23 @@ impl Default for SyssurApp {
             cjk_fonts: crate::i18n::CjkFontManager::default(),
             #[cfg(target_arch = "wasm32")]
             pending_dropped_files: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
+            pending_initial_preset: None,
             status_line: "Offline mode (local Loro CRDT)".to_string(),
-        };
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn new_web() -> Self {
+        let mut app = Self::new_shell();
+        app.pending_initial_preset = Some(ProjectPreset::RoverSystem);
+        app.status_line = "Initializing OMG SysML v2 Standard Library…".to_string();
+        app
+    }
+}
+
+impl Default for SyssurApp {
+    fn default() -> Self {
+        let mut app = Self::new_shell();
         app.load_preset(ProjectPreset::RoverSystem);
         app
     }
@@ -784,6 +800,14 @@ impl eframe::App for SyssurApp {
                 }
             }
         }
+        if let Some(preset) = self.pending_initial_preset {
+            if ctx.cumulative_frame_nr() >= 1 {
+                self.pending_initial_preset = None;
+                self.load_preset(preset);
+            } else {
+                ctx.request_repaint();
+            }
+        }
         self.apply_display_settings(&ctx);
         self.handle_global_shortcuts(&ctx);
         self.handle_dropped_files(&ctx);
@@ -817,40 +841,40 @@ impl eframe::App for SyssurApp {
         self.show_split_package_window(&ctx);
         if self.io_modal.open {
             paint_modal_backdrop(&ctx, self.settings.theme);
-        }
-        let texts = self.collab.snapshot_texts();
-        let active_scene = self.active_diagram_scene();
-        if let Some(io_act) = show_io_modal(
-            &ctx,
-            &mut self.io_modal,
-            &self.project_name,
-            &self.active_file,
-            &texts,
-            &self.external_libraries,
-            active_scene.as_ref(),
-            self.settings.locale,
-        ) {
-            match io_act {
-                IoAction::ImportFiles {
-                    files,
-                    replace_workspace,
-                    save_target,
-                } => {
-                    let count = files.len();
-                    self.open_imported_files_with_target(files, replace_workspace, save_target);
-                    self.status_line = tr_args(
-                        self.settings.locale,
-                        "status-imported-files",
-                        &[("count", count.into())],
-                    );
-                }
-                IoAction::MountLibraries { files } => {
-                    let count = files.len();
-                    self.mount_external_libraries(files);
-                    self.status_line = format!("Mounted {count} external library file(s)");
-                }
-                IoAction::Status(msg) => {
-                    self.status_line = msg;
+            let texts = self.collab.snapshot_texts();
+            let active_scene = self.active_diagram_scene();
+            if let Some(io_act) = show_io_modal(
+                &ctx,
+                &mut self.io_modal,
+                &self.project_name,
+                &self.active_file,
+                &texts,
+                &self.external_libraries,
+                active_scene.as_ref(),
+                self.settings.locale,
+            ) {
+                match io_act {
+                    IoAction::ImportFiles {
+                        files,
+                        replace_workspace,
+                        save_target,
+                    } => {
+                        let count = files.len();
+                        self.open_imported_files_with_target(files, replace_workspace, save_target);
+                        self.status_line = tr_args(
+                            self.settings.locale,
+                            "status-imported-files",
+                            &[("count", count.into())],
+                        );
+                    }
+                    IoAction::MountLibraries { files } => {
+                        let count = files.len();
+                        self.mount_external_libraries(files);
+                        self.status_line = format!("Mounted {count} external library file(s)");
+                    }
+                    IoAction::Status(msg) => {
+                        self.status_line = msg;
+                    }
                 }
             }
         }

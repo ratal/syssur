@@ -1,0 +1,679 @@
+use crate::filter::FilterExpr;
+use crate::ids::{ElementId, Span};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Tracks whether a feature is locally owned, inherited, subsetted (`:>`), or redefined (`:>>`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FeatureOrigin {
+    Owned,
+    Inherited(ElementId),
+    Subsetted(ElementId),
+    Redefined(ElementId),
+}
+
+/// Port direction before/after SysML v2 conjugation (`~`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PortDirection {
+    In,
+    Out,
+    InOut,
+}
+
+impl PortDirection {
+    /// Mirrors `In <-> Out` when the port usage is conjugated (`~PortDef`).
+    pub fn effective_direction(self, is_conjugated: bool) -> Self {
+        if !is_conjugated {
+            return self;
+        }
+        match self {
+            Self::In => Self::Out,
+            Self::Out => Self::In,
+            Self::InOut => Self::InOut,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RelationshipKind {
+    Composition,
+    Specialization,
+    Subsetting,
+    Redefinition,
+    Connection,
+    Interface,
+    Flow,
+    SuccessionFlow,
+    Succession,
+    Transition,
+    ReferenceSubsetting,
+    Satisfy,
+    Verify,
+    Allocate,
+    Dependency,
+    Binding,
+    Message,
+    Annotation,
+    Import,
+    Membership,
+    Include,
+    Frame,
+    Causation,
+    Derivation,
+    Refinement,
+    Expose,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ViewKind {
+    #[default]
+    General,
+    Interconnection,
+    ActionFlow,
+    StateTransition,
+    Sequence,
+    Geometry,
+    Grid,
+    Browser,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ActionNodeKind {
+    Action,
+    Perform,
+    Accept,
+    Send,
+    Assign,
+    If,
+    WhileLoop,
+    ForLoop,
+    Start,
+    Done,
+    Fork,
+    Join,
+    Decide,
+    Merge,
+    Terminate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionNode {
+    pub id: ElementId,
+    pub name: String,
+    pub kind: ActionNodeKind,
+    #[serde(default)]
+    pub is_def: bool,
+    #[serde(default)]
+    pub type_def: Option<ElementId>,
+    #[serde(default)]
+    pub params: Vec<PortUsage>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub return_param: Option<String>,
+    pub doc: Option<String>,
+    pub children: Vec<ActionNode>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuccessionEdge {
+    pub id: ElementId,
+    pub owner_scope: ElementId,
+    pub source: String,
+    pub target: String,
+    pub guard: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateNode {
+    pub id: ElementId,
+    pub name: String,
+    pub is_def: bool,
+    #[serde(default)]
+    pub type_def: Option<ElementId>,
+    #[serde(default)]
+    pub is_parallel: bool,
+    #[serde(default)]
+    pub entry_action: Option<String>,
+    #[serde(default)]
+    pub do_action: Option<String>,
+    #[serde(default)]
+    pub exit_action: Option<String>,
+    pub doc: Option<String>,
+    pub children: Vec<StateNode>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitionEdge {
+    pub id: ElementId,
+    pub owner_scope: ElementId,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub source: String,
+    pub target: String,
+    pub trigger: Option<String>,
+    pub guard: Option<String>,
+    pub effect: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceEvent {
+    pub id: ElementId,
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceLifeline {
+    pub id: ElementId,
+    pub name: String,
+    pub type_def: Option<ElementId>,
+    pub events: Vec<SequenceEvent>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceMessage {
+    pub id: ElementId,
+    pub name: Option<String>,
+    pub payload: Option<String>,
+    pub source: String,
+    pub target: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceOrder {
+    pub before: String,
+    pub after: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequenceNode {
+    pub id: ElementId,
+    pub name: String,
+    pub is_def: bool,
+    pub doc: Option<String>,
+    pub lifelines: Vec<SequenceLifeline>,
+    pub messages: Vec<SequenceMessage>,
+    pub orders: Vec<SequenceOrder>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SysmlElementKind {
+    Attribute,
+    Enum,
+    Item,
+    Occurrence,
+    Connection,
+    Interface,
+    Allocation,
+    Flow,
+    Constraint,
+    Concern,
+    Calc,
+    Case,
+    UseCase,
+    AnalysisCase,
+    VerificationCase,
+    Viewpoint,
+    Rendering,
+    Metadata,
+    Comment,
+    Alias,
+    Filter,
+    TextualRep,
+    PerformAction,
+    AcceptAction,
+    SendAction,
+    AssignAction,
+    TerminateAction,
+    IfAction,
+    LoopAction,
+    ExhibitState,
+    IncludeUseCase,
+    AssertConstraint,
+    Subject,
+    Actor,
+    Stakeholder,
+    EventOccurrence,
+    Timeslice,
+    Snapshot,
+    RefUsage,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementModifiers {
+    pub visibility: Option<String>,
+    pub direction: Option<PortDirection>,
+    pub is_abstract: bool,
+    pub is_variation: bool,
+    pub is_variant: bool,
+    pub is_individual: bool,
+    pub is_ref: bool,
+    pub is_derived: bool,
+    pub is_constant: bool,
+    pub is_parallel: bool,
+    pub value_expr: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SysmlElement {
+    pub id: ElementId,
+    pub name: String,
+    pub kind: SysmlElementKind,
+    pub is_def: bool,
+    pub short_id: Option<String>,
+    pub type_ref: Option<ElementId>,
+    pub specializes: Vec<ElementId>,
+    pub doc: Option<String>,
+    #[serde(default)]
+    pub is_anonymous: bool,
+    #[serde(default)]
+    pub annotated_elements: Vec<ElementId>,
+    #[serde(default)]
+    pub locale: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    /// User-defined keyword (e.g. `situation` from `#situation`) for semantic metadata extensions (§7.27).
+    #[serde(default)]
+    pub custom_keyword: Option<String>,
+    /// All extension keywords when multiple `#kw1 #kw2` prefix keywords are present (§8.2.2.27).
+    #[serde(default)]
+    pub custom_keywords: Vec<String>,
+    /// Extracted owned members (enum literals, calc/constraint params, end features, case returns/objectives).
+    #[serde(default)]
+    pub members: Vec<String>,
+    /// Trailing calculation / constraint / case result expression (§7.19, §7.20, §7.22).
+    #[serde(default)]
+    pub result_expr: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageImport {
+    pub target: String,
+    pub is_private: bool,
+    pub is_namespace: bool,
+    pub is_recursive: bool,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageNode {
+    pub id: ElementId,
+    pub name: String,
+    #[serde(default)]
+    pub is_library: bool,
+    #[serde(default)]
+    pub is_standard: bool,
+    pub imports: Vec<String>,
+    #[serde(default)]
+    pub import_entries: Vec<PackageImport>,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
+    #[serde(default)]
+    pub filtered_members: Vec<ElementId>,
+    pub span: Span,
+}
+
+impl PackageNode {
+    /// Returns the OMG SysML v2 Table 3 package stereotype label.
+    pub fn stereotype(&self) -> &'static str {
+        if self.is_library && self.is_standard {
+            "«standard library»"
+        } else if self.is_library {
+            "«library»"
+        } else {
+            "«package»"
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortDef {
+    pub id: ElementId,
+    pub name: String,
+    pub direction: PortDirection,
+    pub item_type: Option<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub nested_ports: Vec<PortUsage>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortUsage {
+    pub id: ElementId,
+    pub name: String,
+    pub port_def: Option<ElementId>,
+    pub is_conjugated: bool,
+    pub direction: PortDirection,
+    #[serde(default)]
+    pub explicit_direction: Option<PortDirection>,
+    pub origin: FeatureOrigin,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttributeUsage {
+    pub id: ElementId,
+    pub name: String,
+    pub type_name: Option<String>,
+    pub value_expr: Option<String>,
+    pub origin: FeatureOrigin,
+    pub span: Span,
+}
+
+impl AttributeUsage {
+    /// Concise SysML v2 compartment label (`name [: Type] [= val]`).
+    pub fn display_label(&self) -> String {
+        let mut s = self.name.clone();
+        if let Some(ref ty) = self.type_name {
+            if !ty.is_empty() {
+                if ty.starts_with(":>") || ty.starts_with(":>>") {
+                    s.push(' ');
+                    s.push_str(ty);
+                } else {
+                    s.push_str(" : ");
+                    s.push_str(ty);
+                }
+            }
+        }
+        if let Some(ref val) = self.value_expr {
+            if !val.is_empty() {
+                s.push_str(" = ");
+                s.push_str(val);
+            }
+        }
+        s
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartUsage {
+    pub id: ElementId,
+    pub name: String,
+    pub type_def: Option<ElementId>,
+    pub multiplicity: Option<u32>,
+    pub origin: FeatureOrigin,
+    pub ports: Vec<PortUsage>,
+    pub nested_parts: Vec<PartUsage>,
+    #[serde(default)]
+    pub attributes: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub owned_features: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartDef {
+    pub id: ElementId,
+    pub name: String,
+    pub specializes: Vec<ElementId>,
+    pub ports: Vec<PortUsage>,
+    pub parts: Vec<PartUsage>,
+    pub attributes: Vec<String>,
+    #[serde(default)]
+    pub attribute_usages: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub owned_features: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionEdge {
+    pub id: ElementId,
+    pub name: Option<String>,
+    pub kind: RelationshipKind,
+    pub interface_def: Option<ElementId>,
+    pub owner_scope: ElementId,
+    pub source_path: String,
+    pub target_path: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequirementSubject {
+    pub name: String,
+    #[serde(default)]
+    pub type_def: Option<ElementId>,
+    #[serde(default)]
+    pub value_expr: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequirementNode {
+    pub id: ElementId,
+    pub short_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub type_def: Option<ElementId>,
+    #[serde(default)]
+    pub subject: Option<RequirementSubject>,
+    #[serde(default)]
+    pub attributes: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub assume_constraints: Vec<String>,
+    #[serde(default)]
+    pub require_constraints: Vec<String>,
+    #[serde(default)]
+    pub actors: Vec<String>,
+    #[serde(default)]
+    pub stakeholders: Vec<String>,
+    #[serde(default)]
+    pub framed_concerns: Vec<ElementId>,
+    #[serde(default)]
+    pub children: Vec<ElementId>,
+    pub doc: Option<String>,
+    pub is_usage: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraceLink {
+    pub kind: RelationshipKind,
+    pub requirement: ElementId,
+    pub target: String,
+    #[serde(default)]
+    pub is_asserted: bool,
+    #[serde(default)]
+    pub is_negated: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewDef {
+    pub id: ElementId,
+    pub name: String,
+    pub kind: ViewKind,
+    #[serde(default)]
+    pub base_views: Vec<ElementId>,
+    pub is_usage: bool,
+    #[serde(default)]
+    pub doc: Option<String>,
+    #[serde(default)]
+    pub viewpoints: Vec<String>,
+    pub expose_patterns: Vec<String>,
+    #[serde(default)]
+    pub element_filters: Vec<String>,
+    #[serde(default)]
+    pub filter_expressions_raw: Vec<String>,
+    #[serde(default)]
+    pub filter_exprs: Vec<FilterExpr>,
+    #[serde(default)]
+    pub rendering: Option<String>,
+    #[serde(default)]
+    pub layout_data: Option<String>,
+    #[serde(default)]
+    pub child_views: Vec<ElementId>,
+    pub include_relationships: Vec<RelationshipKind>,
+    pub span: Span,
+}
+
+/// Extracted `SemanticMetadata` definition binding a user-defined keyword (`#kw`) to a base SysML metaclass (§7.27.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemanticMetadataDef {
+    pub id: ElementId,
+    pub name: String,
+    pub short_name: Option<String>,
+    pub base_type: Option<String>,
+    #[serde(default)]
+    pub annotated_element_types: Vec<String>,
+    pub inferred_kind: Option<SysmlElementKind>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
+    Info,
+    Hint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticTextEdit {
+    pub file: String,
+    pub start: usize,
+    pub end: usize,
+    pub replacement: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticFix {
+    pub label: String,
+    #[serde(default)]
+    pub deletes: bool,
+    #[serde(default)]
+    pub semantic: bool,
+    #[serde(default)]
+    pub edits: Vec<DiagnosticTextEdit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagnosticItem {
+    pub severity: DiagnosticSeverity,
+    pub message: String,
+    pub span: Span,
+    #[serde(default)]
+    pub rule: Option<String>,
+    #[serde(default)]
+    pub is_lint: bool,
+    #[serde(default)]
+    pub fixes: Vec<DiagnosticFix>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VerificationStatus {
+    Satisfied,
+    Violated,
+    Undecided(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConstraintVerdictItem {
+    pub name: String,
+    pub context: Option<String>,
+    pub status: VerificationStatus,
+    pub span: Span,
+}
+
+/// Extracted metadata annotation (`@Risk`, `@StatusInfo`, `@Rationale`, `@Icon`, or `#mop`/`#moe` prefix).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetadataAnnotation {
+    pub metaclass: String,
+    pub target: ElementId,
+    #[serde(default)]
+    pub is_prefix: bool,
+    #[serde(default)]
+    pub properties: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+/// Single alternative evaluated within a `TradeStudy`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStudyAlternative {
+    pub id: ElementId,
+    pub name: String,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+/// Extracted `TradeStudies::TradeStudy` analysis case with alternatives and objective.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStudyNode {
+    pub id: ElementId,
+    pub name: String,
+    pub objective: Option<String>,
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub alternatives: Vec<TradeStudyAlternative>,
+    pub selected_alternative: Option<String>,
+    pub span: Span,
+}
+
+/// Geometric shape primitive kind from `ShapeItems` / `SpatialItems`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ShapeKind {
+    Box,
+    Cylinder,
+    Cone,
+    Sphere,
+    SpatialItem,
+}
+
+/// Extracted spatial/shape geometry item storing lengths in integer micrometers (`i64`) so
+/// `DefinitionGraph` preserves `Eq`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryItem {
+    pub id: ElementId,
+    pub owner_id: ElementId,
+    pub name: String,
+    pub shape_kind: ShapeKind,
+    pub length_um: Option<i64>,
+    pub width_um: Option<i64>,
+    pub height_um: Option<i64>,
+    pub radius_um: Option<i64>,
+    #[serde(default)]
+    pub position_um: [i64; 3],
+    #[serde(default)]
+    pub raw_dimensions: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+impl GeometryItem {
+    pub fn length_m(&self) -> Option<f64> {
+        self.length_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn width_m(&self) -> Option<f64> {
+        self.width_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn height_m(&self) -> Option<f64> {
+        self.height_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn radius_m(&self) -> Option<f64> {
+        self.radius_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn position_m(&self) -> [f64; 3] {
+        [
+            self.position_um[0] as f64 / 1_000_000.0,
+            self.position_um[1] as f64 / 1_000_000.0,
+            self.position_um[2] as f64 / 1_000_000.0,
+        ]
+    }
+}

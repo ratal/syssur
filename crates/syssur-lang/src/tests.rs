@@ -1880,3 +1880,11 @@ fn ambient_git_dependency_metadata_parses_without_warnings() {
         .collect();
     assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
 }
+
+#[test]
+fn compressed_stdlib_bundle_decompresses_all_sources_cleanly() {
+    assert!(crate::STDLIB_BUNDLE_GZ.len() < 400_000);
+    assert!(crate::stdlib_sources().len() >= 90);
+    let risk = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
+    assert!(risk.contains("Risk"));
+}

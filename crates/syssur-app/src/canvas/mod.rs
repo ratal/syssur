@@ -8,6 +8,7 @@ mod context_menu;
 mod edges;
 mod interaction;
 mod render;
+mod shape_palette;
 mod shapes;
 mod spatial;
 #[cfg(test)]

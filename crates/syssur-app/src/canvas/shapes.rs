@@ -1,4 +1,5 @@
 use super::edges::paint_dashed_line;
+use super::shape_palette::ShapePalette;
 use super::types::{InteractionMode, NodeMeta, RenderLod};
 use super::DiagramCanvas;
 use crate::ui::theme::ThemePalette;
@@ -181,21 +182,10 @@ impl DiagramCanvas {
         sel_stroke: Color32,
         palette: &ThemePalette,
     ) {
-        let ink = if palette.is_dark {
-            Color32::from_rgb(230, 238, 248)
-        } else {
-            Color32::from_rgb(30, 41, 59)
-        };
-        let label_col = if palette.is_dark {
-            Color32::from_gray(178)
-        } else {
-            palette.text_muted
-        };
-        let node_fill = if palette.is_dark {
-            Color32::from_rgb(28, 34, 44)
-        } else {
-            palette.elevated_bg
-        };
+        let ctrl = ShapePalette::from_theme(palette).control;
+        let ink = ctrl.ink;
+        let label_col = ctrl.label;
+        let node_fill = ctrl.fill;
         match node.shape {
             NodeShape::StartCircle => {
                 let r = (rect.width().min(rect.height()) * 0.42).max(6.0);
@@ -310,34 +300,11 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((14.0 * self.zoom).clamp(4.0, 18.0) as u8)
         };
-        let (fill, default_border, stereo_col, text_col, div_col, meta_col) = if palette.is_dark {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(28, 38, 48, 220)
-                } else {
-                    Color32::from_rgb(34, 52, 62)
-                },
-                Color32::from_rgb(92, 182, 178),
-                Color32::from_rgb(130, 210, 206),
-                Color32::from_rgb(225, 244, 242),
-                Color32::from_rgba_unmultiplied(130, 210, 206, 80),
-                Color32::from_rgb(190, 232, 228),
-            )
-        } else {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(240, 253, 250, 235)
-                } else {
-                    Color32::from_rgb(230, 247, 245)
-                },
-                Color32::from_rgb(15, 118, 110),
-                Color32::from_rgb(15, 118, 110),
-                Color32::from_rgb(19, 78, 74),
-                Color32::from_rgba_unmultiplied(15, 118, 110, 80),
-                Color32::from_rgb(30, 41, 59),
-            )
-        };
-        let border = if selected { sel_stroke } else { default_border };
+        let bs = ShapePalette::from_theme(palette).action;
+        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let border = if selected { sel_stroke } else { bs.border };
+        let (stereo_col, text_col, div_col, meta_col) =
+            (bs.stereo, bs.title, bs.divider, bs.meta_text);
         painter.rect_filled(rect, radius, fill);
         painter.rect_stroke(
             rect,
@@ -421,34 +388,11 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((14.0 * self.zoom).clamp(5.0, 18.0) as u8)
         };
-        let (fill, default_border, stereo_col, text_col, div_col, meta_col) = if palette.is_dark {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(38, 30, 56, 220)
-                } else {
-                    Color32::from_rgb(48, 38, 70)
-                },
-                Color32::from_rgb(175, 135, 245),
-                Color32::from_rgb(200, 175, 250),
-                Color32::from_rgb(235, 225, 255),
-                Color32::from_rgba_unmultiplied(185, 150, 245, 90),
-                Color32::from_rgb(218, 200, 250),
-            )
-        } else {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(248, 245, 255, 235)
-                } else {
-                    Color32::from_rgb(243, 238, 255)
-                },
-                Color32::from_rgb(109, 40, 217),
-                Color32::from_rgb(109, 40, 217),
-                Color32::from_rgb(46, 16, 101),
-                Color32::from_rgba_unmultiplied(109, 40, 217, 90),
-                Color32::from_rgb(59, 7, 100),
-            )
-        };
-        let border = if selected { sel_stroke } else { default_border };
+        let bs = ShapePalette::from_theme(palette).state;
+        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let border = if selected { sel_stroke } else { bs.border };
+        let (stereo_col, text_col, div_col, meta_col) =
+            (bs.stereo, bs.title, bs.divider, bs.meta_text);
         painter.rect_filled(rect, radius, fill);
         painter.rect_stroke(
             rect,
@@ -520,18 +464,11 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((10.0 * self.zoom).clamp(4.0, 13.0) as u8)
         };
+        let rc = ShapePalette::from_theme(palette).requirement;
         let (fill, accent, default_stereo) = if node.shape == NodeShape::ConstraintCard {
             (
-                if palette.is_dark {
-                    Color32::from_rgb(36, 44, 40)
-                } else {
-                    Color32::from_rgb(236, 253, 245)
-                },
-                if palette.is_dark {
-                    Color32::from_rgb(135, 215, 175)
-                } else {
-                    Color32::from_rgb(4, 120, 87)
-                },
+                rc.constraint_fill,
+                rc.constraint_accent,
                 if is_def {
                     "«constraint def»"
                 } else {
@@ -540,16 +477,8 @@ impl DiagramCanvas {
             )
         } else {
             (
-                if palette.is_dark {
-                    Color32::from_rgb(46, 40, 30)
-                } else {
-                    Color32::from_rgb(255, 251, 235)
-                },
-                if palette.is_dark {
-                    Color32::from_rgb(235, 185, 80)
-                } else {
-                    Color32::from_rgb(180, 83, 9)
-                },
+                rc.req_fill,
+                rc.req_accent,
                 if is_def {
                     "«requirement def»"
                 } else {
@@ -557,21 +486,7 @@ impl DiagramCanvas {
                 },
             )
         };
-        let (title_col, attr_col, doc_col, div_col) = if palette.is_dark {
-            (
-                Color32::from_gray(242),
-                Color32::from_rgb(205, 222, 240),
-                Color32::from_gray(195),
-                Color32::from_rgba_unmultiplied(180, 180, 180, 65),
-            )
-        } else {
-            (
-                palette.text_primary,
-                Color32::from_rgb(51, 65, 85),
-                palette.text_muted,
-                palette.border_hairline,
-            )
-        };
+        let (title_col, attr_col, doc_col, div_col) = (rc.title, rc.attr, rc.doc, rc.divider);
         let stereo = meta
             .map(|m| m.stereotype.as_str())
             .filter(|s| !s.is_empty())
@@ -667,23 +582,9 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((11.0 * self.zoom).clamp(4.0, 14.0) as u8)
         };
-        let (fill, default_border, text_col, muted_col, div_col) = if palette.is_dark {
-            (
-                Color32::from_rgb(38, 44, 62),
-                Color32::from_rgb(145, 185, 245),
-                Color32::from_gray(240),
-                Color32::from_gray(175),
-                Color32::from_rgba_unmultiplied(180, 180, 180, 65),
-            )
-        } else {
-            (
-                Color32::from_rgb(239, 246, 255),
-                Color32::from_rgb(29, 78, 216),
-                palette.text_primary,
-                palette.text_muted,
-                palette.border_hairline,
-            )
-        };
+        let cc = ShapePalette::from_theme(palette).case_oval;
+        let (fill, default_border, text_col, muted_col, div_col) =
+            (cc.fill, cc.border, cc.title, cc.muted, cc.divider);
         let border_col = if selected { sel_stroke } else { default_border };
         painter.rect_filled(rect, radius, fill);
         painter.rect_stroke(
@@ -767,11 +668,7 @@ impl DiagramCanvas {
         sel_stroke: Color32,
         palette: &ThemePalette,
     ) {
-        let default_col = if palette.is_dark {
-            Color32::from_rgb(175, 205, 245)
-        } else {
-            Color32::from_rgb(30, 64, 175)
-        };
+        let default_col = ShapePalette::from_theme(palette).actor_stroke;
         let col = if selected { sel_stroke } else { default_col };
         if selected {
             painter.rect_stroke(
@@ -838,25 +735,9 @@ impl DiagramCanvas {
             .clamp(6.0, 18.0)
             .min(rect.width() * 0.25)
             .min(rect.height() * 0.35);
-        let (fill, ear_fill, accent, title_col, attr_col, body_col) = if palette.is_dark {
-            (
-                Color32::from_rgb(44, 42, 34),
-                Color32::from_rgb(62, 58, 45),
-                Color32::from_rgb(220, 198, 128),
-                Color32::from_gray(238),
-                Color32::from_rgb(185, 215, 235),
-                Color32::from_gray(225),
-            )
-        } else {
-            (
-                Color32::from_rgb(254, 252, 232),
-                Color32::from_rgb(254, 240, 138),
-                Color32::from_rgb(161, 98, 7),
-                palette.text_primary,
-                Color32::from_rgb(51, 65, 85),
-                palette.text_primary,
-            )
-        };
+        let cc = ShapePalette::from_theme(palette).comment;
+        let (fill, ear_fill, accent, title_col, attr_col, body_col) =
+            (cc.fill, cc.ear_fill, cc.accent, cc.title, cc.attr, cc.body);
         let border_col = if selected { sel_stroke } else { accent };
         let stroke = Stroke::new(if selected { 2.2 } else { 1.3 }, border_col);
 
@@ -981,45 +862,23 @@ impl DiagramCanvas {
             rect.right_bottom(),
         );
 
+        let sp = ShapePalette::from_theme(palette);
         let border_col = if selected {
             sel_stroke
-        } else if !palette.is_dark {
-            Color32::from_rgb(100, 116, 139)
-        } else if pkg_stereo.contains("standard") {
-            Color32::from_rgb(156, 164, 172)
-        } else if is_lib {
-            Color32::from_rgb(148, 154, 164)
         } else {
-            Color32::from_rgb(138, 144, 152)
+            sp.package_border(pkg_stereo, is_lib)
         };
         let stroke = Stroke::new(if selected { 2.2 } else { 1.3 }, border_col);
-        let (body_fill, tab_fill, member_col) = if palette.is_dark {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(44, 47, 52, 185)
-                } else if is_lib {
-                    Color32::from_rgb(50, 53, 60)
-                } else {
-                    Color32::from_rgb(48, 51, 56)
-                },
-                if is_lib {
-                    Color32::from_rgb(66, 70, 78)
-                } else {
-                    Color32::from_rgb(62, 66, 72)
-                },
-                Color32::from_rgb(205, 222, 240),
-            )
+        let pk = sp.package;
+        let body_fill = if is_container {
+            pk.container_fill
+        } else if is_lib {
+            pk.lib_fill
         } else {
-            (
-                if is_container {
-                    Color32::from_rgba_unmultiplied(241, 245, 249, 210)
-                } else {
-                    Color32::from_rgb(248, 250, 252)
-                },
-                Color32::from_rgb(226, 232, 240),
-                Color32::from_rgb(51, 65, 85),
-            )
+            pk.body_fill
         };
+        let tab_fill = if is_lib { pk.lib_tab_fill } else { pk.tab_fill };
+        let member_col = pk.member_text;
 
         painter.rect_filled(tab_rect, CornerRadius::ZERO, tab_fill);
         painter.rect_filled(body_rect, CornerRadius::ZERO, body_fill);
@@ -1119,36 +978,16 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((10.0 * self.zoom).clamp(4.0, 13.0) as u8)
         };
-        let (fill, default_border, container_title_col, stereo_col, title_col, div_col, meta_col) =
-            if palette.is_dark {
-                (
-                    if is_container {
-                        Color32::from_rgba_unmultiplied(28, 34, 44, 180)
-                    } else {
-                        Color32::from_rgb(35, 39, 48)
-                    },
-                    Color32::from_rgb(125, 140, 165),
-                    Color32::from_rgb(220, 232, 248),
-                    Color32::from_rgb(160, 185, 220),
-                    Color32::from_gray(236),
-                    Color32::from_rgba_unmultiplied(160, 185, 220, 80),
-                    Color32::from_rgb(198, 212, 232),
-                )
-            } else {
-                (
-                    if is_container {
-                        Color32::from_rgba_unmultiplied(241, 245, 249, 215)
-                    } else {
-                        Color32::from_rgb(248, 250, 252)
-                    },
-                    Color32::from_rgb(100, 116, 139),
-                    palette.text_primary,
-                    palette.text_muted,
-                    palette.text_primary,
-                    palette.border_hairline,
-                    Color32::from_rgb(51, 65, 85),
-                )
-            };
+        let bs = ShapePalette::from_theme(palette).generic;
+        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let (default_border, container_title_col, stereo_col, title_col, div_col, meta_col) = (
+            bs.border,
+            bs.title,
+            bs.stereo,
+            bs.title,
+            bs.divider,
+            bs.meta_text,
+        );
         painter.rect_filled(rect, radius, fill);
         painter.rect_stroke(
             rect,
@@ -1239,11 +1078,7 @@ impl DiagramCanvas {
         let sec_h = 12.5 * self.zoom;
         let font = FontId::proportional((10.5 * self.zoom).clamp(8.0, 13.0));
         let sec_font = FontId::proportional((9.5 * self.zoom).clamp(7.5, 11.5));
-        let sec_col = if palette.is_dark {
-            Color32::from_rgb(165, 185, 210)
-        } else {
-            palette.text_muted
-        };
+        let sec_col = ShapePalette::from_theme(palette).meta_section;
         let max_show = 18usize;
         for (idx, item) in attrs.iter().take(max_show).enumerate() {
             if let Some(sec_name) = item.strip_prefix("## ") {
@@ -1309,23 +1144,9 @@ impl DiagramCanvas {
         let header_h = (44.0 * self.zoom).min(rect.height());
         let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
         let radius = CornerRadius::same((8.0 * self.zoom).clamp(3.0, 12.0) as u8);
-        let (fill, default_border, stem_col, stereo_col, title_col) = if palette.is_dark {
-            (
-                Color32::from_rgb(36, 44, 58),
-                Color32::from_rgb(100, 145, 190),
-                Color32::from_rgb(105, 125, 155),
-                Color32::from_rgb(175, 205, 195),
-                Color32::from_gray(242),
-            )
-        } else {
-            (
-                Color32::from_rgb(239, 246, 255),
-                Color32::from_rgb(37, 99, 235),
-                Color32::from_rgb(100, 116, 139),
-                Color32::from_rgb(29, 78, 216),
-                palette.text_primary,
-            )
-        };
+        let lc = ShapePalette::from_theme(palette).lifeline;
+        let (fill, default_border, stem_col, stereo_col, title_col) =
+            (lc.fill, lc.border, lc.stem, lc.stereo, lc.title);
         let border_col = if selected { sel_stroke } else { default_border };
         painter.rect_filled(header_rect, radius, fill);
         painter.rect_stroke(
@@ -1409,43 +1230,24 @@ impl DiagramCanvas {
         let origin_kind = meta.map(|m| &m.origin);
         let is_inherited = matches!(origin_kind, Some(FeatureOrigin::Inherited(_)));
 
-        let fill = if palette.is_dark {
-            match (is_def, is_container, is_inherited) {
-                (true, true, _) => Color32::from_rgba_unmultiplied(24, 42, 68, 220),
-                (true, false, true) => Color32::from_rgb(24, 38, 60),
-                (true, false, false) => Color32::from_rgb(28, 48, 78),
-                (false, true, _) => Color32::from_rgba_unmultiplied(22, 50, 38, 220),
-                (false, false, true) => Color32::from_rgb(22, 44, 34),
-                (false, false, false) => Color32::from_rgb(26, 56, 42),
-            }
-        } else {
-            match (is_def, is_container, is_inherited) {
-                (true, true, _) => Color32::from_rgba_unmultiplied(243, 248, 255, 232),
-                (true, false, true) => Color32::from_rgb(241, 245, 249),
-                (true, false, false) => Color32::from_rgb(239, 246, 255),
-                (false, true, _) => Color32::from_rgba_unmultiplied(242, 252, 246, 232),
-                (false, false, true) => Color32::from_rgb(241, 245, 249),
-                (false, false, false) => Color32::from_rgb(236, 253, 245),
-            }
+        let sp = ShapePalette::from_theme(palette);
+        let pc = sp.part;
+        let fill = match (is_def, is_container, is_inherited) {
+            (true, true, _) => pc.def_container_fill,
+            (true, false, true) => pc.def_inherited_fill,
+            (true, false, false) => pc.def_fill,
+            (false, true, _) => pc.usage_container_fill,
+            (false, false, true) => pc.usage_inherited_fill,
+            (false, false, false) => pc.usage_fill,
         };
         let border_color = if selected {
             sel_stroke
         } else if matches!(origin_kind, Some(FeatureOrigin::Redefined(_))) {
-            if palette.is_dark {
-                Color32::from_rgb(235, 170, 75)
-            } else {
-                Color32::from_rgb(194, 65, 12)
-            }
+            pc.redefined_border
         } else if is_def {
-            if palette.is_dark {
-                Color32::from_rgb(88, 152, 232)
-            } else {
-                Color32::from_rgb(37, 99, 235)
-            }
-        } else if palette.is_dark {
-            Color32::from_rgb(82, 186, 128)
+            pc.def_border
         } else {
-            Color32::from_rgb(21, 128, 61)
+            pc.usage_border
         };
 
         let radius = if is_def {
@@ -1477,15 +1279,9 @@ impl DiagramCanvas {
             .filter(|s| !s.is_empty())
             .unwrap_or(if is_def { "«part def»" } else { "«part»" });
         let stereo_color = if is_def {
-            if palette.is_dark {
-                Color32::from_rgb(135, 195, 255)
-            } else {
-                Color32::from_rgb(29, 78, 216)
-            }
-        } else if palette.is_dark {
-            Color32::from_rgb(132, 222, 168)
+            pc.def_stereo
         } else {
-            Color32::from_rgb(21, 128, 61)
+            pc.usage_stereo
         };
         text_painter.text(
             Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),
@@ -1543,11 +1339,7 @@ impl DiagramCanvas {
                 Align2::CENTER_TOP,
                 sub,
                 FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
-                if palette.is_dark {
-                    Color32::from_rgb(175, 200, 185)
-                } else {
-                    palette.text_muted
-                },
+                pc.subset_sub,
             );
         }
 
@@ -1584,10 +1376,8 @@ impl DiagramCanvas {
                     }
                     let attr_col = if attr.starts_with('^') {
                         palette.text_muted
-                    } else if palette.is_dark {
-                        Color32::from_gray(205)
                     } else {
-                        palette.text_primary
+                        pc.attr_text
                     };
                     text_painter.text(
                         Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
@@ -1665,17 +1455,7 @@ impl DiagramCanvas {
             }
             let pill_rect =
                 Rect::from_min_size(Pos2::new(pill_left, top_y), Vec2::new(pill_w, pill_h));
-            let (col, bg) = if palette.is_dark {
-                (
-                    Color32::from_rgb(*r, *g, *b),
-                    Color32::from_rgba_unmultiplied(*r / 4, *g / 4, *b / 4, 225),
-                )
-            } else {
-                (
-                    Color32::from_rgb((*r / 2).max(20), (*g / 2).max(20), (*b / 2).max(20)),
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-                )
-            };
+            let (col, bg) = ShapePalette::from_theme(palette).badge_colors(*r, *g, *b);
             painter.rect_filled(pill_rect, CornerRadius::same(4), bg);
             painter.rect_stroke(
                 pill_rect,

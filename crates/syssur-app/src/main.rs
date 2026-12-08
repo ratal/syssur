@@ -1,9 +1,9 @@
 //! `syssur-app`: Pure Rust `egui` + `wgpu` (`eframe` + `egui_dock` + `rstar` + `ewebsock`)
 //! desktop and browser/WASM MBSE editor for SysML v2.
 //!
-//! Layout architecture: SysON-style minimal shell with collapsible, fixed-pixel resizable
-//! Left Explorer (`255px`) and Right `[Details | .sysml Code]` Inspector (`340px`), framing
-//! a central multi-tab `DockArea` (Diagrams + Traceability) that alone scales with the OS window.
+//! Layout architecture: Option A IDE shell with Activity Rail (`42px`), Top Bar with
+//! `Ctrl+K` Command Palette trigger, collapsible Left Explorer (`255px`), Right
+//! `[Details | .sysml Code | AI]` Inspector (`340px`), central `DockArea`, and `24px` Status Bar.
 
 mod app;
 mod canvas;
@@ -55,7 +55,7 @@ fn main() {
             .start(
                 canvas,
                 web_options,
-                Box::new(|_cc| Ok(Box::new(SyssurApp::default()))),
+                Box::new(|_cc| Ok(Box::new(SyssurApp::new_web()))),
             )
             .await;
         if let Some(loading) = document.get_element_by_id("syssur_loading") {

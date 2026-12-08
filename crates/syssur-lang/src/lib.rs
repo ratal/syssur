@@ -46,6 +46,50 @@ use sysmlv2_syntax::print::print_source;
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
 
+static PREPARED_STDLIB: OnceLock<Arc<PreparedLibrary>> = OnceLock::new();
+
+pub(crate) fn stdlib_sources() -> &'static [(String, String)] {
+    static SOURCES: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    SOURCES.get_or_init(|| {
+        use std::io::Read;
+        let mut decoder = flate2::read::GzDecoder::new(STDLIB_BUNDLE_GZ);
+        let mut raw = Vec::new();
+        decoder
+            .read_to_end(&mut raw)
+            .expect("decompress OMG SysML v2 stdlib bundle");
+        let read_u32 = |pos: &mut usize| -> u32 {
+            let end = *pos + 4;
+            let bytes: [u8; 4] = raw[*pos..end]
+                .try_into()
+                .expect("truncated stdlib bundle header");
+            *pos = end;
+            u32::from_le_bytes(bytes)
+        };
+        let mut pos = 0usize;
+        let count = read_u32(&mut pos) as usize;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let path_len = read_u32(&mut pos) as usize;
+            let path = std::str::from_utf8(&raw[pos..pos + path_len])
+                .expect("valid utf8 stdlib path")
+                .to_owned();
+            pos += path_len;
+            let src_len = read_u32(&mut pos) as usize;
+            let src = std::str::from_utf8(&raw[pos..pos + src_len])
+                .expect("valid utf8 stdlib source")
+                .to_owned();
+            pos += src_len;
+            out.push((path, src));
+        }
+        out
+    })
+}
+
+/// Returns `true` once the OMG SysML v2 Standard Library has finished preparing.
+pub fn is_stdlib_prepared() -> bool {
+    PREPARED_STDLIB.get().is_some()
+}
+
 const SYSSUR_AMBIENT_NAME: &str = "syssur-ambient/DiagramLayout.sysml";
 const SYSSUR_AMBIENT_METADATA: &str = "metadata def DiagramLayout {
     attribute data : ScalarValues::String;
@@ -67,7 +111,7 @@ fn stdlib_content_key() -> u64 {
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
     };
-    for (name, src) in STDLIB_SOURCES {
+    for (name, src) in stdlib_sources() {
         feed(name.as_bytes());
         feed(&[0]);
         feed(src.as_bytes());
@@ -94,8 +138,8 @@ fn build_prepared_standard_library() -> Arc<PreparedLibrary> {
 
     let build_fn = move || {
         let mut lib_model = Model::new();
-        for (name, src) in STDLIB_SOURCES {
-            lib_model.add_library_source(*name, src);
+        for (name, src) in stdlib_sources() {
+            lib_model.add_library_source(name.as_str(), src.as_str());
         }
         sysmlv2_model::ambient::add_to(&mut lib_model);
         lib_model.add_library_source(SYSSUR_AMBIENT_NAME, SYSSUR_AMBIENT_METADATA);
@@ -128,8 +172,7 @@ fn build_prepared_standard_library() -> Arc<PreparedLibrary> {
 }
 
 fn prepared_standard_library() -> &'static Arc<PreparedLibrary> {
-    static PREPARED: OnceLock<Arc<PreparedLibrary>> = OnceLock::new();
-    PREPARED.get_or_init(build_prepared_standard_library)
+    PREPARED_STDLIB.get_or_init(build_prepared_standard_library)
 }
 
 #[derive(Clone, Debug)]

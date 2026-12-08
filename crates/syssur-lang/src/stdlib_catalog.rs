@@ -2,7 +2,7 @@
 //! Standard Library (Kernel, Systems, and Domain libraries) plus mounted external libraries.
 
 use crate::interchange::normative_library_uuid;
-use crate::STDLIB_SOURCES;
+use crate::stdlib_sources;
 use std::sync::OnceLock;
 use sysmlv2_syntax::ast::{DefKind, Member, MemberKind, UsageKind};
 use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
@@ -106,13 +106,13 @@ fn infer_package_header(rel_path: &str, src: &str) -> (String, bool) {
 pub fn stdlib_catalog() -> &'static [LibraryEntry] {
     static CATALOG: OnceLock<Vec<LibraryEntry>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let mut out: Vec<LibraryEntry> = STDLIB_SOURCES
+        let mut out: Vec<LibraryEntry> = stdlib_sources()
             .iter()
             .map(|(rel_path, src)| {
                 let (package_name, is_standard) = infer_package_header(rel_path, src);
                 LibraryEntry {
                     category: category_for_path(rel_path),
-                    rel_path: (*rel_path).to_string(),
+                    rel_path: rel_path.clone(),
                     package_name,
                     is_standard,
                 }
@@ -130,19 +130,19 @@ pub fn stdlib_catalog() -> &'static [LibraryEntry] {
 /// Returns the bundled source text for a standard library file by relative path
 /// (or matching package name).
 pub fn stdlib_source(rel_path_or_pkg: &str) -> Option<&'static str> {
-    if let Some((_, src)) = STDLIB_SOURCES
+    if let Some((_, src)) = stdlib_sources()
         .iter()
-        .find(|(path, _)| *path == rel_path_or_pkg)
+        .find(|(path, _)| path == rel_path_or_pkg)
     {
-        return Some(*src);
+        return Some(src.as_str());
     }
     let entry = stdlib_catalog()
         .iter()
         .find(|e| e.package_name == rel_path_or_pkg)?;
-    STDLIB_SOURCES
+    stdlib_sources()
         .iter()
-        .find(|(path, _)| *path == entry.rel_path)
-        .map(|(_, src)| *src)
+        .find(|(path, _)| path == &entry.rel_path)
+        .map(|(_, src)| src.as_str())
 }
 
 fn extract_doc(body: Option<&[Member]>) -> Option<String> {

@@ -44,7 +44,22 @@ jobs:
 
       - name: Build release WASM bundle with Trunk
         working-directory: crates/syssur-app
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "z"
+          CARGO_PROFILE_RELEASE_LTO: "true"
+          CARGO_PROFILE_RELEASE_PANIC: "abort"
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
         run: trunk build --release --public-url "/${{ github.event.repository.name }}/"
+
+      - name: Report WASM bundle size
+        run: |
+          ls -lh dist/*.wasm
+          for f in dist/*.wasm; do
+            raw=$(wc -c < "$f")
+            gz=$(gzip -c "$f" | wc -c)
+            echo "$f: raw=${raw}B gzip=${gz}B"
+            echo "- \`$(basename "$f")\`: raw=${raw}B, gzip=${gz}B" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Add .nojekyll for GitHub Pages
         run: touch dist/.nojekyll
