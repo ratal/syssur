@@ -939,7 +939,7 @@ fn trigger_browser_download(filename: &str, content: &str) -> Result<(), String>
 }
 
 #[cfg(target_arch = "wasm32")]
-fn trigger_browser_download_bytes(filename: &str, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn trigger_browser_download_bytes(filename: &str, bytes: &[u8]) -> Result<(), String> {
     use wasm_bindgen::JsCast;
     use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 

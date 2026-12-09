@@ -87,3 +87,7 @@ insp-view-viewpoints = ビューポイント (satisfy)
 insp-view-add-satisfy = + satisfy
 insp-view-remove-viewpoint = ビューポイントを削除
 insp-view-child-views = 子ビュー: { $views }
+insp-alm-link-heading = ALM同期リンク
+insp-alm-tracker = トラッカー / 項目:
+insp-alm-version = バージョン:
+insp-alm-open-remote = ALMで開く

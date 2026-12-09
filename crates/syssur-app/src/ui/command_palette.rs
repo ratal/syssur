@@ -41,6 +41,7 @@ pub(crate) enum PaletteCommand {
     OpenTraceability,
     OpenAi,
     OpenSettings,
+    OpenAlm,
     ToggleFocusMode,
     TogglePortLabels,
 }
@@ -152,6 +153,7 @@ pub(crate) fn build_palette_entries(
         (PaletteCommand::OpenTraceability, TextKey::CmdPalActOpenTraceability, ""),
         (PaletteCommand::OpenAi, TextKey::CmdPalActOpenAi, ""),
         (PaletteCommand::OpenSettings, TextKey::CmdPalActOpenSettings, ""),
+        (PaletteCommand::OpenAlm, TextKey::CmdPalActOpenAlm, ""),
     ];
     let action_badge = tr(locale, TextKey::CmdPalKindAction).to_string();
     for &(cmd, key, shortcut) in actions {

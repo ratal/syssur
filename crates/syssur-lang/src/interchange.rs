@@ -324,7 +324,7 @@ fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
-fn write_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
+pub fn write_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     struct CentralRec<'a> {
         name: &'a str,
@@ -435,7 +435,7 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Result<u32, String> {
     Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }
 
-fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     if bytes.len() < 22 {
         return Err("Archive is too small to be a valid .kpar ZIP".to_string());
     }

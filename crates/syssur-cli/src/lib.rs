@@ -1,3 +1,4 @@
+pub mod alm;
 pub mod analysis;
 pub mod code_mode;
 pub mod mcp;

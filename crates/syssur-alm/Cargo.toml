@@ -1,0 +1,22 @@
+[package]
+name = "syssur-alm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-lang = { workspace = true }
+syssur-cmd = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+base64 = { workspace = true }
+roxmltree = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ehttp = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }

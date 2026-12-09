@@ -938,6 +938,47 @@ pub(super) fn render_element_details(
             });
     }
 
+    let alm_links: Vec<_> = graph
+        .metadata_annotations
+        .iter()
+        .filter(|ann| ann.target == elem_id)
+        .filter_map(syssur_alm::AlmItemMeta::from_annotation)
+        .collect();
+    if !alm_links.is_empty() {
+        ui.separator();
+        ui.group(|ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(RichText::new(tr(locale, TextKey::InspAlmLinkHeading)).strong());
+            for alm in alm_links {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(format!("[{}] {}", alm.provider, alm.id))
+                            .strong()
+                            .color(palette.accent),
+                    );
+                    if !alm.status.is_empty() {
+                        ui.label(RichText::new(&alm.status).small().weak());
+                    }
+                });
+                if !alm.tracker.is_empty() {
+                    wrapped_label(
+                        ui,
+                        format!("{} {}", tr(locale, TextKey::InspAlmTracker), alm.tracker),
+                    );
+                }
+                if !alm.version.is_empty() {
+                    wrapped_label(
+                        ui,
+                        format!("{} {}", tr(locale, TextKey::InspAlmVersion), alm.version),
+                    );
+                }
+                if !alm.url.is_empty() && ui.small_button(tr(locale, TextKey::InspAlmOpenRemote)).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&alm.url));
+                }
+            }
+        });
+    }
+
     ui.separator();
     ui.scope(|ui| {
         ui.set_max_width((panel_w - 16.0).max(160.0));

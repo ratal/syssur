@@ -5111,6 +5111,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "syssur-alm"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "ehttp",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "syssur-cmd",
+ "syssur-lang",
+ "syssur-model",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "syssur-app"
 version = "0.1.0"
 dependencies = [
@@ -5126,6 +5143,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
+ "syssur-alm",
  "syssur-cmd",
  "syssur-collab",
  "syssur-export",
@@ -5162,6 +5180,7 @@ dependencies = [
  "rhai",
  "serde",
  "serde_json",
+ "syssur-alm",
  "syssur-cmd",
  "syssur-collab",
  "syssur-export",
@@ -5244,10 +5263,12 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "ehttp",
  "futures-util",
  "ring",
  "serde",
  "serde_json",
+ "syssur-alm",
  "syssur-auth",
  "syssur-collab",
  "syssur-lang",

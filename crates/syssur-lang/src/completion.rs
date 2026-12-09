@@ -832,6 +832,15 @@ fn push_metadata_candidates(
         None,
         2,
     );
+    push_candidate(
+        out,
+        "AlmItem",
+        "AlmItem",
+        CompletionKind::Metadata,
+        Some("Syssur ALM / Codebeamer / OSLC sync binding metadata".to_string()),
+        None,
+        2,
+    );
     if include_stdlib {
         for (pkg, syms) in cached_stdlib_symbols() {
             for s in syms.iter().filter(|s| s.kind == "metadata def") {

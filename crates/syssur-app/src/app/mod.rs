@@ -11,6 +11,7 @@ use crate::canvas::{DiagramCanvas, NodeMeta};
 use crate::catalog::SysmlCatalogItem;
 use crate::i18n::{load_locale_preference, tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
+use crate::ui::alm::{show_alm_modal, AlmModalState, AlmUiAction};
 use crate::ui::command_palette::{show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
@@ -23,7 +24,7 @@ use crate::views::{
 use egui::Ui;
 use egui_dock::{DockArea, DockState};
 use std::collections::BTreeMap;
-use syssur_cmd::CommandHistory;
+use syssur_cmd::{CommandHistory, FileTextDelta, HistoryEntry};
 use syssur_collab::ProjectCollab;
 use syssur_lang::LibrarySymbol;
 use syssur_layout::{
@@ -494,6 +495,7 @@ pub struct SyssurApp {
     pub(crate) last_reconnect_attempt: f64,
     pub(crate) settings: AppSettings,
     pub(crate) io_modal: IoModalState,
+    pub(crate) alm_modal: AlmModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
     pub(crate) split_package_dialog: Option<SplitPackageDialog>,
     pub(crate) save_target: Option<SaveTarget>,
@@ -570,6 +572,7 @@ impl SyssurApp {
             last_reconnect_attempt: 0.0,
             settings: AppSettings::load_initial(),
             io_modal: IoModalState::default(),
+            alm_modal: AlmModalState::default(),
             rename_dialog: None,
             split_package_dialog: None,
             save_target: None,
@@ -769,6 +772,9 @@ impl SyssurApp {
                         self.trigger_llm_detection(ctx);
                     }
                 }
+                PaletteCommand::OpenAlm => {
+                    self.alm_modal.open = true;
+                }
                 PaletteCommand::ToggleFocusMode => {
                     if let Some(tid) = self.active_view_tab {
                         if let Some(tab) = self.view_tabs.get_mut(&tid) {
@@ -784,6 +790,62 @@ impl SyssurApp {
                     }
                 }
             },
+        }
+    }
+
+    pub(crate) fn apply_alm_ui_action(&mut self, act: AlmUiAction) {
+        match act {
+            AlmUiAction::Status(msg) => {
+                self.status_line = msg;
+            }
+            AlmUiAction::ApplyTextEdits { edits, summary } => {
+                let mut by_file: BTreeMap<String, Vec<syssur_cmd::TextEdit>> = BTreeMap::new();
+                for edit in edits {
+                    by_file.entry(edit.file.clone()).or_default().push(edit);
+                }
+                let mut deltas = Vec::new();
+                for (file, mut file_edits) in by_file {
+                    let existed = self.collab.files.contains_key(&file);
+                    let before = self
+                        .collab
+                        .files
+                        .get(&file)
+                        .map(|d| d.text())
+                        .unwrap_or_default();
+                    let mut after = before.clone();
+                    file_edits.sort_by(|a, b| (b.start, b.end).cmp(&(a.start, a.end)));
+                    for edit in file_edits {
+                        let mut end = edit.end.min(after.len());
+                        while end > 0 && !after.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        let mut start = edit.start.min(end);
+                        while start > 0 && !after.is_char_boundary(start) {
+                            start -= 1;
+                        }
+                        after.replace_range(start..end, &edit.replacement);
+                    }
+                    if !existed || after != before {
+                        deltas.push(if existed {
+                            FileTextDelta::modified(file, before, after)
+                        } else {
+                            FileTextDelta::created(file, after)
+                        });
+                    }
+                }
+                if !deltas.is_empty() {
+                    if let Some(entry) = HistoryEntry::from_deltas(summary.clone(), deltas.clone())
+                    {
+                        self.history.record(entry);
+                    }
+                    let updates: Vec<(&str, &str)> = deltas
+                        .iter()
+                        .map(|d| (d.file.as_str(), d.after.as_str()))
+                        .collect();
+                    self.apply_and_broadcast_texts(&updates);
+                }
+                self.status_line = summary;
+            }
         }
     }
 }
@@ -816,6 +878,9 @@ impl eframe::App for SyssurApp {
         self.poll_ws(now);
         self.poll_llm(&ctx);
         self.poll_server_verify();
+        if let Some(alm_act) = self.alm_modal.poll() {
+            self.apply_alm_ui_action(alm_act);
+        }
         self.cjk_fonts
             .poll_and_ensure(&ctx, self.settings.locale, self.settings.settings_open);
         if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
@@ -824,6 +889,7 @@ impl eframe::App for SyssurApp {
             || self.llm.detection_in_progress
             || self.llm.models_fetch_in_progress
             || self.verification.server_verify_in_flight
+            || self.alm_modal.busy
             || self.cjk_fonts.is_loading()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -876,6 +942,27 @@ impl eframe::App for SyssurApp {
                         self.status_line = msg;
                     }
                 }
+            }
+        }
+        if self.alm_modal.open {
+            let workspace_dir = match &self.save_target {
+                Some(SaveTarget::Folder(dir)) => Some(dir.as_path()),
+                Some(SaveTarget::SingleFile { path, .. }) => path.parent(),
+                _ => None,
+            };
+            self.alm_modal.maybe_load_workspace_config(workspace_dir);
+            let texts = self.collab.snapshot_texts();
+            if let Some(alm_act) = show_alm_modal(
+                &ctx,
+                &mut self.alm_modal,
+                &texts,
+                &self.graph,
+                &self.ws_url,
+                workspace_dir,
+                self.settings.locale,
+                self.settings.theme,
+            ) {
+                self.apply_alm_ui_action(alm_act);
             }
         }
 

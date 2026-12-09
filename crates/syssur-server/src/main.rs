@@ -2,6 +2,9 @@
 //! deltas with bidirectional `VersionVector` handshake, SQLite persistence,
 //! and pure `.sysml` Git snapshot commits.
 
+mod alm_proxy;
+mod oslc;
+
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -35,13 +38,14 @@ struct RoomState {
 }
 
 #[derive(Clone)]
-struct AppState {
-    store: SqliteStore,
-    git_root: PathBuf,
-    deps_cache: PathBuf,
-    auth: TokenValidator,
-    synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
-    rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
+pub(crate) struct AppState {
+    pub(crate) store: SqliteStore,
+    pub(crate) git_root: PathBuf,
+    pub(crate) deps_cache: PathBuf,
+    pub(crate) auth: TokenValidator,
+    pub(crate) synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
+    pub(crate) rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
+    pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
 }
 
 #[derive(Serialize)]
@@ -52,7 +56,7 @@ struct HealthResponse {
 }
 
 /// Extractor authenticating HTTP and WebSocket upgrade requests via `TokenValidator`.
-struct AuthenticatedUser(UserIdentity);
+pub(crate) struct AuthenticatedUser(pub(crate) UserIdentity);
 
 impl FromRequestParts<AppState> for AuthenticatedUser {
     type Rejection = Response;
@@ -189,6 +193,7 @@ fn build_router_with_auth(
         auth,
         synced_permissions: Arc::new(Mutex::new(HashMap::new())),
         rooms: Arc::new(Mutex::new(HashMap::new())),
+        trs_log: Arc::new(Mutex::new(HashMap::new())),
     };
 
     Router::new()
@@ -210,10 +215,38 @@ fn build_router_with_auth(
             "/api/v1/forge/permissions/{project_id}",
             get(api_forge_get_permissions).options(cors_preflight),
         )
+        .route("/api/v1/alm/test", post(alm_proxy::api_alm_test).options(cors_preflight))
+        .route("/api/v1/alm/diff", post(alm_proxy::api_alm_diff).options(cors_preflight))
+        .route("/api/v1/alm/sync", post(alm_proxy::api_alm_sync).options(cors_preflight))
+        .route("/oslc/catalog", get(oslc::get_oslc_catalog).options(cors_preflight))
+        .route(
+            "/oslc/projects/{project_id}/sp",
+            get(oslc::get_oslc_service_provider).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/query",
+            get(oslc::get_oslc_query).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/resources/{uuid}",
+            get(oslc::get_oslc_resource).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/trs",
+            get(oslc::get_oslc_trs).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/trs/base",
+            get(oslc::get_oslc_trs_base).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/trs/changelog",
+            get(oslc::get_oslc_trs_changelog).options(cors_preflight),
+        )
         .with_state(state)
 }
 
-fn with_cors(mut resp: Response) -> Response {
+pub(crate) fn with_cors(mut resp: Response) -> Response {
     let headers = resp.headers_mut();
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
@@ -227,7 +260,7 @@ fn with_cors(mut resp: Response) -> Response {
     resp
 }
 
-fn with_cors_and_identity(mut resp: Response, user: &UserIdentity) -> Response {
+pub(crate) fn with_cors_and_identity(mut resp: Response, user: &UserIdentity) -> Response {
     if let Ok(val) = HeaderValue::from_str(&user.subject) {
         resp.headers_mut()
             .insert(HeaderName::from_static("x-syssur-subject"), val);
@@ -557,6 +590,8 @@ async fn handle_socket(
                     .store
                     .replace_trace_links(&project_id, &parsed.graph.trace_links)
                     .await;
+                let base_iri = format!("http://localhost:8090/oslc/projects/{project_id}/resources");
+                oslc::record_trs_snapshot(&state, &project_id, &parsed.graph, &base_iri).await;
                 let _ = room.tx.send(text.to_string());
             }
             SyncMessage::CommitSnapshot { message } => {
@@ -1220,6 +1255,189 @@ mod tests {
 
         oidc_task.abort();
         server_task.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn oslc_provider_trs_and_alm_proxy_work_end_to_end() {
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        store
+            .save_file_snapshot(&StoredFileSnapshot {
+                project_id: "rover".into(),
+                file_path: "reqs.sysml".into(),
+                content: r#"package ReqPkg {
+    import ScalarValues::*;
+    requirement <'R-10'> MaxRange {
+        doc /* Minimum range 50 km. */
+        attribute rangeKm : Real;
+        require constraint { rangeKm >= 50.0 }
+        @AlmItem {
+            provider = "codebeamer";
+            tracker = "77";
+            id = "901";
+            version = "2";
+            url = "https://cb.example/issue/901";
+            status = "Approved";
+            syncHash = "1234";
+        }
+    }
+    constraint def SpeedCap {
+        attribute speed : Real;
+        speed <= 25.0
+    }
+}
+"#
+                .into(),
+                crdt_snapshot: vec![],
+            })
+            .await
+            .unwrap();
+
+        let root = std::env::temp_dir().join("syssur_srv_oslc_test");
+        let _ = std::fs::remove_dir_all(&root);
+        let app = build_router(store, root.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let base_http = format!("http://{addr}");
+        let (st_cat, _, cat_ttl) = http_get_with_auth(addr, "/oslc/catalog", None).await;
+        assert_eq!(st_cat, 200);
+        assert!(cat_ttl.contains("oslc:ServiceProviderCatalog"));
+
+        let (st_sp, _, sp_ttl) = http_get_with_auth(addr, "/oslc/projects/rover/sp", None).await;
+        assert_eq!(st_sp, 200);
+        assert!(sp_ttl.contains("/oslc/projects/rover/query"));
+        assert!(sp_ttl.contains("/oslc/projects/rover/trs"));
+
+        let (st_q, _, q_ttl) = http_get_with_auth(
+            addr,
+            "/oslc/projects/rover/query?oslc.where=rdf:type%3D%3Chttp://open-services.net/ns/rm%23Requirement%3E",
+            None,
+        )
+        .await;
+        assert_eq!(st_q, 200, "query body: {q_ttl}");
+        assert!(q_ttl.contains("MaxRange"));
+        assert!(!q_ttl.contains("SpeedCap"));
+
+        // Verify Compact Preview + RDF/XML + TRS feed
+        let parsed = SysmlEngine::parse_workspace(&BTreeMap::from([(
+            "reqs.sysml".to_string(),
+            r#"package ReqPkg {
+    import ScalarValues::*;
+    requirement <'R-10'> MaxRange {
+        attribute rangeKm : Real;
+        require constraint { rangeKm >= 50.0 }
+    }
+}"#
+            .to_string(),
+        )]));
+        let uuid = parsed.graph.element_uuids[&syssur_model::ElementId::new("ReqPkg::MaxRange")].clone();
+
+        // Use tokio::task::spawn_blocking with ehttp for custom Accept headers
+        let res_url = format!("{base_http}/oslc/projects/rover/resources/{uuid}");
+        let compact_body = tokio::task::spawn_blocking(move || {
+            let req = ehttp::Request {
+                method: ehttp::Method::GET,
+                url: res_url,
+                body: vec![],
+                headers: ehttp::Headers::new(&[("Accept", "application/x-oslc-compact+xml")]),
+                timeout: None,
+            };
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 200);
+            assert_eq!(r.headers.get("oslc-core-version"), Some("2.0"));
+            String::from_utf8(r.bytes).unwrap()
+        })
+        .await
+        .unwrap();
+        assert!(compact_body.contains("<oslc:Compact"));
+        assert!(compact_body.contains("MaxRange"));
+
+        let (st_trs, _, trs_ttl) = http_get_with_auth(addr, "/oslc/projects/rover/trs", None).await;
+        assert_eq!(st_trs, 200);
+        assert!(trs_ttl.contains("/trs/base"));
+        let (st_base, _, trs_base) =
+            http_get_with_auth(addr, "/oslc/projects/rover/trs/base", None).await;
+        assert_eq!(st_base, 200);
+        assert!(trs_base.contains("trs:Base"));
+
+        // Mock Codebeamer server for ALM proxy test
+        let cb_app = Router::new()
+            .route(
+                "/v3/projects/5",
+                get(|| async { Json(serde_json::json!({ "id": 5, "name": "CBProj" })) }),
+            )
+            .route(
+                "/v3/projects/5/trackers",
+                get(|| async {
+                    Json(serde_json::json!([
+                        { "id": 77, "name": "System Requirements", "keyName": "REQ" }
+                    ]))
+                }),
+            )
+            .route(
+                "/v3/items/query",
+                post(|| async {
+                    Json(serde_json::json!({
+                        "total": 1,
+                        "items": [{
+                            "id": 902,
+                            "name": "NewRemoteReq",
+                            "description": "Pulled through proxy.",
+                            "version": 1,
+                            "tracker": { "id": 77 }
+                        }]
+                    }))
+                }),
+            );
+        let cb_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cb_addr = cb_listener.local_addr().unwrap();
+        let cb_srv = tokio::spawn(async move {
+            let _ = axum::serve(cb_listener, cb_app).await;
+        });
+
+        let proxy_diff_url = format!("{base_http}/api/v1/alm/diff");
+        let diff_json = tokio::task::spawn_blocking(move || {
+            let payload = serde_json::json!({
+                "profile": {
+                    "name": "cb",
+                    "provider": "codebeamer",
+                    "base_url": format!("http://{cb_addr}"),
+                    "project_id": "5",
+                    "auth": { "kind": "none" },
+                    "trackers": [{
+                        "tracker_id": "77",
+                        "tracker_name": "System Requirements",
+                        "item_kind": "requirement",
+                        "target_file": "reqs.sysml",
+                        "target_package": "ReqPkg"
+                    }]
+                },
+                "credentials": {},
+                "tracker_index": 0,
+                "direction": "bidirectional",
+                "files": { "reqs.sysml": "package ReqPkg {}\n" }
+            });
+            let mut req = ehttp::Request::new(
+                ehttp::Method::POST,
+                proxy_diff_url,
+                ehttp::Headers::new(&[("Content-Type", "application/json")]),
+            );
+            req.body = serde_json::to_vec(&payload).unwrap();
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 200, "alm diff failed: {}", String::from_utf8_lossy(&r.bytes));
+            serde_json::from_slice::<syssur_alm::SyncPlan>(&r.bytes).unwrap()
+        })
+        .await
+        .unwrap();
+        assert_eq!(diff_json.items.len(), 1);
+        assert_eq!(diff_json.items[0].action, syssur_alm::SyncActionKind::PullCreate);
+
+        cb_srv.abort();
+        srv.abort();
         let _ = std::fs::remove_dir_all(&root);
     }
 }

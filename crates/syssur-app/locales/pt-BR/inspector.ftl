@@ -87,3 +87,7 @@ insp-view-viewpoints = Pontos de vista (satisfy)
 insp-view-add-satisfy = + satisfy
 insp-view-remove-viewpoint = Remover ponto de vista
 insp-view-child-views = Visões filhas: { $views }
+insp-alm-link-heading = Vínculo ALM
+insp-alm-tracker = Tracker / Item:
+insp-alm-version = Versão:
+insp-alm-open-remote = Abrir no ALM

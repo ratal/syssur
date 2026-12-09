@@ -1,3 +1,4 @@
+pub(crate) mod alm;
 pub(crate) mod chrome;
 pub(crate) mod code_editor;
 pub(crate) mod command_palette;

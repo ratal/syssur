@@ -87,3 +87,7 @@ insp-view-viewpoints = 뷰포인트 (satisfy)
 insp-view-add-satisfy = + satisfy
 insp-view-remove-viewpoint = 뷰포인트 제거
 insp-view-child-views = 하위 뷰: { $views }
+insp-alm-link-heading = ALM 동기화 링크
+insp-alm-tracker = 트래커 / 항목:
+insp-alm-version = 버전:
+insp-alm-open-remote = ALM에서 열기

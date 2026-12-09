@@ -100,6 +100,15 @@ metadata def GitDependency {
     attribute rev : ScalarValues::String;
     attribute subdir : ScalarValues::String;
 }
+metadata def AlmItem {
+    attribute provider : ScalarValues::String;
+    attribute tracker : ScalarValues::String;
+    attribute id : ScalarValues::String;
+    attribute version : ScalarValues::String;
+    attribute url : ScalarValues::String;
+    attribute status : ScalarValues::String;
+    attribute syncHash : ScalarValues::String;
+}
 ";
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -1373,4 +1373,80 @@ package System {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn alm_modal_renders_and_applies_text_edits_with_single_step_undo() {
+        let mut app = SyssurApp::default();
+        let initial_src = "package Sys {\n    requirement def ReqA;\n}\n";
+        app.open_imported_files(vec![("model.sysml".into(), initial_src.into())], true);
+
+        app.alm_modal.open = true;
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let texts = app.collab.snapshot_texts();
+            let _ = crate::ui::alm::show_alm_modal(
+                ui.ctx(),
+                &mut app.alm_modal,
+                &texts,
+                &app.graph,
+                &app.ws_url,
+                None,
+                app.settings.locale,
+                app.settings.theme,
+            );
+        });
+        out.textures_delta.clear();
+
+        let imported_src = concat!(
+            "package AlmImported {\n",
+            "    requirement req9001 {\n",
+            "        doc /* Remote requirement from Codebeamer */\n",
+            "        @AlmItem {\n",
+            "            provider = \"codebeamer\";\n",
+            "            tracker = \"101\";\n",
+            "            id = \"9001\";\n",
+            "            version = \"1\";\n",
+            "            url = \"https://cb.example/item/9001\";\n",
+            "            status = \"New\";\n",
+            "            syncHash = \"abc\";\n",
+            "        }\n",
+            "    }\n",
+            "}\n",
+        );
+        let updated_model = "package Sys {\n    requirement def ReqA {\n        doc /* synced */\n    }\n}\n";
+        app.apply_alm_ui_action(crate::ui::alm::AlmUiAction::ApplyTextEdits {
+            edits: vec![
+                syssur_cmd::TextEdit {
+                    file: "model.sysml".into(),
+                    start: 0,
+                    end: initial_src.len(),
+                    replacement: updated_model.into(),
+                },
+                syssur_cmd::TextEdit {
+                    file: "alm_imported.sysml".into(),
+                    start: 0,
+                    end: 0,
+                    replacement: imported_src.into(),
+                },
+            ],
+            summary: "ALM sync applied 2 file(s)".into(),
+        });
+
+        assert_eq!(app.collab.files["model.sysml"].text(), updated_model);
+        assert_eq!(app.collab.files["alm_imported.sysml"].text(), imported_src);
+        let alm_metas: Vec<_> = app
+            .graph
+            .metadata_annotations
+            .iter()
+            .filter_map(syssur_alm::AlmItemMeta::from_annotation)
+            .collect();
+        assert_eq!(alm_metas.len(), 1);
+        assert_eq!(alm_metas[0].provider, "codebeamer");
+        assert_eq!(alm_metas[0].id, "9001");
+
+        // Single Undo reverts both the in-place update and newly created file atomically
+        app.undo();
+        assert_eq!(app.collab.files["model.sysml"].text(), initial_src);
+        assert!(!app.collab.files.contains_key("alm_imported.sysml"));
+    }
 }

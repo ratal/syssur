@@ -3,6 +3,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use syssur_cli::alm::{run_alm_command, AlmSubcommand};
 use syssur_cli::analysis::{
     impact_analysis, lint_report, policy_filtered_graph, to_sarif, traceability_report,
     verify_report, LintReport, TraceabilityReport, VerifyReport,
@@ -243,6 +244,11 @@ enum Command {
     },
     /// Start the SysML v2 MCP server (Code Mode by default)
     Mcp(McpArgs),
+    /// Synchronize requirements & constraints with ALM tools (Codebeamer, OSLC, ReqIF)
+    Alm {
+        #[command(subcommand)]
+        action: AlmSubcommand,
+    },
 }
 
 fn print_lint_human(rep: &LintReport) {
@@ -319,6 +325,37 @@ async fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Error: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    if let Command::Alm { action } = cli.cmd {
+        let ws_root = cli
+            .ws
+            .workspace
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("."));
+        let root_dir = if ws_root.is_file() {
+            ws_root.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+        } else {
+            ws_root
+        };
+        return match tokio::task::spawn_blocking(move || run_alm_command(&root_dir, action)).await {
+            Ok(Ok(outcome)) => {
+                println!("{}", outcome.output_text);
+                if outcome.has_drift {
+                    ExitCode::from(1)
+                } else {
+                    ExitCode::SUCCESS
+                }
+            }
+            Ok(Err(err)) => {
+                eprintln!("ALM error: {err}");
+                ExitCode::from(2)
+            }
+            Err(err) => {
+                eprintln!("ALM task panicked: {err}");
                 ExitCode::from(2)
             }
         };
@@ -878,7 +915,7 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Command::SyncPermissions { .. } | Command::Mcp(_) => unreachable!(),
+        Command::SyncPermissions { .. } | Command::Mcp(_) | Command::Alm { .. } => unreachable!(),
     }
 }
 

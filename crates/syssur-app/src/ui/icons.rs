@@ -22,6 +22,7 @@ pub enum UiIcon {
     Focus,
     PortLabels,
     Help,
+    AlmSync,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -170,6 +171,33 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 "?",
                 egui::FontId::proportional((s * 0.56).max(10.0)),
                 color,
+            );
+        }
+        UiIcon::AlmSync => {
+            let top_y = c.y - r * 0.35;
+            let bot_y = c.y + r * 0.35;
+            let left_x = c.x - r * 0.65;
+            let right_x = c.x + r * 0.65;
+            let head = r * 0.28;
+            // Top arrow pointing right
+            painter.line_segment([pos2(left_x, top_y), pos2(right_x, top_y)], stroke);
+            painter.line_segment(
+                [pos2(right_x - head, top_y - head), pos2(right_x, top_y)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(right_x - head, top_y + head), pos2(right_x, top_y)],
+                stroke,
+            );
+            // Bottom arrow pointing left
+            painter.line_segment([pos2(left_x, bot_y), pos2(right_x, bot_y)], stroke);
+            painter.line_segment(
+                [pos2(left_x + head, bot_y - head), pos2(left_x, bot_y)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(left_x + head, bot_y + head), pos2(left_x, bot_y)],
+                stroke,
             );
         }
     }

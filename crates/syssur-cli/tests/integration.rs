@@ -752,3 +752,167 @@ async fn cli_resolves_pinned_cross_repo_git_deps_and_synced_forge_policy() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn alm_cli_reqif_roundtrip_and_codebeamer_sync_work_end_to_end() {
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use syssur_cli::alm::{
+        run_alm_command, AlmSubcommand, CliAlmDirection, CliAlmFormat, CliAlmItemKind,
+        CliConflictPolicy,
+    };
+
+    let root = std::env::temp_dir().join("syssur_cli_alm_e2e");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("reqs.sysml"),
+        r#"package Requirements {
+    import ScalarValues::*;
+    requirement <'R-1'> MassLimit {
+        doc /* Vehicle mass under 1800 kg. */
+        attribute massKg : Real;
+        require constraint { massKg <= 1800.0 }
+    }
+    constraint def SpeedCheck {
+        attribute v : Real;
+        v <= 30.0
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    // 1. Export ReqIFZ and re-import into a second workspace
+    let reqif_out = root.join("export.reqifz");
+    let exp = run_alm_command(
+        &root,
+        AlmSubcommand::ReqifExport {
+            out: reqif_out.clone(),
+            package: Some("Requirements".into()),
+            format: CliAlmFormat::Human,
+        },
+    )
+    .unwrap();
+    assert!(exp.output_text.contains("Exported 2"));
+    assert!(reqif_out.exists());
+
+    let ws2 = root.join("ws2");
+    std::fs::create_dir_all(&ws2).unwrap();
+    let imp = run_alm_command(
+        &ws2,
+        AlmSubcommand::ReqifImport {
+            file: reqif_out,
+            target_file: "imported.sysml".into(),
+            package: "ImportedReqs".into(),
+            item_kind: CliAlmItemKind::Requirement,
+            apply: true,
+            format: CliAlmFormat::Human,
+        },
+    )
+    .unwrap();
+    assert!(imp.output_text.contains("Imported 1"));
+    let imported_src = std::fs::read_to_string(ws2.join("imported.sysml")).unwrap();
+    assert!(imported_src.contains("MassLimit"));
+    assert!(imported_src.contains("massKg <= 1800.0"));
+
+    // 2. Mock Codebeamer server + alm diff / sync --apply
+    let cb_app = Router::new()
+        .route("/v3/projects/9", get(|| async { Json(serde_json::json!({ "id": 9, "name": "CB" })) }))
+        .route(
+            "/v3/items/query",
+            post(|| async {
+                Json(serde_json::json!({
+                    "total": 1,
+                    "items": [{
+                        "id": 55,
+                        "name": "RangeGoal",
+                        "description": "Min range 400 km.",
+                        "version": 1,
+                        "tracker": { "id": 22 }
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/v3/trackers/22/items",
+            post(|Json(mut body): Json<serde_json::Value>| async move {
+                body["id"] = serde_json::json!(56);
+                body["version"] = serde_json::json!(1);
+                body["tracker"] = serde_json::json!({ "id": 22 });
+                Json(body)
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, cb_app).await;
+    });
+
+    let alm_cfg = syssur_alm::AlmWorkspaceConfig {
+        connections: vec![syssur_alm::AlmConnectionProfile {
+            name: "cb".into(),
+            provider: syssur_alm::AlmProviderKind::Codebeamer,
+            base_url: format!("http://{addr}"),
+            project_id: Some("9".into()),
+            auth: syssur_alm::AlmAuthConfig::None,
+            trackers: vec![syssur_alm::TrackerMapping {
+                tracker_id: "22".into(),
+                tracker_name: "Reqs".into(),
+                item_kind: syssur_alm::AlmItemKind::Requirement,
+                target_file: "reqs.sysml".into(),
+                target_package: "Requirements".into(),
+                ..Default::default()
+            }],
+            reqif_path: None,
+            oslc_catalog_url: None,
+        }],
+    };
+    alm_cfg.save_to_workspace(&root).unwrap();
+
+    let diff_res = tokio::task::spawn_blocking({
+        let root_c = root.clone();
+        move || {
+            run_alm_command(
+                &root_c,
+                AlmSubcommand::Diff {
+                    connection: Some("cb".into()),
+                    direction: CliAlmDirection::Bidirectional,
+                    fail_on_drift: true,
+                    format: CliAlmFormat::Human,
+                },
+            )
+            .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert!(diff_res.has_drift);
+    assert!(diff_res.output_text.contains("RangeGoal"));
+
+    let sync_res = tokio::task::spawn_blocking({
+        let root_c = root.clone();
+        move || {
+            run_alm_command(
+                &root_c,
+                AlmSubcommand::Sync {
+                    connection: Some("cb".into()),
+                    on_conflict: CliConflictPolicy::Skip,
+                    apply: true,
+                    format: CliAlmFormat::Human,
+                },
+            )
+            .unwrap()
+        }
+    })
+    .await
+    .unwrap();
+    assert!(sync_res.output_text.contains("pulled_new=1"));
+    assert!(sync_res.output_text.contains("pushed_new=1"));
+    let updated_reqs = std::fs::read_to_string(root.join("reqs.sysml")).unwrap();
+    assert!(updated_reqs.contains("RangeGoal"));
+    assert!(updated_reqs.contains("id = \"56\""));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -87,3 +87,7 @@ insp-view-viewpoints = 视点 (satisfy)
 insp-view-add-satisfy = + satisfy
 insp-view-remove-viewpoint = 移除视点
 insp-view-child-views = 子视图：{ $views }
+insp-alm-link-heading = ALM 同步链接
+insp-alm-tracker = 跟踪器 / 条目：
+insp-alm-version = 版本：
+insp-alm-open-remote = 在 ALM 中打开

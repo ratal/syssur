@@ -1888,3 +1888,84 @@ fn compressed_stdlib_bundle_decompresses_all_sources_cleanly() {
     let risk = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
     assert!(risk.contains("Risk"));
 }
+
+#[test]
+fn ambient_alm_item_metadata_and_oslc_rdf_query_work_end_to_end() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "alm.sysml".into(),
+        r#"package AlmDemo {
+    import ScalarValues::*;
+    requirement <'CB-101'> BrakingDistance {
+        doc /* Vehicle shall stop within 35 meters. */
+        attribute brakingDist : Real;
+        require constraint { brakingDist <= 35.0 }
+        @AlmItem {
+            provider = "codebeamer";
+            tracker = "1001";
+            id = "4201";
+            version = "7";
+            url = "https://cb.example.com/issue/4201";
+            status = "Approved";
+            syncHash = "deadbeef";
+        }
+    }
+    constraint def MaxTempConstraint {
+        doc /* Operating temp below 85C. */
+        @AlmItem {
+            provider = "codebeamer";
+            tracker = "1002";
+            id = "4202";
+            version = "3";
+            url = "https://cb.example.com/issue/4202";
+            status = "Draft";
+            syncHash = "cafebabe";
+        }
+    }
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let diags: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .collect();
+    assert!(diags.is_empty(), "unexpected diagnostics for @AlmItem: {diags:?}");
+
+    let req_uuid = parsed
+        .graph
+        .element_uuids
+        .get(&ElementId::new("AlmDemo::BrakingDistance"))
+        .expect("requirement uuid")
+        .clone();
+
+    let rdf_xml = crate::rdf::export_rdf_xml(&parsed.graph, Some("https://syssur.local/oslc/res"));
+    assert!(rdf_xml.contains("<rdf:RDF"));
+    assert!(rdf_xml.contains("owl:sameAs rdf:resource=\"https://cb.example.com/issue/4201\""));
+    assert!(rdf_xml.contains("<syssur:almProvider>codebeamer</syssur:almProvider>"));
+
+    let compact = crate::rdf::export_oslc_compact_preview(
+        &parsed.graph,
+        Some("https://syssur.local/oslc/res"),
+        &req_uuid,
+    )
+    .expect("compact preview");
+    assert!(compact.contains("<oslc:Compact"));
+    assert!(compact.contains("<dcterms:title>BrakingDistance</dcterms:title>"));
+    assert!(compact.contains("<oslc:shortTitle>CB-101</oslc:shortTitle>"));
+
+    let queried = crate::rdf::query_oslc_resources(
+        &parsed.graph,
+        Some("https://syssur.local/oslc/res"),
+        Some("rdf:type=<http://open-services.net/ns/rm#Requirement> and syssur:almTracker=\"1001\""),
+        None,
+        crate::rdf::RdfFormat::Turtle,
+    )
+    .expect("oslc.where query");
+    assert!(queried.contains("BrakingDistance"));
+    assert!(!queried.contains("MaxTempConstraint"));
+}
