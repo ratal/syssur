@@ -137,6 +137,22 @@ pub struct AlmTrackerInfo {
     pub item_kind_hint: AlmItemKind,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlmFieldInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_rest_name: Option<String>,
+    #[serde(default)]
+    pub field_type: String,
+    #[serde(default)]
+    pub custom: bool,
+    #[serde(default)]
+    pub mandatory: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AlmItemMeta {
     pub provider: String,

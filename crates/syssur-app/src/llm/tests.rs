@@ -862,3 +862,95 @@ fn settings_window_renders_ai_assistant_tab_with_detected_backends() {
     });
     out.textures_delta.clear();
 }
+
+#[test]
+fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
+    use super::detect::{pick_preferred_backend, DetectedBackend, DetectedSourceKind};
+    use crate::vscode::{encode_tools_for_host, encode_wire_messages_for_host, HostLmModelInfo};
+
+    let mut cfg = LlmConfig::default();
+    cfg.apply_preset(LlmProviderPreset::VsCodeCopilot);
+    assert_eq!(cfg.preset.protocol(), WireProtocol::VsCodeLm);
+
+    let detected = vec![
+        DetectedBackend {
+            preset: LlmProviderPreset::Ollama,
+            kind: DetectedSourceKind::LocalServer,
+            label: "Ollama".into(),
+            detail: "localhost".into(),
+            binary_path: None,
+            models: vec!["qwen2.5-coder".into()],
+        },
+        DetectedBackend {
+            preset: LlmProviderPreset::VsCodeCopilot,
+            kind: DetectedSourceKind::HostBridge,
+            label: "VS Code Copilot (LM API)".into(),
+            detail: "2 models".into(),
+            binary_path: None,
+            models: vec!["copilot-gpt-4o".into(), "copilot-claude-sonnet".into()],
+        },
+    ];
+    let preferred = pick_preferred_backend(&detected).expect("preferred host bridge");
+    assert_eq!(preferred.preset, LlmProviderPreset::VsCodeCopilot);
+
+    let wire = vec![
+        LlmMessage::User("Add Sensor".into()),
+        LlmMessage::Assistant {
+            text: "Editing".into(),
+            tool_calls: vec![ToolCall {
+                id: "tc_1".into(),
+                name: "list_files".into(),
+                arguments: json!({}),
+            }],
+        },
+        LlmMessage::ToolResult {
+            call_id: "tc_1".into(),
+            name: "list_files".into(),
+            content: r#"{"files":[]}"#.into(),
+            is_error: false,
+        },
+    ];
+    let host_msgs = encode_wire_messages_for_host(&wire);
+    assert_eq!(host_msgs.len(), 3);
+    assert_eq!(host_msgs[0].role, "user");
+    assert_eq!(host_msgs[1].role, "assistant");
+    assert_eq!(host_msgs[1].tool_calls.len(), 1);
+    assert_eq!(host_msgs[2].role, "tool");
+    assert_eq!(host_msgs[2].tool_call_id.as_deref(), Some("tc_1"));
+
+    let host_tools = encode_tools_for_host(&sysml_tool_specs());
+    assert!(!host_tools.is_empty());
+
+    let mut app = SyssurApp::default();
+    app.handle_vscode_lm_models(
+        vec![HostLmModelInfo {
+            id: "copilot-gpt-4o".into(),
+            name: "GPT-4o".into(),
+            vendor: "copilot".into(),
+            family: "gpt-4o".into(),
+        }],
+        None,
+    );
+    assert_eq!(app.llm.config.preset, LlmProviderPreset::VsCodeCopilot);
+    assert_eq!(app.llm.config.model, "copilot-gpt-4o");
+
+    let ctx = egui::Context::default();
+    app.llm.wire_messages.push(LlmMessage::User("Check files".into()));
+    app.llm.next_gen = 1;
+    app.llm.vscode_in_flight_req = Some((77, 1));
+    assert!(app.llm.is_busy());
+    app.handle_vscode_lm_turn_result(
+        77,
+        true,
+        Some("All good.".into()),
+        Vec::new(),
+        None,
+        &ctx,
+    );
+    assert!(!app.llm.is_busy());
+    assert!(app
+        .llm
+        .wire_messages
+        .iter()
+        .any(|m| matches!(m, LlmMessage::Assistant { text, .. } if text == "All good.")));
+}

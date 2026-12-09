@@ -13,6 +13,7 @@ mod io;
 mod llm;
 mod ui;
 mod views;
+pub(crate) mod vscode;
 
 use app::SyssurApp;
 

@@ -1,13 +1,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::config::AlmConnectionProfile;
 use crate::config::{AlmAuthConfig, AlmCredentials, TrackerMapping};
-use crate::model::{AlmError, AlmProviderKind, AlmRecord, AlmTrackerInfo};
+use crate::model::{AlmError, AlmFieldInfo, AlmProviderKind, AlmRecord, AlmTrackerInfo};
 use base64::Engine;
 
 pub trait AlmConnector: Send + Sync {
     fn provider_kind(&self) -> AlmProviderKind;
     fn test_connection(&self) -> Result<String, AlmError>;
     fn list_trackers(&self) -> Result<Vec<AlmTrackerInfo>, AlmError>;
+    fn list_tracker_fields(&self, _tracker_id: &str) -> Result<Vec<AlmFieldInfo>, AlmError> {
+        Ok(Vec::new())
+    }
     fn fetch_items(&self, mapping: &TrackerMapping) -> Result<Vec<AlmRecord>, AlmError>;
     fn create_item(
         &self,
@@ -30,7 +33,7 @@ pub fn build_auth_header(auth: &AlmAuthConfig, creds: &AlmCredentials) -> Option
                 None
             }
         }
-        AlmAuthConfig::Bearer { .. } => creds
+        AlmAuthConfig::Bearer { .. } | AlmAuthConfig::OAuth2 { .. } => creds
             .token
             .as_deref()
             .filter(|s| !s.trim().is_empty())
@@ -59,11 +62,12 @@ pub fn build_connector(
     profile: &AlmConnectionProfile,
     creds: &AlmCredentials,
 ) -> Result<Box<dyn AlmConnector>, AlmError> {
+    let resolved_creds = crate::oauth::ensure_fresh_credentials(profile, creds)?;
     match profile.provider {
         AlmProviderKind::Codebeamer => {
             Ok(Box::new(crate::codebeamer::CodebeamerConnector::new(
                 profile.clone(),
-                creds.clone(),
+                resolved_creds,
             )?))
         }
         AlmProviderKind::ReqIf => {
@@ -79,7 +83,7 @@ pub fn build_connector(
         }
         AlmProviderKind::Oslc => Ok(Box::new(crate::oslc::OslcConnector::new(
             profile.clone(),
-            creds.clone(),
+            resolved_creds,
         )?)),
     }
 }

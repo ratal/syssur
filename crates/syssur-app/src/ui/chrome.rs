@@ -65,17 +65,28 @@ impl SyssurApp {
                             native_ppp,
                             current_ppp
                         ));
-                        ui.checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi));
-                        ui.add(
+                        if ui
+                            .checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi))
+                            .changed()
+                        {
+                            self.settings.save();
+                        }
+                        let scale_resp = ui.add(
                             egui::Slider::new(&mut self.settings.ui_scale, 0.8..=2.5)
                                 .text(tr(locale, TextKey::UiScale))
                                 .step_by(0.05),
                         );
-                        ui.add(
+                        if scale_resp.drag_stopped() || scale_resp.lost_focus() {
+                            self.settings.save();
+                        }
+                        let font_resp = ui.add(
                             egui::Slider::new(&mut self.settings.base_font_size, 11.0..=24.0)
                                 .text(tr(locale, TextKey::BaseFontSize))
                                 .step_by(0.5),
                         );
+                        if font_resp.drag_stopped() || font_resp.lost_focus() {
+                            self.settings.save();
+                        }
 
                         ui.separator();
                         ui.label(RichText::new(tr(locale, TextKey::ThemeAppearance)).strong());
@@ -90,6 +101,7 @@ impl SyssurApp {
                                 .changed()
                             {
                                 save_theme_mode(self.settings.theme);
+                                self.settings.save();
                             }
                             if ui
                                 .selectable_value(
@@ -100,6 +112,7 @@ impl SyssurApp {
                                 .changed()
                             {
                                 save_theme_mode(self.settings.theme);
+                                self.settings.save();
                             }
                         });
 
@@ -159,6 +172,7 @@ impl SyssurApp {
                         if changed_pref {
                             self.settings.locale = self.settings.locale_pref.resolve();
                             save_locale_preference(self.settings.locale_pref);
+                            self.settings.save();
                         }
                         if self.cjk_fonts.is_loading() {
                             ui.horizontal(|ui| {
@@ -189,6 +203,7 @@ impl SyssurApp {
                             let keep_locale_pref = self.settings.locale_pref;
                             let keep_locale = self.settings.locale;
                             let keep_tab = self.settings.settings_tab;
+                            let keep_recents = self.settings.recent_workspaces.clone();
                             let prev_lint = self.settings.editor.linter_enabled;
                             self.settings = AppSettings::default();
                             self.settings.settings_open = keep_open;
@@ -198,25 +213,34 @@ impl SyssurApp {
                             self.settings.locale_pref = keep_locale_pref;
                             self.settings.locale = keep_locale;
                             self.settings.settings_tab = keep_tab;
+                            self.settings.recent_workspaces = keep_recents;
+                            self.settings.save();
                             if self.settings.editor.linter_enabled != prev_lint {
                                 self.reparse_and_relayout();
                             }
                         }
                     }
                     SettingsTab::Editor => {
+                        let mut editor_changed = false;
                         ui.label(RichText::new(tr(locale, TextKey::EditorHeading)).strong());
-                        ui.checkbox(
-                            &mut self.settings.editor.syntax_highlighting,
-                            tr(locale, TextKey::EditorSyntaxHighlighting),
-                        );
-                        ui.checkbox(
-                            &mut self.settings.editor.show_line_numbers,
-                            tr(locale, TextKey::EditorLineNumbers),
-                        );
-                        ui.checkbox(
-                            &mut self.settings.editor.auto_indent,
-                            tr(locale, TextKey::EditorAutoIndent),
-                        );
+                        editor_changed |= ui
+                            .checkbox(
+                                &mut self.settings.editor.syntax_highlighting,
+                                tr(locale, TextKey::EditorSyntaxHighlighting),
+                            )
+                            .changed();
+                        editor_changed |= ui
+                            .checkbox(
+                                &mut self.settings.editor.show_line_numbers,
+                                tr(locale, TextKey::EditorLineNumbers),
+                            )
+                            .changed();
+                        editor_changed |= ui
+                            .checkbox(
+                                &mut self.settings.editor.auto_indent,
+                                tr(locale, TextKey::EditorAutoIndent),
+                            )
+                            .changed();
 
                         ui.separator();
                         ui.label(RichText::new(tr(locale, TextKey::EditorLinterHeading)).strong());
@@ -227,6 +251,7 @@ impl SyssurApp {
                             )
                             .changed()
                         {
+                            editor_changed = true;
                             self.reparse_and_relayout();
                         }
 
@@ -255,22 +280,31 @@ impl SyssurApp {
                         ui.label(
                             RichText::new(tr(locale, TextKey::EditorAutocompleteHeading)).strong(),
                         );
-                        ui.checkbox(
-                            &mut self.settings.editor.autocomplete_enabled,
-                            tr(locale, TextKey::EditorAutocompleteEnable),
-                        );
+                        editor_changed |= ui
+                            .checkbox(
+                                &mut self.settings.editor.autocomplete_enabled,
+                                tr(locale, TextKey::EditorAutocompleteEnable),
+                            )
+                            .changed();
                         ui.add_enabled_ui(self.settings.editor.autocomplete_enabled, |ui| {
                             ui.indent("ac_sub_opts", |ui| {
-                                ui.checkbox(
-                                    &mut self.settings.editor.autocomplete_auto_trigger,
-                                    tr(locale, TextKey::EditorAutocompleteAutoTrigger),
-                                );
-                                ui.checkbox(
-                                    &mut self.settings.editor.autocomplete_include_stdlib,
-                                    tr(locale, TextKey::EditorAutocompleteIncludeStdlib),
-                                );
+                                editor_changed |= ui
+                                    .checkbox(
+                                        &mut self.settings.editor.autocomplete_auto_trigger,
+                                        tr(locale, TextKey::EditorAutocompleteAutoTrigger),
+                                    )
+                                    .changed();
+                                editor_changed |= ui
+                                    .checkbox(
+                                        &mut self.settings.editor.autocomplete_include_stdlib,
+                                        tr(locale, TextKey::EditorAutocompleteIncludeStdlib),
+                                    )
+                                    .changed();
                             });
                         });
+                        if editor_changed {
+                            self.settings.save();
+                        }
                         ui.label(
                             RichText::new(tr(locale, TextKey::EditorShortcutsHint))
                                 .weak()
@@ -697,12 +731,56 @@ impl SyssurApp {
                                 ui.close();
                             }
                             ui.separator();
+                            let recents = self.settings.recent_workspaces.clone();
+                            ui.menu_button(tr(locale, TextKey::RecentWorkspaces), |ui| {
+                                if recents.is_empty() {
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new(tr(locale, TextKey::RecentWorkspacesEmpty)),
+                                    );
+                                } else {
+                                    for entry in &recents {
+                                        if ui
+                                            .button(&entry.label)
+                                            .on_hover_text(&entry.path)
+                                            .clicked()
+                                        {
+                                            self.open_recent_workspace(entry);
+                                            ui.close();
+                                        }
+                                    }
+                                    ui.separator();
+                                    if ui
+                                        .button(tr(locale, TextKey::ClearRecentWorkspaces))
+                                        .clicked()
+                                    {
+                                        self.settings.recent_workspaces.clear();
+                                        self.settings.save();
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.separator();
                             if ui.button(tr(locale, TextKey::RoverSystem)).clicked() {
                                 self.load_preset(ProjectPreset::RoverSystem);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "Rover System".to_string(),
+                                        path: "rover-system".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
                                 ui.close();
                             }
                             if ui.button(tr(locale, TextKey::DoorbellSystem)).clicked() {
                                 self.load_preset(ProjectPreset::DoorbellSystem);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "Doorbell System".to_string(),
+                                        path: "doorbell-system".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
                                 ui.close();
                             }
                             if ui.button(tr(locale, TextKey::NewBlankProject)).clicked() {
@@ -871,6 +949,7 @@ impl SyssurApp {
                         {
                             self.settings.theme = self.settings.theme.toggle();
                             save_theme_mode(self.settings.theme);
+                            self.settings.save();
                             crate::ui::theme::apply_theme(ui.ctx(), self.settings.theme);
                         }
 
@@ -1121,7 +1200,17 @@ impl SyssurApp {
                                 self.active_file = file.clone();
                                 self.inspector_tab = InspectorTab::Code;
                                 self.inspector_draft.code_editor.pending_jump =
-                                    Some((file, start, end));
+                                    Some((file.clone(), start, end));
+                                #[cfg(target_arch = "wasm32")]
+                                if crate::vscode::is_vscode_host() {
+                                    let _ = crate::vscode::post_to_host(
+                                        &crate::vscode::AppToHostMessage::OpenFileAtSpan {
+                                            path: file,
+                                            byte_start: start,
+                                            byte_end: end,
+                                        },
+                                    );
+                                }
                             }
                         }
                         InspectorAction::ArmPortWire {
@@ -1170,8 +1259,18 @@ impl SyssurApp {
                         }
                         InspectorAction::JumpToCode(file) => {
                             if self.collab.files.contains_key(&file) {
-                                self.active_file = file;
+                                self.active_file = file.clone();
                                 self.inspector_tab = InspectorTab::Code;
+                                #[cfg(target_arch = "wasm32")]
+                                if crate::vscode::is_vscode_host() {
+                                    let _ = crate::vscode::post_to_host(
+                                        &crate::vscode::AppToHostMessage::OpenFileAtSpan {
+                                            path: file,
+                                            byte_start: 0,
+                                            byte_end: 0,
+                                        },
+                                    );
+                                }
                             }
                         }
                         InspectorAction::OpenCodeTab => {

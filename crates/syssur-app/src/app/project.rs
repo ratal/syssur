@@ -96,6 +96,46 @@ impl SyssurApp {
         self.status_line = format!("Loaded project '{proj_name}'");
     }
 
+    pub(crate) fn open_recent_workspace(
+        &mut self,
+        entry: &crate::app::RecentWorkspaceEntry,
+    ) {
+        match entry.kind {
+            crate::app::RecentWorkspaceKind::Preset => {
+                let preset = match entry.path.as_str() {
+                    "doorbell-system" => ProjectPreset::DoorbellSystem,
+                    "blank-project" => ProjectPreset::BlankProject,
+                    _ => ProjectPreset::RoverSystem,
+                };
+                self.load_preset(preset);
+                self.settings.record_recent_workspace(entry.clone());
+            }
+            crate::app::RecentWorkspaceKind::Folder
+            | crate::app::RecentWorkspaceKind::SingleFile => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let p = std::path::Path::new(&entry.path);
+                    match crate::io::load_workspace_from_path_native(p) {
+                        Ok((files, save_target, _label)) => {
+                            let count = files.len();
+                            self.open_imported_files_with_target(files, true, Some(save_target));
+                            self.status_line =
+                                format!("Opened recent workspace {} ({count} file(s))", entry.label);
+                        }
+                        Err(err) => {
+                            self.status_line = err;
+                        }
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.status_line =
+                        "Desktop path recent workspaces are only available natively.".to_string();
+                }
+            }
+        }
+    }
+
     fn allocate_view_tab(&mut self, title: String, scope: ViewScope, kind: ViewKind) -> usize {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
@@ -137,6 +177,41 @@ impl SyssurApp {
             self.view_tabs.clear();
             self.next_tab_id = 1;
             self.active_view_tab = None;
+            if let Some(ref target) = save_target {
+                match target {
+                    SaveTarget::Folder(dir) => {
+                        let label = dir
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&self.project_name)
+                            .to_string();
+                        self.settings.record_recent_workspace(
+                            crate::app::RecentWorkspaceEntry {
+                                label,
+                                path: dir.display().to_string(),
+                                kind: crate::app::RecentWorkspaceKind::Folder,
+                            },
+                        );
+                    }
+                    SaveTarget::SingleFile { path, .. } => {
+                        let label = path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&self.project_name)
+                            .to_string();
+                        self.settings.record_recent_workspace(
+                            crate::app::RecentWorkspaceEntry {
+                                label,
+                                path: path.display().to_string(),
+                                kind: crate::app::RecentWorkspaceKind::SingleFile,
+                            },
+                        );
+                    }
+                    SaveTarget::FileMap(_) => {}
+                }
+            }
             self.save_target = save_target;
             self.has_unsaved_changes = false;
         } else {
@@ -622,8 +697,31 @@ impl SyssurApp {
         #[cfg(target_arch = "wasm32")]
         {
             let texts = self.collab.snapshot_texts();
-            self.status_line = crate::io::save_workspace_wasm(&texts);
-            self.has_unsaved_changes = false;
+            if crate::vscode::is_vscode_host() {
+                let updates = texts
+                    .into_iter()
+                    .map(|(path, content)| crate::vscode::HostFileEntry { path, content })
+                    .collect::<Vec<_>>();
+                let count = updates.len();
+                let active_file =
+                    (!self.active_file.is_empty()).then(|| self.active_file.clone());
+                match crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::SyncFiles {
+                    updates,
+                    deleted: Vec::new(),
+                    active_file,
+                }) {
+                    Ok(()) => {
+                        self.has_unsaved_changes = false;
+                        self.status_line = format!("Syncing {count} file(s) to VS Code…");
+                    }
+                    Err(err) => {
+                        self.status_line = format!("VS Code sync failed: {err}");
+                    }
+                }
+            } else {
+                self.status_line = crate::io::save_workspace_wasm(&texts);
+                self.has_unsaved_changes = false;
+            }
         }
     }
 

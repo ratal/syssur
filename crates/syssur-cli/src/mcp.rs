@@ -1,3 +1,7 @@
+use crate::alm::{
+    collect_reqif_export_records, mcp_alm_diff_blocking, mcp_alm_sync_blocking,
+    mcp_reqif_import_staged, workspace_root_from_source,
+};
 use crate::analysis::{
     black_box_package_summary, impact_analysis, lint_report, traceability_report,
 };
@@ -6,7 +10,7 @@ use crate::code_mode::{
 };
 use crate::policy::{
     check_command_policy, check_file_write_policy, file_read_visibility, packages_in_file,
-    AccessPolicy, PackageVisibility,
+    AccessPolicy, PackageVisibility, WriteScope,
 };
 use crate::workspace::{unified_diff, WorkspaceSession};
 use axum::extract::State;
@@ -14,12 +18,17 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
+use syssur_alm::{
+    export_reqif_bytes, AlmItemKind, AlmWorkspaceConfig, ConflictResolution, SyncDirection,
+};
 use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_model::DiagnosticSeverity;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -191,6 +200,60 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
     if mode == McpMode::Hybrid {
         tools.extend([
             json!({
+                "name": "alm_diff",
+                "description": "Compute a 3-way dry-run diff between workspace SysML v2 requirements/constraints and configured ALM trackers (.syssur/alm.json).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "connection": { "type": "string", "description": "Optional connection profile name from .syssur/alm.json." },
+                        "tracker": { "type": "string", "description": "Optional tracker ID or name filter." },
+                        "direction": { "type": "string", "enum": ["pull", "push", "bidirectional"], "default": "bidirectional" }
+                    }
+                }
+            }),
+            json!({
+                "name": "alm_sync",
+                "description": "Synchronize SysML v2 requirements/constraints with configured ALM trackers (Codebeamer/OSLC/ReqIF) using 3-way conflict resolution and RBAC policy checks.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "connection": { "type": "string" },
+                        "tracker": { "type": "string" },
+                        "direction": { "type": "string", "enum": ["pull", "push", "bidirectional"], "default": "bidirectional" },
+                        "conflict_strategy": { "type": "string", "enum": ["skip", "keep-local", "take-remote"], "default": "skip" },
+                        "dry_run": { "type": "boolean", "default": true }
+                    }
+                }
+            }),
+            json!({
+                "name": "reqif_import",
+                "description": "Import requirements and constraints from a .reqif/.reqifz file path or inline ReqIF XML string into a SysML v2 target package.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Path to .reqif or .reqifz file." },
+                        "content_xml": { "type": "string", "description": "Inline ReqIF XML string (alternative to path)." },
+                        "target_file": { "type": "string", "default": "requirements.sysml" },
+                        "target_package": { "type": "string", "default": "Requirements" },
+                        "item_kind": { "type": "string", "enum": ["requirement", "constraint"], "default": "requirement" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "reqif_export",
+                "description": "Export workspace requirements and constraints (respecting RBAC visibility) as OMG ReqIF 1.2 XML or .reqifz archive.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "out_path": { "type": "string", "description": "Optional output file path (.reqif or .reqifz). Omit to return inline XML/base64." },
+                        "format": { "type": "string", "enum": ["reqif", "reqifz"], "default": "reqif" },
+                        "title": { "type": "string", "default": "Syssur SysML v2 Export" },
+                        "package_filter": { "type": "string" }
+                    }
+                }
+            }),
+            json!({
                 "name": "list_packages",
                 "description": "List readable SysML v2 packages and their visibility.",
                 "inputSchema": { "type": "object", "properties": {} }
@@ -311,8 +374,289 @@ async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
                 Err(err) => tool_err(err),
             }
         }
+        "alm_diff" | "alm_sync" | "reqif_import" | "reqif_export" => {
+            call_alm_mcp_tool(state, name, args).await
+        }
         other if state.mode == McpMode::Hybrid => call_hybrid_tool(state, other, args).await,
         other => tool_err(format!("Unknown tool '{other}' in {:?} mode", state.mode)),
+    }
+}
+
+fn parse_mcp_direction(raw: Option<&str>) -> SyncDirection {
+    match raw.unwrap_or("bidirectional").trim().to_ascii_lowercase().as_str() {
+        "pull" => SyncDirection::Pull,
+        "push" => SyncDirection::Push,
+        _ => SyncDirection::Bidirectional,
+    }
+}
+
+fn parse_mcp_conflict(raw: Option<&str>) -> ConflictResolution {
+    match raw.unwrap_or("skip").trim().to_ascii_lowercase().as_str() {
+        "keep-local" | "keep_local" | "local" => ConflictResolution::KeepLocal,
+        "take-remote" | "take_remote" | "remote" => ConflictResolution::TakeRemote,
+        _ => ConflictResolution::Skip,
+    }
+}
+
+fn collect_denied_packages(
+    policy: &dyn AccessPolicy,
+    graph: &syssur_model::DefinitionGraph,
+) -> BTreeSet<String> {
+    graph
+        .packages
+        .keys()
+        .filter(|id| policy.package_visibility(id.as_str()) == PackageVisibility::Deny)
+        .map(|id| id.as_str().to_string())
+        .collect()
+}
+
+fn build_diffs_for_changed(
+    before: &BTreeMap<String, String>,
+    after: &BTreeMap<String, String>,
+    changed: &[String],
+) -> Vec<FileDiffEntry> {
+    changed
+        .iter()
+        .map(|f| FileDiffEntry {
+            file: f.clone(),
+            unified_diff: unified_diff(
+                f,
+                before.get(f).map(String::as_str).unwrap_or(""),
+                after.get(f).map(String::as_str).unwrap_or(""),
+            ),
+        })
+        .collect()
+}
+
+async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> Value {
+    let mut session = state.session.lock().await;
+    let denied_pkgs = collect_denied_packages(&*state.policy, &session.graph);
+
+    match name {
+        "alm_diff" => {
+            let ws_root = workspace_root_from_source(&session.source);
+            let graph = session.graph.clone();
+            let connection = args.get("connection").and_then(Value::as_str).map(str::to_string);
+            let tracker = args.get("tracker").and_then(Value::as_str).map(str::to_string);
+            let direction = parse_mcp_direction(args.get("direction").and_then(Value::as_str));
+
+            match tokio::task::spawn_blocking(move || {
+                mcp_alm_diff_blocking(ws_root, graph, denied_pkgs, connection, tracker, direction)
+            })
+            .await
+            {
+                Ok(Ok(val)) => tool_ok(val),
+                Ok(Err(err)) => tool_err(err),
+                Err(err) => tool_err(format!("ALM diff task error: {err}")),
+            }
+        }
+        "alm_sync" => {
+            let ws_root = workspace_root_from_source(&session.source);
+            let connection = args.get("connection").and_then(Value::as_str).map(str::to_string);
+            let tracker = args.get("tracker").and_then(Value::as_str).map(str::to_string);
+            let direction = parse_mcp_direction(args.get("direction").and_then(Value::as_str));
+            let conflict_strategy =
+                parse_mcp_conflict(args.get("conflict_strategy").and_then(Value::as_str));
+            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
+
+            if !dry_run {
+                if let Some(ref root) = ws_root {
+                    let cfg = match AlmWorkspaceConfig::load_from_workspace(root) {
+                        Ok(c) => c,
+                        Err(e) => return tool_err(e.to_string()),
+                    };
+                    for prof in &cfg.connections {
+                        if connection.as_deref().is_some_and(|c| c != prof.name) {
+                            continue;
+                        }
+                        for mapping in &prof.trackers {
+                            if tracker.as_deref().is_some_and(|tf| {
+                                mapping.tracker_id != tf
+                                    && !mapping.tracker_name.eq_ignore_ascii_case(tf)
+                            }) {
+                                continue;
+                            }
+                            if let Err(err) = state.policy.can_write(
+                                Some(&mapping.target_package),
+                                WriteScope::VerificationOnly,
+                            ) {
+                                return tool_err(err);
+                            }
+                        }
+                    }
+                }
+            }
+
+            let before_files = session.files.clone();
+            let before_c = before_files.clone();
+            match tokio::task::spawn_blocking(move || {
+                mcp_alm_sync_blocking(
+                    ws_root,
+                    before_c,
+                    denied_pkgs,
+                    connection,
+                    tracker,
+                    direction,
+                    conflict_strategy,
+                    dry_run,
+                )
+            })
+            .await
+            {
+                Ok(Ok((mut summary, next_files, changed))) => {
+                    let diffs = build_diffs_for_changed(&before_files, &next_files, &changed);
+                    let next_graph = session.parse_files(&next_files);
+                    let diag_report = lint_report(&next_files, &next_graph, &*state.policy, false);
+                    if !dry_run && !changed.is_empty() {
+                        if let Err(err) = session.commit_files(next_files, &changed).await {
+                            return tool_err(err);
+                        }
+                    }
+                    if let Some(obj) = summary.as_object_mut() {
+                        obj.insert("diffs".to_string(), json!(diffs));
+                        obj.insert("diagnostics".to_string(), json!(diag_report));
+                    }
+                    tool_ok(summary)
+                }
+                Ok(Err(err)) => tool_err(err),
+                Err(err) => tool_err(format!("ALM sync task error: {err}")),
+            }
+        }
+        "reqif_import" => {
+            let target_file = args
+                .get("target_file")
+                .and_then(Value::as_str)
+                .unwrap_or("requirements.sysml");
+            let target_package = args
+                .get("target_package")
+                .and_then(Value::as_str)
+                .unwrap_or("Requirements");
+            let item_kind = match args.get("item_kind").and_then(Value::as_str) {
+                Some("constraint") => AlmItemKind::Constraint,
+                _ => AlmItemKind::Requirement,
+            };
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            if !dry_run {
+                if let Err(err) = state
+                    .policy
+                    .can_write(Some(target_package), WriteScope::VerificationOnly)
+                {
+                    return tool_err(err);
+                }
+            }
+
+            let (filename, bytes): (String, Vec<u8>) = if let Some(xml) =
+                args.get("content_xml").and_then(Value::as_str)
+            {
+                ("inline.reqif".to_string(), xml.as_bytes().to_vec())
+            } else if let Some(path_str) = args.get("path").and_then(Value::as_str) {
+                let p = PathBuf::from(path_str);
+                let resolved = if p.is_absolute() {
+                    p
+                } else if let Some(root) = workspace_root_from_source(&session.source) {
+                    root.join(p)
+                } else {
+                    p
+                };
+                match std::fs::read(&resolved) {
+                    Ok(b) => (resolved.display().to_string(), b),
+                    Err(e) => return tool_err(format!("Failed to read {}: {e}", resolved.display())),
+                }
+            } else {
+                return tool_err("reqif_import requires either 'path' or 'content_xml'");
+            };
+
+            let before_files = session.files.clone();
+            let (imported_count, next_files, changed) = match mcp_reqif_import_staged(
+                &before_files,
+                &session.graph,
+                &bytes,
+                &filename,
+                target_file,
+                target_package,
+                item_kind,
+            ) {
+                Ok(res) => res,
+                Err(e) => return tool_err(e),
+            };
+            let diffs = build_diffs_for_changed(&before_files, &next_files, &changed);
+            let next_graph = session.parse_files(&next_files);
+            let diag_report = lint_report(&next_files, &next_graph, &*state.policy, false);
+            if !dry_run && !changed.is_empty() {
+                if let Err(e) = session.commit_files(next_files, &changed).await {
+                    return tool_err(e);
+                }
+            }
+            tool_ok(json!({
+                "committed": !dry_run,
+                "dry_run": dry_run,
+                "imported": imported_count,
+                "diffs": diffs,
+                "diagnostics": diag_report,
+            }))
+        }
+        "reqif_export" => {
+            let out_path = args.get("out_path").and_then(Value::as_str);
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("reqif");
+            let as_reqifz = fmt.eq_ignore_ascii_case("reqifz")
+                || out_path.is_some_and(|p| p.to_ascii_lowercase().ends_with(".reqifz"));
+            let title = args
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("Syssur SysML v2 Export");
+            let package_filter = args.get("package_filter").and_then(Value::as_str);
+
+            let records = collect_reqif_export_records(&session.graph, &denied_pkgs, package_filter);
+            let bytes = match export_reqif_bytes(&records, title, as_reqifz) {
+                Ok(b) => b,
+                Err(e) => return tool_err(e.to_string()),
+            };
+
+            if let Some(p_str) = out_path {
+                let p = PathBuf::from(p_str);
+                let resolved = if p.is_absolute() {
+                    p
+                } else if let Some(root) = workspace_root_from_source(&session.source) {
+                    root.join(p)
+                } else {
+                    p
+                };
+                if let Some(parent) = resolved.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    if let Err(e) = std::fs::create_dir_all(parent) {
+                        return tool_err(format!("Failed to create dir {}: {e}", parent.display()));
+                    }
+                }
+                if let Err(e) = std::fs::write(&resolved, &bytes) {
+                    return tool_err(format!("Failed to write {}: {e}", resolved.display()));
+                }
+                tool_ok(json!({
+                    "exported": records.len(),
+                    "path": resolved.display().to_string(),
+                    "bytes": bytes.len(),
+                    "format": if as_reqifz { "reqifz" } else { "reqif" },
+                }))
+            } else if as_reqifz {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                tool_ok(json!({
+                    "exported": records.len(),
+                    "format": "reqifz",
+                    "bytes": bytes.len(),
+                    "content_base64": b64,
+                }))
+            } else {
+                tool_ok(json!({
+                    "exported": records.len(),
+                    "format": "reqif",
+                    "bytes": bytes.len(),
+                    "content_xml": String::from_utf8_lossy(&bytes).into_owned(),
+                }))
+            }
+        }
+        _ => tool_err(format!("Unknown ALM tool: {name}")),
     }
 }
 

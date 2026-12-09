@@ -2,6 +2,7 @@
 //! deltas with bidirectional `VersionVector` handshake, SQLite persistence,
 //! and pure `.sysml` Git snapshot commits.
 
+mod alm_automation;
 mod alm_proxy;
 mod oslc;
 
@@ -10,7 +11,7 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,9 @@ pub(crate) struct AppState {
     pub(crate) synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
     pub(crate) rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
     pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
+    pub(crate) alm_registry: Arc<Mutex<HashMap<(String, String), alm_automation::AlmRegisteredConnection>>>,
+    pub(crate) alm_runs: Arc<Mutex<Vec<alm_automation::AlmSyncRunRecord>>>,
+    pub(crate) alm_sync_locks: Arc<Mutex<HashMap<(String, String), Arc<Mutex<()>>>>>,
 }
 
 #[derive(Serialize)]
@@ -186,6 +190,35 @@ fn build_router_with_auth(
     deps_cache: PathBuf,
     auth: TokenValidator,
 ) -> Router {
+    let mut init_alm_registry = HashMap::new();
+    if let Ok(cfg_path) = std::env::var("SYSSUR_ALM_CONFIG") {
+        let p = PathBuf::from(cfg_path.trim());
+        if let Ok(raw) = std::fs::read_to_string(&p) {
+            if let Ok(cfg) = syssur_alm::AlmWorkspaceConfig::from_json_str(&raw) {
+                for profile in cfg.connections {
+                    if let Some(ref auto) = profile.automation {
+                        if auto.enabled {
+                            let pid = auto
+                                .project_id
+                                .clone()
+                                .or_else(|| profile.project_id.clone())
+                                .unwrap_or_else(|| "default".to_string());
+                            init_alm_registry.insert(
+                                (pid.clone(), profile.name.clone()),
+                                alm_automation::AlmRegisteredConnection {
+                                    project_id: pid,
+                                    profile,
+                                    credentials: syssur_alm::AlmCredentials::default(),
+                                    last_run_unix: None,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let state = AppState {
         store,
         git_root,
@@ -194,7 +227,11 @@ fn build_router_with_auth(
         synced_permissions: Arc::new(Mutex::new(HashMap::new())),
         rooms: Arc::new(Mutex::new(HashMap::new())),
         trs_log: Arc::new(Mutex::new(HashMap::new())),
+        alm_registry: Arc::new(Mutex::new(init_alm_registry)),
+        alm_runs: Arc::new(Mutex::new(Vec::new())),
+        alm_sync_locks: Arc::new(Mutex::new(HashMap::new())),
     };
+    alm_automation::spawn_alm_scheduler(state.clone());
 
     Router::new()
         .route("/health", get(health))
@@ -216,8 +253,25 @@ fn build_router_with_auth(
             get(api_forge_get_permissions).options(cors_preflight),
         )
         .route("/api/v1/alm/test", post(alm_proxy::api_alm_test).options(cors_preflight))
+        .route("/api/v1/alm/fields", post(alm_proxy::api_alm_fields).options(cors_preflight))
         .route("/api/v1/alm/diff", post(alm_proxy::api_alm_diff).options(cors_preflight))
         .route("/api/v1/alm/sync", post(alm_proxy::api_alm_sync).options(cors_preflight))
+        .route(
+            "/api/v1/alm/webhooks/{project_id}/{connection}",
+            post(alm_automation::api_alm_webhook).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/automation",
+            get(alm_automation::api_alm_automation_list).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/automation/register",
+            post(alm_automation::api_alm_automation_register).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/automation/{project_id}/{connection}",
+            delete(alm_automation::api_alm_automation_delete).options(cors_preflight),
+        )
         .route("/oslc/catalog", get(oslc::get_oslc_catalog).options(cors_preflight))
         .route(
             "/oslc/projects/{project_id}/sp",
@@ -230,6 +284,16 @@ fn build_router_with_auth(
         .route(
             "/oslc/projects/{project_id}/resources/{uuid}",
             get(oslc::get_oslc_resource).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/dialogs/select",
+            get(oslc::get_oslc_selection_dialog).options(cors_preflight),
+        )
+        .route(
+            "/oslc/projects/{project_id}/dialogs/create",
+            get(oslc::get_oslc_creation_dialog)
+                .post(oslc::post_oslc_creation_dialog)
+                .options(cors_preflight),
         )
         .route(
             "/oslc/projects/{project_id}/trs",
@@ -251,11 +315,13 @@ pub(crate) fn with_cors(mut resp: Response) -> Response {
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, OPTIONS"),
+        HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("content-type, authorization"),
+        HeaderValue::from_static(
+            "content-type, authorization, x-codebeamer-signature, x-hub-signature-256, x-syssur-signature",
+        ),
     );
     resp
 }
@@ -488,6 +554,82 @@ async fn get_or_load_room(state: &AppState, project_id: &str) -> Arc<RoomState> 
     });
     rooms.insert(project_id.to_string(), room.clone());
     room
+}
+
+pub(crate) async fn apply_file_updates_to_room(
+    state: &AppState,
+    project_id: &str,
+    updates: &[(String, String)],
+    origin_base_iri: &str,
+    commit_git: bool,
+    author_name: &str,
+    commit_msg: &str,
+) -> Result<(), String> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let room = get_or_load_room(state, project_id).await;
+    let mut snapshots = Vec::new();
+    let mut wire_deltas = Vec::new();
+    let all_texts = {
+        let mut collab = room.collab.lock().await;
+        for (file, new_text) in updates {
+            if collab.files.contains_key(file) {
+                match collab.set_file_text(file, new_text) {
+                    Ok(Some(bytes)) => {
+                        wire_deltas.push((file.clone(), bytes));
+                    }
+                    Ok(None) => {}
+                    Err(err) => return Err(format!("Failed to update CRDT for {file}: {err}")),
+                }
+            } else if let Err(err) = collab.open_file(file, new_text) {
+                return Err(format!("Failed to open CRDT file {file}: {err}"));
+            }
+            if let Some(doc) = collab.files.get(file) {
+                if let Ok(snapshot) = doc.export_snapshot() {
+                    if wire_deltas.iter().all(|(f, _)| f != file) {
+                        wire_deltas.push((file.clone(), snapshot.clone()));
+                    }
+                    snapshots.push(StoredFileSnapshot {
+                        project_id: project_id.to_string(),
+                        file_path: file.clone(),
+                        content: doc.text(),
+                        crdt_snapshot: snapshot,
+                    });
+                }
+            }
+        }
+        collab.snapshot_texts()
+    };
+
+    for snap in snapshots {
+        state
+            .store
+            .save_file_snapshot(&snap)
+            .await
+            .map_err(|e| format!("Failed to persist {}: {e}", snap.file_path))?;
+    }
+    let parsed = SysmlEngine::parse_workspace(&all_texts);
+    let _ = state
+        .store
+        .replace_trace_links(project_id, &parsed.graph.trace_links)
+        .await;
+    oslc::record_trs_snapshot(state, project_id, &parsed.graph, origin_base_iri).await;
+    for (file, bytes) in wire_deltas {
+        if let Ok(json) = serde_json::to_string(&SyncMessage::Delta { file, bytes }) {
+            let _ = room.tx.send(json);
+        }
+    }
+    if commit_git {
+        let repo_dir = state.git_root.join(project_id);
+        let email = format!("{author_name}@syssur.local");
+        state
+            .store
+            .commit_git_snapshot_as(project_id, &repo_dir, commit_msg, Some(author_name), Some(&email))
+            .await
+            .map_err(|e| format!("Git auto-commit failed: {e}"))?;
+    }
+    Ok(())
 }
 
 async fn handle_socket(
@@ -1436,6 +1578,259 @@ mod tests {
         assert_eq!(diff_json.items.len(), 1);
         assert_eq!(diff_json.items[0].action, syssur_alm::SyncActionKind::PullCreate);
 
+        cb_srv.abort();
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn oslc_delegated_dialogs_field_proxy_and_alm_webhook_automation_work_end_to_end() {
+        let root = std::env::temp_dir().join(format!("syssur_srv_alm_ext_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let initial_sysml = "package RoverReqs {\n    requirement <'R-1'> InitialReq;\n}\n";
+        store
+            .save_file_snapshot(&StoredFileSnapshot {
+                project_id: "rover".into(),
+                file_path: "reqs.sysml".into(),
+                content: initial_sysml.into(),
+                crdt_snapshot: Vec::new(),
+            })
+            .await
+            .unwrap();
+
+        let app = build_router(store, root.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let base_http = format!("http://{addr}");
+
+        // 1. Service Provider advertises selection & creation delegated UI dialogs
+        let (st_sp, _, sp_body) =
+            http_get_with_auth(addr, "/oslc/projects/rover/sp", Some("application/ld+json")).await;
+        assert_eq!(st_sp, 200);
+        assert!(sp_body.contains("oslc:selectionDialog"));
+        assert!(sp_body.contains("oslc:creationDialog"));
+
+        // 2. Selection dialog HTML includes InitialReq and oslc-response postMessage logic
+        let (st_sel, _, sel_html) =
+            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", Some("text/html")).await;
+        assert_eq!(st_sel, 200);
+        assert!(sel_html.contains("InitialReq"));
+        assert!(sel_html.contains("oslc-response:"));
+
+        // 3. Creation dialog GET HTML & POST creates a new requirement in CRDT + TRS
+        let (st_cre_get, _, cre_html) =
+            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/create", Some("text/html")).await;
+        assert_eq!(st_cre_get, 200);
+        assert!(cre_html.contains("createForm"));
+
+        let create_url = format!("{base_http}/oslc/projects/rover/dialogs/create");
+        let created_json = tokio::task::spawn_blocking(move || {
+            let mut req = ehttp::Request::new(
+                ehttp::Method::POST,
+                create_url,
+                ehttp::Headers::new(&[("Content-Type", "application/json")]),
+            );
+            req.body = serde_json::to_vec(&serde_json::json!({
+                "kind": "requirement",
+                "file": "reqs.sysml",
+                "package": "RoverReqs",
+                "short_id": "R-2",
+                "name": "DialogCreatedReq",
+                "doc": "Created via OSLC Dialog",
+                "require_constraint": "voltageV >= 24.0"
+            }))
+            .unwrap();
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 201, "create dialog failed: {}", String::from_utf8_lossy(&r.bytes));
+            serde_json::from_slice::<serde_json::Value>(&r.bytes).unwrap()
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            created_json["oslc:results"][0]["oslc:label"].as_str(),
+            Some("DialogCreatedReq")
+        );
+
+        let (st_sel2, _, sel_html2) =
+            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", None).await;
+        assert_eq!(st_sel2, 200);
+        assert!(sel_html2.contains("DialogCreatedReq"));
+
+        // 4. Mock Codebeamer for /api/v1/alm/fields & HMAC-verified webhook pull
+        let cb_app = Router::new()
+            .route(
+                "/v3/projects/5",
+                get(|| async { Json(serde_json::json!({ "id": 5, "name": "CBProj" })) }),
+            )
+            .route(
+                "/v3/trackers/77/fields",
+                get(|| async {
+                    Json(serde_json::json!([
+                        { "id": 3, "name": "Summary", "legacyRestName": "name", "type": "TextField" },
+                        { "id": 10050, "name": "SysML Require", "legacyRestName": "customField[0]", "type": "WikiTextField" }
+                    ]))
+                }),
+            )
+            .route(
+                "/v3/items/query",
+                post(|| async {
+                    Json(serde_json::json!({
+                        "total": 1,
+                        "items": [{
+                            "id": 903,
+                            "name": "WebhookPulledReq",
+                            "description": "Synced automatically from webhook.",
+                            "version": 1,
+                            "tracker": { "id": 77 }
+                        }]
+                    }))
+                }),
+            );
+        let cb_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cb_addr = cb_listener.local_addr().unwrap();
+        let cb_srv = tokio::spawn(async move {
+            let _ = axum::serve(cb_listener, cb_app).await;
+        });
+
+        let fields_url = format!("{base_http}/api/v1/alm/fields");
+        let fields_resp = tokio::task::spawn_blocking(move || {
+            let mut req = ehttp::Request::new(
+                ehttp::Method::POST,
+                fields_url,
+                ehttp::Headers::new(&[("Content-Type", "application/json")]),
+            );
+            req.body = serde_json::to_vec(&serde_json::json!({
+                "profile": {
+                    "name": "cb",
+                    "provider": "codebeamer",
+                    "base_url": format!("http://{cb_addr}"),
+                    "project_id": "5",
+                    "auth": { "kind": "none" },
+                    "trackers": []
+                },
+                "credentials": {},
+                "tracker_id": "77"
+            }))
+            .unwrap();
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 200);
+            serde_json::from_slice::<serde_json::Value>(&r.bytes).unwrap()
+        })
+        .await
+        .unwrap();
+        let fields_arr = fields_resp["fields"].as_array().unwrap();
+        assert_eq!(fields_arr.len(), 2);
+        assert_eq!(fields_arr[1]["custom"].as_bool(), Some(true));
+
+        // Register automation with webhook secret env var
+        std::env::set_var("SYSSUR_TEST_CB_WH_SECRET", "top-secret-hmac");
+        let reg_url = format!("{base_http}/api/v1/alm/automation/register");
+        let base_http_c = base_http.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut req = ehttp::Request::new(
+                ehttp::Method::POST,
+                reg_url,
+                ehttp::Headers::new(&[("Content-Type", "application/json")]),
+            );
+            req.body = serde_json::to_vec(&serde_json::json!({
+                "project_id": "rover",
+                "profile": {
+                    "name": "cb",
+                    "provider": "codebeamer",
+                    "base_url": format!("http://{cb_addr}"),
+                    "project_id": "5",
+                    "auth": { "kind": "none" },
+                    "trackers": [{
+                        "tracker_id": "77",
+                        "tracker_name": "System Requirements",
+                        "item_kind": "requirement",
+                        "target_file": "reqs.sysml",
+                        "target_package": "RoverReqs"
+                    }],
+                    "automation": {
+                        "enabled": true,
+                        "direction": "pull",
+                        "conflict_strategy": "skip",
+                        "webhook_secret_env": "SYSSUR_TEST_CB_WH_SECRET"
+                    }
+                },
+                "credentials": {}
+            }))
+            .unwrap();
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 200);
+
+            // Invalid signature rejected with 401
+            let wh_url = format!("{base_http_c}/api/v1/alm/webhooks/rover/cb");
+            let wh_payload = serde_json::to_vec(&serde_json::json!({ "trackerId": 77 })).unwrap();
+            let mut bad_req = ehttp::Request::new(
+                ehttp::Method::POST,
+                wh_url.clone(),
+                ehttp::Headers::new(&[
+                    ("Content-Type", "application/json"),
+                    ("X-Codebeamer-Signature", "sha256=deadbeef"),
+                ]),
+            );
+            bad_req.body = wh_payload.clone();
+            let bad_resp = ehttp::fetch_blocking(&bad_req).unwrap();
+            assert_eq!(bad_resp.status, 401);
+
+            // Valid HMAC-SHA256 signature accepted and pulls WebhookPulledReq
+            let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"top-secret-hmac");
+            let tag = ring::hmac::sign(&key, &wh_payload);
+            let mut hex_sig = String::from("sha256=");
+            for b in tag.as_ref() {
+                hex_sig.push_str(&format!("{b:02x}"));
+            }
+            let mut ok_req = ehttp::Request::new(
+                ehttp::Method::POST,
+                wh_url,
+                ehttp::Headers::new(&[
+                    ("Content-Type", "application/json"),
+                    ("X-Codebeamer-Signature", &hex_sig),
+                ]),
+            );
+            ok_req.body = wh_payload;
+            let ok_resp = ehttp::fetch_blocking(&ok_req).unwrap();
+            assert_eq!(ok_resp.status, 200, "webhook failed: {}", String::from_utf8_lossy(&ok_resp.bytes));
+            let run_json: serde_json::Value = serde_json::from_slice(&ok_resp.bytes).unwrap();
+            assert_eq!(run_json["pulled"].as_u64(), Some(1));
+        })
+        .await
+        .unwrap();
+
+        // Confirm pulled item now appears in OSLC selection dialog & automation run log
+        let (st_sel3, _, sel_html3) =
+            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", None).await;
+        assert_eq!(st_sel3, 200);
+        assert!(sel_html3.contains("WebhookPulledReq"));
+
+        let (st_auto, _, auto_json_str) =
+            http_get_with_auth(addr, "/api/v1/alm/automation", None).await;
+        assert_eq!(st_auto, 200);
+        let auto_json: serde_json::Value = serde_json::from_str(&auto_json_str).unwrap();
+        assert_eq!(auto_json["registrations"].as_array().unwrap().len(), 1);
+        assert_eq!(auto_json["runs"].as_array().unwrap().len(), 1);
+
+        // Delete registration
+        let del_url = format!("{base_http}/api/v1/alm/automation/rover/cb");
+        tokio::task::spawn_blocking(move || {
+            let req = ehttp::Request::new(
+                ehttp::Method::DELETE,
+                del_url,
+                ehttp::Headers::new(&[]),
+            );
+            let r = ehttp::fetch_blocking(&req).unwrap();
+            assert_eq!(r.status, 200);
+        })
+        .await
+        .unwrap();
+
+        std::env::remove_var("SYSSUR_TEST_CB_WH_SECRET");
         cb_srv.abort();
         srv.abort();
         let _ = std::fs::remove_dir_all(&root);

@@ -1,0 +1,138 @@
+{
+  "name": "syssur",
+  "displayName": "Syssur — SysML v2 Systems Modeling",
+  "description": "SysML v2 visual & textual modeling workbench inside VS Code with native GitHub Copilot (vscode.lm) AI assistant and Codebeamer/OSLC ALM sync.",
+  "version": "0.1.0",
+  "publisher": "syssur",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Visualization",
+    "Modeling",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "sysml",
+    "sysmlv2",
+    "kerml",
+    "mbse",
+    "systems engineering",
+    "copilot",
+    "codebeamer",
+    "oslc"
+  ],
+  "activationEvents": [
+    "onLanguage:sysml",
+    "onLanguage:kerml",
+    "onCommand:syssur.openWorkbench",
+    "onCommand:syssur.openActiveFile",
+    "onCommand:syssur.syncWorkspace"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "syssur.openWorkbench",
+        "title": "Syssur: Open SysML v2 Workbench"
+      },
+      {
+        "command": "syssur.openActiveFile",
+        "title": "Syssur: Open Current File in Syssur"
+      },
+      {
+        "command": "syssur.syncWorkspace",
+        "title": "Syssur: Sync Workspace with Workbench"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "syssur.openActiveFile",
+          "when": "resourceExtname == .sysml || resourceExtname == .kerml",
+          "group": "navigation"
+        }
+      ]
+    },
+    "languages": [
+      {
+        "id": "sysml",
+        "aliases": [
+          "SysML v2",
+          "sysml"
+        ],
+        "extensions": [
+          ".sysml"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "kerml",
+        "aliases": [
+          "KerML",
+          "kerml"
+        ],
+        "extensions": [
+          ".kerml"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sysml",
+        "scopeName": "source.sysml",
+        "path": "./syntaxes/sysml.tmLanguage.json"
+      },
+      {
+        "language": "kerml",
+        "scopeName": "source.sysml",
+        "path": "./syntaxes/sysml.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Syssur",
+      "properties": {
+        "syssur.almBridge.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow the Syssur VS Code extension host to proxy Codebeamer and OSLC HTTP requests from the WASM workbench."
+        },
+        "syssur.almBridge.allowedHosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Optional allowlist of hostnames (supports '*.example.com') permitted for extension-host ALM requests. Empty allows any HTTP/HTTPS host."
+        },
+        "syssur.almBridge.timeoutMs": {
+          "type": "number",
+          "default": 45000,
+          "minimum": 1000,
+          "maximum": 300000,
+          "description": "HTTP timeout in milliseconds for Codebeamer and OSLC requests proxied through VS Code."
+        },
+        "syssur.copilot.preferredModelFamily": {
+          "type": "string",
+          "default": "",
+          "description": "Optional preferred GitHub Copilot model family (for example 'gpt-4o' or 'claude-3.5-sonnet') passed to vscode.lm."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "node --test test/bridge.test.mjs",
+    "vscode:prepublish": "npm run compile"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.7.0"
+  }
+}

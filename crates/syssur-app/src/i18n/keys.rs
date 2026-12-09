@@ -422,6 +422,15 @@ pub enum TextKey {
     InspAlmTracker,
     InspAlmVersion,
     InspAlmOpenRemote,
+    RecentWorkspaces,
+    RecentWorkspacesEmpty,
+    ClearRecentWorkspaces,
+    AlmDiscoverFields,
+    AlmOAuthSignIn,
+    AlmAuthUrl,
+    AlmTokenUrl,
+    AlmClientId,
+    AlmScopes,
 }
 
 impl TextKey {
@@ -832,6 +841,15 @@ impl TextKey {
         Self::InspAlmTracker,
         Self::InspAlmVersion,
         Self::InspAlmOpenRemote,
+        Self::RecentWorkspaces,
+        Self::RecentWorkspacesEmpty,
+        Self::ClearRecentWorkspaces,
+        Self::AlmDiscoverFields,
+        Self::AlmOAuthSignIn,
+        Self::AlmAuthUrl,
+        Self::AlmTokenUrl,
+        Self::AlmClientId,
+        Self::AlmScopes,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1243,6 +1261,15 @@ impl TextKey {
             Self::InspAlmTracker => "insp-alm-tracker",
             Self::InspAlmVersion => "insp-alm-version",
             Self::InspAlmOpenRemote => "insp-alm-open-remote",
+            Self::RecentWorkspaces => "recent-workspaces",
+            Self::RecentWorkspacesEmpty => "recent-workspaces-empty",
+            Self::ClearRecentWorkspaces => "clear-recent-workspaces",
+            Self::AlmDiscoverFields => "alm-discover-fields",
+            Self::AlmOAuthSignIn => "alm-oauth-sign-in",
+            Self::AlmAuthUrl => "alm-auth-url",
+            Self::AlmTokenUrl => "alm-token-url",
+            Self::AlmClientId => "alm-client-id",
+            Self::AlmScopes => "alm-scopes",
         }
     }
 }

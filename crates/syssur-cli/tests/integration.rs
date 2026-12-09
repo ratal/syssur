@@ -421,7 +421,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     let list_hyb = handle_jsonrpc(&state_hybrid, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }))
         .await
         .unwrap();
-    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 13);
 }
 
 #[tokio::test]
@@ -866,6 +866,7 @@ async fn alm_cli_reqif_roundtrip_and_codebeamer_sync_work_end_to_end() {
             }],
             reqif_path: None,
             oslc_catalog_url: None,
+            automation: None,
         }],
     };
     alm_cfg.save_to_workspace(&root).unwrap();
@@ -912,6 +913,230 @@ async fn alm_cli_reqif_roundtrip_and_codebeamer_sync_work_end_to_end() {
     let updated_reqs = std::fs::read_to_string(root.join("reqs.sysml")).unwrap();
     assert!(updated_reqs.contains("RangeGoal"));
     assert!(updated_reqs.contains("id = \"56\""));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn mcp_alm_tools_diff_sync_reqif_and_rbac_work() {
+    use axum::{routing::get, routing::post, Json, Router};
+    use std::sync::Arc;
+    use syssur_cli::code_mode::CodeModeLimits;
+    use syssur_cli::mcp::{handle_jsonrpc, McpMode, McpServerState};
+    use syssur_cli::policy::{LocalPolicy, PackageVisibility, Role};
+    use syssur_cli::workspace::{WorkspaceSession, WorkspaceSource};
+
+    let root = std::env::temp_dir().join(format!("syssur_mcp_alm_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let initial_sysml = concat!(
+        "package Requirements {\n",
+        "    requirement <'SYS-1'> TorqueReq {\n",
+        "        doc /* Deliver at least 120 Nm peak torque. */\n",
+        "        require constraint { peakTorqueNm >= 120.0; }\n",
+        "    }\n",
+        "}\n",
+    );
+    std::fs::write(root.join("reqs.sysml"), initial_sysml).unwrap();
+
+    let cb_app = Router::new()
+        .route(
+            "/v3/projects/9",
+            get(|| async { Json(serde_json::json!({ "id": 9, "name": "EV" })) }),
+        )
+        .route(
+            "/v3/items/query",
+            post(|| async {
+                Json(serde_json::json!({
+                    "total": 1,
+                    "items": [{
+                        "id": 88,
+                        "name": "ChargingTempReq",
+                        "description": "Battery cell temp under 55 C.",
+                        "version": 1,
+                        "tracker": { "id": 22 }
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/v3/trackers/22/items",
+            post(|Json(mut body): Json<serde_json::Value>| async move {
+                body["id"] = serde_json::json!(89);
+                body["version"] = serde_json::json!(1);
+                body["tracker"] = serde_json::json!({ "id": 22 });
+                Json(body)
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, cb_app).await;
+    });
+
+    let alm_cfg = syssur_alm::AlmWorkspaceConfig {
+        connections: vec![syssur_alm::AlmConnectionProfile {
+            name: "cb".into(),
+            provider: syssur_alm::AlmProviderKind::Codebeamer,
+            base_url: format!("http://{addr}"),
+            project_id: Some("9".into()),
+            auth: syssur_alm::AlmAuthConfig::None,
+            trackers: vec![syssur_alm::TrackerMapping {
+                tracker_id: "22".into(),
+                tracker_name: "Reqs".into(),
+                item_kind: syssur_alm::AlmItemKind::Requirement,
+                target_file: "reqs.sysml".into(),
+                target_package: "Requirements".into(),
+                ..Default::default()
+            }],
+            reqif_path: None,
+            oslc_catalog_url: None,
+            automation: None,
+        }],
+    };
+    alm_cfg.save_to_workspace(&root).unwrap();
+
+    // 1. Viewer policy can call tools/list, reqif_export, and alm_diff, but is denied alm_sync & reqif_import writes
+    let viewer_session = WorkspaceSession::load(
+        WorkspaceSource::DiskDir(root.clone()),
+        std::collections::BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let viewer_state = Arc::new(McpServerState::new(
+        viewer_session,
+        Arc::new(LocalPolicy {
+            role: Role::Viewer,
+            default_visibility: PackageVisibility::WhiteBox,
+            package_rules: std::collections::BTreeMap::new(),
+        }),
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    ));
+
+    let list_resp = handle_jsonrpc(
+        &viewer_state,
+        serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    )
+    .await
+    .unwrap();
+    let tool_names: Vec<&str> = list_resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(tool_names.contains(&"alm_diff"));
+    assert!(tool_names.contains(&"alm_sync"));
+    assert!(tool_names.contains(&"reqif_import"));
+    assert!(tool_names.contains(&"reqif_export"));
+
+    let export_resp = handle_jsonrpc(
+        &viewer_state,
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "reqif_export", "arguments": { "format": "reqif" } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(export_resp["result"]["isError"], false);
+    let export_payload: serde_json::Value =
+        serde_json::from_str(export_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let exported_xml = export_payload["content_xml"].as_str().unwrap().to_string();
+    assert!(exported_xml.contains("TorqueReq"));
+
+    let diff_resp = handle_jsonrpc(
+        &viewer_state,
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": { "name": "alm_diff", "arguments": { "connection": "cb" } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(diff_resp["result"]["isError"], false);
+    let diff_payload: serde_json::Value =
+        serde_json::from_str(diff_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(diff_payload["has_drift"], true);
+
+    let denied_sync = handle_jsonrpc(
+        &viewer_state,
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "alm_sync", "arguments": { "connection": "cb", "dry_run": false } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(denied_sync["result"]["isError"], true);
+    assert!(denied_sync["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Permission denied"));
+
+    // 2. Editor policy can reqif_import and alm_sync with persistence to disk
+    let editor_session = WorkspaceSession::load(
+        WorkspaceSource::DiskDir(root.clone()),
+        std::collections::BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let editor_state = Arc::new(McpServerState::new(
+        editor_session,
+        Arc::new(LocalPolicy {
+            role: Role::Editor,
+            default_visibility: PackageVisibility::WhiteBox,
+            package_rules: std::collections::BTreeMap::new(),
+        }),
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    ));
+
+    let sync_resp = handle_jsonrpc(
+        &editor_state,
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": { "name": "alm_sync", "arguments": { "connection": "cb", "dry_run": false } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_resp["result"]["isError"], false);
+    let disk_after_sync = std::fs::read_to_string(root.join("reqs.sysml")).unwrap();
+    assert!(disk_after_sync.contains("ChargingTempReq"));
+
+    let import_resp = handle_jsonrpc(
+        &editor_state,
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "reqif_import",
+                "arguments": {
+                    "content_xml": exported_xml.replace("TorqueReq", "ImportedCopyReq"),
+                    "target_file": "imported.sysml",
+                    "target_package": "ImportedReqs",
+                    "dry_run": false
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(import_resp["result"]["isError"], false);
+    let disk_imported = std::fs::read_to_string(root.join("imported.sysml")).unwrap();
+    assert!(disk_imported.contains("ImportedCopyReq"));
 
     srv.abort();
     let _ = std::fs::remove_dir_all(&root);

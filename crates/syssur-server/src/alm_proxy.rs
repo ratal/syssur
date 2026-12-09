@@ -7,8 +7,8 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use syssur_alm::{
     build_connector, compute_sync_plan, execute_sync, extract_local_alm_records,
-    AlmConnectionProfile, AlmCredentials, AlmTrackerInfo, SyncDirection, SyncExecutionReport,
-    SyncPlan,
+    AlmConnectionProfile, AlmCredentials, AlmFieldInfo, AlmTrackerInfo, SyncDirection,
+    SyncExecutionReport, SyncPlan,
 };
 use syssur_lang::SysmlEngine;
 
@@ -23,6 +23,19 @@ pub(crate) struct AlmTestHttpRequest {
 pub(crate) struct AlmTestHttpResponse {
     pub(crate) status_message: String,
     pub(crate) trackers: Vec<AlmTrackerInfo>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AlmFieldsHttpRequest {
+    pub(crate) profile: AlmConnectionProfile,
+    #[serde(default)]
+    pub(crate) credentials: AlmCredentials,
+    pub(crate) tracker_id: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct AlmFieldsHttpResponse {
+    pub(crate) fields: Vec<AlmFieldInfo>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +80,25 @@ pub(crate) async fn api_alm_test(
             status_message,
             trackers,
         })
+    })
+    .await;
+
+    match res {
+        Ok(Ok(payload)) => with_cors_and_identity(Json(payload).into_response(), &user),
+        Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
+        Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
+    }
+}
+
+pub(crate) async fn api_alm_fields(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<AlmFieldsHttpRequest>,
+) -> Response {
+    let tid = req.tracker_id;
+    let res = tokio::task::spawn_blocking(move || -> Result<AlmFieldsHttpResponse, String> {
+        let conn = build_connector(&req.profile, &req.credentials).map_err(|e| e.to_string())?;
+        let fields = conn.list_tracker_fields(&tid).map_err(|e| e.to_string())?;
+        Ok(AlmFieldsHttpResponse { fields })
     })
     .await;
 

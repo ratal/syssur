@@ -3,7 +3,8 @@ use crate::config::{AlmConnectionProfile, AlmCredentials, TrackerMapping};
 use crate::connector::build_auth_header;
 use crate::connector::AlmConnector;
 use crate::model::{
-    AlmError, AlmItemKind, AlmProviderKind, AlmRecord, AlmTraceKind, AlmTraceRef, AlmTrackerInfo,
+    AlmError, AlmFieldInfo, AlmItemKind, AlmProviderKind, AlmRecord, AlmTraceKind, AlmTraceRef,
+    AlmTrackerInfo,
 };
 use serde_json::{json, Value};
 
@@ -100,6 +101,75 @@ pub fn parse_trackers_json(body: &str) -> Result<Vec<AlmTrackerInfo>, AlmError> 
             name,
             key,
             item_kind_hint: hint,
+        });
+    }
+    Ok(out)
+}
+
+pub fn parse_tracker_fields_json(body: &str) -> Result<Vec<AlmFieldInfo>, AlmError> {
+    let val: Value = serde_json::from_str(body)
+        .map_err(|e| AlmError::Parse(format!("Invalid Codebeamer fields JSON: {e}")))?;
+    let arr = val
+        .as_array()
+        .or_else(|| val.get("fields").and_then(Value::as_array))
+        .or_else(|| val.get("items").and_then(Value::as_array))
+        .ok_or_else(|| AlmError::Parse("Expected field array in Codebeamer response".into()))?;
+
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let id = value_id_string(item.get("id")).unwrap_or_default();
+        let name = item
+            .get("name")
+            .or_else(|| item.get("label"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&id)
+            .to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let legacy_rest_name = item
+            .get("legacyRestName")
+            .or_else(|| item.get("trackerItemField"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let field_type = item
+            .get("type")
+            .and_then(|t| t.get("name").or(Some(t)))
+            .or_else(|| item.get("valueModel"))
+            .and_then(Value::as_str)
+            .unwrap_or("Text")
+            .to_string();
+        let custom_by_id = id.parse::<u64>().is_ok_and(|n| n >= 1000);
+        let custom_by_legacy = legacy_rest_name
+            .as_deref()
+            .is_some_and(|l| l.starts_with("customField"));
+        let custom = item
+            .get("custom")
+            .or_else(|| item.get("isCustomField"))
+            .and_then(Value::as_bool)
+            .unwrap_or(custom_by_id || custom_by_legacy);
+        let mandatory = item
+            .get("mandatory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let description = item
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        out.push(AlmFieldInfo {
+            id,
+            name,
+            legacy_rest_name,
+            field_type,
+            custom,
+            mandatory,
+            description,
         });
     }
     Ok(out)
@@ -540,6 +610,20 @@ impl AlmConnector for CodebeamerConnector {
             None,
         )?;
         parse_trackers_json(&body)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn list_tracker_fields(&self, tracker_id: &str) -> Result<Vec<AlmFieldInfo>, AlmError> {
+        let tid = tracker_id.trim();
+        if tid.is_empty() {
+            return Err(AlmError::Config("Tracker ID cannot be empty".into()));
+        }
+        let body = self.send_json(
+            ehttp::Method::GET,
+            &format!("/v3/trackers/{tid}/fields"),
+            None,
+        )?;
+        parse_tracker_fields_json(&body)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

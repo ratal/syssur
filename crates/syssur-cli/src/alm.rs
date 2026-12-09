@@ -385,34 +385,7 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
                     output_text: format_plans(&[plan], format),
                 });
             }
-            let updates: Vec<AppliedItemUpdate> = plan
-                .items
-                .iter()
-                .filter_map(|i| match i.action {
-                    SyncActionKind::PullCreate => i.remote.as_ref().map(|rem| AppliedItemUpdate {
-                        element_id: None,
-                        element_span: None,
-                        alm_meta_span: None,
-                        is_usage: mapping.is_usage,
-                        record: rem.clone(),
-                        overwrite_content: true,
-                    }),
-                    SyncActionKind::PullUpdate | SyncActionKind::Conflict => {
-                        match (&i.local, &i.remote) {
-                            (Some(loc), Some(rem)) => Some(AppliedItemUpdate {
-                                element_id: Some(loc.element_id.clone()),
-                                element_span: Some(loc.span.clone()),
-                                alm_meta_span: loc.alm_meta_span.clone(),
-                                is_usage: loc.is_usage,
-                                record: rem.clone(),
-                                overwrite_content: true,
-                            }),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                })
-                .collect();
+            let updates = plan_to_applied_updates(&plan, &mapping);
             let edits = plan_sysml_edits(
                 &files,
                 &parsed.graph,
@@ -669,4 +642,333 @@ fn format_plans(plans: &[SyncPlan], format: CliAlmFormat) -> String {
             lines.join("\n")
         }
     }
+}
+
+fn plan_to_applied_updates(plan: &SyncPlan, mapping: &TrackerMapping) -> Vec<AppliedItemUpdate> {
+    plan.items
+        .iter()
+        .filter_map(|i| match i.action {
+            SyncActionKind::PullCreate => i.remote.as_ref().map(|rem| AppliedItemUpdate {
+                element_id: None,
+                element_span: None,
+                alm_meta_span: None,
+                is_usage: mapping.is_usage,
+                record: rem.clone(),
+                overwrite_content: true,
+            }),
+            SyncActionKind::PullUpdate => match (&i.local, &i.remote) {
+                (Some(loc), Some(rem)) => Some(AppliedItemUpdate {
+                    element_id: Some(loc.element_id.clone()),
+                    element_span: Some(loc.span.clone()),
+                    alm_meta_span: loc.alm_meta_span.clone(),
+                    is_usage: loc.is_usage,
+                    record: rem.clone(),
+                    overwrite_content: true,
+                }),
+                _ => None,
+            },
+            SyncActionKind::Conflict if i.resolution == ConflictResolution::TakeRemote => {
+                match (&i.local, &i.remote) {
+                    (Some(loc), Some(rem)) => Some(AppliedItemUpdate {
+                        element_id: Some(loc.element_id.clone()),
+                        element_span: Some(loc.span.clone()),
+                        alm_meta_span: loc.alm_meta_span.clone(),
+                        is_usage: loc.is_usage,
+                        record: rem.clone(),
+                        overwrite_content: true,
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+pub(crate) fn workspace_root_from_source(
+    source: &crate::workspace::WorkspaceSource,
+) -> Option<PathBuf> {
+    match source {
+        crate::workspace::WorkspaceSource::DiskDir(dir) => Some(dir.clone()),
+        crate::workspace::WorkspaceSource::DiskFile(file) => {
+            file.parent().map(Path::to_path_buf)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn apply_text_edits_to_map(
+    files: &BTreeMap<String, String>,
+    edits: &[TextEdit],
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut by_file: BTreeMap<String, Vec<&TextEdit>> = BTreeMap::new();
+    for ed in edits {
+        by_file.entry(ed.file.clone()).or_default().push(ed);
+    }
+    let mut next_files = files.clone();
+    let mut changed = Vec::new();
+    for (file, mut file_edits) in by_file {
+        let before = next_files.get(&file).cloned().unwrap_or_default();
+        let mut after = before.clone();
+        file_edits.sort_by(|a, b| (b.start, b.end).cmp(&(a.start, a.end)));
+        for ed in file_edits {
+            let mut end = ed.end.min(after.len());
+            while end > 0 && !after.is_char_boundary(end) {
+                end -= 1;
+            }
+            let mut start = ed.start.min(end);
+            while start > 0 && !after.is_char_boundary(start) {
+                start -= 1;
+            }
+            after.replace_range(start..end, &ed.replacement);
+        }
+        if !next_files.contains_key(&file) || after != before {
+            next_files.insert(file.clone(), after);
+            changed.push(file);
+        }
+    }
+    (next_files, changed)
+}
+
+fn filter_denied_packages(
+    local: Vec<syssur_alm::LocalAlmElement>,
+    denied_pkgs: &std::collections::BTreeSet<String>,
+) -> Vec<syssur_alm::LocalAlmElement> {
+    if denied_pkgs.is_empty() {
+        return local;
+    }
+    local
+        .into_iter()
+        .filter(|item| {
+            let q = item.element_id.as_str();
+            !denied_pkgs
+                .iter()
+                .any(|pkg| q == pkg || q.starts_with(&format!("{pkg}::")))
+        })
+        .collect()
+}
+
+pub(crate) fn mcp_alm_diff_blocking(
+    ws_root: Option<PathBuf>,
+    graph: syssur_model::DefinitionGraph,
+    denied_pkgs: std::collections::BTreeSet<String>,
+    connection: Option<String>,
+    tracker: Option<String>,
+    direction: SyncDirection,
+) -> Result<serde_json::Value, String> {
+    let root = ws_root.ok_or_else(|| {
+        "ALM workspace config (.syssur/alm.json) requires a disk-backed workspace".to_string()
+    })?;
+    let cfg = AlmWorkspaceConfig::load_from_workspace(&root).map_err(|e| e.to_string())?;
+    let secrets = AlmSecretStore::load_default();
+    let conns = select_connections(&cfg, connection.as_deref())?;
+    let mut plans = Vec::new();
+    for prof in conns {
+        let creds = secrets.resolve_credentials(prof, &AlmCredentials::default());
+        let connector = build_connector(prof, &creds).map_err(|e| e.to_string())?;
+        for mapping in &prof.trackers {
+            if let Some(ref tf) = tracker {
+                if mapping.tracker_id != *tf && !mapping.tracker_name.eq_ignore_ascii_case(tf) {
+                    continue;
+                }
+            }
+            let local = filter_denied_packages(
+                extract_local_alm_records(&graph, mapping),
+                &denied_pkgs,
+            );
+            let remote = connector.fetch_items(mapping).map_err(|e| e.to_string())?;
+            let plan = compute_sync_plan(
+                &local,
+                &remote,
+                direction,
+                mapping,
+                prof.provider,
+                &prof.name,
+            );
+            plans.push(plan);
+        }
+    }
+    let has_drift = plans
+        .iter()
+        .any(|p| p.items.iter().any(|i| i.action != SyncActionKind::Unchanged));
+    Ok(serde_json::json!({
+        "has_drift": has_drift,
+        "plans": plans,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mcp_alm_sync_blocking(
+    ws_root: Option<PathBuf>,
+    files: BTreeMap<String, String>,
+    denied_pkgs: std::collections::BTreeSet<String>,
+    connection: Option<String>,
+    tracker: Option<String>,
+    direction: SyncDirection,
+    conflict_strategy: ConflictResolution,
+    dry_run: bool,
+) -> Result<(serde_json::Value, BTreeMap<String, String>, Vec<String>), String> {
+    let root = ws_root.ok_or_else(|| {
+        "ALM workspace config (.syssur/alm.json) requires a disk-backed workspace".to_string()
+    })?;
+    let cfg = AlmWorkspaceConfig::load_from_workspace(&root).map_err(|e| e.to_string())?;
+    let secrets = AlmSecretStore::load_default();
+    let conns = select_connections(&cfg, connection.as_deref())?;
+
+    let mut working_files = files;
+    let mut all_changed = std::collections::BTreeSet::new();
+    let mut reports = Vec::new();
+    let mut plans = Vec::new();
+
+    for prof in conns {
+        let creds = secrets.resolve_credentials(prof, &AlmCredentials::default());
+        let connector = build_connector(prof, &creds).map_err(|e| e.to_string())?;
+        for mapping in &prof.trackers {
+            if let Some(ref tf) = tracker {
+                if mapping.tracker_id != *tf && !mapping.tracker_name.eq_ignore_ascii_case(tf) {
+                    continue;
+                }
+            }
+            let parsed = SysmlEngine::parse_workspace(&working_files);
+            let local = filter_denied_packages(
+                extract_local_alm_records(&parsed.graph, mapping),
+                &denied_pkgs,
+            );
+            let remote = connector.fetch_items(mapping).map_err(|e| e.to_string())?;
+            let mut plan = compute_sync_plan(
+                &local,
+                &remote,
+                direction,
+                mapping,
+                prof.provider,
+                &prof.name,
+            );
+            for item in &mut plan.items {
+                if item.action == SyncActionKind::Conflict {
+                    item.resolution = conflict_strategy;
+                }
+            }
+            if dry_run {
+                let updates = plan_to_applied_updates(&plan, mapping);
+                let edits = plan_sysml_edits(
+                    &working_files,
+                    &parsed.graph,
+                    mapping,
+                    prof.provider,
+                    &updates,
+                )
+                .map_err(|e| e.to_string())?;
+                let (next_files, changed) = apply_text_edits_to_map(&working_files, &edits);
+                working_files = next_files;
+                all_changed.extend(changed);
+                plans.push(plan);
+            } else {
+                let rep = execute_sync(
+                    connector.as_ref(),
+                    &working_files,
+                    &parsed.graph,
+                    mapping,
+                    &plan,
+                )
+                .map_err(|e| e.to_string())?;
+                if !rep.text_edits.is_empty() {
+                    let (next_files, changed) =
+                        apply_text_edits_to_map(&working_files, &rep.text_edits);
+                    working_files = next_files;
+                    all_changed.extend(changed);
+                }
+                reports.push(rep);
+            }
+        }
+    }
+
+    let changed_list: Vec<String> = all_changed.into_iter().collect();
+    let summary = if dry_run {
+        serde_json::json!({
+            "committed": false,
+            "dry_run": true,
+            "plans": plans,
+        })
+    } else {
+        serde_json::json!({
+            "committed": true,
+            "dry_run": false,
+            "reports": reports,
+        })
+    };
+    Ok((summary, working_files, changed_list))
+}
+
+pub(crate) fn mcp_reqif_import_staged(
+    files: &BTreeMap<String, String>,
+    graph: &syssur_model::DefinitionGraph,
+    bytes: &[u8],
+    filename: &str,
+    target_file: &str,
+    target_package: &str,
+    item_kind: AlmItemKind,
+) -> Result<(usize, BTreeMap<String, String>, Vec<String>), String> {
+    let remote = parse_reqif_bytes(bytes, filename).map_err(|e| e.to_string())?;
+    let imported_count = remote.len();
+    let mapping = TrackerMapping {
+        tracker_id: "reqif".to_string(),
+        tracker_name: filename.to_string(),
+        item_kind,
+        target_file: target_file.to_string(),
+        target_package: target_package.to_string(),
+        ..Default::default()
+    };
+    let local = extract_local_alm_records(graph, &mapping);
+    let mut plan = compute_sync_plan(
+        &local,
+        &remote,
+        SyncDirection::Pull,
+        &mapping,
+        AlmProviderKind::ReqIf,
+        "reqif",
+    );
+    for item in &mut plan.items {
+        if item.action == SyncActionKind::Conflict {
+            item.resolution = ConflictResolution::TakeRemote;
+        }
+    }
+    let updates = plan_to_applied_updates(&plan, &mapping);
+    let edits = plan_sysml_edits(files, graph, &mapping, AlmProviderKind::ReqIf, &updates)
+        .map_err(|e| e.to_string())?;
+    let (next_files, changed) = apply_text_edits_to_map(files, &edits);
+    Ok((imported_count, next_files, changed))
+}
+
+pub(crate) fn collect_reqif_export_records(
+    graph: &syssur_model::DefinitionGraph,
+    denied_pkgs: &std::collections::BTreeSet<String>,
+    package_filter: Option<&str>,
+) -> Vec<syssur_alm::AlmRecord> {
+    let mut records = Vec::new();
+    for kind in [AlmItemKind::Requirement, AlmItemKind::Constraint] {
+        let mut mapping = TrackerMapping {
+            item_kind: kind,
+            ..Default::default()
+        };
+        if let Some(pkg) = package_filter {
+            mapping.target_package = pkg.to_string();
+        }
+        for item in extract_local_alm_records(graph, &mapping) {
+            if let Some(pkg) = package_filter {
+                let s = item.element_id.as_str();
+                if s != pkg && !s.starts_with(&format!("{pkg}::")) {
+                    continue;
+                }
+            }
+            if !denied_pkgs.is_empty()
+                && denied_pkgs
+                    .iter()
+                    .any(|p| item.element_id.as_str() == p || item.element_id.as_str().starts_with(&format!("{p}::")))
+            {
+                continue;
+            }
+            records.push(item.record);
+        }
+    }
+    records
 }

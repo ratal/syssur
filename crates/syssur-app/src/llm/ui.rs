@@ -361,7 +361,30 @@ pub fn show_ai_settings_panel(
             .to_vec();
         let fetching_models = state.detection_in_progress || state.models_fetch_in_progress;
 
-        if state.config.preset.is_cli_agent() {
+        if state.config.preset == LlmProviderPreset::VsCodeCopilot {
+            ui.label(
+                RichText::new("Uses your company GitHub Copilot license directly via VS Code's Language Model API (`vscode.lm`). No API keys or native binaries required.")
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            );
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, TextKey::AiModelOverrideLabel));
+                if ui
+                    .add(
+                        TextEdit::singleline(&mut state.config.model)
+                            .hint_text(tr(locale, TextKey::AiDefaultCliConfigHint))
+                            .desired_width(200.0),
+                    )
+                    .changed()
+                {
+                    state.user_modified_config = true;
+                }
+                if show_refresh_models_button(ui, fetching_models, locale) {
+                    action = Some(LlmUiAction::FetchModels);
+                }
+            });
+            show_available_models_selector(ui, state, &available_models, true, locale);
+        } else if state.config.preset.is_cli_agent() {
             ui.label(
                 RichText::new(tr(locale, TextKey::AiCliAuthHint))
                     .small()

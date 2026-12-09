@@ -1449,4 +1449,117 @@ package System {
         assert_eq!(app.collab.files["model.sysml"].text(), initial_src);
         assert!(!app.collab.files.contains_key("alm_imported.sysml"));
     }
+
+    #[test]
+    fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces() {
+        use crate::app::settings_store::{
+            load_app_settings_from_path, record_recent_entry, save_app_settings_to_path,
+            PersistedAppSettings, RecentWorkspaceEntry, RecentWorkspaceKind, MAX_RECENT_WORKSPACES,
+        };
+        use crate::i18n::{Locale, LocalePreference};
+        use crate::ui::theme::ThemeMode;
+
+        let dir = std::env::temp_dir().join(format!("syssur_settings_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings_path = dir.join("settings.json");
+
+        let mut recents = Vec::new();
+        for i in 0..12 {
+            record_recent_entry(
+                &mut recents,
+                RecentWorkspaceEntry {
+                    label: format!("Proj {i}"),
+                    path: format!("/tmp/proj-{i}"),
+                    kind: RecentWorkspaceKind::Folder,
+                },
+            );
+        }
+        // Re-recording an existing entry promotes it to MRU index 0 without duplicating
+        record_recent_entry(
+            &mut recents,
+            RecentWorkspaceEntry {
+                label: "Proj 5".into(),
+                path: "/tmp/proj-5".into(),
+                kind: RecentWorkspaceKind::Folder,
+            },
+        );
+        assert_eq!(recents.len(), MAX_RECENT_WORKSPACES);
+        assert_eq!(recents[0].path, "/tmp/proj-5");
+
+        let input = PersistedAppSettings {
+            schema_version: 1,
+            ui_scale: 9.9,
+            base_font_size: 3.0,
+            auto_hidpi: false,
+            theme: ThemeMode::Light,
+            locale_pref: LocalePreference::Explicit(Locale::Fr),
+            editor: crate::app::EditorSettings {
+                syntax_highlighting: false,
+                linter_enabled: false,
+                show_line_numbers: false,
+                auto_indent: false,
+                autocomplete_enabled: false,
+                autocomplete_auto_trigger: false,
+                autocomplete_include_stdlib: false,
+            },
+            recent_workspaces: recents,
+        };
+        save_app_settings_to_path(&settings_path, &input).unwrap();
+        let loaded = load_app_settings_from_path(&settings_path).unwrap();
+
+        assert!((loaded.ui_scale - 2.5).abs() < 1e-6);
+        assert!((loaded.base_font_size - 11.0).abs() < 1e-6);
+        assert!(!loaded.auto_hidpi);
+        assert_eq!(loaded.theme, ThemeMode::Light);
+        assert_eq!(loaded.locale_pref, LocalePreference::Explicit(Locale::Fr));
+        assert!(!loaded.editor.syntax_highlighting);
+        assert!(!loaded.editor.linter_enabled);
+        assert!(!loaded.editor.autocomplete_enabled);
+        assert_eq!(loaded.recent_workspaces.len(), MAX_RECENT_WORKSPACES);
+        assert_eq!(loaded.recent_workspaces[0].path, "/tmp/proj-5");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
+        let mut app = SyssurApp::default();
+        app.alm_modal.open = true;
+        app.alm_modal.config.connections[0].auth = syssur_alm::AlmAuthConfig::OAuth2 {
+            auth_url: "https://cb.example/oauth/authorize".into(),
+            token_url: "https://cb.example/oauth/token".into(),
+            client_id: "syssur".into(),
+            client_secret_env: None,
+            scopes: vec!["openid".into(), "cb:read".into()],
+            use_pkce: true,
+            redirect_port: None,
+        };
+        app.alm_modal.fetched_fields = vec![
+            syssur_alm::AlmFieldInfo {
+                id: "10001".into(),
+                name: "SysML Require".into(),
+                legacy_rest_name: Some("customField[0]".into()),
+                field_type: "WikiTextField".into(),
+                custom: true,
+                mandatory: false,
+                description: None,
+            },
+        ];
+
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let texts = app.collab.snapshot_texts();
+            let _ = crate::ui::alm::show_alm_modal(
+                ui.ctx(),
+                &mut app.alm_modal,
+                &texts,
+                &app.graph,
+                &app.ws_url,
+                None,
+                app.settings.locale,
+                app.settings.theme,
+            );
+        });
+        out.textures_delta.clear();
+    }
 }

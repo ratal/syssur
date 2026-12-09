@@ -637,6 +637,67 @@ pub fn read_folder_model_files(dir: &std::path::Path) -> Result<Vec<(String, Str
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_workspace_from_path_native(
+    path: &std::path::Path,
+) -> Result<(Vec<(String, String)>, SaveTarget, String), String> {
+    if !path.exists() {
+        return Err(format!("Path no longer exists: {}", path.display()));
+    }
+    if path.is_dir() {
+        let files = read_folder_model_files(path)?;
+        if files.is_empty() {
+            return Err(format!(
+                "No .sysml or .kerml files found in {}",
+                path.display()
+            ));
+        }
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("workspace")
+            .to_string();
+        Ok((files, SaveTarget::Folder(path.to_path_buf()), name))
+    } else {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let file_name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("model.sysml")
+            .to_string();
+        let label = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("model")
+            .to_string();
+        if ext == "kpar" {
+            let bytes = std::fs::read(path)
+                .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+            let archive = import_kpar(&bytes)?;
+            let mut map = BTreeMap::new();
+            let dir = path.parent().unwrap_or(path);
+            for (k, _) in &archive.files {
+                map.insert(k.clone(), dir.join(k));
+            }
+            Ok((archive.files, SaveTarget::FileMap(map), label))
+        } else {
+            let content = std::fs::read_to_string(path)
+                .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+            let target = SaveTarget::SingleFile {
+                workspace_file: file_name.clone(),
+                path: path.to_path_buf(),
+            };
+            Ok((vec![(file_name, content)], target, label))
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn pick_folder_model_files_native() -> Option<(std::path::PathBuf, Vec<(String, String)>)> {
     let dir = rfd::FileDialog::new().pick_folder()?;
     match read_folder_model_files(&dir) {
@@ -962,5 +1023,71 @@ pub(crate) fn trigger_browser_download_bytes(filename: &str, bytes: &[u8]) -> Re
     a.set_download(filename);
     a.click();
     let _ = Url::revoke_object_url(&url);
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn trigger_browser_file_upload_bytes(
+    accept: &str,
+    on_loaded: impl FnOnce(Result<(String, Vec<u8>), String>) + 'static,
+) -> Result<(), String> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::JsCast;
+    use web_sys::{FileReader, HtmlInputElement};
+
+    let window = web_sys::window().ok_or("no browser window")?;
+    let document = window.document().ok_or("no browser document")?;
+    let input: HtmlInputElement = document
+        .create_element("input")
+        .map_err(|e| format!("{e:?}"))?
+        .dyn_into()
+        .map_err(|_| "not input element")?;
+    input.set_type("file");
+    input.set_accept(accept);
+
+    let cb_cell = Rc::new(RefCell::new(Some(on_loaded)));
+    let input_c = input.clone();
+    let cb_cell_change = cb_cell.clone();
+
+    let onchange = Closure::once(move |_ev: web_sys::Event| {
+        let Some(files) = input_c.files() else {
+            return;
+        };
+        let Some(file) = files.get(0) else {
+            return;
+        };
+        let filename = file.name();
+        let Ok(reader) = FileReader::new() else {
+            if let Some(cb) = cb_cell_change.borrow_mut().take() {
+                cb(Err("FileReader unavailable".to_string()));
+            }
+            return;
+        };
+        let reader_c = reader.clone();
+        let cb_cell_load = cb_cell_change.clone();
+        let onload = Closure::once(move |_ev: web_sys::Event| {
+            let res = reader_c
+                .result()
+                .map(|val| js_sys::Uint8Array::new(&val).to_vec())
+                .map(|bytes| (filename, bytes))
+                .map_err(|e| format!("Failed reading uploaded file: {e:?}"));
+            if let Some(cb) = cb_cell_load.borrow_mut().take() {
+                cb(res);
+            }
+        });
+        reader.set_onload(Some(onload.as_ref().unchecked_ref()));
+        onload.forget();
+        if let Err(err) = reader.read_as_array_buffer(&file) {
+            if let Some(cb) = cb_cell_change.borrow_mut().take() {
+                cb(Err(format!("read_as_array_buffer failed: {err:?}")));
+            }
+        }
+    });
+
+    input.set_onchange(Some(onchange.as_ref().unchecked_ref()));
+    onchange.forget();
+    input.click();
     Ok(())
 }

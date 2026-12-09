@@ -25,6 +25,7 @@ syssur-store = { workspace = true }
 syssur-export = { workspace = true }
 syssur-alm = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 clap = { workspace = true }
 futures-util = { workspace = true }
 rhai = { workspace = true }

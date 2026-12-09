@@ -1,4 +1,5 @@
 use crate::model::{AlmError, AlmItemKind, AlmProviderKind};
+use crate::sync::{ConflictResolution, SyncDirection};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -17,6 +18,23 @@ pub enum AlmAuthConfig {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token_env: Option<String>,
     },
+    #[serde(rename = "oauth2")]
+    OAuth2 {
+        #[serde(default)]
+        auth_url: String,
+        #[serde(default)]
+        token_url: String,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_secret_env: Option<String>,
+        #[serde(default)]
+        scopes: Vec<String>,
+        #[serde(default = "default_true")]
+        use_pkce: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redirect_port: Option<u16>,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +45,12 @@ pub struct AlmCredentials {
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at_unix: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +115,42 @@ impl Default for TrackerMapping {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlmAutomationConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_auto_direction")]
+    pub direction: SyncDirection,
+    #[serde(default)]
+    pub conflict_strategy: ConflictResolution,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_interval_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webhook_secret_env: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub auto_commit_git: bool,
+}
+
+fn default_auto_direction() -> SyncDirection {
+    SyncDirection::Pull
+}
+
+impl Default for AlmAutomationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            direction: default_auto_direction(),
+            conflict_strategy: ConflictResolution::Skip,
+            schedule_interval_secs: None,
+            webhook_secret_env: Some("SYSSUR_ALM_WEBHOOK_SECRET".to_string()),
+            project_id: None,
+            auto_commit_git: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlmConnectionProfile {
     pub name: String,
     #[serde(default)]
@@ -107,6 +167,8 @@ pub struct AlmConnectionProfile {
     pub reqif_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oslc_catalog_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<AlmAutomationConfig>,
 }
 
 impl Default for AlmConnectionProfile {
@@ -123,6 +185,7 @@ impl Default for AlmConnectionProfile {
             trackers: vec![TrackerMapping::default()],
             reqif_path: None,
             oslc_catalog_url: None,
+            automation: None,
         }
     }
 }
@@ -245,6 +308,39 @@ impl AlmSecretStore {
                 })
             })
             .or_else(|| persisted.and_then(|c| c.token.clone()));
+
+        out.refresh_token = runtime
+            .refresh_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| persisted.and_then(|c| c.refresh_token.clone()));
+
+        out.expires_at_unix = runtime
+            .expires_at_unix
+            .or_else(|| persisted.and_then(|c| c.expires_at_unix));
+
+        let custom_secret_env = match &profile.auth {
+            AlmAuthConfig::OAuth2 {
+                client_secret_env, ..
+            } => client_secret_env.as_deref(),
+            _ => None,
+        };
+        out.client_secret = runtime
+            .client_secret
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| custom_secret_env.and_then(env_non_empty))
+            .or_else(|| {
+                env_non_empty(match profile.provider {
+                    AlmProviderKind::Codebeamer => "CODEBEAMER_CLIENT_SECRET",
+                    AlmProviderKind::Oslc => "OSLC_CLIENT_SECRET",
+                    AlmProviderKind::ReqIf => "ALM_CLIENT_SECRET",
+                })
+            })
+            .or_else(|| persisted.and_then(|c| c.client_secret.clone()));
 
         out
     }

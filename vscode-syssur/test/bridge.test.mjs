@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import test from "node:test";
+
+import { executeAlmHttpRequest, validateAlmUrl } from "../src/almFetchBridge.ts";
+import { listCopilotModels, sendLmTurn, toLanguageModelMessages } from "../src/lmBridge.ts";
+import { byteOffsetToLineChar, EchoSuppressor, isSysmlPath } from "../src/workspaceSync.ts";
+
+function makeFakeLmAdapter(models) {
+  return {
+    toolModeAuto: 1,
+    async selectChatModels(selector = {}) {
+      if (selector.vendor) {
+        return models.filter((m) => m.vendor === selector.vendor);
+      }
+      return models;
+    },
+    createUserMessage(content) {
+      return { role: "user", content };
+    },
+    createAssistantMessage(content) {
+      return { role: "assistant", content };
+    },
+    createTextPart(value) {
+      return { kind: "text", value };
+    },
+    createToolCallPart(callId, name, input) {
+      return { kind: "toolCall", callId, name, input };
+    },
+    createToolResultPart(callId, content) {
+      return { kind: "toolResult", callId, content };
+    },
+  };
+}
+
+test("lmBridge lists Copilot models with family preference sorting", async () => {
+  const adapter = makeFakeLmAdapter([
+    { id: "copilot-gpt-4o", name: "GPT-4o", vendor: "copilot", family: "gpt-4o", async sendRequest() { throw new Error("unused"); } },
+    { id: "copilot-claude", name: "Claude 3.5 Sonnet", vendor: "copilot", family: "claude-3.5-sonnet", async sendRequest() { throw new Error("unused"); } },
+  ]);
+
+  const res = await listCopilotModels(adapter, "claude");
+  assert.equal(res.error, undefined);
+  assert.equal(res.models.length, 2);
+  assert.equal(res.models[0].id, "copilot-claude");
+});
+
+test("lmBridge formats tool calls/results and extracts streamed tool calls + text", async () => {
+  let capturedMessages = [];
+  let capturedOptions = {};
+
+  const adapter = makeFakeLmAdapter([
+    {
+      id: "copilot-gpt-4o",
+      name: "GPT-4o",
+      vendor: "copilot",
+      family: "gpt-4o",
+      async sendRequest(messages, options) {
+        capturedMessages = messages;
+        capturedOptions = options;
+        return {
+          stream: (async function* () {
+            yield { value: "Inspecting workspace. " };
+            yield { callId: "tc_10", name: "create_element", input: { file: "vehicle.sysml", kind: "part def", name: "Radar" } };
+          })(),
+        };
+      },
+    },
+  ]);
+
+  const msgHistory = [
+    { role: "user", text: "Add Radar part def", toolCalls: [], isError: false },
+    {
+      role: "assistant",
+      text: "Checking files.",
+      toolCalls: [{ id: "tc_1", name: "list_files", arguments: {} }],
+      isError: false,
+    },
+    {
+      role: "tool",
+      text: '{"files":["vehicle.sysml"]}',
+      toolCalls: [],
+      toolCallId: "tc_1",
+      toolName: "list_files",
+      isError: false,
+    },
+  ];
+
+  const encoded = toLanguageModelMessages(adapter, "You are a SysML v2 expert.", msgHistory);
+  assert.equal(encoded.length, 4);
+  assert.equal(encoded[1].role, "user");
+  assert.equal(encoded[2].role, "assistant");
+  assert.equal(encoded[2].content[1].callId, "tc_1");
+  assert.equal(encoded[3].content[0].callId, "tc_1");
+
+  const result = await sendLmTurn(adapter, {
+    requestId: 42,
+    modelId: "copilot-gpt-4o",
+    systemPrompt: "SysML assistant",
+    messages: msgHistory,
+    tools: [{ name: "create_element", description: "Create SysML element", parameters: { type: "object" } }],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.requestId, 42);
+  assert.equal(result.text, "Inspecting workspace. ");
+  assert.equal(result.toolCalls.length, 1);
+  assert.equal(result.toolCalls[0].id, "tc_10");
+  assert.equal(result.toolCalls[0].name, "create_element");
+  assert.equal(capturedMessages.length, 4);
+  assert.equal(capturedOptions.toolMode, 1);
+  assert.equal(capturedOptions.tools.length, 1);
+});
+
+test("lmBridge maps model errors and cancellations cleanly", async () => {
+  const adapter = makeFakeLmAdapter([
+    {
+      id: "copilot-gpt-4o",
+      name: "GPT-4o",
+      vendor: "copilot",
+      family: "gpt-4o",
+      async sendRequest() {
+        const err = new Error("Request was canceled");
+        err.name = "CancellationError";
+        throw err;
+      },
+    },
+  ]);
+
+  const canceled = await sendLmTurn(adapter, {
+    requestId: 9,
+    systemPrompt: "",
+    messages: [{ role: "user", text: "Hi", toolCalls: [], isError: false }],
+    tools: [],
+  });
+  assert.equal(canceled.ok, false);
+  assert.equal(canceled.error, "Cancelled by user.");
+});
+
+test("workspaceSync converts UTF-8 byte offsets and suppresses echo loops", () => {
+  assert.equal(isSysmlPath("models/Vehicle.SYSML"), true);
+  assert.equal(isSysmlPath("models/Core.kerml"), true);
+  assert.equal(isSysmlPath("README.md"), false);
+
+  const sample = "package V {\n  doc /* Café 😀 */\n  part def Radar;\n}\n";
+  const idx = Buffer.from(sample, "utf8").indexOf("part def Radar");
+  const pos = byteOffsetToLineChar(sample, idx);
+  assert.deepEqual(pos, { line: 2, character: 2 });
+
+  let now = 1000;
+  const suppressor = new EchoSuppressor(500, () => now);
+  suppressor.mark("./vehicle.sysml");
+  assert.equal(suppressor.shouldSuppress("vehicle.sysml"), true);
+  now = 1600;
+  assert.equal(suppressor.shouldSuppress("vehicle.sysml"), false);
+});
+
+test("almFetchBridge enforces host allowlist/enable flag and proxies HTTP via Node fetch", async () => {
+  const disabledRes = await executeAlmHttpRequest(
+    { type: "almHttpRequest", requestId: 1, method: "GET", url: "https://cb.corp.local/v3/projects", headers: [] },
+    { enabled: false, allowedHosts: [], timeoutMs: 5000 }
+  );
+  assert.equal(disabledRes.ok, false);
+  assert.match(disabledRes.error, /disabled/i);
+
+  const blocked = validateAlmUrl("https://evil.example.org/api", {
+    enabled: true,
+    allowedHosts: ["*.corp.local", "oslc.internal"],
+    timeoutMs: 5000,
+  });
+  assert.equal(blocked.ok, false);
+
+  const allowed = validateAlmUrl("https://alm.corp.local/v3/projects", {
+    enabled: true,
+    allowedHosts: ["*.corp.local"],
+    timeoutMs: 5000,
+  });
+  assert.equal(allowed.ok, true);
+
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          method: req.method,
+          url: req.url,
+          auth: req.headers.authorization,
+          echoBody: body,
+        })
+      );
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  try {
+    const resp = await executeAlmHttpRequest(
+      {
+        type: "almHttpRequest",
+        requestId: 77,
+        method: "POST",
+        url: `http://127.0.0.1:${addr.port}/v3/items/query`,
+        headers: [
+          ["Authorization", "Bearer tok_123"],
+          ["Content-Type", "application/json"],
+        ],
+        body: JSON.stringify({ page: 1 }),
+      },
+      { enabled: true, allowedHosts: ["127.0.0.1"], timeoutMs: 5000 }
+    );
+    assert.equal(resp.ok, true);
+    assert.equal(resp.status, 200);
+    assert.match(resp.contentType, /application\/json/);
+    const parsed = JSON.parse(resp.body);
+    assert.equal(parsed.method, "POST");
+    assert.equal(parsed.url, "/v3/items/query");
+    assert.equal(parsed.auth, "Bearer tok_123");
+    assert.equal(parsed.echoBody, '{"page":1}');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

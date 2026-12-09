@@ -1,0 +1,55 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SysML v2",
+  "scopeName": "source.sysml",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#metadata" },
+    { "include": "#keywords" },
+    { "include": "#directions" },
+    { "include": "#numbers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.documentation.sysml",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.sysml",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.sysml",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.sysml",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "metadata": {
+      "name": "entity.name.tag.metadata.sysml",
+      "match": "@[A-Za-z_][A-Za-z0-9_:]*"
+    },
+    "keywords": {
+      "name": "keyword.control.sysml",
+      "match": "\\b(package|library|standard|private|public|protected|import|all|alias|part|port|attribute|item|connection|interface|allocation|flow|succession|action|state|transition|entry|do|exit|parallel|requirement|constraint|satisfy|verify|verification|view|viewpoint|rendering|concern|stakeholder|use|case|include|actor|subject|objective|calc|return|enum|occurrence|individual|snapshot|timeslice|metadata|def|doc|comment|about|bind|connect|to|from|by|specializes|redefines|subsets|references|derived|abstract|readonly|variation|variant|assume|require|if|else|loop|while|until|accept|send|assign|fork|join|merge|decide|first|then|expose|filter|render|as|via|end|ref)\\b"
+    },
+    "directions": {
+      "name": "storage.modifier.direction.sysml",
+      "match": "\\b(in|out|inout)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.sysml",
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+    }
+  }
+}

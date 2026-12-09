@@ -12,7 +12,7 @@ use self::cli_agent::{
     build_cli_prompt, parse_stderr_status, parse_stream_line, spawn_cli_turn, CliAgentOutput,
     CliStreamEvent,
 };
-use self::config::{LlmConfig, LlmProviderPreset};
+use self::config::{LlmConfig, LlmProviderPreset, WireProtocol};
 use self::detect::{apply_detected_backend, pick_preferred_backend, spawn_detection, DetectedBackend};
 use self::protocol::{
     build_http_request, build_list_models_request, parse_http_response, parse_list_models_response,
@@ -84,6 +84,8 @@ pub struct LlmAssistantState {
     models_rx: Option<mpsc::Receiver<ModelsFetchResult>>,
     in_flight: Option<(u64, mpsc::Receiver<HttpFetchResult>)>,
     in_flight_cli: Option<(u64, mpsc::Receiver<CliStreamEvent>, Arc<AtomicBool>)>,
+    /// `(request_id, gen)` when a turn is in flight over the VS Code `vscode.lm` bridge.
+    pub vscode_in_flight_req: Option<(u64, u64)>,
     next_gen: u64,
 }
 
@@ -126,12 +128,15 @@ impl LlmAssistantState {
             models_rx: None,
             in_flight: None,
             in_flight_cli: None,
+            vscode_in_flight_req: None,
             next_gen: 0,
         }
     }
 
     pub fn is_busy(&self) -> bool {
-        self.in_flight.is_some() || self.in_flight_cli.is_some()
+        self.in_flight.is_some()
+            || self.in_flight_cli.is_some()
+            || self.vscode_in_flight_req.is_some()
     }
 
     pub fn available_models_for(&self, preset: LlmProviderPreset) -> &[String] {
@@ -171,6 +176,11 @@ impl LlmAssistantState {
         if let Some((_, _, cancel)) = self.in_flight_cli.take() {
             cancel.store(true, Ordering::Relaxed);
         }
+        if let Some((request_id, _)) = self.vscode_in_flight_req.take() {
+            let _ = crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::LmCancel {
+                request_id,
+            });
+        }
         self.in_flight = None;
         self.next_gen = self.next_gen.wrapping_add(1);
         self.chat_log.clear();
@@ -187,6 +197,7 @@ impl LlmAssistantState {
     fn finish_turn(&mut self) {
         self.in_flight = None;
         self.in_flight_cli = None;
+        self.vscode_in_flight_req = None;
         if self.current_turn_undo_steps > 0 {
             self.last_turn_undo_steps = self.current_turn_undo_steps;
         }
@@ -207,6 +218,18 @@ impl SyssurApp {
 
     pub(crate) fn trigger_fetch_models(&mut self, ctx: &egui::Context) {
         let preset = self.llm.config.preset;
+        if preset == LlmProviderPreset::VsCodeCopilot {
+            self.llm.models_fetch_error = None;
+            let request_id = crate::vscode::next_request_id();
+            self.llm.models_fetch_in_progress = true;
+            if let Err(err) = crate::vscode::post_to_host(
+                &crate::vscode::AppToHostMessage::LmListModels { request_id },
+            ) {
+                self.llm.models_fetch_in_progress = false;
+                self.llm.models_fetch_error = Some(err);
+            }
+            return;
+        }
         if preset.is_cli_agent()
             || matches!(
                 preset,
@@ -304,6 +327,38 @@ impl SyssurApp {
                 ctx.clone(),
             );
             self.llm.in_flight_cli = Some((gen_id, rx, cancel));
+            return;
+        }
+
+        if self.llm.config.preset.protocol() == WireProtocol::VsCodeLm {
+            let system_prompt = build_system_prompt();
+            let tools = crate::vscode::encode_tools_for_host(&sysml_tool_specs());
+            let messages = crate::vscode::encode_wire_messages_for_host(&self.llm.wire_messages);
+            let request_id = crate::vscode::next_request_id();
+            self.llm.next_gen = self.llm.next_gen.wrapping_add(1);
+            let gen_id = self.llm.next_gen;
+            let model_id = (!self.llm.config.model.trim().is_empty())
+                .then(|| self.llm.config.model.trim().to_string());
+            self.llm.status_hint = Some(format!(
+                "Step {}/{} ({})...",
+                self.llm.step_count + 1,
+                self.llm.config.max_tool_steps,
+                model_id.as_deref().unwrap_or("VS Code Copilot"),
+            ));
+            self.llm.vscode_in_flight_req = Some((request_id, gen_id));
+            if let Err(err) = crate::vscode::post_to_host(
+                &crate::vscode::AppToHostMessage::LmSendTurn {
+                    request_id,
+                    model_id,
+                    system_prompt,
+                    messages,
+                    tools,
+                },
+            ) {
+                self.llm.vscode_in_flight_req = None;
+                self.llm.chat_log.push(ChatEntry::Error(err));
+                self.llm.finish_turn();
+            }
             return;
         }
 
@@ -541,6 +596,98 @@ impl SyssurApp {
             }
         };
 
+        self.process_llm_turn_response(turn, ctx);
+    }
+
+    pub(crate) fn handle_vscode_lm_models(
+        &mut self,
+        models: Vec<crate::vscode::HostLmModelInfo>,
+        error: Option<String>,
+    ) {
+        self.llm.models_fetch_in_progress = false;
+        self.llm.detection_in_progress = false;
+        if let Some(err) = error {
+            self.llm.models_fetch_error = Some(err);
+        } else {
+            self.llm.models_fetch_error = None;
+        }
+        let ids: Vec<String> = models.iter().map(|m| m.id.clone()).collect();
+        if !ids.is_empty() {
+            self.llm
+                .fetched_http_models
+                .insert(LlmProviderPreset::VsCodeCopilot, ids.clone());
+        }
+        let detail = if ids.is_empty() {
+            "No Copilot models reported".to_string()
+        } else {
+            format!("{} Copilot model(s)", ids.len())
+        };
+        let entry = detect::DetectedBackend {
+            preset: LlmProviderPreset::VsCodeCopilot,
+            kind: detect::DetectedSourceKind::HostBridge,
+            label: LlmProviderPreset::VsCodeCopilot.display_name().to_string(),
+            detail,
+            binary_path: None,
+            models: ids.clone(),
+        };
+        if let Some(existing) = self
+            .llm
+            .detected_backends
+            .iter_mut()
+            .find(|b| b.preset == LlmProviderPreset::VsCodeCopilot)
+        {
+            *existing = entry;
+        } else {
+            self.llm.detected_backends.insert(0, entry);
+        }
+        if !self.llm.has_saved_config
+            && !self.llm.user_modified_config
+            && !self.llm.is_busy()
+            && !ids.is_empty()
+        {
+            self.llm
+                .config
+                .apply_preset(LlmProviderPreset::VsCodeCopilot);
+            self.llm.config.model = ids[0].clone();
+        } else if self.llm.config.preset == LlmProviderPreset::VsCodeCopilot
+            && self.llm.config.model.trim().is_empty()
+        {
+            if let Some(first) = ids.first() {
+                self.llm.config.model = first.clone();
+            }
+        }
+    }
+
+    pub(crate) fn handle_vscode_lm_turn_result(
+        &mut self,
+        request_id: u64,
+        ok: bool,
+        text: Option<String>,
+        tool_calls: Vec<protocol::ToolCall>,
+        error: Option<String>,
+        ctx: &egui::Context,
+    ) {
+        let Some((in_flight_id, gen_id)) = self.llm.vscode_in_flight_req else {
+            return;
+        };
+        if in_flight_id != request_id || gen_id != self.llm.next_gen {
+            return;
+        }
+        self.llm.vscode_in_flight_req = None;
+        if !ok {
+            let msg = error.unwrap_or_else(|| "VS Code LM request failed.".to_string());
+            self.llm.chat_log.push(ChatEntry::Error(msg));
+            self.llm.finish_turn();
+            return;
+        }
+        let turn = protocol::LlmTurnResponse {
+            text: text.unwrap_or_default(),
+            tool_calls,
+        };
+        self.process_llm_turn_response(turn, ctx);
+    }
+
+    fn process_llm_turn_response(&mut self, turn: protocol::LlmTurnResponse, ctx: &egui::Context) {
         self.llm.wire_messages.push(LlmMessage::Assistant {
             text: turn.text.clone(),
             tool_calls: turn.tool_calls.clone(),
@@ -682,6 +829,11 @@ impl SyssurApp {
         if self.llm.is_busy() {
             if let Some((_, _, cancel)) = self.llm.in_flight_cli.take() {
                 cancel.store(true, Ordering::Relaxed);
+            }
+            if let Some((request_id, _)) = self.llm.vscode_in_flight_req.take() {
+                let _ = crate::vscode::post_to_host(
+                    &crate::vscode::AppToHostMessage::LmCancel { request_id },
+                );
             }
             self.llm
                 .flush_cli_debug_log_entry("CLI output before cancel", false);

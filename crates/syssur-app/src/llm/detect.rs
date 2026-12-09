@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetectedSourceKind {
+    HostBridge,
     CliAgent,
     LocalServer,
     EnvVar,
@@ -14,6 +15,7 @@ pub enum DetectedSourceKind {
 impl DetectedSourceKind {
     pub fn badge(self) -> &'static str {
         match self {
+            Self::HostBridge => "VS Code",
             Self::CliAgent => "CLI",
             Self::LocalServer => "Local",
             Self::EnvVar => "Env",
@@ -272,11 +274,12 @@ pub fn parse_cli_models_output(raw: &str) -> Vec<String> {
 }
 
 /// Picks the preferred ready backend in priority order:
-/// 1) Installed CLI Agent -> 2) Running Local Server -> 3) Configured Env Var.
+/// 1) Host Bridge (VS Code Copilot) -> 2) Installed CLI Agent -> 3) Running Local Server -> 4) Configured Env Var.
 pub fn pick_preferred_backend(detected: &[DetectedBackend]) -> Option<&DetectedBackend> {
     detected
         .iter()
-        .find(|b| b.kind == DetectedSourceKind::CliAgent)
+        .find(|b| b.kind == DetectedSourceKind::HostBridge)
+        .or_else(|| detected.iter().find(|b| b.kind == DetectedSourceKind::CliAgent))
         .or_else(|| {
             detected
                 .iter()
@@ -290,7 +293,11 @@ pub fn apply_detected_backend(cfg: &mut LlmConfig, backend: &DetectedBackend) {
     cfg.apply_preset(backend.preset);
     if backend.kind == DetectedSourceKind::CliAgent {
         cfg.cli_command = backend.binary_path.clone().unwrap_or_default();
-    } else if backend.kind == DetectedSourceKind::LocalServer && !backend.models.is_empty() {
+    } else if matches!(
+        backend.kind,
+        DetectedSourceKind::LocalServer | DetectedSourceKind::HostBridge
+    ) && !backend.models.is_empty()
+    {
         cfg.model = backend.models[0].clone();
     }
 }
@@ -309,7 +316,22 @@ pub fn spawn_detection(ctx: egui::Context) -> mpsc::Receiver<Vec<DetectedBackend
 #[cfg(target_arch = "wasm32")]
 pub fn spawn_detection(_ctx: egui::Context) -> mpsc::Receiver<Vec<DetectedBackend>> {
     let (tx, rx) = mpsc::channel();
-    let _ = tx.send(Vec::new());
+    let mut found = Vec::new();
+    if crate::vscode::is_vscode_host() {
+        found.push(DetectedBackend {
+            preset: LlmProviderPreset::VsCodeCopilot,
+            kind: DetectedSourceKind::HostBridge,
+            label: "VS Code Copilot (LM API)".to_string(),
+            detail: "Company GitHub Copilot via vscode.lm".to_string(),
+            binary_path: None,
+            models: Vec::new(),
+        });
+        let req_id = crate::vscode::next_request_id();
+        let _ = crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::LmListModels {
+            request_id: req_id,
+        });
+    }
+    let _ = tx.send(found);
     rx
 }
 

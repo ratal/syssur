@@ -47,6 +47,9 @@ pub fn build_http_request(
     if cfg.preset.protocol() == WireProtocol::CliAgent {
         return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
     }
+    if cfg.preset.protocol() == WireProtocol::VsCodeLm {
+        return Err("VS Code Copilot uses the VS Code Language Model bridge, not HTTP".to_string());
+    }
     let base_url = cfg.base_url.trim().trim_end_matches('/');
     if base_url.is_empty() {
         return Err("Provider Base URL cannot be empty".to_string());
@@ -69,6 +72,9 @@ pub fn build_http_request(
     }
 
     let (url, mut headers, body_json) = match cfg.preset.protocol() {
+        WireProtocol::VsCodeLm => {
+            return Err("VS Code Copilot uses the VS Code Language Model bridge, not HTTP".to_string());
+        }
         WireProtocol::CliAgent => {
             return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
         }
@@ -140,6 +146,9 @@ pub fn build_list_models_request(cfg: &LlmConfig) -> Result<ehttp::Request, Stri
     if cfg.preset.protocol() == WireProtocol::CliAgent {
         return Err("CLI agent presets discover models directly via the CLI binary".to_string());
     }
+    if cfg.preset.protocol() == WireProtocol::VsCodeLm {
+        return Err("VS Code Copilot lists models via the VS Code host bridge".to_string());
+    }
     let base_url = cfg.base_url.trim().trim_end_matches('/');
     if base_url.is_empty() {
         return Err("Provider Base URL cannot be empty".to_string());
@@ -158,7 +167,7 @@ pub fn build_list_models_request(cfg: &LlmConfig) -> Result<ehttp::Request, Stri
     }
 
     let (url, headers) = match cfg.preset.protocol() {
-        WireProtocol::CliAgent => unreachable!(),
+        WireProtocol::CliAgent | WireProtocol::VsCodeLm => unreachable!(),
         WireProtocol::OpenAiCompatible => {
             let url = if base_url.ends_with("/models") {
                 base_url.to_string()
@@ -215,8 +224,8 @@ pub fn parse_list_models_response(
         return Err(format!("Failed to list models (HTTP {status}): {preview}"));
     }
     let models = match protocol {
-        WireProtocol::CliAgent => {
-            return Err("CLI agent presets do not use HTTP model listing".to_string())
+        WireProtocol::CliAgent | WireProtocol::VsCodeLm => {
+            return Err("Non-HTTP presets do not use HTTP model listing".to_string())
         }
         WireProtocol::OpenAiCompatible | WireProtocol::Anthropic => parse_openai_models_json(body),
         WireProtocol::Gemini => parse_gemini_api_models_json(body),
@@ -516,8 +525,8 @@ pub fn parse_http_response(
     }
 
     match protocol {
-        WireProtocol::CliAgent => {
-            Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string())
+        WireProtocol::CliAgent | WireProtocol::VsCodeLm => {
+            Err("Non-HTTP presets do not parse HTTP chat responses".to_string())
         }
         WireProtocol::OpenAiCompatible => parse_openai_response(&parsed),
         WireProtocol::Anthropic => parse_anthropic_response(&parsed),

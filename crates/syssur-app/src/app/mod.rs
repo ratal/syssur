@@ -2,21 +2,24 @@ mod actions;
 mod commands;
 mod project;
 mod selection;
+pub(crate) mod settings_store;
 pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 
+use self::settings_store::{load_app_settings, record_recent_entry, save_app_settings, PersistedAppSettings};
+pub(crate) use self::settings_store::{RecentWorkspaceEntry, RecentWorkspaceKind};
 use self::sync::{ConnStatus, WsClient};
 use crate::canvas::{DiagramCanvas, NodeMeta};
 use crate::catalog::SysmlCatalogItem;
-use crate::i18n::{load_locale_preference, tr_args, Locale, LocalePreference};
+use crate::i18n::{tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
 use crate::ui::alm::{show_alm_modal, AlmModalState, AlmUiAction};
 use crate::ui::command_palette::{show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
-use crate::ui::theme::{dock_style, load_theme_mode, paint_modal_backdrop, save_theme_mode, ThemeMode};
+use crate::ui::theme::{dock_style, paint_modal_backdrop, save_theme_mode, ThemeMode};
 use crate::views::{
     browser::BrowserViewState, default_direction_for_view, geometry::GeometryViewState,
     grid::GridViewState, ViewScope,
@@ -47,7 +50,8 @@ pub(crate) enum SettingsTab {
     AiAssistant,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub(crate) struct EditorSettings {
     pub(crate) syntax_highlighting: bool,
     pub(crate) linter_enabled: bool,
@@ -88,6 +92,7 @@ pub(crate) struct AppSettings {
     pub(crate) initialized_dpi: bool,
     pub(crate) last_applied_scale: f32,
     pub(crate) last_applied_font: f32,
+    pub(crate) recent_workspaces: Vec<RecentWorkspaceEntry>,
 }
 
 impl Default for AppSettings {
@@ -107,19 +112,47 @@ impl Default for AppSettings {
             initialized_dpi: false,
             last_applied_scale: 0.0,
             last_applied_font: 0.0,
+            recent_workspaces: Vec::new(),
         }
     }
 }
 
 impl AppSettings {
     pub(crate) fn load_initial() -> Self {
-        let locale_pref = load_locale_preference();
+        let p = load_app_settings();
         Self {
-            theme: load_theme_mode(),
-            locale: locale_pref.resolve(),
-            locale_pref,
+            ui_scale: p.ui_scale,
+            base_font_size: p.base_font_size,
+            auto_hidpi: p.auto_hidpi,
+            theme: p.theme,
+            locale: p.locale_pref.resolve(),
+            locale_pref: p.locale_pref,
+            editor: p.editor,
+            recent_workspaces: p.recent_workspaces,
             ..Self::default()
         }
+    }
+
+    pub(crate) fn to_persisted(&self) -> PersistedAppSettings {
+        PersistedAppSettings {
+            schema_version: 1,
+            ui_scale: self.ui_scale,
+            base_font_size: self.base_font_size,
+            auto_hidpi: self.auto_hidpi,
+            theme: self.theme,
+            locale_pref: self.locale_pref,
+            editor: self.editor.clone(),
+            recent_workspaces: self.recent_workspaces.clone(),
+        }
+    }
+
+    pub(crate) fn save(&self) {
+        save_app_settings(&self.to_persisted());
+    }
+
+    pub(crate) fn record_recent_workspace(&mut self, entry: RecentWorkspaceEntry) {
+        record_recent_entry(&mut self.recent_workspaces, entry);
+        self.save();
     }
 
     pub(crate) fn effective_zoom(&self, native_ppp: f32) -> f32 {
@@ -596,7 +629,9 @@ impl SyssurApp {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn new_web() -> Self {
         let mut app = Self::new_shell();
-        app.pending_initial_preset = Some(ProjectPreset::RoverSystem);
+        if !crate::vscode::is_vscode_host() {
+            app.pending_initial_preset = Some(ProjectPreset::RoverSystem);
+        }
         app.status_line = "Initializing OMG SysML v2 Standard Library…".to_string();
         app
     }
@@ -755,6 +790,7 @@ impl SyssurApp {
                 PaletteCommand::ToggleTheme => {
                     self.settings.theme = self.settings.theme.toggle();
                     save_theme_mode(self.settings.theme);
+                    self.settings.save();
                 }
                 PaletteCommand::ToggleExplorer => self.explorer_open = !self.explorer_open,
                 PaletteCommand::ToggleInspector => self.inspector_open = !self.inspector_open,
@@ -875,6 +911,8 @@ impl eframe::App for SyssurApp {
         self.handle_dropped_files(&ctx);
 
         let now = ui.input(|i| i.time);
+        crate::vscode::install_host_bridge(&ctx);
+        self.poll_vscode_host(&ctx);
         self.poll_ws(now);
         self.poll_llm(&ctx);
         self.poll_server_verify();
@@ -986,6 +1024,156 @@ impl eframe::App for SyssurApp {
             self.settings.theme,
         ) {
             self.handle_palette_outcome(outcome, &ctx);
+        }
+    }
+}
+
+impl SyssurApp {
+    pub(crate) fn poll_vscode_host(&mut self, ctx: &egui::Context) {
+        let msgs = crate::vscode::drain_host_messages();
+        for msg in msgs {
+            self.apply_vscode_host_message(msg, ctx);
+        }
+    }
+
+    pub(crate) fn apply_vscode_host_message(
+        &mut self,
+        msg: crate::vscode::HostToAppMessage,
+        ctx: &egui::Context,
+    ) {
+        match msg {
+            crate::vscode::HostToAppMessage::Init {
+                theme,
+                workspace_name,
+                files,
+                active_file,
+                copilot_models,
+            } => {
+                self.apply_vscode_theme(&theme, ctx);
+                self.pending_initial_preset = None;
+                self.apply_vscode_workspace_files(files, active_file, true, &workspace_name);
+                if !copilot_models.is_empty() {
+                    self.handle_vscode_lm_models(copilot_models, None);
+                }
+            }
+            crate::vscode::HostToAppMessage::WorkspaceChanged { files, active_file } => {
+                self.apply_vscode_workspace_files(files, active_file, false, "");
+            }
+            crate::vscode::HostToAppMessage::ThemeChanged { theme } => {
+                self.apply_vscode_theme(&theme, ctx);
+            }
+            crate::vscode::HostToAppMessage::LmModels {
+                request_id: _,
+                models,
+                error,
+            } => {
+                self.handle_vscode_lm_models(models, error);
+            }
+            crate::vscode::HostToAppMessage::LmTurnResult {
+                request_id,
+                ok,
+                text,
+                tool_calls,
+                error,
+            } => {
+                self.handle_vscode_lm_turn_result(request_id, ok, text, tool_calls, error, ctx);
+            }
+            crate::vscode::HostToAppMessage::SaveAck { saved_files, error } => {
+                if let Some(err) = error {
+                    self.status_line = format!("VS Code save failed: {err}");
+                } else {
+                    self.has_unsaved_changes = false;
+                    self.status_line =
+                        format!("Saved {} file(s) in VS Code", saved_files.len());
+                }
+            }
+            crate::vscode::HostToAppMessage::AlmHttpResult { .. } => {}
+        }
+    }
+
+    fn apply_vscode_theme(&mut self, theme: &str, ctx: &egui::Context) {
+        let mode = if theme.eq_ignore_ascii_case("light") {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
+        if self.settings.theme != mode || self.settings.last_applied_theme != Some(mode) {
+            self.settings.theme = mode;
+            crate::ui::theme::apply_theme(ctx, mode);
+            self.settings.last_applied_theme = Some(mode);
+        }
+    }
+
+    fn apply_vscode_workspace_files(
+        &mut self,
+        files: Vec<crate::vscode::HostFileEntry>,
+        active_file: Option<String>,
+        is_init: bool,
+        workspace_name: &str,
+    ) {
+        if is_init {
+            if !workspace_name.is_empty() {
+                self.project_name = workspace_name.to_string();
+            }
+            if files.is_empty() {
+                self.collab = ProjectCollab::default();
+                self.history = CommandHistory::default();
+                self.selected_target = SelectedTarget::None;
+                self.inspector_draft.invalidate();
+                self.active_file.clear();
+                self.has_unsaved_changes = false;
+                self.reparse_and_relayout();
+                self.status_line =
+                    "Connected to VS Code (no .sysml files in workspace yet)".to_string();
+                return;
+            }
+            let pairs: Vec<(String, String)> =
+                files.into_iter().map(|f| (f.path, f.content)).collect();
+            let count = pairs.len();
+            self.open_imported_files_with_target(pairs, true, None);
+            if !workspace_name.is_empty() {
+                self.project_name = workspace_name.to_string();
+            }
+            if let Some(af) = active_file {
+                if self.collab.files.contains_key(&af) {
+                    self.active_file = af;
+                }
+            }
+            self.has_unsaved_changes = false;
+            self.status_line = format!("VS Code workspace loaded ({count} file(s))");
+            return;
+        }
+
+        let incoming: std::collections::BTreeMap<String, String> =
+            files.into_iter().map(|f| (f.path, f.content)).collect();
+        let existing_paths: Vec<String> = self.collab.files.keys().cloned().collect();
+        let mut any_changed = false;
+        for path in existing_paths {
+            if !incoming.contains_key(&path) && self.collab.files.remove(&path).is_some() {
+                any_changed = true;
+            }
+        }
+        for (path, content) in &incoming {
+            if self.collab.files.contains_key(path) {
+                if let Ok(Some(_)) = self.collab.set_file_text(path, content) {
+                    any_changed = true;
+                }
+            } else if self.collab.open_file(path, content).is_ok() {
+                any_changed = true;
+            }
+        }
+        if let Some(af) = active_file {
+            if self.collab.files.contains_key(&af) {
+                self.active_file = af;
+            }
+        } else if !self.collab.files.contains_key(&self.active_file) {
+            self.active_file = self.collab.files.keys().next().cloned().unwrap_or_default();
+        }
+        if any_changed {
+            self.inspector_draft.invalidate();
+            self.has_unsaved_changes = false;
+            self.reparse_and_relayout();
+            self.status_line = "Synced workspace changes from VS Code".to_string();
         }
     }
 }

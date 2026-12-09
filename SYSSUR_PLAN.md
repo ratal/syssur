@@ -1,6 +1,6 @@
 # Syssur — Architecture & Implementation Plan
 
-> **Implementation Status:** Core Platform, Language Engine, Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, Pinned Git Dependencies & Forge Permission Sync, OIDC/JWT Authentication (`syssur-auth` in `syssur-server`), and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Enterprise **PostgreSQL** and **Server-Side RBAC & Visibility Enforcement** remain in the Enterprise Persistence & Authorization phase.
+> **Implementation Status:** Core Platform, Language Engine (with compressed embedded OMG SysML v2 stdlib), Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD, RDF/XML), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, Pinned Git Dependencies & Forge Permission Sync, OIDC/JWT Authentication (`syssur-auth` in `syssur-server`), Modernized IDE Shell (`Option A`, Dark/Light Themes, `Ctrl+K` Command Palette, 9-Locale Fluent i18n, Full `AppSettings` & Recent Workspaces Persistence), AI Assistant (CLI agents including GitHub Copilot CLI + HTTP providers), Bidirectional ALM Synchronization (`syssur-alm`: Codebeamer REST v3 + OAuth2/SSO & custom-field discovery, OMG ReqIF 1.2/`.reqifz` incl. WASM binary picker, OSLC Core 3.0/RM 2.1/AM 2.1 + TRS + Delegated UI Selection/Creation Dialogs, MCP ALM tools, HMAC webhooks & scheduled sync triggers), and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Remaining items are **PostgreSQL `ProjectStore`** and **Server-Side RBAC & Visibility Enforcement**.
 
 ## Goal Description
 
@@ -14,9 +14,10 @@
 | **Modeling Language & Engine** | **Native SysML v2** via [`Open-MBEE/sysml-toolkit`](https://github.com/Open-MBEE/sysml-toolkit) (Apache-2.0, pure Rust + WASM) wrapped behind `syssur-lang`. | Implemented (`sysmlv2-syntax`, `sysmlv2-model`, `sysmlv2-lint`, plus native/server `sysmlv2-solve`). |
 | **Concurrency Model** | **CRDT-based live sync** (`loro` in pure Rust + WASM) on canonical `.sysml` text per module, with live peer presence & Git snapshot commits. | Implemented (`syssur-collab`, `syssur-server` WS hub, and live collaborator cursors/selections UI). |
 | **Composability & Process** | **Native SysML v2 Composition & Views:** `part def`/`port def`/`interface def` vs. contextual usages, packages, `import`, `:>`/`:>>`, `~` conjugation, `DefinitionGraph` + `InstancePath`, `view`/`viewpoint` `expose` filters. | Implemented across `syssur-model`, `syssur-lang`, `syssur-layout`, and `syssur-app`. |
-| **GUI & Platform** | **Pure Rust `egui` + `wgpu`** (`eframe` + `egui_dock`) with a compact SysON-style top toolbar, collapsible Explorer/Inspector sidebars, and bottom command/history bar; SysON/Clause 7 views; `rstar` R-tree frustum culling + LOD; modular Project Fluent `.ftl` i18n (9 languages + CJK fonts); Native + WASM (`trunk`). | Implemented in `syssur-app`, deployed to GitHub Pages via CI/CD. |
-| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; **OIDC/JWT Auth (`syssur-auth`)**; PostgreSQL & Server RBAC deferred. | SQLite + Git materialization implemented in `syssur-store`; OIDC/JWT token validation & identity propagation implemented in `syssur-auth` / `syssur-server`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & Server-Side RBAC deferred. |
-| **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`): UI, CLI, LLM assistant, and MCP server (with sandboxed Rhai Code Mode) share typed span-anchored commands. | Implemented across `syssur-cmd`, `syssur-app`, `syssur-cli`, and `syssur-mcp`. |
+| **GUI & Platform** | **Pure Rust `egui` + `wgpu`** (`eframe` + `egui_dock`) with modernized IDE shell (Activity Rail, collapsible Explorer/Inspector sidebars, compact top toolbar, bottom command/history bar, Dark/Light themes, `Ctrl+K` Command Palette); SysON/Clause 7 views; `rstar` R-tree frustum culling + LOD; modular Project Fluent `.ftl` i18n (9 languages + CJK fonts); compressed OMG stdlib + `wasm-release` profile; Native + WASM (`trunk`). | Implemented in `syssur-app`, deployed to GitHub Pages via CI/CD. |
+| **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; **OIDC/JWT Auth (`syssur-auth`)**; PostgreSQL & Server RBAC deferred. | SQLite + Git materialization implemented in `syssur-store`; OIDC/JWT token validation & identity propagation implemented in `syssur-auth` / `syssur-server`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & Server-Side RBAC remain open. |
+| **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`): UI, CLI, LLM assistant (HTTP providers + CLI backends: `agy`, `claude`, `gemini`, `codex`, `copilot`, `opencode`), and MCP server (with sandboxed Rhai Code Mode) share typed span-anchored commands. | Implemented across `syssur-cmd`, `syssur-app`, `syssur-cli`, and `syssur-mcp`. |
+| **ALM & Requirements Interop** | **Bidirectional ALM Synchronization (`syssur-alm`)**: Codebeamer REST v3 (incl. OAuth2 PKCE/SSO & custom-field discovery), OMG ReqIF 1.2/`.reqifz` (incl. WASM binary picker), OSLC Core 3.0/RM/AM + TRS + Delegated UI Dialogs, MCP ALM tools, HMAC webhooks & scheduled sync, ambient `@AlmItem` bindings, 3-way diff & conflict resolution, `.syssur/alm.json` + opt-in `0600` credentials, WASM CORS proxy via `syssur-server`. | Implemented across `syssur-lang`, `syssur-alm`, `syssur-server`, `syssur-cli`/`syssur-mcp`, and `syssur-app`. |
 
 ---
 
@@ -25,11 +26,14 @@
 ```mermaid
 flowchart TB
     subgraph Clients["Clients (Pure Rust: Native Desktop & Browser WASM)"]
-        UI["syssur-app (egui + wgpu / eframe + egui_dock)\nExplorer | Split .sysml Editor | Diagram Canvas | Traceability | Verification & Eval Dashboard"]
+        UI["syssur-app (egui + wgpu / eframe + egui_dock)\nActivity Rail | Command Palette | Explorer | Split .sysml Editor | Diagram Canvas | Traceability | Verification | ALM Sync"]
         LocalCollab["syssur-collab (Loro CRDT)\nCanonical .sysml Text Doc + Live Peer Presence"]
         LocalLang["syssur-lang (Adapter over sysml-toolkit)\nParser, AST, Resolution, Eval/Units, RDF/JSON/XMI/KPAR"]
         CmdClient["syssur-cmd\nTyped Commands -> Span-Anchored .sysml Edits"]
+        AlmClient["syssur-alm\nCodebeamer REST v3 | ReqIF 1.2 | OSLC-RM\n3-Way Diff & @AlmItem Sync"]
         UI --> CmdClient
+        UI --> AlmClient
+        AlmClient --> CmdClient
         CmdClient --> LocalCollab
         LocalCollab --> LocalLang
         LocalLang --> UI
@@ -38,21 +42,29 @@ flowchart TB
     subgraph Server["syssur-server (Rust / axum + tokio)"]
         WS["WebSocket Sync Hub\nRoom-per-Module CRDT + Presence Broadcast"]
         SolveHTTP["HTTP Analysis API (/api/v1/verify, /api/v1/eval)\nInterval Propagation + Z3 SMT Offload for WASM"]
+        OslcAlm["OSLC Core 3.0 / RM / AM + TRS Provider\n& ALM Proxy (/oslc/*, /api/v1/alm/*)"]
         GitSync["Git Materializer\nCommits canonical .sysml to Git"]
         MCP["syssur-mcp (stdio + HTTP)\nHybrid Tools + Sandboxed Rhai Code Mode"]
-        Auth["OIDC / JWT Auth (syssur-auth)\nJWKS Discovery, Token Validation & Identity Propagation\n([Deferred] Server RBAC)"]
+        Auth["OIDC / JWT Auth (syssur-auth)\nJWKS Discovery, Token Validation & Identity Propagation\n([Remaining] Server RBAC)"]
         WS --> Auth
         Auth --> GitSync
         MCP --> CmdClient
     end
 
+    subgraph External["External ALM Systems"]
+        ExternalAlm["External ALM Tools\nCodebeamer REST v3 | OSLC-RM | ReqIF 1.2"]
+    end
+
     subgraph Storage["Persistence Layer (syssur-store trait)"]
-        DB[("SQLite (Implemented)\n-> PostgreSQL (Deferred)\nCRDT Snapshots & Traceability Index")]
+        DB[("SQLite (Implemented)\n-> PostgreSQL (Remaining)\nCRDT Snapshots & Traceability Index")]
         Git[("Git Repositories\nPure human-readable .sysml\n(zero JSON sidecar files)")]
     end
 
     LocalCollab <-->|"WebSocket CRDT Deltas & Presence"| WS
     UI -.->|"CORS HTTP JSON (WASM / Remote)"| SolveHTTP
+    UI -.->|"WASM ALM Proxy (/api/v1/alm/*)"| OslcAlm
+    AlmClient <-->|"Desktop Direct REST / OSLC / ReqIF"| ExternalAlm
+    OslcAlm <-->|"Proxy & OSLC / TRS Federation"| ExternalAlm
     Server --> DB
     GitSync --> Git
 ```
@@ -82,16 +94,17 @@ syssur/
 ├── .github/workflows/          # GitHub Actions CI, GitHub Pages WASM deploy, Multi-platform Releases
 ├── crates/
 │   ├── syssur-model/           # Domain graph, InstancePath, Clause 7 FilterExpr, TraceabilityGraph
-│   ├── syssur-lang/            # Open-MBEE sysml-toolkit adapter, eval/units/SMT solver, RDF/JSON-LD/XMI/KPAR
+│   ├── syssur-lang/            # Open-MBEE sysml-toolkit adapter, compressed stdlib, eval/units/SMT solver, RDF/JSON-LD/RDF-XML/XMI/KPAR, ambient @DiagramLayout & @AlmItem
+│   ├── syssur-alm/             # Codebeamer REST v3, ReqIF 1.2/.reqifz, OSLC-RM consumer, .syssur/alm.json, 3-way diff & TextEdit planner
 │   ├── syssur-layout/          # Deterministic Dagre layout (AST-span pre-sort) + orthogonal router + @DiagramLayout DSL
 │   ├── syssur-cmd/             # Unified command engine + planner + undo/redo history
 │   ├── syssur-collab/          # Loro CRDT document sync + UserPresence awareness (Native + WASM)
 │   ├── syssur-store/           # Async ProjectStore trait + SQLite, Git snapshot materializer, pinned Git dep resolver & forge sync
 │   ├── syssur-auth/            # OIDC discovery, JWKS caching, JWS cryptographic verification & UserIdentity claims
-│   ├── syssur-server/          # Axum WS CRDT hub + Git sync + OIDC/JWT auth + /api/v1/{auth/me,projects/*/sessions,verify,eval,deps/resolve,forge/*} APIs
+│   ├── syssur-server/          # Axum WS CRDT hub + Git sync + OIDC/JWT auth + OSLC/TRS Provider + /api/v1/{auth/me,projects/*/sessions,verify,eval,deps/resolve,forge/*,alm/*} APIs
 │   ├── syssur-export/          # Pure-Rust SVG, PNG (resvg/tiny-skia), PlantUML, and Mermaid diagram exporters
-│   ├── syssur-cli/             # Headless CI/CD CLI (`syssur`) & MCP Server (`syssur-mcp` + Rhai Code Mode + LocalPolicy)
-│   └── syssur-app/             # Pure Rust egui + wgpu/WebGL2 app compiling natively and to WASM via trunk
+│   ├── syssur-cli/             # Headless CI/CD CLI (`syssur`, incl. `syssur alm`) & MCP Server (`syssur-mcp` + Rhai Code Mode + LocalPolicy)
+│   └── syssur-app/             # Pure Rust egui + wgpu/WebGL2 IDE (Command Palette, Dark/Light themes, AI assistant + Copilot CLI, ALM Sync modal, WASM build)
 └── examples/
     ├── rover-system/           # Multi-package composed rover model
     ├── doorbell-system/        # Behavior + requirements tutorial system
@@ -108,9 +121,10 @@ syssur/
 - [x] **Persistence & Live Sync Server (`syssur-store`, `syssur-server`):** Async `ProjectStore` with SQLite (`sqlx`), Git commit/load per project, Axum WebSocket CRDT hub, and CORS HTTP `/api/v1/verify` + `/api/v1/eval` endpoints.
 - [x] **Desktop + Browser/WASM Editor (`syssur-app`):** `egui_dock` workbench, `rstar` frustum culling + 3-tier LOD canvas, multi-selection/group-drag, jump-to-source `.sysml` editor with AST highlighting & `sysmlv2-lint` Quick Fixes, Traceability Matrix, AI Assistant (CLI agents + cloud/local HTTP), and **collaborator pills + remote cursors/node selection highlights**.
 
-### Phase 2 — MCP Server & Interoperability (Completed; Auth/Postgres Deferred)
+### Phase 2 — MCP Server, Auth & Interoperability (Completed; Postgres & Server RBAC Remaining)
 - [x] **MCP Server (`syssur-mcp`):** `stdio` and Streamable HTTP transports, Hybrid tools (`list_packages`, `get_sysml_source`, `query_traceability`, `get_diagnostics`, `impact_analysis`, `apply_command`, `propose_sysml_edit`), and sandboxed Rhai Code Mode (`sysml` policy/transactional commit/rollback).
 - [x] **Local RBAC Policy Engine (`syssur-cli/src/policy.rs`):** Role (`Viewer`, `Editor`, `Verifier`, `Admin`) and package visibility (`WhiteBox` vs. `BlackBox`) gating for CLI/MCP operations.
+- [x] **OIDC / JWT Authentication (`syssur-auth`):** Token validation, user session identity claims, and identity propagation into `syssur-server` (including WebSocket presence anti-spoofing and Git snapshot author attribution).
 - [x] **Normative Interchange & Semantic Exports:** OMG SysML v2 Compact/Full JSON + JSON import, XMI 2.5.1, `.kpar` archive import/export, **RDF/Turtle (`.ttl`)** and **JSON-LD (`.jsonld`)** OSLC semantic projections, plus SVG/PNG/PlantUML/Mermaid diagram exports.
 - [x] **Cross-Repo Pinned Git-Revision Module Resolver (`syssur-store/src/git_deps.rs`, `syssur deps`, `POST /api/v1/deps/resolve`):** Discovers `syssur-deps.json` manifests and ambient `@GitDependency` annotations in `.sysml` files, resolves transitive pinned commits/tags/SHAs with subdir support and cycle detection into bare Git object caches, and generates reproducible `syssur-deps.lock.json` lockfiles.
 - [x] **GitHub / GitLab / Gitea Permission Sync (`syssur-store/src/forge.rs`, `syssur sync-permissions`, `POST /api/v1/forge/sync-permissions`):** Queries collaborator/member permissions across GitHub, GitLab, and Gitea APIs and translates them into Syssur RBAC roles (`Viewer`/`Verifier`/`Editor`/`Admin`) and `PolicyFileSpec`-compatible package visibility rules (`white-box`/`black-box`/`deny`).
@@ -120,14 +134,21 @@ syssur/
 - [x] **Verification & Expression/Unit Dashboard (`CenterTab::Verification`):** Requirements/constraints KPI cards, verdict filters, jump-to-source links, interactive scoped SysML v2 expression evaluator, cross-dimension unit converter, and local/server **Interval Propagation + Z3 SMT solver** reports with witness values and narrowed feature domains.
 - [x] **Headless CI/CD & Releases (`syssur` CLI + GitHub Actions):** `syssur check`/`lint`/`trace`/`verify --solve`/`export`/`fmt`/`impact` with SARIF output, CI workflow, cross-platform binary releases, and automated GitHub Pages WASM deployment.
 
-### Deferred / Future Phase — Enterprise Persistence & Authorization
+### Phase 4 — IDE Modernization, WASM Optimization & ALM Synchronization (Completed)
+- [x] **Modernized IDE Shell, Theme System & Command Palette (`syssur-app`):** Activity Rail, Dark/Light `ThemePalette`, `Ctrl+K` Command Palette, refactored modular UI panels, and full Project Fluent `.ftl` coverage (including Inspector) across all 9 locales.
+- [x] **Full `AppSettings` & Recent Workspaces Persistence (`syssur-app`):** Versioned cross-platform persistence (`settings.json` on Desktop, `localStorage` on WASM, legacy migration) covering display/HiDPI scale, font size, theme, locale, editor settings, and MRU **Project -> Recent Workspaces**.
+- [x] **WASM Size Reduction & Stdlib Compression (`syssur-lang`, `Cargo.toml`):** Compressed embedded OMG SysML v2 stdlib bundle and tuned `wasm-release` build profile, plus hot-path optimization.
+- [x] **AI Assistant Expansion (`syssur-app/src/llm/`):** Added **GitHub Copilot CLI (`copilot`)** preset, auto-detection, `--help` model discovery, and streaming JSONL execution, plus **`VsCodeCopilot` (`WireProtocol::VsCodeLm`)** for zero-binary enterprise GitHub Copilot usage via VS Code's official Language Model API (`vscode.lm`).
+- [x] **Bidirectional ALM & Codebeamer Synchronization (`syssur-alm`, `syssur-lang`, `syssur-server`, `syssur-cli`, `syssur-app`):** Ambient `@AlmItem` bindings, Codebeamer REST API v3 + OAuth2 PKCE/SSO + `/v3/trackers/{id}/fields` discovery, OMG ReqIF 1.2 / `.reqifz` round-trip (incl. WASM browser file picker), OSLC Core 3.0 / RM 2.1 / AM 2.1 + TRS + Selection/Creation Delegated UI Dialogs (`/oslc/*`), `/api/v1/alm/*` WASM CORS proxy + HMAC-SHA256 webhooks & scheduled sync triggers, extension-host `AlmHttpRequest` HTTP bridge when hosted inside VS Code (`wasm32`), `syssur alm` CLI + policy-enforced `syssur-mcp` ALM tools, and IDE **ALM Sync** modal + Inspector link card with 3-way conflict resolution and atomic undo/redo.
+- [x] **Zero-Toolchain VS Code Extension (`vscode-syssur/`):** Hosts the precompiled WASM `syssur-app` inside a VS Code Webview with typed `postMessage` bridges (`syssur-app/src/vscode.rs`, `src/lmBridge.ts`, `src/workspaceSync.ts`, `src/almFetchBridge.ts`), `.sysml`/`.kerml` TextMate grammar, official `vscode.lm` enterprise GitHub Copilot tool loop + single-step undo, live workspace `.sysml` sync + UTF-8 span reveal (`OpenFileAtSpan`), and Node Fetch ALM extension-host proxy + `.vsix` CI release packaging.
+
+### Remaining / Phase 5 — Enterprise Persistence & Authorization
 - [ ] **PostgreSQL `ProjectStore` Backend:** Implement `PostgresStore` behind `syssur-store::ProjectStore` using the existing ANSI-compatible schema.
-- [x] **OIDC / JWT Authentication (`syssur-auth`):** Token validation, user session identity claims, and identity propagation into `syssur-server` (including WebSocket presence anti-spoofing and Git snapshot author attribution).
-- [ ] **Server-Side RBAC & Visibility Enforcement:** Enforce `Viewer` / `Editor` / `Verifier` / `Admin` and `BlackBox` / `WhiteBox` package policies inside `syssur-server` WebSocket rooms and HTTP endpoints.
+- [ ] **Server-Side RBAC & Visibility Enforcement:** Enforce `Viewer` / `Editor` / `Verifier` / `Admin` and `BlackBox` / `WhiteBox` package policies inside `syssur-server` WebSocket rooms, HTTP APIs, and `/oslc/*` / `/api/v1/alm/*` routes using `syssur-auth` identity and `syssur-store::forge` policy rules.
 
 ---
 
 ## Verification Status
-- **Automated Workspace Suite:** `cargo test --workspace` covers `syssur-model`, `syssur-lang` (including expression/unit evaluation, solver, and RDF/JSON-LD export), `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-export`, `syssur-cli`/`syssur-mcp`, `syssur-server` (multi-client WebSocket CRDT + Git snapshot + `/api/v1/verify` & `/api/v1/eval` HTTP endpoints), and `syssur-app`.
+- **Automated Workspace Suite:** `RUSTFLAGS="-D warnings" cargo test --workspace` covers `syssur-model`, `syssur-lang` (including expression/unit evaluation, solver, `@AlmItem`, and OSLC RDF/Turtle/JSON-LD/RDF-XML export), `syssur-alm` (Codebeamer REST + OAuth2 PKCE/SSO + custom-field discovery, ReqIF/ReqIFZ, OSLC Consumer, 3-way sync), `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-export`, `syssur-cli`/`syssur-mcp` (incl. `alm_diff`, `alm_sync`, `reqif_import`, `reqif_export`), `syssur-server` (multi-client WebSocket CRDT + Git snapshot + `/api/v1/verify`, `/api/v1/eval`, `/oslc/*` incl. Delegated UI Dialogs, and `/api/v1/alm/*` proxy + HMAC webhooks/scheduler endpoints), and `syssur-app` (**211 passing tests**, zero warnings).
 - **Cross-Platform CI:** GitHub Actions runs workspace tests, native/WASM `-D warnings` builds, `syssur check` SARIF dogfooding on `examples/rover-system` and `examples/doorbell-system`, and deploys the release WASM bundle to GitHub Pages via `trunk`.
 - **Optional Live Manual Check:** Two-client live sync & presence check between `cargo run -p syssur-app` and Browser/WASM (`trunk serve`) connected to `cargo run -p syssur-server`.

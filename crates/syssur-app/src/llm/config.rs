@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum LlmProviderPreset {
+    VsCodeCopilot,
     AntigravityCli,
     ClaudeCli,
     GeminiCli,
@@ -21,6 +22,7 @@ pub enum LlmProviderPreset {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireProtocol {
+    VsCodeLm,
     CliAgent,
     OpenAiCompatible,
     Anthropic,
@@ -29,6 +31,7 @@ pub enum WireProtocol {
 
 impl LlmProviderPreset {
     pub const ALL: &'static [Self] = &[
+        Self::VsCodeCopilot,
         Self::AntigravityCli,
         Self::ClaudeCli,
         Self::GeminiCli,
@@ -47,6 +50,7 @@ impl LlmProviderPreset {
 
     pub fn display_name(self) -> &'static str {
         match self {
+            Self::VsCodeCopilot => "VS Code Copilot (LM API)",
             Self::AntigravityCli => "Antigravity (agy)",
             Self::ClaudeCli => "Claude Code (CLI)",
             Self::GeminiCli => "Gemini CLI",
@@ -90,6 +94,7 @@ impl LlmProviderPreset {
 
     pub fn protocol(self) -> WireProtocol {
         match self {
+            Self::VsCodeCopilot => WireProtocol::VsCodeLm,
             Self::AntigravityCli
             | Self::ClaudeCli
             | Self::GeminiCli
@@ -109,7 +114,8 @@ impl LlmProviderPreset {
 
     pub fn default_base_url(self) -> &'static str {
         match self {
-            Self::AntigravityCli
+            Self::VsCodeCopilot
+            | Self::AntigravityCli
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
@@ -128,7 +134,8 @@ impl LlmProviderPreset {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::AntigravityCli
+            Self::VsCodeCopilot
+            | Self::AntigravityCli
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
@@ -152,7 +159,8 @@ impl LlmProviderPreset {
             Self::Gemini => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
             Self::OpenRouter => &["OPENROUTER_API_KEY"],
             Self::Mistral => &["MISTRAL_API_KEY"],
-            Self::AntigravityCli
+            Self::VsCodeCopilot
+            | Self::AntigravityCli
             | Self::ClaudeCli
             | Self::GeminiCli
             | Self::CodexCli
