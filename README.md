@@ -19,6 +19,8 @@
 
 All packages bundle the full suite (**`syssur-app`** desktop GUI, **`syssur`** CLI, **`syssur-mcp`** MCP server, and **`syssur-server`** collaboration/ALM server) with SHA-256 verification via [**SHA256SUMS.txt**](https://github.com/ratal/syssur/releases/download/latest/SHA256SUMS.txt) and tagged builds on the [Releases](https://github.com/ratal/syssur/releases) page. The browser build runs 100% client-side via WebAssembly + WebGL (with **Rover System** and **Doorbell System** presets, Codebeamer/OSLC/ReqIF sync via `syssur-server` proxy or VS Code extension host, and optional `syssur-server` WebSocket CRDT collaboration).
 
+> **Code Signing Policy:** Free Windows code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing governance and privacy details.
+
 See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Key Features

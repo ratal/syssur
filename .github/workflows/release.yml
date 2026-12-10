@@ -129,6 +129,46 @@ jobs:
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE -Destination $stage
           Compress-Archive -Force -Path "$stage\*" -DestinationPath "${stage}.zip"
 
+      - name: Upload unsigned Windows archive for SignPath
+        id: upload-unsigned-win
+        if: matrix.platform == 'windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-x86_64
+          path: syssur-windows-x86_64.zip
+          retention-days: 1
+
+      - name: Sign Windows archive with SignPath
+        if: matrix.platform == 'windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'syssur' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned-win.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-windows
+
+      - name: Replace Windows archive with signed artifact
+        if: matrix.platform == 'windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $signedZip = Get-ChildItem -Path "signed-windows" -Filter "*.zip" -Recurse -File | Select-Object -First 1
+          if ($signedZip) {
+            Copy-Item -Force $signedZip.FullName -Destination "syssur-windows-x86_64.zip"
+          } else {
+            $signedExes = Get-ChildItem -Path "signed-windows" -Filter "*.exe" -Recurse -File
+            if (-not $signedExes) {
+              Write-Error "SignPath output directory 'signed-windows' contained neither .zip nor .exe files."
+              exit 1
+            }
+            foreach ($f in $signedExes) {
+              Copy-Item -Force $f.FullName -Destination "syssur-windows-x86_64\$($f.Name)"
+            }
+            Compress-Archive -Force -Path "syssur-windows-x86_64\*" -DestinationPath "syssur-windows-x86_64.zip"
+          }
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -243,6 +283,7 @@ jobs:
       - name: Download build archives
         uses: actions/download-artifact@v4
         with:
+          pattern: dist-*
           merge-multiple: true
           path: release-assets
 
