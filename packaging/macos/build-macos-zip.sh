@@ -26,6 +26,7 @@ APP_DIR="$BUNDLE_ROOT/Syssur.app"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$BUNDLE_ROOT/bin"
 
 install -m 0755 "$BIN_DIR/syssur-app" "$APP_DIR/Contents/MacOS/syssur-app"
+install -m 0644 "$REPO_ROOT/packaging/icons/Syssur.icns" "$APP_DIR/Contents/Resources/Syssur.icns"
 install -m 0644 "$REPO_ROOT/packaging/icons/syssur.svg" "$APP_DIR/Contents/Resources/syssur.svg"
 
 for cli in syssur syssur-mcp syssur-server; do
@@ -53,6 +54,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <string>Syssur</string>
   <key>CFBundleExecutable</key>
   <string>syssur-app</string>
+  <key>CFBundleIconFile</key>
+  <string>Syssur</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.ratal.syssur</string>
   <key>CFBundleInfoDictionaryVersion</key>

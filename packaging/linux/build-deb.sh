@@ -36,6 +36,9 @@ mkdir -p \
   "$PKG_DIR/usr/share/applications" \
   "$PKG_DIR/usr/share/mime/packages" \
   "$PKG_DIR/usr/share/icons/hicolor/scalable/apps" \
+  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps" \
+  "$PKG_DIR/usr/share/icons/hicolor/128x128/apps" \
+  "$PKG_DIR/usr/share/icons/hicolor/48x48/apps" \
   "$PKG_DIR/usr/share/doc/syssur"
 
 for bin in "${BINARIES[@]}"; do
@@ -44,6 +47,12 @@ done
 
 install -m 0644 "$REPO_ROOT/packaging/icons/syssur.svg" \
   "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/syssur.svg"
+install -m 0644 "$REPO_ROOT/packaging/icons/syssur-256.png" \
+  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/syssur.png"
+install -m 0644 "$REPO_ROOT/packaging/icons/syssur-128.png" \
+  "$PKG_DIR/usr/share/icons/hicolor/128x128/apps/syssur.png"
+install -m 0644 "$REPO_ROOT/packaging/icons/syssur-48.png" \
+  "$PKG_DIR/usr/share/icons/hicolor/48x48/apps/syssur.png"
 
 cat > "$PKG_DIR/usr/share/applications/syssur.desktop" <<'EOF'
 [Desktop Entry]
@@ -56,7 +65,7 @@ Icon=syssur
 Terminal=false
 Categories=Development;Engineering;IDE;
 MimeType=text/x-sysml;text/x-kerml;
-StartupWMClass=syssur-app
+StartupWMClass=syssur
 EOF
 chmod 0644 "$PKG_DIR/usr/share/applications/syssur.desktop"
 

@@ -30,8 +30,14 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
     }
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_maximized(true)
+        .with_app_id("syssur");
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon_256.png")) {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_maximized(true),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
