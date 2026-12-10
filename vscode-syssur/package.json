@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "publisher": "syssur",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ratal/syssur.git"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },

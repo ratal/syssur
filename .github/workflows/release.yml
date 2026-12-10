@@ -24,7 +24,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
   verify-version:
@@ -100,6 +99,7 @@ jobs:
       - name: Build release binaries
         env:
           SYSSUR_GIT_SHA: ${{ github.sha }}
+          CARGO_PROFILE_RELEASE_STRIP: symbols
         run: cargo build --release --target ${{ matrix.target }} -p syssur-app -p syssur-cli -p syssur-server
 
       - name: Package Linux .deb and .tar.gz
@@ -171,15 +171,22 @@ jobs:
         uses: taiki-e/install-action@trunk
 
       - name: Build Syssur WASM bundle
+        working-directory: crates/syssur-app
         env:
           SYSSUR_GIT_SHA: ${{ github.sha }}
-        run: trunk build crates/syssur-app/index.html --release --public-url "./"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "z"
+          CARGO_PROFILE_RELEASE_LTO: "true"
+          CARGO_PROFILE_RELEASE_PANIC: "abort"
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+          CARGO_PROFILE_RELEASE_STRIP: "false"
+        run: trunk build --release --public-url "./"
 
-      - name: Copy WASM bundle into extension media
+      - name: Copy WASM bundle and license into extension
         run: |
           mkdir -p vscode-syssur/media
           rm -rf vscode-syssur/media/*
           cp -r dist/* vscode-syssur/media/
+          cp LICENSE-APACHE vscode-syssur/LICENSE
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4

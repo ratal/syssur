@@ -76,7 +76,7 @@ export class SyssurPanel {
   private readonly lmAdapter = makeVscodeLmAdapter();
   private readonly echoSuppressor = new EchoSuppressor(1500);
   private readonly activeLmRequests = new Map<number, vscode.CancellationTokenSource>();
-  private workspaceSyncTimer: NodeJS.Timeout | undefined;
+  private workspaceSyncTimer: ReturnType<typeof setTimeout> | undefined;
   private lastKnownActiveFile: string | undefined;
   private readonly extensionVersion?: string;
 
