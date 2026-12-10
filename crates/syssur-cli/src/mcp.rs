@@ -1010,7 +1010,12 @@ pub fn mcp_http_router(state: Arc<McpServerState>) -> Router {
 }
 
 async fn http_health() -> Json<Value> {
-    Json(json!({ "status": "ok", "service": "syssur-mcp" }))
+    Json(json!({
+        "status": "ok",
+        "service": "syssur-mcp",
+        "version": syssur_model::version::APP_VERSION,
+        "git_sha": syssur_model::version::GIT_SHA,
+    }))
 }
 
 async fn http_mcp_post(

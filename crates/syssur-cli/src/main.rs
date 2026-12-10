@@ -25,7 +25,8 @@ use syssur_lang::SysmlEngine;
 #[derive(Parser)]
 #[command(
     name = "syssur",
-    version,
+    version = syssur_model::version::APP_VERSION,
+    long_version = syssur_model::version::LONG_VERSION,
     about = "Headless SysML v2 CI/CD checker, Rhai Code Mode runner, and MCP server"
 )]
 struct Cli {

@@ -195,6 +195,91 @@ impl SyssurApp {
                         }
 
                         ui.separator();
+                        ui.label(RichText::new(tr(locale, TextKey::AboutHeading)).strong());
+                        let build_info = syssur_model::version::build_info();
+                        let dirty_suffix = if build_info.dirty { "+dirty" } else { "" };
+                        let runtime_label = {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                "Desktop"
+                            }
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                if crate::vscode::is_vscode_host() {
+                                    "VS Code Webview"
+                                } else {
+                                    "WebAssembly"
+                                }
+                            }
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} v{}",
+                                    tr(locale, TextKey::AboutVersion),
+                                    build_info.version
+                                ))
+                                .small(),
+                            );
+                            ui.separator();
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}{}",
+                                    tr(locale, TextKey::AboutCommit),
+                                    build_info.git_sha,
+                                    dirty_suffix
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}",
+                                    tr(locale, TextKey::AboutBuildDate),
+                                    build_info.build_date
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                            ui.separator();
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {runtime_label}",
+                                    tr(locale, TextKey::AboutRuntime)
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                        });
+                        if let Some(ref ext_ver) = self.vscode_extension_version {
+                            let mismatch = ext_ver != &build_info.version;
+                            let msg = if mismatch {
+                                format!(
+                                    "VS Code extension v{ext_ver} differs from WASM v{}",
+                                    build_info.version
+                                )
+                            } else {
+                                format!("VS Code extension v{ext_ver}")
+                            };
+                            let color = if mismatch {
+                                Color32::from_rgb(240, 190, 85)
+                            } else {
+                                ui.visuals().weak_text_color()
+                            };
+                            ui.label(RichText::new(msg).small().color(color));
+                        }
+                        if ui.button(tr(locale, TextKey::AboutCopyInfo)).clicked() {
+                            let clip = syssur_model::version::about_clipboard_text(
+                                runtime_label,
+                                self.vscode_extension_version.as_deref(),
+                            );
+                            ctx.copy_text(clip);
+                            self.status_line = tr(locale, TextKey::AboutCopied).to_string();
+                        }
+
+                        ui.separator();
                         if ui.button(tr(locale, TextKey::ResetDefaults)).clicked() {
                             let keep_open = self.settings.settings_open;
                             let keep_theme = self.settings.theme;
@@ -1132,6 +1217,21 @@ impl SyssurApp {
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let ver_resp = ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(syssur_model::version::short_label())
+                                        .small()
+                                        .color(palette.text_muted),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(syssur_model::version::LONG_VERSION);
+                        if ver_resp.clicked() {
+                            self.settings.settings_open = true;
+                            self.settings.settings_tab = SettingsTab::General;
+                        }
+                        ui.separator();
                         ui.label(
                             RichText::new(&self.status_line)
                                 .small()

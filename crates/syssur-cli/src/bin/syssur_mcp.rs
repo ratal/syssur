@@ -5,7 +5,8 @@ use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
 #[derive(Parser)]
 #[command(
     name = "syssur-mcp",
-    version,
+    version = syssur_model::version::APP_VERSION,
+    long_version = syssur_model::version::LONG_VERSION,
     about = "SysML v2 MCP server with Rhai Code Mode (alias for `syssur mcp`)"
 )]
 struct McpCli {

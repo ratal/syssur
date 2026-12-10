@@ -7,13 +7,19 @@
 
 **Syssur** is a multi-platform (Native Desktop + Browser/WASM) **Model-Based Systems Engineering (MBSE)** platform written in **Rust**, using **SysML v2** as a human- and LLM-readable *Everything-as-Code* foundation.
 
-### Try Online (WebAssembly)
+### Downloads & Try Online
 
-**[Open Syssur in your browser -> https://ratal.github.io/syssur/](https://ratal.github.io/syssur/)**
+| Platform | Package | Download | Install / Launch |
+| :--- | :--- | :--- | :--- |
+| **Web App (Browser)** | WebAssembly + WebGL | [**Launch Syssur WASM**](https://ratal.github.io/syssur/) | Runs 100% client-side in your browser |
+| **Linux (`x86_64`)** | Debian package (`.deb`) | [**syssur-linux-amd64.deb**](https://github.com/ratal/syssur/releases/download/latest/syssur-linux-amd64.deb) | `sudo apt install ./syssur-linux-amd64.deb` |
+| **Windows (`x86_64`)** | Portable archive (`.zip`) | [**syssur-windows-x86_64.zip**](https://github.com/ratal/syssur/releases/download/latest/syssur-windows-x86_64.zip) | Unzip and run `syssur-app.exe` |
+| **macOS (`arm64`)** | App bundle + CLI (`.zip`) | [**syssur-macos-arm64.zip**](https://github.com/ratal/syssur/releases/download/latest/syssur-macos-arm64.zip) | Unzip, open `Syssur.app` *(if Gatekeeper warns: `xattr -cr Syssur.app`)* |
+| **VS Code Extension** | Prebuilt WASM Webview (`.vsix`) | [**syssur-vscode.vsix**](https://github.com/ratal/syssur/releases/download/latest/syssur-vscode.vsix) | `code --install-extension syssur-vscode.vsix` |
 
-The browser build runs 100% client-side via WebAssembly + WebGL (including the **Rover System** and **Doorbell System** presets, interactive multi-select diagrams, AST syntax-highlighted `.sysml` editor with copyable `sysmlv2-lint` diagnostics & Quick Fixes, context-aware autocomplete, interactive Verification & Expression/Unit Dashboard, SVG/PNG/RDF/JSON-LD/interchange exports, HTTP AI providers, and optional `syssur-server` WebSocket CRDT sync + HTTP interval/Z3 SMT verification).
+All packages bundle the full suite (**`syssur-app`** desktop GUI, **`syssur`** CLI, **`syssur-mcp`** MCP server, and **`syssur-server`** collaboration/ALM server) with SHA-256 verification via [**SHA256SUMS.txt**](https://github.com/ratal/syssur/releases/download/latest/SHA256SUMS.txt) and tagged builds on the [Releases](https://github.com/ratal/syssur/releases) page. The browser build runs 100% client-side via WebAssembly + WebGL (with **Rover System** and **Doorbell System** presets, Codebeamer/OSLC/ReqIF sync via `syssur-server` proxy or VS Code extension host, and optional `syssur-server` WebSocket CRDT collaboration).
 
-See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and phased roadmap.
+See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Key Features
 
@@ -21,7 +27,8 @@ See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and phased roadma
 - **Verification, Expression & Unit Workbench (`syssur-app`, `syssur-lang`, `syssur-server`, `syssur-cli`)**: Dedicated **Verification** dashboard tab with satisfy/verify coverage & diagnostic KPI cards, verdict filters, jump-to-source links, an interactive scoped SysML v2 expression evaluator (`10 [mm] + 2 [cm]`, qualified model queries), cross-dimension unit converter, and **Interval Propagation + optional Z3 SMT solving** (`sysmlv2-solve`) locally on Desktop/CLI (`syssur verify --solve`) or via `syssur-server` (`POST /api/v1/verify`, `POST /api/v1/eval`) for Browser/WASM clients.
 - **Deterministic Layout & Inline `@DiagramLayout` Persistence (`syssur-layout`, `syssur-cmd`)**: Layered/tree auto-layout with border port pinning, orthogonal wire routing, interactive node positioning and manual wire-segment dragging, plus explicit **Save Layout** persisting single-line ambient `@DiagramLayout { data = "..."; }` metadata inside `view { ... }` blocks without unresolved-reference warnings (consumed by GUI, CLI, and exporters).
 - **Diagram & Interchange Exports (`syssur-export`, `syssur-lang`)**: Pure-Rust SVG and PNG (`resvg`/`tiny-skia`) rendering with Light/Dark themes and PNG scale control, PlantUML, and Mermaid diagram exports, alongside `.kpar`, compact/full JSON, XMI 2.5.1, **RDF/Turtle (`.ttl`)** & **JSON-LD (`.jsonld`)** OSLC semantic projections (with normative OMG §9.1 UUID v5 IRIs and `oslc_rm` traceability predicates), and formatted `.sysml` outputs.
-- **Built-in AI Assistant (`syssur-app`)**: Interactive chat assistant supporting OpenAI, Anthropic Claude, Google Gemini, Ollama, LM Studio, OpenRouter, and Mistral, plus desktop auto-detection of installed CLI agents (`agy`, `claude`, `gemini`, `codex`, `opencode`), live model discovery, workspace tools, and single-step undo.
+- **Built-in AI Assistant (`syssur-app`, `vscode-syssur`)**: Interactive chat assistant supporting OpenAI, Anthropic Claude, Google Gemini, Ollama, LM Studio, OpenRouter, and Mistral, desktop CLI agent backends (`copilot`, `claude`, `gemini`, `codex`, `opencode`, `agy`), plus native enterprise GitHub Copilot via VS Code's official `vscode.lm` API when running inside `vscode-syssur` — complete with live model discovery, workspace tools, and single-step undo.
+- **Bidirectional ALM, Codebeamer, OSLC & ReqIF Sync (`syssur-alm`, `syssur-app`, `syssur-server`, `syssur-cli`)**: Sync `.sysml` requirements and constraints (`@AlmItem`) with Codebeamer REST API v3 (OAuth2 PKCE/SSO + custom field discovery), OSLC-RM 2.1 / Core 3.0 + Delegated UI dialogs, and OMG ReqIF 1.2 / `.reqifz`, directly natively, via VS Code extension-host HTTP proxy, or via `syssur-server`.
 - **Headless CI/CD CLI & MCP Server (`syssur-cli`)**: `syssur` binary for `check`, `lint`, `trace`, `verify --solve`, `impact`, `export` (including `rdf-turtle` and `json-ld`), `fmt`, `deps` (resolving pinned cross-repo Git dependencies from `syssur-deps.json` or inline `@GitDependency` with `syssur-deps.lock.json`), `sync-permissions` (syncing GitHub/GitLab/Gitea collaborator access into Syssur RBAC policy files), `exec` (sandboxed Rhai Code Mode), and `mcp` (JSON/SARIF CI reporting and RBAC policy enforcement).
 - **Real-Time Collaboration, OIDC/JWT Auth & Presence (`syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-server`)**: Per-file `loro` CRDT collaboration over `axum` WebSockets with live collaborator presence pills (top bar & code editor), remote node selection highlights, world-space diagram cursors, OIDC/JWKS & JWT Bearer/token validation (`syssur-auth`) with session identity propagation (anti-spoofing presence & Git commit author attribution), SQLite snapshot/delta persistence, and Git-friendly `.sysml` materialization.
 
@@ -37,7 +44,9 @@ See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and phased roadma
 - [`crates/syssur-auth`](crates/syssur-auth) — OIDC discovery, JWKS caching with rotation refresh, JWS cryptographic verification (`RS*`/`PS*`/`ES*`/`EdDSA`/`HS*`), and normalized `UserIdentity` claims
 - [`crates/syssur-server`](crates/syssur-server) — `axum` WebSocket CRDT/presence hub + OIDC/JWT session identity propagation + CORS HTTP APIs (`/api/v1/auth/me`, `/api/v1/projects/{id}/sessions`, `/api/v1/verify`, `/api/v1/eval`, `/api/v1/deps/resolve`, `/api/v1/forge/*`)
 - [`crates/syssur-cli`](crates/syssur-cli) — Headless CI/CD CLI (`syssur`), pinned Git dependency resolver (`deps`), forge RBAC sync (`sync-permissions`), Rhai Code Mode runner, and SysML v2 MCP server (`syssur mcp` / `syssur-mcp`)
-- [`crates/syssur-app`](crates/syssur-app) — Pure Rust `egui` + `wgpu` (`eframe` + `egui_dock` + `rstar`) desktop & WASM graphical editor with built-in AI assistant
+- [`crates/syssur-alm`](crates/syssur-alm) — Bidirectional ALM sync engine (Codebeamer REST API v3 + OAuth2/PKCE, OSLC-RM 2.1 / Core 3.0 RDF consumer, OMG ReqIF 1.2 / `.reqifz`, 3-way conflict resolution, and SysML v2 `@AlmItem` edit planner)
+- [`crates/syssur-app`](crates/syssur-app) — Pure Rust `egui` + `wgpu` (`eframe` + `egui_dock` + `rstar`) desktop & WASM graphical editor with built-in AI assistant and VS Code bridge
+- [`vscode-syssur`](vscode-syssur) — Zero-toolchain VS Code extension hosting the WASM workbench with `vscode.lm` GitHub Copilot, live `.sysml` sync, and extension-host ALM HTTP bridge
 
 ## Quick Start
 

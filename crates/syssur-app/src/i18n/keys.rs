@@ -431,6 +431,13 @@ pub enum TextKey {
     AlmTokenUrl,
     AlmClientId,
     AlmScopes,
+    AboutHeading,
+    AboutVersion,
+    AboutCommit,
+    AboutBuildDate,
+    AboutRuntime,
+    AboutCopyInfo,
+    AboutCopied,
 }
 
 impl TextKey {
@@ -850,6 +857,13 @@ impl TextKey {
         Self::AlmTokenUrl,
         Self::AlmClientId,
         Self::AlmScopes,
+        Self::AboutHeading,
+        Self::AboutVersion,
+        Self::AboutCommit,
+        Self::AboutBuildDate,
+        Self::AboutRuntime,
+        Self::AboutCopyInfo,
+        Self::AboutCopied,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1270,6 +1284,13 @@ impl TextKey {
             Self::AlmTokenUrl => "alm-token-url",
             Self::AlmClientId => "alm-client-id",
             Self::AlmScopes => "alm-scopes",
+            Self::AboutHeading => "about-heading",
+            Self::AboutVersion => "about-version",
+            Self::AboutCommit => "about-commit",
+            Self::AboutBuildDate => "about-build-date",
+            Self::AboutRuntime => "about-runtime",
+            Self::AboutCopyInfo => "about-copy-info",
+            Self::AboutCopied => "about-copied",
         }
     }
 }

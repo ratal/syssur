@@ -70,6 +70,8 @@ pub enum HostToAppMessage {
         active_file: Option<String>,
         #[serde(default)]
         copilot_models: Vec<HostLmModelInfo>,
+        #[serde(default)]
+        extension_version: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     WorkspaceChanged {
@@ -477,6 +479,7 @@ mod tests {
                 vendor: "copilot".into(),
                 family: "gpt-4o".into(),
             }],
+            extension_version: Some("0.1.0".into()),
         };
         let raw = serde_json::to_string(&host_init).unwrap();
         assert!(raw.contains("\"type\":\"init\""));

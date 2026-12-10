@@ -50,6 +50,26 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo build -p syssur-app --target wasm32-unknown-unknown
 
+  version-and-vscode-checks:
+    name: Version Sync & VS Code Bridge Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify lockstep workspace and extension versions
+        run: node scripts/bump-version.mjs --check
+
+      - name: Run version script tests
+        run: node --test scripts/bump-version.test.mjs
+
+      - name: Run VS Code extension bridge tests
+        run: node --test vscode-syssur/test/bridge.test.mjs
+
   sysml-model-checks:
     name: Dogfood SysML v2 Example Models
     runs-on: ubuntu-latest

@@ -57,6 +57,9 @@ struct HealthResponse {
     status: &'static str,
     service: &'static str,
     auth_mode: &'static str,
+    version: &'static str,
+    git_sha: &'static str,
+    build_date: &'static str,
 }
 
 /// Extractor authenticating HTTP and WebSocket upgrade requests via `TokenValidator`.
@@ -137,6 +140,17 @@ fn percent_decode(raw: &str) -> String {
 
 #[tokio::main]
 async fn main() {
+    if let Some(arg) = std::env::args().nth(1) {
+        if arg == "--version" {
+            println!("syssur-server {}", syssur_model::version::LONG_VERSION);
+            return;
+        }
+        if arg == "-V" {
+            println!("syssur-server {}", syssur_model::version::APP_VERSION);
+            return;
+        }
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -169,7 +183,11 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .expect("bind tcp listener");
-    info!("syssur-server listening on http://{addr}");
+    info!(
+        version = syssur_model::version::APP_VERSION,
+        git_sha = syssur_model::version::GIT_SHA,
+        "syssur-server listening on http://{addr}"
+    );
     axum::serve(listener, app).await.expect("serve axum");
 }
 
@@ -516,6 +534,9 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         status: "ok",
         service: "syssur-server",
         auth_mode: state.auth.mode().as_str(),
+        version: syssur_model::version::APP_VERSION,
+        git_sha: syssur_model::version::GIT_SHA,
+        build_date: syssur_model::version::BUILD_DATE,
     })
 }
 
@@ -1272,6 +1293,8 @@ mod tests {
         assert_eq!(h_status, 200);
         let health_json: serde_json::Value = serde_json::from_str(&h_payload).unwrap();
         assert_eq!(health_json["auth_mode"], "required");
+        assert_eq!(health_json["version"], syssur_model::version::APP_VERSION);
+        assert_eq!(health_json["git_sha"], syssur_model::version::GIT_SHA);
 
         // 2. Unauthenticated & bad-token HTTP/WS requests fail with 401
         let (unauth_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", None).await;

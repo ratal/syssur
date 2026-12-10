@@ -1,10 +1,23 @@
-name: Release
+name: Release & Rolling Builds
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "vscode-syssur/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/release.yml"
     tags:
       - "v*"
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: write
@@ -14,8 +27,44 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
+  verify-version:
+    name: Verify Version Alignment
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      deb_version: ${{ steps.ver.outputs.deb_version }}
+      short_sha: ${{ steps.ver.outputs.short_sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check lockstep SemVer (Cargo.toml & vscode-syssur)
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            node scripts/bump-version.mjs --check --tag "${{ github.ref_name }}"
+          else
+            node scripts/bump-version.mjs --check
+          fi
+          VER="$(node -e 'import fs from "node:fs"; console.log(JSON.parse(fs.readFileSync("vscode-syssur/package.json", "utf8")).version)')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          DATE_UTC="$(date -u +%Y%m%d)"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            DEB_VER="$VER"
+          else
+            DEB_VER="${VER}+git${DATE_UTC}.${SHORT_SHA}"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "deb_version=$DEB_VER" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.target }})
+    needs: verify-version
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,21 +72,21 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
+            platform: linux
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            archive: zip
+            platform: windows
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            platform: macos
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux GUI system libraries
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config dpkg
 
       - name: Install Rust toolchain (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
@@ -49,13 +98,21 @@ jobs:
           key: release-${{ matrix.target }}
 
       - name: Build release binaries
+        env:
+          SYSSUR_GIT_SHA: ${{ github.sha }}
         run: cargo build --release --target ${{ matrix.target }} -p syssur-app -p syssur-cli -p syssur-server
 
-      - name: Package Unix archive
-        if: matrix.archive == 'tar.gz'
+      - name: Package Linux .deb and .tar.gz
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
-          STAGE="syssur-${{ github.ref_name }}-${{ matrix.target }}"
+          chmod +x packaging/linux/build-deb.sh
+          ./packaging/linux/build-deb.sh \
+            "target/${{ matrix.target }}/release" \
+            "syssur-linux-amd64.deb" \
+            "${{ needs.verify-version.outputs.deb_version }}"
+
+          STAGE="syssur-linux-x86_64"
           mkdir -p "$STAGE"
           for bin in syssur-app syssur syssur-mcp syssur-server; do
             cp "target/${{ matrix.target }}/release/$bin" "$STAGE/"
@@ -63,28 +120,40 @@ jobs:
           cp README.md LICENSE-MIT LICENSE-APACHE "$STAGE/"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
 
-      - name: Package Windows archive
-        if: matrix.archive == 'zip'
+      - name: Package Windows portable .zip
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $stage = "syssur-${{ github.ref_name }}-${{ matrix.target }}"
+          $stage = "syssur-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           foreach ($bin in @("syssur-app.exe", "syssur.exe", "syssur-mcp.exe", "syssur-server.exe")) {
             Copy-Item "target/${{ matrix.target }}/release/$bin" -Destination $stage
           }
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE -Destination $stage
-          Compress-Archive -Path $stage -DestinationPath "${stage}.zip"
+          Compress-Archive -Force -Path "$stage\*" -DestinationPath "${stage}.zip"
 
-      - name: Upload release archive
+      - name: Package macOS .zip (Syssur.app + CLI tools)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          chmod +x packaging/macos/build-macos-zip.sh
+          ./packaging/macos/build-macos-zip.sh \
+            "target/${{ matrix.target }}/release" \
+            "syssur-macos-arm64.zip" \
+            "${{ needs.verify-version.outputs.version }}"
+
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.target }}
           path: |
+            syssur-*.deb
             syssur-*.tar.gz
             syssur-*.zip
 
   vscode-extension:
     name: Build VS Code WASM Extension (.vsix)
+    needs: verify-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,6 +171,8 @@ jobs:
         uses: taiki-e/install-action@trunk
 
       - name: Build Syssur WASM bundle
+        env:
+          SYSSUR_GIT_SHA: ${{ github.sha }}
         run: trunk build crates/syssur-app/index.html --release --public-url "./"
 
       - name: Copy WASM bundle into extension media
@@ -121,20 +192,21 @@ jobs:
           npm install
           npm run compile
           npm test
-          npx @vscode/vsce package --allow-missing-repository -o "../syssur-${{ github.ref_name }}-vscode.vsix"
+          npx @vscode/vsce package --allow-missing-repository -o "../syssur-vscode.vsix"
 
       - name: Upload VS Code extension artifact
         uses: actions/upload-artifact@v4
         with:
           name: dist-vscode
-          path: syssur-*-vscode.vsix
+          path: syssur-vscode.vsix
 
   publish:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [build, vscode-extension]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-version, build, vscode-extension]
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download build archives
         uses: actions/download-artifact@v4
         with:
@@ -145,8 +217,35 @@ jobs:
         working-directory: release-assets
         run: sha256sum syssur-* > SHA256SUMS.txt
 
-      - name: Publish Release
+      - name: Move rolling 'latest' tag to main HEAD
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${{ github.sha }}"
+          git push -f origin refs/tags/latest
+
+      - name: Publish rolling 'latest' Release (main)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: latest
+          name: "Syssur Latest (main)"
+          make_latest: "true"
+          body: |
+            Automated build from `main` (`${{ needs.verify-version.outputs.short_sha }}`, base version `v${{ needs.verify-version.outputs.version }}`).
+
+            - **Linux (`.deb` amd64):** `syssur-linux-amd64.deb` (`sudo apt install ./syssur-linux-amd64.deb`)
+            - **Linux (`.tar.gz` x64):** `syssur-linux-x86_64.tar.gz`
+            - **Windows (Portable `.zip` x64):** `syssur-windows-x86_64.zip`
+            - **macOS (Apple Silicon `.zip` with `Syssur.app`):** `syssur-macos-arm64.zip`
+            - **VS Code Extension (`.vsix`):** `syssur-vscode.vsix` (`code --install-extension syssur-vscode.vsix`)
+          files: release-assets/*
+
+      - name: Publish Tagged Release (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: "true"
           generate_release_notes: true
           files: release-assets/*

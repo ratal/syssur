@@ -10,3 +10,4 @@ dist/
 docs/*.pdf
 docs/*.xmi
 examples/sysml_view_editor/
+examples/omg-sysml-v2-examples/

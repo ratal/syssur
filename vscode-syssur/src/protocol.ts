@@ -39,6 +39,7 @@ export type HostToAppMessage =
       files: HostFileEntry[];
       activeFile?: string;
       copilotModels: HostLmModelInfo[];
+      extensionVersion?: string;
     }
   | {
       type: "workspaceChanged";

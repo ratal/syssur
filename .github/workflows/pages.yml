@@ -45,6 +45,7 @@ jobs:
       - name: Build release WASM bundle with Trunk
         working-directory: crates/syssur-app
         env:
+          SYSSUR_GIT_SHA: ${{ github.sha }}
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "z"
           CARGO_PROFILE_RELEASE_LTO: "true"
           CARGO_PROFILE_RELEASE_PANIC: "abort"

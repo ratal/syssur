@@ -545,6 +545,7 @@ pub struct SyssurApp {
     #[cfg(target_arch = "wasm32")]
     pub(crate) pending_dropped_files: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
     pub(crate) pending_initial_preset: Option<ProjectPreset>,
+    pub(crate) vscode_extension_version: Option<String>,
     pub(crate) status_line: String,
 }
 
@@ -622,6 +623,7 @@ impl SyssurApp {
             #[cfg(target_arch = "wasm32")]
             pending_dropped_files: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
             pending_initial_preset: None,
+            vscode_extension_version: None,
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         }
     }
@@ -1048,7 +1050,11 @@ impl SyssurApp {
                 files,
                 active_file,
                 copilot_models,
+                extension_version,
             } => {
+                self.vscode_extension_version = extension_version
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
                 self.apply_vscode_theme(&theme, ctx);
                 self.pending_initial_preset = None;
                 self.apply_vscode_workspace_files(files, active_file, true, &workspace_name);

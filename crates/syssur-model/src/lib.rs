@@ -8,6 +8,7 @@ mod filter;
 mod graph;
 mod ids;
 mod instance;
+pub mod version;
 
 pub use elements::*;
 pub use filter::*;

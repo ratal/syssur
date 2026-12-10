@@ -78,8 +78,13 @@ export class SyssurPanel {
   private readonly activeLmRequests = new Map<number, vscode.CancellationTokenSource>();
   private workspaceSyncTimer: NodeJS.Timeout | undefined;
   private lastKnownActiveFile: string | undefined;
+  private readonly extensionVersion?: string;
 
-  public static createOrShow(extensionUri: vscode.Uri, activeDocUri?: vscode.Uri): void {
+  public static createOrShow(
+    extensionUri: vscode.Uri,
+    activeDocUri?: vscode.Uri,
+    extensionVersion?: string
+  ): void {
     const column = vscode.window.activeTextEditor?.viewColumn ?? vscode.ViewColumn.Beside;
     if (SyssurPanel.currentPanel) {
       SyssurPanel.currentPanel.panel.reveal(column);
@@ -100,7 +105,12 @@ export class SyssurPanel {
       }
     );
 
-    SyssurPanel.currentPanel = new SyssurPanel(panel, extensionUri, activeDocUri);
+    SyssurPanel.currentPanel = new SyssurPanel(
+      panel,
+      extensionUri,
+      activeDocUri,
+      extensionVersion
+    );
   }
 
   public static async syncNow(): Promise<void> {
@@ -112,10 +122,12 @@ export class SyssurPanel {
   private constructor(
     panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    initialActiveUri?: vscode.Uri
+    initialActiveUri?: vscode.Uri,
+    extensionVersion?: string
   ) {
     this.panel = panel;
     this.extensionUri = extensionUri;
+    this.extensionVersion = extensionVersion;
     if (initialActiveUri && isSysmlPath(initialActiveUri.fsPath)) {
       this.lastKnownActiveFile = this.toWorkspaceRelativePath(initialActiveUri);
     }
@@ -308,6 +320,7 @@ export class SyssurPanel {
           files,
           activeFile,
           copilotModels: lmRes.models,
+          extensionVersion: this.extensionVersion,
         });
         break;
       }

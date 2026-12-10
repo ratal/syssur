@@ -19,11 +19,21 @@ use app::SyssurApp;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
+    let initial_path = std::env::args_os().nth(1);
+    if let Some(ref arg) = initial_path {
+        if arg == "--version" {
+            println!("syssur-app {}", syssur_model::version::LONG_VERSION);
+            return Ok(());
+        }
+        if arg == "-V" {
+            println!("syssur-app {}", syssur_model::version::APP_VERSION);
+            return Ok(());
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_maximized(true),
         ..Default::default()
     };
-    let initial_path = std::env::args_os().nth(1);
     eframe::run_native(
         "Syssur — SysML v2 Systems Modeling",
         options,
