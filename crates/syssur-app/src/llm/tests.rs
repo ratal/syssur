@@ -954,3 +954,44 @@ fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
         .iter()
         .any(|m| matches!(m, LlmMessage::Assistant { text, .. } if text == "All good.")));
 }
+
+#[test]
+fn llm_runtime_filtering_and_config_sanitization_match_host_capabilities() {
+    use super::config::LlmRuntime;
+
+    assert!(LlmProviderPreset::CopilotCli.is_supported_in_runtime(LlmRuntime::Desktop));
+    assert!(!LlmProviderPreset::CopilotCli.is_supported_in_runtime(LlmRuntime::BrowserWasm));
+    assert!(!LlmProviderPreset::CopilotCli.is_supported_in_runtime(LlmRuntime::VsCodeWebview));
+
+    assert!(!LlmProviderPreset::VsCodeCopilot.is_supported_in_runtime(LlmRuntime::Desktop));
+    assert!(!LlmProviderPreset::VsCodeCopilot.is_supported_in_runtime(LlmRuntime::BrowserWasm));
+    assert!(LlmProviderPreset::VsCodeCopilot.is_supported_in_runtime(LlmRuntime::VsCodeWebview));
+
+    for http in [
+        LlmProviderPreset::OpenAi,
+        LlmProviderPreset::Anthropic,
+        LlmProviderPreset::Gemini,
+        LlmProviderPreset::OpenRouter,
+        LlmProviderPreset::Mistral,
+        LlmProviderPreset::Ollama,
+        LlmProviderPreset::LmStudio,
+        LlmProviderPreset::CustomOpenAi,
+    ] {
+        assert!(http.is_supported_in_runtime(LlmRuntime::Desktop));
+        assert!(http.is_supported_in_runtime(LlmRuntime::BrowserWasm));
+        assert!(http.is_supported_in_runtime(LlmRuntime::VsCodeWebview));
+    }
+
+    let mut cfg = LlmConfig::default();
+    cfg.apply_preset(LlmProviderPreset::CopilotCli);
+    assert!(cfg.sanitize_for_runtime(LlmRuntime::BrowserWasm));
+    assert_eq!(cfg.preset, LlmProviderPreset::OpenAi);
+
+    cfg.apply_preset(LlmProviderPreset::CopilotCli);
+    assert!(cfg.sanitize_for_runtime(LlmRuntime::VsCodeWebview));
+    assert_eq!(cfg.preset, LlmProviderPreset::VsCodeCopilot);
+
+    cfg.apply_preset(LlmProviderPreset::VsCodeCopilot);
+    assert!(cfg.sanitize_for_runtime(LlmRuntime::Desktop));
+    assert_eq!(cfg.preset, LlmProviderPreset::OpenAi);
+}

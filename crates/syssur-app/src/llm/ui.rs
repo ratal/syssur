@@ -1,4 +1,4 @@
-use super::config::LlmProviderPreset;
+use super::config::{LlmProviderPreset, LlmRuntime};
 use super::detect::{apply_detected_backend, DetectedBackend};
 use super::{ChatEntry, LlmAssistantState, LlmUiAction};
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
@@ -267,6 +267,8 @@ pub fn show_ai_settings_panel(
     locale: Locale,
 ) -> Option<LlmUiAction> {
     let mut action: Option<LlmUiAction> = None;
+    let runtime = LlmRuntime::current();
+    state.config.sanitize_for_runtime(runtime);
 
     // 1. Detected Local Agents & Providers
     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -339,6 +341,9 @@ pub fn show_ai_settings_panel(
                 .selected_text(selected_text)
                 .show_ui(ui, |ui| {
                     for &preset in LlmProviderPreset::ALL {
+                        if !preset.is_supported_in_runtime(runtime) {
+                            continue;
+                        }
                         if ui
                             .selectable_value(
                                 &mut state.config.preset,
@@ -355,6 +360,14 @@ pub fn show_ai_settings_panel(
                     }
                 });
         });
+
+        if runtime == LlmRuntime::BrowserWasm {
+            ui.label(
+                RichText::new("Browser mode supports HTTP API providers. To use GitHub Copilot, open Syssur via the VS Code extension (.vsix) or the Desktop app.")
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            );
+        }
 
         let available_models: Vec<String> = state
             .available_models_for(state.config.preset)

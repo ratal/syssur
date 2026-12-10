@@ -182,6 +182,38 @@ impl LlmProviderPreset {
             Self::OpenAi | Self::Anthropic | Self::Gemini | Self::OpenRouter | Self::Mistral
         )
     }
+
+    pub fn is_supported_in_runtime(self, runtime: LlmRuntime) -> bool {
+        match self {
+            Self::VsCodeCopilot => runtime == LlmRuntime::VsCodeWebview,
+            p if p.is_cli_agent() => runtime == LlmRuntime::Desktop,
+            _ => true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LlmRuntime {
+    Desktop,
+    VsCodeWebview,
+    BrowserWasm,
+}
+
+impl LlmRuntime {
+    pub fn current() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::Desktop
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if crate::vscode::is_vscode_host() {
+                Self::VsCodeWebview
+            } else {
+                Self::BrowserWasm
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +262,20 @@ impl LlmConfig {
         self.cli_extra_args.clear();
     }
 
+    /// Falls back to a runtime-compatible preset if the currently selected preset
+    /// (for example loaded from another host's `localStorage`) cannot run in `runtime`.
+    pub fn sanitize_for_runtime(&mut self, runtime: LlmRuntime) -> bool {
+        if self.preset.is_supported_in_runtime(runtime) {
+            return false;
+        }
+        let fallback = match runtime {
+            LlmRuntime::VsCodeWebview => LlmProviderPreset::VsCodeCopilot,
+            LlmRuntime::Desktop | LlmRuntime::BrowserWasm => LlmProviderPreset::OpenAi,
+        };
+        self.apply_preset(fallback);
+        true
+    }
+
     /// Returns `(api_key, env_var_source_if_from_env)`.
     pub fn effective_api_key(&self) -> (String, Option<&'static str>) {
         let trimmed = self.api_key.trim();
@@ -274,11 +320,14 @@ impl LlmConfig {
 
     /// Loads saved config if present, returning `(config, had_saved_config)`.
     pub fn load_with_source() -> (Self, bool) {
+        let runtime = LlmRuntime::current();
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let _ = runtime;
             if let Some(path) = config_file_path() {
                 if let Ok(raw) = std::fs::read_to_string(&path) {
-                    if let Ok(cfg) = Self::from_persisted_json(&raw) {
+                    if let Ok(mut cfg) = Self::from_persisted_json(&raw) {
+                        cfg.sanitize_for_runtime(LlmRuntime::Desktop);
                         return (cfg, true);
                     }
                 }
@@ -289,12 +338,17 @@ impl LlmConfig {
         {
             if let Some(storage) = web_local_storage() {
                 if let Ok(Some(raw)) = storage.get_item(WASM_STORAGE_KEY) {
-                    if let Ok(cfg) = Self::from_persisted_json(&raw) {
+                    if let Ok(mut cfg) = Self::from_persisted_json(&raw) {
+                        cfg.sanitize_for_runtime(runtime);
                         return (cfg, true);
                     }
                 }
             }
-            (Self::default(), false)
+            let mut def = Self::default();
+            if runtime == LlmRuntime::VsCodeWebview {
+                def.apply_preset(LlmProviderPreset::VsCodeCopilot);
+            }
+            (def, false)
         }
     }
 

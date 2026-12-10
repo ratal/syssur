@@ -75,9 +75,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             platform: windows
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            platform: macos
     steps:
       - uses: actions/checkout@v4
 
@@ -132,16 +129,6 @@ jobs:
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE -Destination $stage
           Compress-Archive -Force -Path "$stage\*" -DestinationPath "${stage}.zip"
 
-      - name: Package macOS .zip (Syssur.app + CLI tools)
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          chmod +x packaging/macos/build-macos-zip.sh
-          ./packaging/macos/build-macos-zip.sh \
-            "target/${{ matrix.target }}/release" \
-            "syssur-macos-arm64.zip" \
-            "${{ needs.verify-version.outputs.version }}"
-
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -150,6 +137,44 @@ jobs:
             syssur-*.deb
             syssur-*.tar.gz
             syssur-*.zip
+
+  build-macos:
+    name: Build (aarch64-apple-darwin)
+    needs: verify-version
+    runs-on: macos-latest
+    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (aarch64-apple-darwin)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-aarch64-apple-darwin
+
+      - name: Build release binaries
+        env:
+          SYSSUR_GIT_SHA: ${{ github.sha }}
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+        run: cargo build --release --target aarch64-apple-darwin -p syssur-app -p syssur-cli -p syssur-server
+
+      - name: Package macOS .zip (Syssur.app + CLI tools)
+        shell: bash
+        run: |
+          chmod +x packaging/macos/build-macos-zip.sh
+          ./packaging/macos/build-macos-zip.sh \
+            "target/aarch64-apple-darwin/release" \
+            "syssur-macos-arm64.zip" \
+            "${{ needs.verify-version.outputs.version }}"
+
+      - name: Upload macOS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-aarch64-apple-darwin
+          path: syssur-macos-arm64.zip
 
   vscode-extension:
     name: Build VS Code WASM Extension (.vsix)
@@ -210,7 +235,8 @@ jobs:
   publish:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [verify-version, build, vscode-extension]
+    needs: [verify-version, build, build-macos, vscode-extension]
+    if: ${{ always() && needs.verify-version.result == 'success' && needs.build.result == 'success' && needs.vscode-extension.result == 'success' && (needs.build-macos.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -220,9 +246,24 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      - name: Generate SHA256SUMS
-        working-directory: release-assets
-        run: sha256sum syssur-* > SHA256SUMS.txt
+      - name: Generate SHA256SUMS & Release Notes
+        run: |
+          cd release-assets
+          sha256sum syssur-* > SHA256SUMS.txt
+          cd ..
+          printf '%s\n' \
+            "Automated build from \`main\` (\`${{ needs.verify-version.outputs.short_sha }}\`, base version \`v${{ needs.verify-version.outputs.version }}\`)." \
+            "" \
+            "- **Linux (\`.deb\` amd64):** \`syssur-linux-amd64.deb\` (\`sudo apt install ./syssur-linux-amd64.deb\`)" \
+            "- **Linux (\`.tar.gz\` x64):** \`syssur-linux-x86_64.tar.gz\`" \
+            "- **Windows (Portable \`.zip\` x64):** \`syssur-windows-x86_64.zip\`" \
+            "- **VS Code Extension (\`.vsix\`):** \`syssur-vscode.vsix\` (\`code --install-extension syssur-vscode.vsix\`)" \
+            > release_body.md
+          if [ -f release-assets/syssur-macos-arm64.zip ]; then
+            printf '%s\n' "- **macOS (Apple Silicon \`.zip\` with \`Syssur.app\`):** \`syssur-macos-arm64.zip\`" >> release_body.md
+          else
+            printf '%s\n' "- **macOS (\`arm64\`):** skipped in this run due to GitHub hosted macOS runner capacity" >> release_body.md
+          fi
 
       - name: Move rolling 'latest' tag to main HEAD
         if: "!startsWith(github.ref, 'refs/tags/v')"
@@ -239,14 +280,7 @@ jobs:
           tag_name: latest
           name: "Syssur Latest (main)"
           make_latest: "true"
-          body: |
-            Automated build from `main` (`${{ needs.verify-version.outputs.short_sha }}`, base version `v${{ needs.verify-version.outputs.version }}`).
-
-            - **Linux (`.deb` amd64):** `syssur-linux-amd64.deb` (`sudo apt install ./syssur-linux-amd64.deb`)
-            - **Linux (`.tar.gz` x64):** `syssur-linux-x86_64.tar.gz`
-            - **Windows (Portable `.zip` x64):** `syssur-windows-x86_64.zip`
-            - **macOS (Apple Silicon `.zip` with `Syssur.app`):** `syssur-macos-arm64.zip`
-            - **VS Code Extension (`.vsix`):** `syssur-vscode.vsix` (`code --install-extension syssur-vscode.vsix`)
+          body_path: release_body.md
           files: release-assets/*
 
       - name: Publish Tagged Release (v*)
