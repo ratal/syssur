@@ -83,7 +83,7 @@ pub(super) fn render_element_details(
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
-                ui.set_min_width((panel_w - 28.0).max(160.0));
+                ui.set_min_width((panel_w - 30.0).max(160.0));
                 wrapped_label(ui, RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
             });
         return None;
@@ -102,7 +102,7 @@ pub(super) fn render_element_details(
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_min_width((panel_w - 20.0).max(160.0));
+            ui.set_min_width((panel_w - 22.0).max(160.0));
             ui.horizontal(|ui| {
                 pill_badge(
                     ui,

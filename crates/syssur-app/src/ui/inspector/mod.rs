@@ -367,7 +367,7 @@ fn show_details_tab(
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
-                    ui.set_min_width((panel_w - 28.0).max(160.0));
+                    ui.set_min_width((panel_w - 30.0).max(160.0));
                     ui.vertical_centered(|ui| {
                         let (irec, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
                         crate::ui::icons::paint_icon(ui.painter(), irec, UiIcon::Inspector, palette.text_muted);
@@ -423,7 +423,7 @@ fn show_details_tab(
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
-                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.set_min_width((panel_w - 22.0).max(160.0));
                     ui.horizontal(|ui| {
                         pill_badge(
                             ui,
@@ -722,7 +722,7 @@ fn show_details_tab(
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
-                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.set_min_width((panel_w - 22.0).max(160.0));
                     ui.horizontal(|ui| {
                         pill_badge(
                             ui,
@@ -1039,7 +1039,7 @@ fn show_details_tab(
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
-                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.set_min_width((panel_w - 22.0).max(160.0));
                     ui.horizontal(|ui| {
                         pill_badge(
                             ui,
@@ -1347,6 +1347,79 @@ mod tests {
                 });
                 out.textures_delta.clear();
             }
+        }
+    }
+
+    #[test]
+    fn right_inspector_panel_width_stays_stable_across_frames_and_tabs() {
+        let mut files = BTreeMap::new();
+        let src = r#"package Pkg {
+    part def BatteryPack {
+        attribute veryLongAttributeNameThatShouldNeverPushPanelWidth : ScalarValues::Real = 4.5;
+    }
+}
+"#;
+        files.insert("test.sysml".to_string(), src.to_string());
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        let mut collab = ProjectCollab::default();
+        let _ = collab.open_file("test.sysml", src);
+        let ext_libs = BTreeMap::new();
+        let cached_syms = BTreeMap::new();
+        let editor_settings = crate::app::EditorSettings::default();
+        let mut llm = crate::llm::LlmAssistantState::default();
+        let mut draft = InspectorDraft::default();
+        let target = SelectedTarget::Element(ElementId::new("Pkg::BatteryPack"));
+
+        for tab_kind in [InspectorTab::Details, InspectorTab::Code, InspectorTab::Ai] {
+            let mut tab = tab_kind;
+            let ctx = egui::Context::default();
+            let mut last_w = 0.0f32;
+            for _frame in 0..10 {
+                let mut raw_input = egui::RawInput::default();
+                raw_input.screen_rect = Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 900.0),
+                ));
+                let mut out = ctx.run_ui(raw_input, |ui| {
+                    let resp = egui::Panel::right("syssur_right_inspector")
+                        .resizable(true)
+                        .default_size(340.0)
+                        .size_range(240.0..=800.0)
+                        .show(ui, |ui| {
+                            let panel_rect = ui.max_rect();
+                            ui.expand_to_include_rect(panel_rect);
+                            let mut child_ui = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(panel_rect)
+                                    .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                            );
+                            child_ui.set_clip_rect(panel_rect.intersect(ui.clip_rect()));
+                            let _ = show_inspector_panel(
+                                &mut child_ui,
+                                &mut tab,
+                                &target,
+                                &mut draft,
+                                &graph,
+                                None,
+                                &collab,
+                                &ext_libs,
+                                &cached_syms,
+                                "test.sysml",
+                                &editor_settings,
+                                &mut llm,
+                                "Active file: test.sysml",
+                                false,
+                                Locale::En,
+                            );
+                        });
+                    last_w = resp.response.rect.width();
+                });
+                out.textures_delta.clear();
+            }
+            assert!(
+                (last_w - 340.0).abs() <= 1.0,
+                "panel width drifted on tab {tab_kind:?}: got {last_w}"
+            );
         }
     }
 }

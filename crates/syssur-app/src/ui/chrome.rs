@@ -1268,15 +1268,25 @@ impl SyssurApp {
             .default_size(340.0)
             .size_range(240.0..=max_w)
             .show(ui, |ui| {
+                // Isolate the panel's outer size from wide inner widgets so egui's
+                // PanelState never enters a positive-feedback growth loop on resize.
+                let panel_rect = ui.max_rect();
+                ui.expand_to_include_rect(panel_rect);
+                let mut child_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(panel_rect)
+                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                );
+                child_ui.set_clip_rect(panel_rect.intersect(ui.clip_rect()));
                 let active_layout = self
                     .active_view_tab
                     .and_then(|id| self.view_tabs.get(&id))
                     .map(|t| &t.layout);
                 let llm_badge = crate::llm::tools::build_context_badge(self);
                 let can_undo_ai = self.llm.last_turn_undo_steps > 0 && self.history.can_undo();
-                let ctx_clone = ui.ctx().clone();
+                let ctx_clone = child_ui.ctx().clone();
                 if let Some(act) = show_inspector_panel(
-                    ui,
+                    &mut child_ui,
                     &mut self.inspector_tab,
                     &self.selected_target,
                     &mut self.inspector_draft,

@@ -110,7 +110,7 @@ pub(super) fn section_card<R>(
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_min_width((avail - 20.0).max(120.0));
+            ui.set_min_width((avail - 22.0).max(120.0));
             let hdr_res = ui
                 .horizontal(|ui| {
                     ui.label(
@@ -169,7 +169,7 @@ pub(super) fn collapsible_section_card(
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_min_width((avail - 20.0).max(120.0));
+            ui.set_min_width((avail - 22.0).max(120.0));
             ui.horizontal(|ui| {
                 let chevron = if is_open { "▾" } else { "▸" };
                 let toggle_resp = ui
@@ -229,7 +229,7 @@ pub(super) fn sub_card(ui: &mut Ui, palette: &ThemePalette, body: impl FnOnce(&m
         .corner_radius(CornerRadius::same(5))
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
-            ui.set_min_width((avail - 16.0).max(100.0));
+            ui.set_min_width((avail - 18.0).max(100.0));
             body(ui);
         });
 }
@@ -251,7 +251,6 @@ pub(super) fn property_row(
             },
         );
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_width(ui.available_width().max(60.0));
             add_control(ui);
         });
     });

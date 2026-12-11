@@ -152,7 +152,7 @@ pub fn show_ai_tab(
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(38, 52, 74))
                                     .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
+                                        ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
                                             RichText::new(tr(locale, TextKey::AiRoleUser))
                                                 .small()
@@ -166,7 +166,7 @@ pub fn show_ai_tab(
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(30, 34, 42))
                                     .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
+                                        ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
                                             RichText::new("Syssur AI")
                                                 .small()
@@ -207,7 +207,7 @@ pub fn show_ai_tab(
                                 egui::Frame::group(ui.style())
                                     .fill(Color32::from_rgb(70, 30, 34))
                                     .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
+                                        ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
                                             RichText::new(err)
                                                 .small()
