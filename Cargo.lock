@@ -5159,6 +5159,7 @@ dependencies = [
  "syssur-export",
  "syssur-lang",
  "syssur-layout",
+ "syssur-migrate",
  "syssur-model",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5197,6 +5198,7 @@ dependencies = [
  "syssur-collab",
  "syssur-export",
  "syssur-lang",
+ "syssur-migrate",
  "syssur-model",
  "syssur-store",
  "thiserror 2.0.21",
@@ -5260,6 +5262,18 @@ dependencies = [
  "dagre",
  "serde",
  "syssur-model",
+]
+
+[[package]]
+name = "syssur-migrate"
+version = "0.1.0"
+dependencies = [
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "syssur-lang",
+ "syssur-model",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

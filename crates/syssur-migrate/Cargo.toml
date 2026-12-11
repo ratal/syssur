@@ -1,0 +1,13 @@
+[package]
+name = "syssur-migrate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-lang = { workspace = true }
+roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

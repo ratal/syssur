@@ -1,0 +1,559 @@
+use crate::i18n::{tr, Locale};
+use crate::i18n::keys::TextKey;
+use crate::ui::theme::{paint_modal_backdrop, ThemeMode, ThemePalette};
+use egui::{Color32, RichText, ScrollArea, TextEdit};
+use std::collections::BTreeMap;
+#[cfg(target_arch = "wasm32")]
+use std::sync::mpsc;
+use syssur_migrate::{
+    migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
+    MigrationResult, MigrationVerdict, SourceDialect, WorkspaceMergePlan,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MigratePreviewTab {
+    #[default]
+    Report,
+    Files,
+}
+
+pub(crate) enum MigrateUiAction {
+    ApplyNewWorkspace {
+        files: Vec<(String, String)>,
+        project_name: String,
+        summary: String,
+    },
+    ApplyExtendWorkspace {
+        files: BTreeMap<String, String>,
+        summary: String,
+    },
+    #[allow(dead_code)]
+    Status(String),
+}
+
+pub(crate) struct MigrateModalState {
+    pub(crate) open: bool,
+    pub(crate) source_filename: String,
+    pub(crate) source_bytes: Vec<u8>,
+    pub(crate) mode: ImportMode,
+    pub(crate) collision: CollisionStrategy,
+    pub(crate) dialect: SourceDialect,
+    pub(crate) single_file: bool,
+    pub(crate) trace_ids: bool,
+    pub(crate) skip_tool_profiles: bool,
+    pub(crate) verdict_filter: Option<MigrationVerdict>,
+    pub(crate) search_query: String,
+    pub(crate) preview_tab: MigratePreviewTab,
+    pub(crate) selected_preview_file: Option<String>,
+    pub(crate) preview: Option<MigrationResult>,
+    pub(crate) merge_plan: Option<WorkspaceMergePlan>,
+    pub(crate) error: Option<String>,
+    #[cfg(target_arch = "wasm32")]
+    upload_rx: Option<mpsc::Receiver<Result<(String, Vec<u8>), String>>>,
+}
+
+impl Default for MigrateModalState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            source_filename: String::new(),
+            source_bytes: Vec::new(),
+            mode: ImportMode::NewWorkspace,
+            collision: CollisionStrategy::Rename,
+            dialect: SourceDialect::Auto,
+            single_file: false,
+            trace_ids: false,
+            skip_tool_profiles: true,
+            verdict_filter: None,
+            search_query: String::new(),
+            preview_tab: MigratePreviewTab::Report,
+            selected_preview_file: None,
+            preview: None,
+            merge_plan: None,
+            error: None,
+            #[cfg(target_arch = "wasm32")]
+            upload_rx: None,
+        }
+    }
+}
+
+impl MigrateModalState {
+    pub(crate) fn recompute(&mut self, existing_files: &BTreeMap<String, String>) {
+        self.error = None;
+        if self.source_bytes.is_empty() {
+            self.preview = None;
+            self.merge_plan = None;
+            return;
+        }
+        let opts = MigrateOptions {
+            dialect: self.dialect,
+            single_file: self.single_file,
+            trace_ids: self.trace_ids,
+            strict: false,
+            skip_tool_profiles: self.skip_tool_profiles,
+            validate: true,
+            root_package_override: None,
+        };
+        match migrate_bytes(&self.source_filename, &self.source_bytes, &opts) {
+            Ok(res) => {
+                if self.selected_preview_file.as_ref().is_none_or(|f| !res.files.contains_key(f)) {
+                    self.selected_preview_file = res.files.keys().next().cloned();
+                }
+                self.merge_plan = if self.mode == ImportMode::ExtendWorkspace {
+                    Some(plan_workspace_merge(existing_files, &res.files, self.collision))
+                } else {
+                    None
+                };
+                self.preview = Some(res);
+            }
+            Err(err) => {
+                self.preview = None;
+                self.merge_plan = None;
+                self.error = Some(err.to_string());
+            }
+        }
+    }
+}
+
+pub(crate) fn show_migrate_modal(
+    ctx: &egui::Context,
+    state: &mut MigrateModalState,
+    existing_files: &BTreeMap<String, String>,
+    locale: Locale,
+    theme: ThemeMode,
+) -> Option<MigrateUiAction> {
+    if !state.open {
+        return None;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    if let Some(rx) = state.upload_rx.take() {
+        match rx.try_recv() {
+            Ok(Ok((fname, bytes))) => {
+                state.source_filename = fname;
+                state.source_bytes = bytes;
+                state.recompute(existing_files);
+            }
+            Ok(Err(err)) => {
+                state.error = Some(err);
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                state.upload_rx = Some(rx);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {}
+        }
+    }
+
+    paint_modal_backdrop(ctx, theme);
+    let palette = ThemePalette::for_mode(theme);
+    let mut open = state.open;
+    let mut close_requested = false;
+    let mut action: Option<MigrateUiAction> = None;
+    let mut needs_recompute = false;
+
+    egui::Window::new(tr(locale, TextKey::ImportSysmlV1))
+        .open(&mut open)
+        .order(egui::Order::Foreground)
+        .resizable(true)
+        .default_width(820.0)
+        .default_height(600.0)
+        .min_width(580.0)
+        .show(ctx, |ui| {
+            // 1. Source File Picker Row
+            ui.horizontal(|ui| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Choose .xmi / .uml / .mdzip...").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("SysML v1 Models", &["xmi", "uml", "mdzip", "xml", "zip"])
+                        .pick_file()
+                    {
+                        match std::fs::read(&path) {
+                            Ok(bytes) => {
+                                state.source_filename = path
+                                    .file_name()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("model.xmi")
+                                    .to_string();
+                                state.source_bytes = bytes;
+                                needs_recompute = true;
+                            }
+                            Err(e) => {
+                                state.error = Some(format!("Failed to read file: {e}"));
+                            }
+                        }
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                if ui.button("Choose .xmi / .uml / .mdzip...").clicked() {
+                    let (tx, rx) = mpsc::channel();
+                    state.upload_rx = Some(rx);
+                    let ctx_c = ctx.clone();
+                    if let Err(err) = crate::io::trigger_browser_file_upload_bytes(
+                        ".xmi,.uml,.mdzip,.xml,.zip",
+                        move |res| {
+                            let _ = tx.send(res);
+                            ctx_c.request_repaint();
+                        },
+                    ) {
+                        state.upload_rx = None;
+                        state.error = Some(err);
+                    }
+                }
+
+                if state.source_filename.is_empty() {
+                    ui.label(
+                        RichText::new("No file selected (OMG XMI 2.5.1, Papyrus .uml, Cameo .mdzip, EA XMI)")
+                            .small()
+                            .color(palette.text_muted),
+                    );
+                } else {
+                    ui.label(RichText::new(&state.source_filename).strong());
+                    if let Some(ref prev) = state.preview {
+                        ui.label(
+                            RichText::new(format!("[{}]", prev.detected_dialect.display_name()))
+                                .small()
+                                .color(palette.accent),
+                        );
+                    }
+                }
+            });
+
+            ui.separator();
+
+            // 2. Workspace Mode & Options Bar
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Target:").strong());
+                if ui
+                    .selectable_value(
+                        &mut state.mode,
+                        ImportMode::NewWorkspace,
+                        tr(locale, TextKey::MigrateNewWorkspace),
+                    )
+                    .changed()
+                {
+                    needs_recompute = true;
+                }
+                if ui
+                    .selectable_value(
+                        &mut state.mode,
+                        ImportMode::ExtendWorkspace,
+                        tr(locale, TextKey::MigrateExtendWorkspace),
+                    )
+                    .changed()
+                {
+                    needs_recompute = true;
+                }
+
+                if state.mode == ImportMode::ExtendWorkspace {
+                    ui.separator();
+                    ui.label("On collision:");
+                    for (strat, lbl) in [
+                        (CollisionStrategy::Rename, "Rename"),
+                        (CollisionStrategy::Merge, "Merge"),
+                        (CollisionStrategy::Skip, "Skip"),
+                    ] {
+                        if ui.selectable_value(&mut state.collision, strat, lbl).changed() {
+                            needs_recompute = true;
+                        }
+                    }
+                }
+            });
+
+            ui.horizontal(|ui| {
+                ui.label("Dialect:");
+                let d_prev = state.dialect;
+                egui::ComboBox::from_id_salt("migrate_dialect_combo")
+                    .selected_text(state.dialect.display_name())
+                    .show_ui(ui, |ui| {
+                        for d in [
+                            SourceDialect::Auto,
+                            SourceDialect::OmgXmi,
+                            SourceDialect::Papyrus,
+                            SourceDialect::Cameo,
+                            SourceDialect::EnterpriseArchitect,
+                        ] {
+                            ui.selectable_value(&mut state.dialect, d, d.display_name());
+                        }
+                    });
+                if state.dialect != d_prev {
+                    needs_recompute = true;
+                }
+
+                if ui.checkbox(&mut state.single_file, "Single .sysml file").changed() {
+                    needs_recompute = true;
+                }
+                if ui.checkbox(&mut state.trace_ids, "@MigrationSource IDs").changed() {
+                    needs_recompute = true;
+                }
+                if ui.checkbox(&mut state.skip_tool_profiles, "Skip tool profiles").changed() {
+                    needs_recompute = true;
+                }
+            });
+
+            if needs_recompute {
+                state.recompute(existing_files);
+            }
+
+            if let Some(ref err) = state.error {
+                ui.colored_label(Color32::from_rgb(235, 95, 95), err);
+            }
+
+            if let Some(ref plan) = state.merge_plan {
+                if !plan.collisions.is_empty() {
+                    ui.label(
+                        RichText::new(format!(
+                            "⚠ {} workspace collision(s) detected — resolved using `{:?}`",
+                            plan.collisions.len(),
+                            state.collision
+                        ))
+                        .small()
+                        .color(Color32::from_rgb(235, 190, 80)),
+                    );
+                }
+            }
+
+            ui.separator();
+
+            // 3. Preview & Interactive Migration Report
+            if let Some(ref prev) = state.preview {
+                let s = &prev.report.summary;
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut state.preview_tab, MigratePreviewTab::Report, "Migration Report");
+                    ui.selectable_value(
+                        &mut state.preview_tab,
+                        MigratePreviewTab::Files,
+                        format!("Generated Files ({})", prev.files.len()),
+                    );
+                    ui.separator();
+                    let err_col = if s.validation_errors > 0 {
+                        Color32::from_rgb(235, 95, 95)
+                    } else {
+                        Color32::from_rgb(100, 200, 130)
+                    };
+                    ui.label(RichText::new(format!("Mapped: {}", s.mapped)).small());
+                    ui.label(RichText::new(format!("Approximated: {}", s.approximated)).small());
+                    ui.label(RichText::new(format!("Unmapped: {}", s.unmapped)).small());
+                    ui.label(RichText::new(format!("Skipped: {}", s.skipped)).small());
+                    ui.label(
+                        RichText::new(format!(
+                            "Validation: {} err, {} warn",
+                            s.validation_errors, s.validation_warnings
+                        ))
+                        .small()
+                        .color(err_col),
+                    );
+                });
+
+                match state.preview_tab {
+                    MigratePreviewTab::Report => {
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut state.verdict_filter, None, "All");
+                            ui.selectable_value(
+                                &mut state.verdict_filter,
+                                Some(MigrationVerdict::Mapped),
+                                "Mapped",
+                            );
+                            ui.selectable_value(
+                                &mut state.verdict_filter,
+                                Some(MigrationVerdict::Approximated),
+                                "Approximated",
+                            );
+                            ui.selectable_value(
+                                &mut state.verdict_filter,
+                                Some(MigrationVerdict::Unmapped),
+                                "Unmapped",
+                            );
+                            ui.selectable_value(
+                                &mut state.verdict_filter,
+                                Some(MigrationVerdict::Skipped),
+                                "Skipped",
+                            );
+                            ui.add(
+                                TextEdit::singleline(&mut state.search_query)
+                                    .hint_text("Filter element, xmi:id, target...")
+                                    .desired_width(220.0),
+                            );
+                        });
+
+                        let q = state.search_query.trim().to_ascii_lowercase();
+                        ScrollArea::vertical()
+                            .id_salt("migrate_report_scroll")
+                            .max_height(310.0)
+                            .show(ui, |ui| {
+                                for e in &prev.report.entries {
+                                    if let Some(vf) = state.verdict_filter {
+                                        if e.verdict != vf {
+                                            continue;
+                                        }
+                                    }
+                                    if !q.is_empty()
+                                        && !e.source_name.to_ascii_lowercase().contains(&q)
+                                        && !e.xmi_id.to_ascii_lowercase().contains(&q)
+                                        && !e
+                                            .v2_target
+                                            .as_deref()
+                                            .unwrap_or("")
+                                            .to_ascii_lowercase()
+                                            .contains(&q)
+                                    {
+                                        continue;
+                                    }
+                                    let badge_col = match e.verdict {
+                                        MigrationVerdict::Mapped => Color32::from_rgb(100, 200, 130),
+                                        MigrationVerdict::Approximated => {
+                                            Color32::from_rgb(240, 190, 80)
+                                        }
+                                        MigrationVerdict::Unmapped => Color32::from_rgb(235, 95, 95),
+                                        MigrationVerdict::Skipped => palette.text_muted,
+                                    };
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            RichText::new(format!("[{}]", e.verdict.as_str()))
+                                                .small()
+                                                .strong()
+                                                .color(badge_col),
+                                        );
+                                        ui.label(RichText::new(&e.source_name).strong().small());
+                                        ui.label(
+                                            RichText::new(format!("({})", e.source_kind))
+                                                .small()
+                                                .color(palette.text_muted),
+                                        );
+                                        if let Some(ref tgt) = e.v2_target {
+                                            ui.label(RichText::new(format!("-> {tgt}")).small().code());
+                                        }
+                                        ui.label(
+                                            RichText::new(format!("— {}", e.note))
+                                                .small()
+                                                .color(palette.text_muted),
+                                        );
+                                    });
+                                }
+                            });
+                    }
+                    MigratePreviewTab::Files => {
+                        let shown_files: &BTreeMap<String, String> = if let Some(ref plan) = state.merge_plan {
+                            &plan.files_to_write
+                        } else {
+                            &prev.files
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            for fname in shown_files.keys() {
+                                let selected = state.selected_preview_file.as_deref() == Some(fname);
+                                if ui.selectable_label(selected, fname).clicked() {
+                                    state.selected_preview_file = Some(fname.clone());
+                                }
+                            }
+                        });
+                        let active_text = state
+                            .selected_preview_file
+                            .as_ref()
+                            .and_then(|f| shown_files.get(f))
+                            .or_else(|| shown_files.values().next())
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        ScrollArea::vertical()
+                            .id_salt("migrate_file_preview_scroll")
+                            .max_height(310.0)
+                            .show(ui, |ui| {
+                                let mut buf = active_text.to_string();
+                                ui.add(
+                                    TextEdit::multiline(&mut buf)
+                                        .code_editor()
+                                        .desired_width(ui.available_width())
+                                        .interactive(false),
+                                );
+                            });
+                    }
+                }
+
+                ui.separator();
+
+                // 4. Footer Actions: Export Report (JSON/MD) + Apply Import
+                ui.horizontal(|ui| {
+                    if ui.button(format!("{} (JSON)", tr(locale, TextKey::MigrateExportReport))).clicked() {
+                        if let Ok(json_str) = prev.report.to_json_pretty() {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(dest) = rfd::FileDialog::new()
+                                .set_file_name("migration-report.json")
+                                .add_filter("JSON", &["json"])
+                                .save_file()
+                            {
+                                let _ = std::fs::write(dest, json_str);
+                            }
+                            #[cfg(target_arch = "wasm32")]
+                            let _ = crate::io::trigger_browser_download_bytes(
+                                "migration-report.json",
+                                json_str.as_bytes(),
+                            );
+                        }
+                    }
+                    if ui.button(format!("{} (Markdown)", tr(locale, TextKey::MigrateExportReport))).clicked() {
+                        let md_str = prev.report.to_markdown();
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if let Some(dest) = rfd::FileDialog::new()
+                            .set_file_name("migration-report.md")
+                            .add_filter("Markdown", &["md"])
+                            .save_file()
+                        {
+                            let _ = std::fs::write(dest, md_str);
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        let _ = crate::io::trigger_browser_download_bytes(
+                            "migration-report.md",
+                            md_str.as_bytes(),
+                        );
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let apply_enabled = !prev.files.is_empty();
+                        if ui
+                            .add_enabled(apply_enabled, egui::Button::new(tr(locale, TextKey::MigrateApply)))
+                            .clicked()
+                        {
+                            let summary = format!(
+                                "Migrated `{}` ({} file(s), {} mapped)",
+                                state.source_filename,
+                                prev.files.len(),
+                                s.mapped
+                            );
+                            match state.mode {
+                                ImportMode::NewWorkspace => {
+                                    let stem = std::path::Path::new(&state.source_filename)
+                                        .file_stem()
+                                        .and_then(|x| x.to_str())
+                                        .unwrap_or("migrated")
+                                        .to_string();
+                                    let files: Vec<(String, String)> = prev
+                                        .files
+                                        .iter()
+                                        .map(|(k, v)| (k.clone(), v.clone()))
+                                        .collect();
+                                    action = Some(MigrateUiAction::ApplyNewWorkspace {
+                                        files,
+                                        project_name: stem,
+                                        summary,
+                                    });
+                                }
+                                ImportMode::ExtendWorkspace => {
+                                    let write_map = state
+                                        .merge_plan
+                                        .as_ref()
+                                        .map(|p| p.files_to_write.clone())
+                                        .unwrap_or_else(|| prev.files.clone());
+                                    action = Some(MigrateUiAction::ApplyExtendWorkspace {
+                                        files: write_map,
+                                        summary,
+                                    });
+                                }
+                            }
+                            close_requested = true;
+                        }
+                    });
+                });
+            }
+        });
+
+    state.open = open && !close_requested;
+    action
+}

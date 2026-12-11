@@ -13,6 +13,7 @@ members = [
     "crates/syssur-export",
     "crates/syssur-cli",
     "crates/syssur-alm",
+    "crates/syssur-migrate",
 ]
 
 [workspace.package]
@@ -30,6 +31,7 @@ syssur-store = { path = "crates/syssur-store" }
 syssur-auth = { path = "crates/syssur-auth" }
 syssur-export = { path = "crates/syssur-export" }
 syssur-alm = { path = "crates/syssur-alm" }
+syssur-migrate = { path = "crates/syssur-migrate" }
 roxmltree = "0.21"
 
 sysmlv2-syntax = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "c8d256bdf6638d3f867e61850df332da43a0f9e9" }

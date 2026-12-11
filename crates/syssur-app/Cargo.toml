@@ -12,6 +12,7 @@ syssur-cmd = { workspace = true }
 syssur-collab = { workspace = true }
 syssur-export = { workspace = true }
 syssur-alm = { workspace = true }
+syssur-migrate = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 egui_dock = { workspace = true }

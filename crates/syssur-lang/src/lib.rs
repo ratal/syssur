@@ -109,6 +109,11 @@ metadata def AlmItem {
     attribute status : ScalarValues::String;
     attribute syncHash : ScalarValues::String;
 }
+metadata def MigrationSource {
+    attribute xmiId : ScalarValues::String;
+    attribute sourceKind : ScalarValues::String;
+    attribute dialect : ScalarValues::String;
+}
 ";
 
 #[cfg(not(target_arch = "wasm32"))]

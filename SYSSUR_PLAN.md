@@ -1,6 +1,6 @@
 # Syssur — Architecture & Implementation Plan
 
-> **Implementation Status:** Core Platform, Language Engine (with compressed embedded OMG SysML v2 stdlib), Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD, RDF/XML), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, Pinned Git Dependencies & Forge Permission Sync, OIDC/JWT Authentication (`syssur-auth` in `syssur-server`), Modernized IDE Shell (`Option A`, Dark/Light Themes, `Ctrl+K` Command Palette, 9-Locale Fluent i18n, Full `AppSettings` & Recent Workspaces Persistence), AI Assistant (CLI agents including GitHub Copilot CLI + HTTP providers), Bidirectional ALM Synchronization (`syssur-alm`: Codebeamer REST v3 + OAuth2/SSO & custom-field discovery, OMG ReqIF 1.2/`.reqifz` incl. WASM binary picker, OSLC Core 3.0/RM 2.1/AM 2.1 + TRS + Delegated UI Selection/Creation Dialogs, MCP ALM tools, HMAC webhooks & scheduled sync triggers), and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Remaining items are **PostgreSQL `ProjectStore`** and **Server-Side RBAC & Visibility Enforcement**.
+> **Implementation Status:** Core Platform, Language Engine (with compressed embedded OMG SysML v2 stdlib), Deterministic Layout, Live CRDT & Presence UI, All SysML v2 Views, Interchange Exports (JSON, XMI, `.kpar`, RDF/Turtle, JSON-LD, RDF/XML), Diagram Exports (SVG, PNG, PlantUML, Mermaid), Verification & Expression/Unit Dashboard (Interval + Z3 SMT), MCP Server & Rhai Code Mode, Headless CLI, Pinned Git Dependencies & Forge Permission Sync, OIDC/JWT Authentication (`syssur-auth` in `syssur-server`), Modernized IDE Shell (`Option A`, Dark/Light Themes, `Ctrl+K` Command Palette, 9-Locale Fluent i18n, Full `AppSettings` & Recent Workspaces Persistence), AI Assistant (CLI agents including GitHub Copilot CLI + HTTP providers), Bidirectional ALM Synchronization (`syssur-alm`: Codebeamer REST v3 + OAuth2/SSO & custom-field discovery, OMG ReqIF 1.2/`.reqifz` incl. WASM binary picker, OSLC Core 3.0/RM 2.1/AM 2.1 + TRS + Delegated UI Selection/Creation Dialogs, MCP ALM tools, HMAC webhooks & scheduled sync triggers), **SysML v1 → v2 Migration (`syssur-migrate` Phase 5A: OMG XMI, Papyrus `.uml`, Cameo `.mdzip`, EA XMI, dual workspace modes, CLI & MCP, IDE modal)**, and GitHub Actions CI/CD + GitHub Pages WASM Deploy are **Implemented**. Remaining planned items are **SysML v1 → v2 Phase 5B (Behaviors & Diagram-to-View/`@DiagramLayout`)**, **PostgreSQL `ProjectStore`**, and **Server-Side RBAC & Visibility Enforcement**.
 
 ## Goal Description
 
@@ -18,6 +18,7 @@
 | **Persistence & Auth** | **SQLite first** (zero-config dev/test & single-binary) behind `ProjectStore` trait; **OIDC/JWT Auth (`syssur-auth`)**; PostgreSQL & Server RBAC deferred. | SQLite + Git materialization implemented in `syssur-store`; OIDC/JWT token validation & identity propagation implemented in `syssur-auth` / `syssur-server`; local RBAC enforced in `syssur-cli` / `syssur-mcp`. PostgreSQL & Server-Side RBAC remain open. |
 | **Command Layer & AI (MCP)** | **Unified Command Architecture** (`syssur-cmd`): UI, CLI, LLM assistant (HTTP providers + CLI backends: `agy`, `claude`, `gemini`, `codex`, `copilot`, `opencode`), and MCP server (with sandboxed Rhai Code Mode) share typed span-anchored commands. | Implemented across `syssur-cmd`, `syssur-app`, `syssur-cli`, and `syssur-mcp`. |
 | **ALM & Requirements Interop** | **Bidirectional ALM Synchronization (`syssur-alm`)**: Codebeamer REST v3 (incl. OAuth2 PKCE/SSO & custom-field discovery), OMG ReqIF 1.2/`.reqifz` (incl. WASM binary picker), OSLC Core 3.0/RM/AM + TRS + Delegated UI Dialogs, MCP ALM tools, HMAC webhooks & scheduled sync, ambient `@AlmItem` bindings, 3-way diff & conflict resolution, `.syssur/alm.json` + opt-in `0600` credentials, WASM CORS proxy via `syssur-server`. | Implemented across `syssur-lang`, `syssur-alm`, `syssur-server`, `syssur-cli`/`syssur-mcp`, and `syssur-app`. |
+| **SysML v1 Migration** | **Pure-Rust OMG Part 2b Migration Engine (`syssur-migrate`)**: WASM-compatible importer for **OMG XMI 2.5.1 (`.xmi`)**, **Eclipse Papyrus (`.uml`)**, **Cameo/MagicDraw (`.mdzip`/`.xml`)**, and **Enterprise Architect XMI**; supports both **Import as New Workspace** and **Import into Current Workspace** (collision handling + atomic undo), per-top-level-package or single-file `.sysml` emission, opt-in `@MigrationSource(xmiId=...)` traceability, auto-validation against the embedded OMG `2026-10` stdlib, structured JSON/Markdown Migration Reports, and Desktop/WASM/VS Code GUI + CLI (`syssur migrate`) + MCP (`migrate_sysml_v1`) surfaces. | Phase 5A Implemented (`syssur-migrate`, `syssur-lang`, `syssur-cli`, `syssur-app`); Phase 5B (Behaviors & Diagrams) Planned. |
 
 ---
 
@@ -31,9 +32,13 @@ flowchart TB
         LocalLang["syssur-lang (Adapter over sysml-toolkit)\nParser, AST, Resolution, Eval/Units, RDF/JSON/XMI/KPAR"]
         CmdClient["syssur-cmd\nTyped Commands -> Span-Anchored .sysml Edits"]
         AlmClient["syssur-alm\nCodebeamer REST v3 | ReqIF 1.2 | OSLC-RM\n3-Way Diff & @AlmItem Sync"]
+        Migrate["syssur-migrate\nOMG Part 2b SysML v1 -> v2\nXMI | Papyrus | Cameo .mdzip | EA\nMigration Report & Validation"]
         UI --> CmdClient
         UI --> AlmClient
+        UI --> Migrate
         AlmClient --> CmdClient
+        Migrate --> CmdClient
+        Migrate --> LocalLang
         CmdClient --> LocalCollab
         LocalCollab --> LocalLang
         LocalLang --> UI
@@ -49,6 +54,7 @@ flowchart TB
         WS --> Auth
         Auth --> GitSync
         MCP --> CmdClient
+        MCP --> Migrate
     end
 
     subgraph External["External ALM Systems"]
@@ -84,6 +90,16 @@ flowchart TB
 2. **SysML v2 `view` & `viewpoint` Filters (`expose`, `@Meta`, `::>`, Boolean filters):** Evaluates Clause 7 filters, semantic metadata keywords (`#kw`), and view inheritance natively.
 3. **Subsetting (`:>`), Redefinition (`:>>`), and Conjugation (`~`):** Renders inherited/subsetted/redefined compartments and conjugated port arrows with live port type/direction compatibility checks.
 
+### 3. SysML v1 → v2 Migration Pipeline (OMG Part 2b)
+- **Pure-Rust, WASM-Compatible Crate (`crates/syssur-migrate`):** Reuses workspace `roxmltree` (XML/XMI), pure-Rust `flate2` PKZIP extraction (for `.mdzip`, matching `.kpar`/`.reqifz`), and `syssur-lang` (for formatting, ambient `@MigrationSource` metadata, and validation against the bundled OMG `2026-10` stdlib) — zero native-only dependencies.
+- **Stage 1 — Dialect-Normalizing XMI/Archive Loader (`loader.rs`, `dialects/{omg_xmi,papyrus,cameo,ea}.rs`):** Detects `.mdzip` ZIP vs. XML/XMI/UML streams, resolves attribute & child-element `xmi:idref`/`href` references, normalizes stereotype applications across OMG XMI 2.5.1, Eclipse Papyrus UML2, Cameo/MagicDraw hostless `.ecore` namespaces, and Enterprise Architect XMI (`UML:TaggedValue` / `SysML1.x:*`), and skips standard UML/SysML libraries plus tool customization profiles (`MagicDraw` `DSL_Customization`, `UI_Prototyping_Profile`, non-config `SimulationProfile` artifacts).
+- **Stage 2 — Unified SysML v1 Intermediate Representation (`v1_ir.rs`):** Typed in-memory graph of UML4SysML metaclasses, applied SysML 1.x stereotypes, tagged values, ownership/references, `xmi:id` provenance, and diagram metadata.
+- **Stage 3 — OMG Part 2b Transformer & Emitter (`transform/`, `emit.rs`):** Deterministic multi-pass transformation following OMG *SysML v2.1 Part 2b* (quoting non-identifier v1 names, resolving scoping/visibility rules, and emitting idiomatic `.sysml` split per top-level package by default with a `--single-file` option and opt-in `@MigrationSource(xmiId = "...")` traceability toggle).
+- **Stage 4 — Post-Migration Validation & Migration Report (`validate.rs`, `report.rs`):** Runs `syssur-lang` against the embedded OMG `2026-10` stdlib and generates a structured per-element Migration Report (`Mapped`, `Approximated`, `Unmapped`, `Skipped` with `xmi:id`, source kind/stereotype, v2 qualified target, rationale, and post-migration diagnostics) exportable as JSON or Markdown.
+- **Dual Workspace Import Modes (`workspace.rs`):**
+  - *Import as New Workspace:* Creates a fresh project directory (Desktop/CLI) or resets the active in-memory workspace (WASM/VS Code) with the migrated `.sysml` files and optional report.
+  - *Import into Current Workspace:* Detects top-level package & filename collisions with explicit `Rename` / `Merge` / `Skip` resolution and commits generated files into the active Loro CRDT workspace as a single atomic undoable operation.
+
 ---
 
 ## Rust Workspace Structure
@@ -96,6 +112,7 @@ syssur/
 │   ├── syssur-model/           # Domain graph, InstancePath, Clause 7 FilterExpr, TraceabilityGraph
 │   ├── syssur-lang/            # Open-MBEE sysml-toolkit adapter, compressed stdlib, eval/units/SMT solver, RDF/JSON-LD/RDF-XML/XMI/KPAR, ambient @DiagramLayout & @AlmItem
 │   ├── syssur-alm/             # Codebeamer REST v3, ReqIF 1.2/.reqifz, OSLC-RM consumer, .syssur/alm.json, 3-way diff & TextEdit planner
+│   ├── syssur-migrate/         # OMG Part 2b SysML v1 -> v2 importer (XMI, Papyrus .uml, Cameo .mdzip, EA), Migration Report & workspace merger (Phase 5A implemented)
 │   ├── syssur-layout/          # Deterministic Dagre layout (AST-span pre-sort) + orthogonal router + @DiagramLayout DSL
 │   ├── syssur-cmd/             # Unified command engine + planner + undo/redo history
 │   ├── syssur-collab/          # Loro CRDT document sync + UserPresence awareness (Native + WASM)
@@ -142,13 +159,29 @@ syssur/
 - [x] **Bidirectional ALM & Codebeamer Synchronization (`syssur-alm`, `syssur-lang`, `syssur-server`, `syssur-cli`, `syssur-app`):** Ambient `@AlmItem` bindings, Codebeamer REST API v3 + OAuth2 PKCE/SSO + `/v3/trackers/{id}/fields` discovery, OMG ReqIF 1.2 / `.reqifz` round-trip (incl. WASM browser file picker), OSLC Core 3.0 / RM 2.1 / AM 2.1 + TRS + Selection/Creation Delegated UI Dialogs (`/oslc/*`), `/api/v1/alm/*` WASM CORS proxy + HMAC-SHA256 webhooks & scheduled sync triggers, extension-host `AlmHttpRequest` HTTP bridge when hosted inside VS Code (`wasm32`), `syssur alm` CLI + policy-enforced `syssur-mcp` ALM tools, and IDE **ALM Sync** modal + Inspector link card with 3-way conflict resolution and atomic undo/redo.
 - [x] **Zero-Toolchain VS Code Extension (`vscode-syssur/`):** Hosts the precompiled WASM `syssur-app` inside a VS Code Webview with typed `postMessage` bridges (`syssur-app/src/vscode.rs`, `src/lmBridge.ts`, `src/workspaceSync.ts`, `src/almFetchBridge.ts`), `.sysml`/`.kerml` TextMate grammar, official `vscode.lm` enterprise GitHub Copilot tool loop + single-step undo, live workspace `.sysml` sync + UTF-8 span reveal (`OpenFileAtSpan`), and Node Fetch ALM extension-host proxy + `.vsix` CI release packaging.
 
-### Remaining / Phase 5 — Enterprise Persistence & Authorization
+### Phase 5 — SysML v1 → v2 Migration (`syssur-migrate`; 5A Implemented, 5B Planned)
+
+#### Phase 5A — Core Dialects, Structure/Requirements/Parametrics & All Surfaces (Completed)
+- [x] **Crate Scaffold & Dialect Loaders (`crates/syssur-migrate`):** Add `syssur-migrate` to workspace (`roxmltree` + pure-Rust PKZIP/`flate2` + `syssur-lang`, WASM-compatible); implement auto-detecting parsers and profile/library skip rules for OMG XMI 2.5.1 (`.xmi`), Eclipse Papyrus (`.uml`), Cameo/MagicDraw (`.mdzip`/`.xml`), and Enterprise Architect XMI (`.xml`/`.xmi`).
+- [x] **OMG Part 2b Structural, Requirements, Parametrics & Instance Mapping:** Transform Packages/Models (`package`), Blocks (`part def`), plain Classes (`occurrence def`), Part/Value/Reference/Shared properties, Ports (`InterfaceBlock` → `port def`, `ProxyPort`/`FullPort`/`FlowPort` → `port` + `~` conjugation), Connectors/BindingConnectors/ItemFlows, ValueTypes/Units/PrimitiveTypes (`attribute def` + `ScalarValues`/`ISQ`/`SI`), Signals (`item def`), Enumerations (`enum def`), ConstraintBlocks & owned Boolean constraints (`constraint def` + `assert constraint`), Requirements & traceability (`requirement`, `satisfy`, `verify`, `derive`, `refine`, `trace`, `«TestCase»` → `verification def`), Allocations (`allocate`), Instances & Slots, Generalization/Subsetting/Redefinition (`:>`/`:>>`), and Comments/Docs (`doc`).
+- [x] **Multi-File Emitter, `@MigrationSource` Toggle, Stdlib Validation & Report:** Emit idiomatic `.sysml` split per top-level package (plus single-file option), add ambient `@MigrationSource` opt-in traceability in `syssur-lang`, auto-validate output via `syssur-lang` against the embedded OMG `2026-10` stdlib, and produce JSON/Markdown Migration Reports (`Mapped`/`Approximated`/`Unmapped`/`Skipped` + `xmi:id` + diagnostics).
+- [x] **Dual Workspace Modes & Collision Handling:** Implement **Import as New Workspace** and **Import into Current Workspace** (top-level package/filename collision detection with `Rename`/`Merge`/`Skip` + atomic undoable CRDT/workspace commit).
+- [x] **IDE GUI, CLI & MCP Surfaces:** Add **Project → Import SysML v1…** + `Ctrl+K` Command Palette modal in `syssur-app` (Desktop file dialog + WASM/VS Code browser `<input type="file">` picker, mode/options toggles, filterable Migration Report preview, JSON/MD export, 9-locale Fluent `.ftl` strings), `syssur migrate` CLI subcommand in `syssur-cli` (`--mode new|extend`, `--single-file`, `--trace-ids`, `--strict`, `--report`, `--validate`), and policy-gated `migrate_sysml_v1` tool in `syssur-mcp` for AI-assisted migration cleanup.
+- [x] **Dialect Fixture Test Suite:** Add golden unit/integration fixtures for OMG XMI 2.5.1, Papyrus `.uml`, Cameo `.mdzip`, and EA XMI verifying zero-error `syssur-lang` parsing and Migration Report accuracy across native & `wasm32` targets.
+
+#### Phase 5B — Behavioral Mapping & Diagram-to-View/`@DiagramLayout` Migration
+- [ ] **State Machines & Operations:** Map `StateMachine` (`state def`), regions, simple/composite/final/initial states, `entry`/`do`/`exit` behaviors, `Transition` (`transition ... first ... accept ... if ... do ... then ...`), triggers/guards, and Block `Operation`s (`perform action`).
+- [ ] **Activities & Actions:** Map `Activity` (`action def`), call/opaque/accept/send actions, input/output pins & parameter nodes, `ControlFlow` (`first ... then ...`), `ObjectFlow` (`flow ... from ... to ...`), `Decision`/`Merge`/`Fork`/`Join` control nodes, and swimlane partitions (`perform` / allocation).
+- [ ] **Interactions & Use Cases:** Map `Interaction` lifelines, messages, execution specifications, and combined fragments (`alt`/`opt`/`loop`/`par` → `occurrence`/`message`/`state`), plus `UseCase`/`Actor` (`use case`, `actor`, `include`/`extend`).
+- [ ] **Diagram-to-View & `@DiagramLayout` Migration:** Extract Cameo/Papyrus/EA diagram metadata (BDD, IBD, Req, Parametrics, STM, ACT, SEQ, UC, Requirement Tables/Matrices) into SysML v2 `view : StandardViewDefinitions::*` with `expose` filters (auto-naming diagram-referenced anonymous edges) and optional inline `@DiagramLayout` geometry overrides.
+
+### Phase 6 — Enterprise Persistence & Authorization (Remaining)
 - [ ] **PostgreSQL `ProjectStore` Backend:** Implement `PostgresStore` behind `syssur-store::ProjectStore` using the existing ANSI-compatible schema.
 - [ ] **Server-Side RBAC & Visibility Enforcement:** Enforce `Viewer` / `Editor` / `Verifier` / `Admin` and `BlackBox` / `WhiteBox` package policies inside `syssur-server` WebSocket rooms, HTTP APIs, and `/oslc/*` / `/api/v1/alm/*` routes using `syssur-auth` identity and `syssur-store::forge` policy rules.
 
 ---
 
 ## Verification Status
-- **Automated Workspace Suite:** `RUSTFLAGS="-D warnings" cargo test --workspace` covers `syssur-model`, `syssur-lang` (including expression/unit evaluation, solver, `@AlmItem`, and OSLC RDF/Turtle/JSON-LD/RDF-XML export), `syssur-alm` (Codebeamer REST + OAuth2 PKCE/SSO + custom-field discovery, ReqIF/ReqIFZ, OSLC Consumer, 3-way sync), `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-export`, `syssur-cli`/`syssur-mcp` (incl. `alm_diff`, `alm_sync`, `reqif_import`, `reqif_export`), `syssur-server` (multi-client WebSocket CRDT + Git snapshot + `/api/v1/verify`, `/api/v1/eval`, `/oslc/*` incl. Delegated UI Dialogs, and `/api/v1/alm/*` proxy + HMAC webhooks/scheduler endpoints), and `syssur-app` (**211 passing tests**, zero warnings).
+- **Automated Workspace Suite:** `RUSTFLAGS="-D warnings" cargo test --workspace` covers `syssur-model`, `syssur-lang` (including expression/unit evaluation, solver, `@AlmItem`, `@MigrationSource`, and OSLC RDF/Turtle/JSON-LD/RDF-XML export), `syssur-alm` (Codebeamer REST + OAuth2 PKCE/SSO + custom-field discovery, ReqIF/ReqIFZ, OSLC Consumer, 3-way sync), `syssur-migrate` (OMG XMI 2.5.1, Papyrus `.uml`, Cameo `.mdzip`, EA XMI dialects, OMG Part 2b transforms, validation & workspace merge), `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-export`, `syssur-cli`/`syssur-mcp` (incl. `alm_diff`, `alm_sync`, `reqif_import`, `reqif_export`, `migrate`, and `migrate_sysml_v1`), `syssur-server` (multi-client WebSocket CRDT + Git snapshot + `/api/v1/verify`, `/api/v1/eval`, `/oslc/*` incl. Delegated UI Dialogs, and `/api/v1/alm/*` proxy + HMAC webhooks/scheduler endpoints), and `syssur-app` (**221 passing tests**, zero warnings).
 - **Cross-Platform CI:** GitHub Actions runs workspace tests, native/WASM `-D warnings` builds, `syssur check` SARIF dogfooding on `examples/rover-system` and `examples/doorbell-system`, and deploys the release WASM bundle to GitHub Pages via `trunk`.
 - **Optional Live Manual Check:** Two-client live sync & presence check between `cargo run -p syssur-app` and Browser/WASM (`trunk serve`) connected to `cargo run -p syssur-server`.

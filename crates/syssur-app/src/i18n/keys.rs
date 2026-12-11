@@ -438,6 +438,12 @@ pub enum TextKey {
     AboutRuntime,
     AboutCopyInfo,
     AboutCopied,
+    ImportSysmlV1,
+    ImportSysmlV1Tip,
+    MigrateNewWorkspace,
+    MigrateExtendWorkspace,
+    MigrateApply,
+    MigrateExportReport,
 }
 
 impl TextKey {
@@ -864,6 +870,12 @@ impl TextKey {
         Self::AboutRuntime,
         Self::AboutCopyInfo,
         Self::AboutCopied,
+        Self::ImportSysmlV1,
+        Self::ImportSysmlV1Tip,
+        Self::MigrateNewWorkspace,
+        Self::MigrateExtendWorkspace,
+        Self::MigrateApply,
+        Self::MigrateExportReport,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1291,6 +1303,12 @@ impl TextKey {
             Self::AboutRuntime => "about-runtime",
             Self::AboutCopyInfo => "about-copy-info",
             Self::AboutCopied => "about-copied",
+            Self::ImportSysmlV1 => "import-sysml-v1",
+            Self::ImportSysmlV1Tip => "import-sysml-v1-tip",
+            Self::MigrateNewWorkspace => "migrate-new-workspace",
+            Self::MigrateExtendWorkspace => "migrate-extend-workspace",
+            Self::MigrateApply => "migrate-apply",
+            Self::MigrateExportReport => "migrate-export-report",
         }
     }
 }

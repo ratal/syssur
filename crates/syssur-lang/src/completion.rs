@@ -841,6 +841,15 @@ fn push_metadata_candidates(
         None,
         2,
     );
+    push_candidate(
+        out,
+        "MigrationSource",
+        "MigrationSource",
+        CompletionKind::Metadata,
+        Some("Syssur SysML v1 migration source traceability metadata".to_string()),
+        None,
+        2,
+    );
     if include_stdlib {
         for (pkg, syms) in cached_stdlib_symbols() {
             for s in syms.iter().filter(|s| s.kind == "metadata def") {

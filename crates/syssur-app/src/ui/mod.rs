@@ -6,5 +6,6 @@ pub(crate) mod dock;
 pub(crate) mod explorer;
 pub(crate) mod icons;
 pub(crate) mod inspector;
+pub(crate) mod migrate;
 pub(crate) mod theme;
 pub(crate) mod verification;

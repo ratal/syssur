@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use syssur_cli::alm::{run_alm_command, AlmSubcommand};
+use syssur_cli::migrate::{run_migrate_command, MigrateCommandArgs};
 use syssur_cli::analysis::{
     impact_analysis, lint_report, policy_filtered_graph, to_sarif, traceability_report,
     verify_report, LintReport, TraceabilityReport, VerifyReport,
@@ -250,6 +251,8 @@ enum Command {
         #[command(subcommand)]
         action: AlmSubcommand,
     },
+    /// Import and migrate a SysML v1 model (.xmi, .uml, .mdzip, .xml) into SysML v2
+    Migrate(MigrateCommandArgs),
 }
 
 fn print_lint_human(rep: &LintReport) {
@@ -357,6 +360,16 @@ async fn main() -> ExitCode {
             }
             Err(err) => {
                 eprintln!("ALM task panicked: {err}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    if let Command::Migrate(ref migrate_args) = cli.cmd {
+        return match run_migrate_command(migrate_args) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("Migrate error: {e}");
                 ExitCode::from(2)
             }
         };
@@ -916,7 +929,10 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Command::SyncPermissions { .. } | Command::Mcp(_) | Command::Alm { .. } => unreachable!(),
+        Command::SyncPermissions { .. }
+        | Command::Mcp(_)
+        | Command::Alm { .. }
+        | Command::Migrate(_) => unreachable!(),
     }
 }
 

@@ -878,6 +878,14 @@ impl SyssurApp {
                                 self.io_modal.open = true;
                                 ui.close();
                             }
+                            if ui
+                                .button(tr(locale, TextKey::ImportSysmlV1))
+                                .on_hover_text(tr(locale, TextKey::ImportSysmlV1Tip))
+                                .clicked()
+                            {
+                                self.migrate_modal.open = true;
+                                ui.close();
+                            }
                             if ui.button(tr(locale, TextKey::ExportSysml)).clicked() {
                                 self.io_modal.kind = IoModalKind::Export;
                                 self.io_modal.open = true;

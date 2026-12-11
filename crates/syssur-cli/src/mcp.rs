@@ -29,6 +29,10 @@ use std::sync::Arc;
 use syssur_alm::{
     export_reqif_bytes, AlmItemKind, AlmWorkspaceConfig, ConflictResolution, SyncDirection,
 };
+use syssur_migrate::{
+    migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
+    SourceDialect,
+};
 use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_model::DiagnosticSeverity;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -254,6 +258,25 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "migrate_sysml_v1",
+                "description": "Import and migrate a SysML v1 model (.xmi, Papyrus .uml, Cameo .mdzip, Enterprise Architect XMI) into SysML v2 files with validation and Migration Report.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Path to .xmi, .uml, .mdzip, or .xml file." },
+                        "content_xml": { "type": "string", "description": "Inline SysML v1 XMI/XML string (alternative to path)." },
+                        "content_base64": { "type": "string", "description": "Base64-encoded .mdzip or XMI bytes (alternative to path)." },
+                        "filename": { "type": "string", "default": "model.xmi" },
+                        "mode": { "type": "string", "enum": ["extend", "new"], "default": "extend" },
+                        "collision": { "type": "string", "enum": ["rename", "merge", "skip"], "default": "rename" },
+                        "dialect": { "type": "string", "enum": ["auto", "omg-xmi", "papyrus", "cameo", "ea"], "default": "auto" },
+                        "single_file": { "type": "boolean", "default": false },
+                        "trace_ids": { "type": "boolean", "default": false },
+                        "dry_run": { "type": "boolean", "default": true }
+                    }
+                }
+            }),
+            json!({
                 "name": "list_packages",
                 "description": "List readable SysML v2 packages and their visibility.",
                 "inputSchema": { "type": "object", "properties": {} }
@@ -377,6 +400,7 @@ async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
         "alm_diff" | "alm_sync" | "reqif_import" | "reqif_export" => {
             call_alm_mcp_tool(state, name, args).await
         }
+        "migrate_sysml_v1" => call_migrate_mcp_tool(state, args).await,
         other if state.mode == McpMode::Hybrid => call_hybrid_tool(state, other, args).await,
         other => tool_err(format!("Unknown tool '{other}' in {:?} mode", state.mode)),
     }
@@ -658,6 +682,127 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
         }
         _ => tool_err(format!("Unknown ALM tool: {name}")),
     }
+}
+
+async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
+    let mut session = state.session.lock().await;
+    let mode = match args.get("mode").and_then(Value::as_str).unwrap_or("extend") {
+        "new" | "new-workspace" => ImportMode::NewWorkspace,
+        _ => ImportMode::ExtendWorkspace,
+    };
+    let collision = match args.get("collision").and_then(Value::as_str).unwrap_or("rename") {
+        "merge" => CollisionStrategy::Merge,
+        "skip" => CollisionStrategy::Skip,
+        _ => CollisionStrategy::Rename,
+    };
+    let dialect = match args.get("dialect").and_then(Value::as_str).unwrap_or("auto") {
+        "omg-xmi" => SourceDialect::OmgXmi,
+        "papyrus" => SourceDialect::Papyrus,
+        "cameo" => SourceDialect::Cameo,
+        "ea" => SourceDialect::EnterpriseArchitect,
+        _ => SourceDialect::Auto,
+    };
+    let single_file = args.get("single_file").and_then(Value::as_bool).unwrap_or(false);
+    let trace_ids = args.get("trace_ids").and_then(Value::as_bool).unwrap_or(false);
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
+
+    let default_name = args
+        .get("filename")
+        .and_then(Value::as_str)
+        .unwrap_or("model.xmi");
+    let (filename, bytes): (String, Vec<u8>) = if let Some(xml) = args.get("content_xml").and_then(Value::as_str) {
+        (default_name.to_string(), xml.as_bytes().to_vec())
+    } else if let Some(b64) = args.get("content_base64").and_then(Value::as_str) {
+        match base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            Ok(b) => (default_name.to_string(), b),
+            Err(e) => return tool_err(format!("Invalid content_base64: {e}")),
+        }
+    } else if let Some(path_str) = args.get("path").and_then(Value::as_str) {
+        let p = PathBuf::from(path_str);
+        let resolved = if p.is_absolute() {
+            p
+        } else if let Some(root) = workspace_root_from_source(&session.source) {
+            root.join(p)
+        } else {
+            p
+        };
+        let fname = resolved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(default_name)
+            .to_string();
+        match std::fs::read(&resolved) {
+            Ok(b) => (fname, b),
+            Err(e) => return tool_err(format!("Failed to read {}: {e}", resolved.display())),
+        }
+    } else {
+        return tool_err("migrate_sysml_v1 requires 'path', 'content_xml', or 'content_base64'");
+    };
+
+    let opts = MigrateOptions {
+        dialect,
+        single_file,
+        trace_ids,
+        ..Default::default()
+    };
+    let result = match migrate_bytes(&filename, &bytes, &opts) {
+        Ok(r) => r,
+        Err(e) => return tool_err(e.to_string()),
+    };
+
+    let before_files = session.files.clone();
+    let (next_files, changed, collisions, skipped_files) = if mode == ImportMode::NewWorkspace {
+        let next = result.files.clone();
+        let mut ch: Vec<String> = next.keys().cloned().collect();
+        for old in before_files.keys() {
+            if !next.contains_key(old) {
+                ch.push(old.clone());
+            }
+        }
+        (next, ch, Vec::new(), Vec::new())
+    } else {
+        let plan = plan_workspace_merge(&before_files, &result.files, collision);
+        let mut next = before_files.clone();
+        let mut ch = Vec::new();
+        for (fname, body) in &plan.files_to_write {
+            ch.push(fname.clone());
+            next.insert(fname.clone(), body.clone());
+        }
+        (next, ch, plan.collisions, plan.skipped_files)
+    };
+
+    let next_graph = session.parse_files(&next_files);
+    if !dry_run {
+        if let Err(err) = state.policy.can_write(None, WriteScope::General) {
+            return tool_err(err);
+        }
+        for fname in &changed {
+            if next_files.contains_key(fname) {
+                if let Err(err) = check_file_write_policy(&*state.policy, &next_graph, fname) {
+                    return tool_err(err);
+                }
+            }
+        }
+        if !changed.is_empty() {
+            if let Err(err) = session.commit_files(next_files.clone(), &changed).await {
+                return tool_err(err);
+            }
+        }
+    }
+
+    let diffs = build_diffs_for_changed(&before_files, &next_files, &changed);
+    let diag_report = lint_report(&next_files, &next_graph, &*state.policy, false);
+    tool_ok(json!({
+        "committed": !dry_run,
+        "dry_run": dry_run,
+        "detected_dialect": result.detected_dialect.as_str(),
+        "files": result.files,
+        "collisions": collisions,
+        "skipped_files": skipped_files,
+        "diffs": diffs,
+        "report": result.report,
+        "diagnostics": diag_report,
+    }))
 }
 
 async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Value {

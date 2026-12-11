@@ -1562,4 +1562,55 @@ package System {
         });
         out.textures_delta.clear();
     }
+
+    #[test]
+    fn migrate_ui_supports_new_workspace_extend_and_single_step_undo() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::BlankProject);
+        assert!(app.collab.files.contains_key("model.sysml"));
+
+        // 0. Headless render of migrate modal should not panic
+        app.migrate_modal.open = true;
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let texts = app.collab.snapshot_texts();
+            let _ = crate::ui::migrate::show_migrate_modal(
+                ui.ctx(),
+                &mut app.migrate_modal,
+                &texts,
+                app.settings.locale,
+                app.settings.theme,
+            );
+        });
+        out.textures_delta.clear();
+
+        // 1. Extend current workspace atomically + undo restores previous state cleanly
+        let mut extend_files = std::collections::BTreeMap::new();
+        extend_files.insert(
+            "imported_pkg.sysml".to_string(),
+            "package ImportedPkg {\n    part def Sensor;\n}\n".to_string(),
+        );
+        app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyExtendWorkspace {
+            files: extend_files,
+            summary: "Extend with Sensor".to_string(),
+        });
+        assert!(app.collab.files.contains_key("imported_pkg.sysml"));
+        assert!(app.graph.part_defs.values().any(|d| d.name == "Sensor"));
+
+        app.undo();
+        assert!(!app.collab.files.contains_key("imported_pkg.sysml"));
+
+        // 2. Replace with new workspace
+        app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+            files: vec![(
+                "drone.sysml".to_string(),
+                "package Drone {\n    part def Rotor;\n}\n".to_string(),
+            )],
+            project_name: "drone".to_string(),
+            summary: "Imported Drone".to_string(),
+        });
+        assert_eq!(app.project_name, "drone");
+        assert!(app.collab.files.contains_key("drone.sysml"));
+        assert!(!app.collab.files.contains_key("model.sysml"));
+    }
 }

@@ -421,7 +421,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     let list_hyb = handle_jsonrpc(&state_hybrid, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }))
         .await
         .unwrap();
-    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 14);
 }
 
 #[tokio::test]
@@ -1139,5 +1139,136 @@ async fn mcp_alm_tools_diff_sync_reqif_and_rbac_work() {
     assert!(disk_imported.contains("ImportedCopyReq"));
 
     srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
+    let root = temp_workspace_dir("migrate_mcp");
+    let existing_file = root.join("structure.sysml");
+    std::fs::write(
+        &existing_file,
+        "package Structure {\n    part def ExistingChassis;\n}\n",
+    )
+    .unwrap();
+
+    let xmi = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+         xmlns:uml="http://www.omg.org/spec/UML/20161101"
+         xmlns:sysml="http://www.omg.org/spec/SysML/20181001/SysML">
+  <uml:Model xmi:id="m1" name="Imported">
+    <packagedElement xmi:type="uml:Package" xmi:id="p1" name="Structure">
+      <packagedElement xmi:type="uml:Class" xmi:id="b1" name="BatteryPack"/>
+    </packagedElement>
+  </uml:Model>
+  <sysml:Block xmi:id="sb1" base_Class="b1"/>
+</xmi:XMI>"#;
+
+    let xmi_path = root.join("input.xmi");
+    let out_dir = root.join("cli_out");
+    let rep_path = root.join("report.md");
+    std::fs::write(&xmi_path, xmi).unwrap();
+
+    // 1. CLI run_migrate_command writes .sysml + Markdown report
+    let code = syssur_cli::migrate::run_migrate_command(&syssur_cli::migrate::MigrateCommandArgs {
+        input: xmi_path.clone(),
+        out: Some(out_dir.clone()),
+        mode: syssur_cli::migrate::CliMigrateMode::New,
+        collision: syssur_cli::migrate::CliCollisionStrategy::Rename,
+        dialect: syssur_cli::migrate::CliSourceDialect::Auto,
+        single_file: false,
+        trace_ids: true,
+        strict: true,
+        no_validate: false,
+        include_tool_profiles: false,
+        report: Some(rep_path.clone()),
+        format: syssur_cli::migrate::CliMigrateFormat::Json,
+    })
+    .expect("cli migrate");
+    assert_eq!(code, std::process::ExitCode::SUCCESS);
+    assert!(out_dir.join("structure.sysml").exists());
+    assert!(std::fs::read_to_string(&rep_path)
+        .unwrap()
+        .contains("# SysML v1 -> v2 Migration Report"));
+
+    // 2. MCP Viewer policy denies non-dry-run migrate_sysml_v1
+    let viewer_session = WorkspaceSession::load(
+        WorkspaceSource::DiskDir(root.clone()),
+        BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let viewer_state = Arc::new(McpServerState::new(
+        viewer_session,
+        Arc::new(LocalPolicy {
+            role: Role::Viewer,
+            default_visibility: PackageVisibility::WhiteBox,
+            package_rules: BTreeMap::new(),
+        }),
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    ));
+    let denied = handle_jsonrpc(
+        &viewer_state,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "migrate_sysml_v1",
+                "arguments": {
+                    "content_xml": xmi,
+                    "mode": "extend",
+                    "dry_run": false
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(denied["result"]["isError"], true);
+
+    // 3. MCP Editor policy commits with Rename collision resolution
+    let editor_session = WorkspaceSession::load(
+        WorkspaceSource::DiskDir(root.clone()),
+        BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let editor_state = Arc::new(McpServerState::new(
+        editor_session,
+        Arc::new(LocalPolicy {
+            role: Role::Editor,
+            default_visibility: PackageVisibility::WhiteBox,
+            package_rules: BTreeMap::new(),
+        }),
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    ));
+    let ok = handle_jsonrpc(
+        &editor_state,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "migrate_sysml_v1",
+                "arguments": {
+                    "content_xml": xmi,
+                    "mode": "extend",
+                    "collision": "rename",
+                    "dry_run": false
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ok["result"]["isError"], false);
+    assert!(root.join("structure_2.sysml").exists());
+    let renamed_src = std::fs::read_to_string(root.join("structure_2.sysml")).unwrap();
+    assert!(renamed_src.contains("package Structure_2"));
+    assert!(renamed_src.contains("part def BatteryPack"));
+
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -1969,3 +1969,36 @@ fn ambient_alm_item_metadata_and_oslc_rdf_query_work_end_to_end() {
     assert!(queried.contains("BrakingDistance"));
     assert!(!queried.contains("MaxTempConstraint"));
 }
+
+#[test]
+fn ambient_migration_source_metadata_parses_without_warnings() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "migrated.sysml".into(),
+        r#"package MigratedDemo {
+    import ScalarValues::*;
+    part def Vehicle {
+        @MigrationSource {
+            xmiId = "_19_0_1_block_vehicle";
+            sourceKind = "uml:Class (Block)";
+            dialect = "omg-xmi";
+        }
+        attribute mass : Real;
+    }
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let diags: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .collect();
+    assert!(
+        diags.is_empty(),
+        "unexpected diagnostics for @MigrationSource: {diags:?}"
+    );
+}

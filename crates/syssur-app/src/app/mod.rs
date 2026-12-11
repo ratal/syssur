@@ -15,6 +15,7 @@ use crate::catalog::SysmlCatalogItem;
 use crate::i18n::{tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
 use crate::ui::alm::{show_alm_modal, AlmModalState, AlmUiAction};
+use crate::ui::migrate::{show_migrate_modal, MigrateModalState, MigrateUiAction};
 use crate::ui::command_palette::{show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
@@ -529,6 +530,7 @@ pub struct SyssurApp {
     pub(crate) settings: AppSettings,
     pub(crate) io_modal: IoModalState,
     pub(crate) alm_modal: AlmModalState,
+    pub(crate) migrate_modal: MigrateModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
     pub(crate) split_package_dialog: Option<SplitPackageDialog>,
     pub(crate) save_target: Option<SaveTarget>,
@@ -607,6 +609,7 @@ impl SyssurApp {
             settings: AppSettings::load_initial(),
             io_modal: IoModalState::default(),
             alm_modal: AlmModalState::default(),
+            migrate_modal: MigrateModalState::default(),
             rename_dialog: None,
             split_package_dialog: None,
             save_target: None,
@@ -813,6 +816,9 @@ impl SyssurApp {
                 PaletteCommand::OpenAlm => {
                     self.alm_modal.open = true;
                 }
+                PaletteCommand::ImportSysmlV1 => {
+                    self.migrate_modal.open = true;
+                }
                 PaletteCommand::ToggleFocusMode => {
                     if let Some(tid) = self.active_view_tab {
                         if let Some(tab) = self.view_tabs.get_mut(&tid) {
@@ -873,6 +879,53 @@ impl SyssurApp {
                 }
                 if !deltas.is_empty() {
                     if let Some(entry) = HistoryEntry::from_deltas(summary.clone(), deltas.clone())
+                    {
+                        self.history.record(entry);
+                    }
+                    let updates: Vec<(&str, &str)> = deltas
+                        .iter()
+                        .map(|d| (d.file.as_str(), d.after.as_str()))
+                        .collect();
+                    self.apply_and_broadcast_texts(&updates);
+                }
+                self.status_line = summary;
+            }
+        }
+    }
+
+    pub(crate) fn apply_migrate_ui_action(&mut self, act: MigrateUiAction) {
+        match act {
+            MigrateUiAction::Status(msg) => {
+                self.status_line = msg;
+            }
+            MigrateUiAction::ApplyNewWorkspace {
+                files,
+                project_name,
+                summary,
+            } => {
+                self.open_imported_files_with_target(files, true, None);
+                self.project_name = project_name;
+                self.status_line = summary;
+            }
+            MigrateUiAction::ApplyExtendWorkspace { files, summary } => {
+                let mut deltas = Vec::new();
+                for (file, after) in files {
+                    let existed = self.collab.files.contains_key(&file);
+                    let before = self
+                        .collab
+                        .files
+                        .get(&file)
+                        .map(|d| d.text())
+                        .unwrap_or_default();
+                    if !existed {
+                        deltas.push(FileTextDelta::created(file, after));
+                    } else if after != before {
+                        deltas.push(FileTextDelta::modified(file, before, after));
+                    }
+                }
+                if !deltas.is_empty() {
+                    if let Some(entry) =
+                        HistoryEntry::from_deltas(summary.clone(), deltas.clone())
                     {
                         self.history.record(entry);
                     }
@@ -1003,6 +1056,18 @@ impl eframe::App for SyssurApp {
                 self.settings.theme,
             ) {
                 self.apply_alm_ui_action(alm_act);
+            }
+        }
+        if self.migrate_modal.open {
+            let texts = self.collab.snapshot_texts();
+            if let Some(mig_act) = show_migrate_modal(
+                &ctx,
+                &mut self.migrate_modal,
+                &texts,
+                self.settings.locale,
+                self.settings.theme,
+            ) {
+                self.apply_migrate_ui_action(mig_act);
             }
         }
 
