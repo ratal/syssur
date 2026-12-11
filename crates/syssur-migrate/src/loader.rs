@@ -38,6 +38,7 @@ pub fn load_v1_bytes(
                             || lower.ends_with(".uml")
                             || lower.ends_with(".xml")
                             || lower.ends_with(".model")
+                            || lower.ends_with(".sysml")
                     })
                     .max_by_key(|(_, data)| data.len())
             })
@@ -60,6 +61,12 @@ pub fn load_v1_xml(
     from_zip: bool,
 ) -> Result<V1Model, MigrateError> {
     let xml = xml_raw.trim_start_matches('\u{feff}').trim();
+    if !xml.starts_with('<') {
+        return Err(MigrateError::XmlError {
+            filename: filename.to_string(),
+            message: "File is not XML/XMI (if it is already textual SysML v2, use Project -> Import .sysml... instead)".to_string(),
+        });
+    }
     let doc = Document::parse(xml).map_err(|e| MigrateError::XmlError {
         filename: filename.to_string(),
         message: e.to_string(),

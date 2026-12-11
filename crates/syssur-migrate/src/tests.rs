@@ -237,3 +237,21 @@ fn single_file_option_and_workspace_collision_strategies_work() {
     assert!(skipped.files_to_write.is_empty());
     assert_eq!(skipped.skipped_files, vec!["structure.sysml".to_string()]);
 }
+
+#[test]
+fn sysml_extension_accepts_xmi_and_explains_textual_sysml_v2() {
+    let res = migrate_xml("legacy_v1.sysml", OMG_XMI_FIXTURE, &MigrateOptions::default())
+        .expect("XMI saved with .sysml extension should migrate");
+    assert_eq!(res.report.summary.validation_errors, 0);
+
+    let err = migrate_xml(
+        "already_v2.sysml",
+        "package AlreadyV2 {\n    part def Vehicle;\n}\n",
+        &MigrateOptions::default(),
+    )
+    .expect_err("textual SysML v2 should fail cleanly with guidance");
+    assert!(
+        err.to_string().contains("Import .sysml"),
+        "unexpected error: {err}"
+    );
+}

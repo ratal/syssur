@@ -162,9 +162,10 @@ pub(crate) fn show_migrate_modal(
             // 1. Source File Picker Row
             ui.horizontal(|ui| {
                 #[cfg(not(target_arch = "wasm32"))]
-                if ui.button("Choose .xmi / .uml / .mdzip...").clicked() {
+                if ui.button("Choose .xmi / .uml / .mdzip / .sysml...").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("SysML v1 Models", &["xmi", "uml", "mdzip", "xml", "zip"])
+                        .add_filter("SysML v1 Models", &["xmi", "uml", "mdzip", "xml", "zip", "sysml"])
+                        .add_filter("All Files", &["*"])
                         .pick_file()
                     {
                         match std::fs::read(&path) {
@@ -184,12 +185,12 @@ pub(crate) fn show_migrate_modal(
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
-                if ui.button("Choose .xmi / .uml / .mdzip...").clicked() {
+                if ui.button("Choose .xmi / .uml / .mdzip / .sysml...").clicked() {
                     let (tx, rx) = mpsc::channel();
                     state.upload_rx = Some(rx);
                     let ctx_c = ctx.clone();
                     if let Err(err) = crate::io::trigger_browser_file_upload_bytes(
-                        ".xmi,.uml,.mdzip,.xml,.zip",
+                        ".xmi,.uml,.mdzip,.xml,.zip,.sysml",
                         move |res| {
                             let _ = tx.send(res);
                             ctx_c.request_repaint();
@@ -202,7 +203,7 @@ pub(crate) fn show_migrate_modal(
 
                 if state.source_filename.is_empty() {
                     ui.label(
-                        RichText::new("No file selected (OMG XMI 2.5.1, Papyrus .uml, Cameo .mdzip, EA XMI)")
+                        RichText::new("No file selected (.xmi, .uml, .mdzip, .xml, .sysml — OMG XMI, Papyrus, Cameo, EA)")
                             .small()
                             .color(palette.text_muted),
                     );
