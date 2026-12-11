@@ -444,6 +444,12 @@ pub enum TextKey {
     MigrateExtendWorkspace,
     MigrateApply,
     MigrateExportReport,
+    InspSectionIdentity,
+    InspSectionTechnical,
+    InspAddDocPlaceholder,
+    InspAddAttribute,
+    InspAddPort,
+    InspRevert,
 }
 
 impl TextKey {
@@ -876,6 +882,12 @@ impl TextKey {
         Self::MigrateExtendWorkspace,
         Self::MigrateApply,
         Self::MigrateExportReport,
+        Self::InspSectionIdentity,
+        Self::InspSectionTechnical,
+        Self::InspAddDocPlaceholder,
+        Self::InspAddAttribute,
+        Self::InspAddPort,
+        Self::InspRevert,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1309,6 +1321,12 @@ impl TextKey {
             Self::MigrateExtendWorkspace => "migrate-extend-workspace",
             Self::MigrateApply => "migrate-apply",
             Self::MigrateExportReport => "migrate-export-report",
+            Self::InspSectionIdentity => "insp-section-identity",
+            Self::InspSectionTechnical => "insp-section-technical",
+            Self::InspAddDocPlaceholder => "insp-add-doc-placeholder",
+            Self::InspAddAttribute => "insp-add-attribute",
+            Self::InspAddPort => "insp-add-port",
+            Self::InspRevert => "insp-revert",
         }
     }
 }

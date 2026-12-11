@@ -3,8 +3,9 @@
 //! Def<->Usage transformation, deletion, and live `.sysml` text editing.
 
 use crate::i18n::{tr, Locale, TextKey};
+use crate::ui::icons::{mini_icon_button, UiIcon};
 use crate::ui::theme::ThemePalette;
-use egui::{RichText, ScrollArea, TextEdit, Ui};
+use egui::{CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
 use std::collections::BTreeMap;
 use syssur_cmd::SyssurCommand;
 use syssur_collab::ProjectCollab;
@@ -87,6 +88,10 @@ pub struct InspectorDraft {
     pub new_port_name: String,
     pub new_port_type: String,
     pub new_port_conjugated: bool,
+    pub editing_attr: Option<String>,
+    pub adding_attr: bool,
+    pub adding_port: bool,
+    pub doc_expanded: bool,
     pub trigger: String,
     pub guard: String,
     pub effect: String,
@@ -131,10 +136,15 @@ pub enum InspectorAction {
 mod details;
 mod resolve;
 mod view_editor;
+mod widgets;
 
 use details::render_element_details;
 pub(crate) use resolve::element_source_span;
 use resolve::resolve_details;
+use widgets::{
+    kind_badge_color, pill_badge, property_row, section_card, segmented_tabs,
+    singleline_commit_field,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_inspector_panel(
@@ -154,12 +164,21 @@ pub(crate) fn show_inspector_panel(
     can_undo_ai: bool,
     locale: Locale,
 ) -> Option<InspectorAction> {
-    ui.horizontal(|ui| {
-        ui.selectable_value(tab, InspectorTab::Details, tr(locale, TextKey::TabDetails));
-        ui.selectable_value(tab, InspectorTab::Code, tr(locale, TextKey::TabCodeEditor));
-        ui.selectable_value(tab, InspectorTab::Ai, tr(locale, TextKey::TabAi));
-    });
-    ui.separator();
+    let palette = ThemePalette::from_visuals(ui.visuals());
+    let lbl_details = tr(locale, TextKey::TabDetails);
+    let lbl_code = tr(locale, TextKey::TabCodeEditor);
+    let lbl_ai = tr(locale, TextKey::TabAi);
+    segmented_tabs(
+        ui,
+        tab,
+        &[
+            (InspectorTab::Details, lbl_details.as_ref(), None),
+            (InspectorTab::Code, lbl_code.as_ref(), None),
+            (InspectorTab::Ai, lbl_ai.as_ref(), None),
+        ],
+        &palette,
+    );
+    ui.add_space(4.0);
 
     match tab {
         InspectorTab::Details => {
@@ -337,596 +356,826 @@ fn show_details_tab(
 ) -> Option<InspectorAction> {
     let mut action = None;
     let panel_w = ui.available_width().max(200.0);
+    let palette = ThemePalette::from_visuals(ui.visuals());
 
-    ScrollArea::both()
-        .id_salt("inspector_details_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_min_width((panel_w - 14.0).max(180.0));
-            let value_col_w = (panel_w - 116.0).max(120.0);
-            match selected {
-                SelectedTarget::None => {
-                    ui.add_space(12.0);
-                    ui.scope(|ui| {
-                        ui.set_max_width((panel_w - 16.0).max(160.0));
-                        wrapped_label(ui, RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
-                    });
-                }
-                SelectedTarget::Edge {
-                    name,
-                    source,
-                    target,
-                    source_port,
-                    target_port,
-                    kind,
-                    type_name,
-                    owner_scope,
-                    trigger,
-                    guard,
-                    effect,
-                    span,
-                    file,
-                } => {
-                    let key = format!(
-                        "edge:{:?}:{source}->{target}:{kind:?}:{:?}:{:?}:{:?}:{:?}",
-                        name, type_name, trigger, guard, effect
-                    );
-                    if draft.synced_key != key {
-                        draft.synced_key = key;
-                        draft.trigger = trigger.clone().unwrap_or_default();
-                        draft.guard = guard.clone().unwrap_or_default();
-                        draft.effect = effect.clone().unwrap_or_default();
-                    }
-
-                    let palette = ThemePalette::from_visuals(ui.visuals());
-                    let (disp_name, sysml_kw, summary) = relationship_kind_info(*kind);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(disp_name).strong());
-                        ui.label(
-                            RichText::new(format!("[{sysml_kw}]"))
-                                .color(palette.accent)
-                                .monospace()
-                                .small(),
+    match selected {
+        SelectedTarget::None => {
+            ui.add_space(16.0);
+            egui::Frame::NONE
+                .fill(palette.elevated_bg)
+                .stroke(Stroke::new(1.0, palette.border_hairline))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_min_width((panel_w - 28.0).max(160.0));
+                    ui.vertical_centered(|ui| {
+                        let (irec, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+                        crate::ui::icons::paint_icon(ui.painter(), irec, UiIcon::Inspector, palette.text_muted);
+                        ui.add_space(6.0);
+                        wrapped_label(
+                            ui,
+                            RichText::new(tr(locale, TextKey::DetailsSelectHint))
+                                .color(palette.text_muted),
+                        );
+                        ui.add_space(6.0);
+                        pill_badge(
+                            ui,
+                            "Ctrl+K",
+                            palette.accent,
+                            palette.accent_soft.gamma_multiply(0.5),
                         );
                     });
-                    ui.scope(|ui| {
-                        ui.set_max_width((panel_w - 16.0).max(160.0));
-                        wrapped_label(ui, RichText::new(summary).small().weak());
-                    });
-                    ui.separator();
+                });
+        }
+        SelectedTarget::Edge {
+            name,
+            source,
+            target,
+            source_port,
+            target_port,
+            kind,
+            type_name,
+            owner_scope,
+            trigger,
+            guard,
+            effect,
+            span,
+            file,
+        } => {
+            let key = format!(
+                "edge:{:?}:{source}->{target}:{kind:?}:{:?}:{:?}:{:?}:{:?}",
+                name, type_name, trigger, guard, effect
+            );
+            if draft.synced_key != key {
+                draft.synced_key = key;
+                draft.trigger = trigger.clone().unwrap_or_default();
+                draft.guard = guard.clone().unwrap_or_default();
+                draft.effect = effect.clone().unwrap_or_default();
+            }
 
-                    egui::Grid::new("edge_details_grid")
-                        .num_columns(2)
-                        .max_col_width(value_col_w)
-                        .spacing([8.0, 4.0])
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldType))).weak());
-                            wrapped_label(ui, format!("{disp_name} ({sysml_kw})"));
-                            ui.end_row();
+            let (disp_name, sysml_kw, summary) = relationship_kind_info(*kind);
+            let badge_col = kind_badge_color(disp_name, Some(sysml_kw), &palette);
 
-                            if let Some(n) = name {
-                                ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldName))).weak());
-                                wrapped_label(ui, n);
-                                ui.end_row();
+            // Pinned Edge Header Card
+            egui::Frame::NONE
+                .fill(palette.elevated_bg)
+                .stroke(Stroke::new(1.0, palette.border_hairline))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.horizontal(|ui| {
+                        pill_badge(
+                            ui,
+                            &format!("{disp_name} [{sysml_kw}]"),
+                            badge_col,
+                            badge_col.gamma_multiply(0.16),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(sp) = span {
+                                if mini_icon_button(
+                                    ui,
+                                    UiIcon::Trash,
+                                    Some(palette.danger),
+                                    &tr(locale, TextKey::CanvasEdgeDelete),
+                                    &palette,
+                                )
+                                .clicked()
+                                {
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::DeleteSpan {
+                                            file: file.clone(),
+                                            start: sp.start,
+                                            end: sp.end,
+                                            label: format!("{disp_name} {source} -> {target}"),
+                                        },
+                                    ));
+                                }
                             }
+                            if mini_icon_button(
+                                ui,
+                                UiIcon::Code,
+                                None,
+                                &tr(locale, TextKey::OpenInCode),
+                                &palette,
+                            )
+                            .clicked()
+                            {
+                                action = Some(match span {
+                                    Some(sp) if !sp.file.is_empty() => InspectorAction::JumpToSpan {
+                                        file: sp.file.clone(),
+                                        start: sp.start,
+                                        end: sp.end,
+                                    },
+                                    _ => InspectorAction::JumpToCode(file.clone()),
+                                });
+                            }
+                        });
+                    });
+                    ui.add_space(3.0);
+                    let heading = name
+                        .as_deref()
+                        .filter(|n| !n.is_empty())
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| format!("{source} -> {target}"));
+                    ui.label(
+                        RichText::new(heading)
+                            .size(14.5)
+                            .strong()
+                            .color(palette.text_primary),
+                    );
+                    wrapped_label(ui, RichText::new(summary).small().color(palette.text_muted));
+                });
+            ui.add_space(6.0);
+
+            ScrollArea::vertical()
+                .id_salt("inspector_edge_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    section_card(
+                        ui,
+                        &palette,
+                        &tr(locale, TextKey::InspSectionIdentity),
+                        None,
+                        |_| {},
+                        |ui| {
+                            let from_str = match source_port {
+                                Some(sp) => format!("{source}.{sp}"),
+                                None => source.clone(),
+                            };
+                            let to_str = match target_port {
+                                Some(tp) => format!("{target}.{tp}"),
+                                None => target.clone(),
+                            };
+                            property_row(ui, 82.0, "From", &palette, |ui| {
+                                wrapped_label(ui, RichText::new(&from_str).monospace().small());
+                            });
+                            property_row(ui, 82.0, "To", &palette, |ui| {
+                                wrapped_label(ui, RichText::new(&to_str).monospace().small());
+                            });
                             if let Some(tn) = type_name {
-                                ui.label(RichText::new("Interface / Type:").weak());
-                                wrapped_label(ui, tn);
-                                ui.end_row();
+                                property_row(ui, 82.0, "Interface", &palette, |ui| {
+                                    wrapped_label(ui, RichText::new(tn).small());
+                                });
                             }
                             if let Some(owner) = owner_scope {
-                                ui.label(RichText::new("Owner:").weak());
-                                wrapped_label(ui, owner);
-                                ui.end_row();
+                                property_row(ui, 82.0, "Owner", &palette, |ui| {
+                                    wrapped_label(ui, RichText::new(owner).small());
+                                });
                             }
-                            ui.label(RichText::new("From:").weak());
-                            wrapped_label(ui, source);
-                            ui.end_row();
-                            if let Some(sp) = source_port {
-                                ui.label(RichText::new("Source Port:").weak());
-                                wrapped_label(ui, sp);
-                                ui.end_row();
+                            if !file.is_empty() {
+                                property_row(
+                                    ui,
+                                    82.0,
+                                    &tr(locale, TextKey::FieldSourceFile),
+                                    &palette,
+                                    |ui| {
+                                        wrapped_label(ui, RichText::new(file).small().weak());
+                                    },
+                                );
                             }
-                            ui.label(RichText::new("To:").weak());
-                            wrapped_label(ui, target);
-                            ui.end_row();
-                            if let Some(tp) = target_port {
-                                ui.label(RichText::new("Target Port:").weak());
-                                wrapped_label(ui, tp);
-                                ui.end_row();
-                            }
-                            ui.label(
-                                RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile)))
-                                    .weak(),
-                            );
-                            wrapped_label(ui, file);
-                            ui.end_row();
-                        });
+                        },
+                    );
 
                     if *kind == RelationshipKind::Succession {
-                        ui.separator();
-                        ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
-                        ui.add(
-                            TextEdit::singleline(&mut draft.guard)
-                                .desired_width((panel_w - 18.0).max(120.0)),
+                        ui.add_space(6.0);
+                        let cur_guard = guard.as_deref().unwrap_or("");
+                        let clear_clicked = section_card(
+                            ui,
+                            &palette,
+                            &tr(locale, TextKey::FieldGuard),
+                            None,
+                            |ui| {
+                                !cur_guard.is_empty()
+                                    && mini_icon_button(
+                                        ui,
+                                        UiIcon::Trash,
+                                        Some(palette.danger),
+                                        &tr(locale, TextKey::ClearGuard),
+                                        &palette,
+                                    )
+                                    .clicked()
+                            },
+                            |ui| {
+                                if let Some(new_g) = singleline_commit_field(
+                                    ui,
+                                    &mut draft.guard,
+                                    cur_guard,
+                                    "condition...",
+                                    &palette,
+                                ) {
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::UpdateSuccessionGuard {
+                                            file: file.clone(),
+                                            source: source.clone(),
+                                            target: target.clone(),
+                                            new_guard: new_g,
+                                        },
+                                    ));
+                                }
+                            },
                         );
-                        ui.horizontal(|ui| {
-                            if ui.button(tr(locale, TextKey::Apply)).clicked() {
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::UpdateSuccessionGuard {
-                                        file: file.clone(),
-                                        source: source.clone(),
-                                        target: target.clone(),
-                                        new_guard: draft.guard.clone(),
-                                    },
-                                ));
-                            }
-                            if ui.button(tr(locale, TextKey::ClearGuard)).clicked() {
-                                draft.guard.clear();
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::UpdateSuccessionGuard {
-                                        file: file.clone(),
-                                        source: source.clone(),
-                                        target: target.clone(),
-                                        new_guard: String::new(),
-                                    },
-                                ));
-                            }
-                        });
-                    } else if *kind == RelationshipKind::Transition {
-                        ui.separator();
-                        ui.label(RichText::new("Trigger (accept)").strong());
-                        ui.add(
-                            TextEdit::singleline(&mut draft.trigger)
-                                .desired_width((panel_w - 18.0).max(120.0)),
-                        );
-                        ui.label(RichText::new(tr(locale, TextKey::FieldGuard)).strong());
-                        ui.add(
-                            TextEdit::singleline(&mut draft.guard)
-                                .desired_width((panel_w - 18.0).max(120.0)),
-                        );
-                        ui.label(RichText::new("Effect (do)").strong());
-                        ui.add(
-                            TextEdit::singleline(&mut draft.effect)
-                                .desired_width((panel_w - 18.0).max(120.0)),
-                        );
-                        if ui.button(tr(locale, TextKey::Apply)).clicked() {
+                        if clear_clicked {
+                            draft.guard.clear();
                             action = Some(InspectorAction::ApplyCommand(
-                                SyssurCommand::UpdateTransition {
+                                SyssurCommand::UpdateSuccessionGuard {
                                     file: file.clone(),
                                     source: source.clone(),
                                     target: target.clone(),
-                                    trigger: draft.trigger.clone(),
-                                    guard: draft.guard.clone(),
-                                    effect: draft.effect.clone(),
+                                    new_guard: String::new(),
                                 },
                             ));
                         }
-                    }
-
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                            action = Some(match span {
-                                Some(sp) if !sp.file.is_empty() => InspectorAction::JumpToSpan {
-                                    file: sp.file.clone(),
-                                    start: sp.start,
-                                    end: sp.end,
-                                },
-                                _ => InspectorAction::JumpToCode(file.clone()),
-                            });
-                        }
-                        if let Some(sp) = span {
-                            let palette = ThemePalette::from_visuals(ui.visuals());
-                            if ui
-                                .button(
-                                    RichText::new(tr(locale, TextKey::CanvasEdgeDelete))
-                                        .color(palette.danger),
-                                )
-                                .clicked()
-                            {
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::DeleteSpan {
-                                        file: file.clone(),
-                                        start: sp.start,
-                                        end: sp.end,
-                                        label: format!("{disp_name} {source} -> {target}"),
-                                    },
-                                ));
-                            }
-                        }
-                    });
-                }
-                SelectedTarget::Port {
-                    node_key,
-                    owner_label,
-                    port_name,
-                    port_type,
-                    direction,
-                    is_conjugated,
-                    side,
-                    file,
-                } => {
-                    let live_port = active_layout
-                        .and_then(|l| l.nodes.get(node_key))
-                        .and_then(|n| n.ports.iter().find(|p| p.name == *port_name));
-                    let live_usage =
-                        crate::views::resolve_port_usage(graph, node_key, None, port_name);
-                    let eff_conj = live_usage
-                        .as_ref()
-                        .map_or_else(|| live_port.map_or(*is_conjugated, |p| p.is_conjugated), |(u, _)| u.is_conjugated);
-                    let explicit_dir = live_usage.as_ref().and_then(|(u, _)| u.explicit_direction);
-                    let eff_base_dir = live_port.map_or(*direction, |p| p.direction);
-                    let eff_type = live_port
-                        .and_then(|p| p.type_label.clone())
-                        .or_else(|| {
-                            live_usage
-                                .as_ref()
-                                .and_then(|(u, _)| u.port_def.as_ref().map(|d| d.short_name().to_string()))
-                        })
-                        .or_else(|| port_type.clone());
-                    let eff_side = live_port.map(|p| p.side).or(*side);
-                    let eff_dir = live_usage
-                        .as_ref()
-                        .map(|(u, _)| u.direction)
-                        .unwrap_or_else(|| eff_base_dir.effective_direction(eff_conj));
-                    let decl_file = live_usage
-                        .as_ref()
-                        .map(|(u, _)| u.span.file.as_str())
-                        .filter(|f| !f.is_empty())
-                        .unwrap_or(file.as_str())
-                        .to_string();
-                    let decl_span = live_usage
-                        .as_ref()
-                        .filter(|(u, _)| !u.span.file.is_empty() || u.span.end > u.span.start)
-                        .map(|(u, _)| (u.span.start, u.span.end));
-                    let decl_owner = live_usage.as_ref().and_then(|(_, o)| o.clone());
-
-                    let key = format!(
-                        "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}:{:?}",
-                        eff_type, eff_dir, explicit_dir, eff_side
-                    );
-                    if draft.synced_key != key {
-                        draft.synced_key = key;
-                        draft.name = port_name.clone();
-                    }
-
-                    let palette = ThemePalette::from_visuals(ui.visuals());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(tr(locale, TextKey::InspPortUsage)).strong());
-                        ui.label(
-                            RichText::new(if eff_conj { "[~port]" } else { "[port]" })
-                                .color(if eff_conj {
-                                    palette.port_conjugated
-                                } else {
-                                    palette.port_normal
-                                })
-                                .monospace()
-                                .small(),
-                        );
-                    });
-                    ui.separator();
-
-                    egui::Grid::new("port_details_grid")
-                        .num_columns(2)
-                        .max_col_width(value_col_w)
-                        .spacing([8.0, 4.0])
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(format!("{}:", tr(locale, TextKey::FieldName))).weak());
-                            wrapped_label(ui, port_name);
-                            ui.end_row();
-
-                            ui.label(RichText::new(tr(locale, TextKey::InspOwner)).weak());
-                            wrapped_label(ui, owner_label);
-                            ui.end_row();
-
-                            if let Some(ref pt) = eff_type {
-                                ui.label(RichText::new(tr(locale, TextKey::InspPortDef)).weak());
-                                wrapped_label(
-                                    ui,
-                                    if eff_conj {
-                                        format!("~{pt}")
-                                    } else {
-                                        pt.clone()
-                                    },
-                                );
-                                ui.end_row();
-                            }
-
-                            ui.label(RichText::new(tr(locale, TextKey::InspDeclaredDir)).weak());
-                            let declared_label = match explicit_dir {
-                                Some(d) => format!("{d:?}"),
-                                None if eff_type.is_some() => {
-                                    format!("{eff_base_dir:?} (PortDef)")
-                                }
-                                None => "InOut".to_string(),
-                            };
-                            wrapped_label(ui, declared_label);
-                            ui.end_row();
-
-                            ui.label(RichText::new(tr(locale, TextKey::InspEffectiveDir)).weak());
-                            wrapped_label(
-                                ui,
-                                format!(
-                                    "{eff_dir:?}{}",
-                                    if eff_conj { " (~)" } else { "" }
-                                ),
-                            );
-                            ui.end_row();
-
-                            if let Some(s) = eff_side {
-                                ui.label(RichText::new(tr(locale, TextKey::InspBorderSide)).weak());
-                                wrapped_label(ui, format!("{s:?}"));
-                                ui.end_row();
-                            }
-
-                            ui.label(
-                                RichText::new(format!("{}:", tr(locale, TextKey::FieldSourceFile)))
-                                    .weak(),
-                            );
-                            wrapped_label(ui, &decl_file);
-                            ui.end_row();
-                        });
-
-                    ui.separator();
-                    ui.label(RichText::new(tr(locale, TextKey::FieldName)).strong());
-                    ui.horizontal(|ui| {
-                        let resp = ui.add(
-                            TextEdit::singleline(&mut draft.name)
-                                .desired_width((panel_w - 86.0).max(80.0)),
-                        );
-                        let commit = ui.button(tr(locale, TextKey::Apply)).clicked()
-                            || resp.lost_focus();
-                        if commit
-                            && !draft.name.trim().is_empty()
-                            && draft.name.trim() != port_name
-                        {
-                            action =
-                                Some(InspectorAction::ApplyCommand(SyssurCommand::RenameElement {
-                                    file: decl_file.clone(),
-                                    old_name: port_name.clone(),
-                                    new_name: draft.name.trim().to_string(),
-                                }));
-                        }
-                    });
-
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(tr(locale, TextKey::InspDirection));
-                        for (lbl, dir) in [
-                            ("in", PortDirection::In),
-                            ("out", PortDirection::Out),
-                            ("inout", PortDirection::InOut),
-                        ] {
-                            if ui.selectable_label(eff_dir == dir, lbl).clicked() {
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::SetDirection {
-                                        file: decl_file.clone(),
-                                        owner_name: decl_owner.clone(),
-                                        element_name: port_name.clone(),
-                                        direction: Some(lbl.to_string()),
-                                    },
-                                ));
-                            }
-                        }
-                        if explicit_dir.is_some() && eff_type.is_some() {
-                            if ui
-                                .small_button(tr(locale, TextKey::CanvasPortInherit))
-                                .clicked()
-                            {
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::SetDirection {
-                                        file: decl_file.clone(),
-                                        owner_name: decl_owner.clone(),
-                                        element_name: port_name.clone(),
-                                        direction: None,
-                                    },
-                                ));
-                            }
-                        }
-                    });
-
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr(locale, TextKey::CanvasPortWire)).clicked() {
-                            action = Some(InspectorAction::ArmPortWire {
-                                node_key: node_key.clone(),
-                                port_name: port_name.clone(),
-                            });
-                        }
-                        if ui.button(tr(locale, TextKey::CanvasPortToggleConj)).clicked() {
-                            action = Some(InspectorAction::ApplyCommand(
-                                SyssurCommand::TogglePortConjugation {
-                                    file: decl_file.clone(),
-                                    owner_name: decl_owner.clone(),
-                                    port_name: port_name.clone(),
-                                },
-                            ));
-                        }
-                    });
-
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(tr(locale, TextKey::InspBorderSide)).weak().small());
-                    ui.horizontal_wrapped(|ui| {
-                        let cur_offset = live_port.map_or(0.5, |p| p.offset);
-                        for (lbl, target_side) in [
-                            ("T", Some(PortSide::Top)),
-                            ("R", Some(PortSide::Right)),
-                            ("B", Some(PortSide::Bottom)),
-                            ("L", Some(PortSide::Left)),
-                            ("Auto", None),
-                        ] {
-                            let is_cur = match target_side {
-                                Some(s) => eff_side == Some(s),
-                                None => false,
-                            };
-                            if ui.selectable_label(is_cur, lbl).clicked() {
-                                action = Some(InspectorAction::MovePort {
-                                    node_key: node_key.clone(),
-                                    port_name: port_name.clone(),
-                                    placement: target_side.map(|side| PortPlacement {
-                                        side,
-                                        offset: cur_offset,
-                                    }),
+                    } else if *kind == RelationshipKind::Transition {
+                        ui.add_space(6.0);
+                        let cur_t = trigger.as_deref().unwrap_or("");
+                        let cur_g = guard.as_deref().unwrap_or("");
+                        let cur_e = effect.as_deref().unwrap_or("");
+                        section_card(
+                            ui,
+                            &palette,
+                            "Transition",
+                            None,
+                            |_| {},
+                            |ui| {
+                                let mut committed = false;
+                                property_row(ui, 82.0, "accept", &palette, |ui| {
+                                    if singleline_commit_field(
+                                        ui,
+                                        &mut draft.trigger,
+                                        cur_t,
+                                        "signal / event",
+                                        &palette,
+                                    )
+                                    .is_some()
+                                    {
+                                        committed = true;
+                                    }
                                 });
-                            }
-                        }
-                    });
+                                property_row(ui, 82.0, "if (guard)", &palette, |ui| {
+                                    if singleline_commit_field(
+                                        ui,
+                                        &mut draft.guard,
+                                        cur_g,
+                                        "boolean expr",
+                                        &palette,
+                                    )
+                                    .is_some()
+                                    {
+                                        committed = true;
+                                    }
+                                });
+                                property_row(ui, 82.0, "do (effect)", &palette, |ui| {
+                                    if singleline_commit_field(
+                                        ui,
+                                        &mut draft.effect,
+                                        cur_e,
+                                        "action",
+                                        &palette,
+                                    )
+                                    .is_some()
+                                    {
+                                        committed = true;
+                                    }
+                                });
+                                if committed {
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::UpdateTransition {
+                                            file: file.clone(),
+                                            source: source.clone(),
+                                            target: target.clone(),
+                                            trigger: draft.trigger.trim().to_string(),
+                                            guard: draft.guard.trim().to_string(),
+                                            effect: draft.effect.trim().to_string(),
+                                        },
+                                    ));
+                                }
+                            },
+                        );
+                    }
+                });
+        }
+        SelectedTarget::Port {
+            node_key,
+            owner_label,
+            port_name,
+            port_type,
+            direction,
+            is_conjugated,
+            side,
+            file,
+        } => {
+            let live_port = active_layout
+                .and_then(|l| l.nodes.get(node_key))
+                .and_then(|n| n.ports.iter().find(|p| p.name == *port_name));
+            let live_usage = crate::views::resolve_port_usage(graph, node_key, None, port_name);
+            let eff_conj = live_usage.as_ref().map_or_else(
+                || live_port.map_or(*is_conjugated, |p| p.is_conjugated),
+                |(u, _)| u.is_conjugated,
+            );
+            let explicit_dir = live_usage.as_ref().and_then(|(u, _)| u.explicit_direction);
+            let eff_base_dir = live_port.map_or(*direction, |p| p.direction);
+            let eff_type = live_port
+                .and_then(|p| p.type_label.clone())
+                .or_else(|| {
+                    live_usage
+                        .as_ref()
+                        .and_then(|(u, _)| u.port_def.as_ref().map(|d| d.short_name().to_string()))
+                })
+                .or_else(|| port_type.clone());
+            let eff_side = live_port.map(|p| p.side).or(*side);
+            let eff_dir = live_usage
+                .as_ref()
+                .map(|(u, _)| u.direction)
+                .unwrap_or_else(|| eff_base_dir.effective_direction(eff_conj));
+            let decl_file = live_usage
+                .as_ref()
+                .map(|(u, _)| u.span.file.as_str())
+                .filter(|f| !f.is_empty())
+                .unwrap_or(file.as_str())
+                .to_string();
+            let decl_span = live_usage
+                .as_ref()
+                .filter(|(u, _)| !u.span.file.is_empty() || u.span.end > u.span.start)
+                .map(|(u, _)| (u.span.start, u.span.end));
+            let decl_owner = live_usage.as_ref().and_then(|(_, o)| o.clone());
 
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr(locale, TextKey::OpenInCode)).clicked() {
-                            action = Some(match decl_span {
-                                Some((start, end)) if end > start => InspectorAction::JumpToSpan {
-                                    file: decl_file.clone(),
-                                    start,
-                                    end,
-                                },
-                                _ => InspectorAction::JumpToCode(decl_file.clone()),
-                            });
-                        }
-                        if ui
-                            .button(
-                                RichText::new(tr(locale, TextKey::CanvasPortDelete))
-                                    .color(palette.danger),
+            let key = format!(
+                "port:{node_key}:{port_name}:{eff_conj}:{:?}:{:?}:{:?}:{:?}",
+                eff_type, eff_dir, explicit_dir, eff_side
+            );
+            if draft.synced_key != key {
+                draft.synced_key = key;
+                draft.name = port_name.clone();
+            }
+
+            let port_col = if eff_conj {
+                palette.port_conjugated
+            } else {
+                palette.port_normal
+            };
+
+            // Pinned Port Header Card
+            egui::Frame::NONE
+                .fill(palette.elevated_bg)
+                .stroke(Stroke::new(1.0, palette.border_hairline))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.horizontal(|ui| {
+                        pill_badge(
+                            ui,
+                            if eff_conj { "~PORT" } else { "PORT" },
+                            port_col,
+                            port_col.gamma_multiply(0.16),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if mini_icon_button(
+                                ui,
+                                UiIcon::Trash,
+                                Some(palette.danger),
+                                &tr(locale, TextKey::CanvasPortDelete),
+                                &palette,
                             )
                             .clicked()
-                        {
-                            action =
-                                Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
-                                    file: decl_file.clone(),
-                                    kind_hint: Some("port".to_string()),
-                                    name: port_name.clone(),
-                                }));
-                        }
-                    });
-                }
-                SelectedTarget::Node { path, element_id } => {
-                    let resolved = resolve_details(graph, active_layout, element_id, Some(path));
-                    action = render_element_details(
-                        ui,
-                        resolved,
-                        draft,
-                        graph,
-                        active_layout,
-                        panel_w,
-                        locale,
-                    );
-                }
-                SelectedTarget::Element(element_id) => {
-                    let resolved = resolve_details(graph, active_layout, element_id, None);
-                    action = render_element_details(
-                        ui,
-                        resolved,
-                        draft,
-                        graph,
-                        active_layout,
-                        panel_w,
-                        locale,
-                    );
-                }
-                SelectedTarget::LibraryItem {
-                    rel_path,
-                    package_name,
-                    symbol_name,
-                    category,
-                } => {
-                    let src_opt = stdlib_source(rel_path)
-                        .map(|s| s.to_string())
-                        .or_else(|| external_libraries.get(rel_path).cloned());
-                    let is_kerml = category.is_kerml() || rel_path.ends_with(".kerml");
-                    let symbols = src_opt
-                        .as_deref()
-                        .map(|src| parse_library_symbols(rel_path, src, *category))
-                        .unwrap_or_default();
-                    let sym = symbol_name.as_deref().and_then(|sn| {
-                        symbols.iter().find(|s| s.name == sn)
-                    }).or_else(|| symbols.first());
-
-                    let qn = sym
-                        .map(|s| s.qualified_name.clone())
-                        .unwrap_or_else(|| package_name.clone());
-                    let uuid_str = sym
-                        .map(|s| s.normative_uuid.clone())
-                        .unwrap_or_else(|| normative_library_uuid(&qn, is_kerml));
-
-                    let palette = ThemePalette::from_visuals(ui.visuals());
-                    ui.label(
-                        RichText::new(category.label())
-                            .strong()
-                            .color(palette.info),
-                    );
-                    ui.separator();
-
-                    egui::Grid::new("lib_item_grid")
-                        .num_columns(2)
-                        .max_col_width(value_col_w)
-                        .spacing([8.0, 4.0])
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(tr(locale, TextKey::InspLibPackage)).weak());
-                            wrapped_label(ui, package_name);
-                            ui.end_row();
-                            if let Some(s) = sym {
-                                ui.label(RichText::new(tr(locale, TextKey::InspLibSymbol)).weak());
-                                wrapped_label(ui, format!("{} {}", s.kind, s.name));
-                                ui.end_row();
-                            }
-                            ui.label(
-                                RichText::new(tr(locale, TextKey::FieldQualifiedName)).weak(),
-                            );
-                            wrapped_label(ui, &qn);
-                            ui.end_row();
-                            ui.label(RichText::new(tr(locale, TextKey::InspLibFile)).weak());
-                            wrapped_label(ui, rel_path);
-                            ui.end_row();
-                            ui.label(RichText::new(tr(locale, TextKey::InspLibUuid)).weak());
-                            ui.horizontal(|ui| {
-                                wrapped_label(ui, RichText::new(&uuid_str).monospace().small());
-                                if ui.small_button(tr(locale, TextKey::InspCopyId)).clicked() {
-                                    ui.ctx().copy_text(uuid_str.clone());
-                                }
-                            });
-                            ui.end_row();
-                        });
-
-                    if let Some(doc) = sym.and_then(|s| s.doc.as_deref()) {
-                        ui.separator();
-                        ui.label(RichText::new("Documentation").strong());
-                        wrapped_label(ui, doc);
-                    }
-
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        if let Some(pkg) = graph.packages.values().next() {
-                            if ui
-                                .button(format!("Insert `private import {package_name}::*;`"))
-                                .clicked()
                             {
                                 action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::AddPackageImport {
-                                        file: pkg.span.file.clone(),
-                                        package_name: pkg.name.clone(),
-                                        target: format!("{package_name}::*"),
-                                        is_private: true,
+                                    SyssurCommand::DeleteElement {
+                                        file: decl_file.clone(),
+                                        kind_hint: Some("port".to_string()),
+                                        name: port_name.clone(),
                                     },
                                 ));
                             }
-                        }
-                        if ui.button("Open Library Source").clicked() {
-                            if let Some(s) = sym {
-                                draft.code_editor.pending_jump =
-                                    Some((rel_path.clone(), s.span_start, s.span_end));
-                            } else if let Some(sn) = symbol_name {
-                                draft.code_search = sn.clone();
-                                draft.code_search_index = 0;
-                                draft.code_search_scroll_pending = true;
+                            if mini_icon_button(
+                                ui,
+                                UiIcon::Code,
+                                None,
+                                &tr(locale, TextKey::OpenInCode),
+                                &palette,
+                            )
+                            .clicked()
+                            {
+                                action = Some(match decl_span {
+                                    Some((start, end)) if end > start => InspectorAction::JumpToSpan {
+                                        file: decl_file.clone(),
+                                        start,
+                                        end,
+                                    },
+                                    _ => InspectorAction::JumpToCode(decl_file.clone()),
+                                });
                             }
-                            action = Some(InspectorAction::OpenCodeTab);
-                        }
+                        });
                     });
-                }
-            }
-        });
+                    ui.add_space(3.0);
+                    let sig = match eff_type.as_deref() {
+                        Some(pt) if eff_conj => format!("{port_name} : ~{pt}"),
+                        Some(pt) => format!("{port_name} : {pt}"),
+                        None => port_name.clone(),
+                    };
+                    ui.label(
+                        RichText::new(sig)
+                            .size(14.5)
+                            .strong()
+                            .color(palette.text_primary),
+                    );
+                    wrapped_label(
+                        ui,
+                        RichText::new(format!("{owner_label} › {port_name}"))
+                            .small()
+                            .monospace()
+                            .color(palette.text_muted),
+                    );
+                });
+            ui.add_space(6.0);
+
+            ScrollArea::vertical()
+                .id_salt("inspector_port_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    section_card(
+                        ui,
+                        &palette,
+                        &tr(locale, TextKey::InspSectionIdentity),
+                        None,
+                        |_| {},
+                        |ui| {
+                            property_row(ui, 82.0, &tr(locale, TextKey::FieldName), &palette, |ui| {
+                                if let Some(new_name) = singleline_commit_field(
+                                    ui,
+                                    &mut draft.name,
+                                    port_name,
+                                    "portName",
+                                    &palette,
+                                ) {
+                                    if !new_name.is_empty() && new_name != *port_name {
+                                        action = Some(InspectorAction::ApplyCommand(
+                                            SyssurCommand::RenameElement {
+                                                file: decl_file.clone(),
+                                                old_name: port_name.clone(),
+                                                new_name,
+                                            },
+                                        ));
+                                    }
+                                }
+                            });
+                            property_row(ui, 82.0, &tr(locale, TextKey::InspOwner), &palette, |ui| {
+                                wrapped_label(ui, RichText::new(owner_label).small());
+                            });
+                            if let Some(ref pt) = eff_type {
+                                property_row(
+                                    ui,
+                                    82.0,
+                                    &tr(locale, TextKey::InspPortDef),
+                                    &palette,
+                                    |ui| {
+                                        let label = if eff_conj {
+                                            format!("~{pt}")
+                                        } else {
+                                            pt.clone()
+                                        };
+                                        wrapped_label(ui, RichText::new(label).monospace().small());
+                                    },
+                                );
+                            }
+                            let declared_label = match explicit_dir {
+                                Some(d) => format!("{d:?}"),
+                                None if eff_type.is_some() => format!("{eff_base_dir:?} (PortDef)"),
+                                None => "InOut".to_string(),
+                            };
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspDeclaredDir),
+                                &palette,
+                                |ui| {
+                                    wrapped_label(ui, RichText::new(declared_label).small());
+                                },
+                            );
+                        },
+                    );
+                    ui.add_space(6.0);
+
+                    let wire_clicked = section_card(
+                        ui,
+                        &palette,
+                        "Direction & Placement",
+                        None,
+                        |ui| {
+                            ui.small_button(tr(locale, TextKey::CanvasPortWire))
+                                .clicked()
+                        },
+                        |ui| {
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspEffectiveDir),
+                                &palette,
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut cur_dir = eff_dir;
+                                        if let Some(d) = segmented_tabs(
+                                            ui,
+                                            &mut cur_dir,
+                                            &[
+                                                (PortDirection::In, "in", None),
+                                                (PortDirection::Out, "out", None),
+                                                (PortDirection::InOut, "inout", None),
+                                            ],
+                                            &palette,
+                                        ) {
+                                            let kw = match d {
+                                                PortDirection::In => "in",
+                                                PortDirection::Out => "out",
+                                                PortDirection::InOut => "inout",
+                                            };
+                                            action = Some(InspectorAction::ApplyCommand(
+                                                SyssurCommand::SetDirection {
+                                                    file: decl_file.clone(),
+                                                    owner_name: decl_owner.clone(),
+                                                    element_name: port_name.clone(),
+                                                    direction: Some(kw.to_string()),
+                                                },
+                                            ));
+                                        }
+                                        if explicit_dir.is_some() && eff_type.is_some() {
+                                            if mini_icon_button(
+                                                ui,
+                                                UiIcon::Reset,
+                                                None,
+                                                &tr(locale, TextKey::CanvasPortInherit),
+                                                &palette,
+                                            )
+                                            .clicked()
+                                            {
+                                                action = Some(InspectorAction::ApplyCommand(
+                                                    SyssurCommand::SetDirection {
+                                                        file: decl_file.clone(),
+                                                        owner_name: decl_owner.clone(),
+                                                        element_name: port_name.clone(),
+                                                        direction: None,
+                                                    },
+                                                ));
+                                            }
+                                        }
+                                    });
+                                },
+                            );
+                            property_row(ui, 82.0, "Conjugation", &palette, |ui| {
+                                if ui
+                                    .selectable_label(eff_conj, "~")
+                                    .on_hover_text(tr(locale, TextKey::CanvasPortToggleConj))
+                                    .clicked()
+                                {
+                                    action = Some(InspectorAction::ApplyCommand(
+                                        SyssurCommand::TogglePortConjugation {
+                                            file: decl_file.clone(),
+                                            owner_name: decl_owner.clone(),
+                                            port_name: port_name.clone(),
+                                        },
+                                    ));
+                                }
+                            });
+                            let cur_offset = live_port.map_or(0.5, |p| p.offset);
+                            let mut cur_side = eff_side;
+                            let tip_t = tr(locale, TextKey::CanvasPortTop);
+                            let tip_r = tr(locale, TextKey::CanvasPortRight);
+                            let tip_b = tr(locale, TextKey::CanvasPortBottom);
+                            let tip_l = tr(locale, TextKey::CanvasPortLeft);
+                            let tip_a = tr(locale, TextKey::CanvasPortReset);
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspBorderSide),
+                                &palette,
+                                |ui| {
+                                    if let Some(chosen) = segmented_tabs(
+                                        ui,
+                                        &mut cur_side,
+                                        &[
+                                            (Some(PortSide::Top), "T", Some(tip_t.as_ref())),
+                                            (Some(PortSide::Right), "R", Some(tip_r.as_ref())),
+                                            (Some(PortSide::Bottom), "B", Some(tip_b.as_ref())),
+                                            (Some(PortSide::Left), "L", Some(tip_l.as_ref())),
+                                            (None, "Auto", Some(tip_a.as_ref())),
+                                        ],
+                                        &palette,
+                                    ) {
+                                        action = Some(InspectorAction::MovePort {
+                                            node_key: node_key.clone(),
+                                            port_name: port_name.clone(),
+                                            placement: chosen.map(|s| PortPlacement {
+                                                side: s,
+                                                offset: cur_offset,
+                                            }),
+                                        });
+                                    }
+                                },
+                            );
+                        },
+                    );
+                    if wire_clicked {
+                        action = Some(InspectorAction::ArmPortWire {
+                            node_key: node_key.clone(),
+                            port_name: port_name.clone(),
+                        });
+                    }
+                });
+        }
+        SelectedTarget::Node { path, element_id } => {
+            let resolved = resolve_details(graph, active_layout, element_id, Some(path));
+            action = render_element_details(
+                ui,
+                resolved,
+                draft,
+                graph,
+                active_layout,
+                panel_w,
+                locale,
+            );
+        }
+        SelectedTarget::Element(element_id) => {
+            let resolved = resolve_details(graph, active_layout, element_id, None);
+            action = render_element_details(
+                ui,
+                resolved,
+                draft,
+                graph,
+                active_layout,
+                panel_w,
+                locale,
+            );
+        }
+        SelectedTarget::LibraryItem {
+            rel_path,
+            package_name,
+            symbol_name,
+            category,
+        } => {
+            let src_opt = stdlib_source(rel_path)
+                .map(|s| s.to_string())
+                .or_else(|| external_libraries.get(rel_path).cloned());
+            let is_kerml = category.is_kerml() || rel_path.ends_with(".kerml");
+            let symbols = src_opt
+                .as_deref()
+                .map(|src| parse_library_symbols(rel_path, src, *category))
+                .unwrap_or_default();
+            let sym = symbol_name
+                .as_deref()
+                .and_then(|sn| symbols.iter().find(|s| s.name == sn))
+                .or_else(|| symbols.first());
+
+            let qn = sym
+                .map(|s| s.qualified_name.clone())
+                .unwrap_or_else(|| package_name.clone());
+            let uuid_str = sym
+                .map(|s| s.normative_uuid.clone())
+                .unwrap_or_else(|| normative_library_uuid(&qn, is_kerml));
+
+            egui::Frame::NONE
+                .fill(palette.elevated_bg)
+                .stroke(Stroke::new(1.0, palette.border_hairline))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width((panel_w - 20.0).max(160.0));
+                    ui.horizontal(|ui| {
+                        pill_badge(
+                            ui,
+                            category.label(),
+                            palette.info,
+                            palette.info.gamma_multiply(0.16),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if mini_icon_button(
+                                ui,
+                                UiIcon::Copy,
+                                None,
+                                &tr(locale, TextKey::InspCopyId),
+                                &palette,
+                            )
+                            .clicked()
+                            {
+                                ui.ctx().copy_text(uuid_str.clone());
+                            }
+                            if mini_icon_button(
+                                ui,
+                                UiIcon::Code,
+                                None,
+                                "Open Library Source",
+                                &palette,
+                            )
+                            .clicked()
+                            {
+                                if let Some(s) = sym {
+                                    draft.code_editor.pending_jump =
+                                        Some((rel_path.clone(), s.span_start, s.span_end));
+                                } else if let Some(sn) = symbol_name {
+                                    draft.code_search = sn.clone();
+                                    draft.code_search_index = 0;
+                                    draft.code_search_scroll_pending = true;
+                                }
+                                action = Some(InspectorAction::OpenCodeTab);
+                            }
+                        });
+                    });
+                    ui.add_space(3.0);
+                    let title = sym
+                        .map(|s| s.name.as_str())
+                        .unwrap_or(package_name.as_str());
+                    ui.label(
+                        RichText::new(title)
+                            .size(14.5)
+                            .strong()
+                            .color(palette.text_primary),
+                    );
+                    wrapped_label(
+                        ui,
+                        RichText::new(qn.replace("::", " › "))
+                            .small()
+                            .monospace()
+                            .color(palette.text_muted),
+                    );
+                });
+            ui.add_space(6.0);
+
+            ScrollArea::vertical()
+                .id_salt("inspector_lib_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let import_pkg_target = section_card(
+                        ui,
+                        &palette,
+                        &tr(locale, TextKey::InspSectionIdentity),
+                        None,
+                        |ui| {
+                            graph.packages.values().next().and_then(|pkg| {
+                                ui.small_button(format!("+ import {package_name}::*"))
+                                    .clicked()
+                                    .then(|| (pkg.span.file.clone(), pkg.name.clone()))
+                            })
+                        },
+                        |ui| {
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspLibPackage),
+                                &palette,
+                                |ui| wrapped_label(ui, package_name),
+                            );
+                            if let Some(s) = sym {
+                                property_row(
+                                    ui,
+                                    82.0,
+                                    &tr(locale, TextKey::InspLibSymbol),
+                                    &palette,
+                                    |ui| wrapped_label(ui, format!("{} {}", s.kind, s.name)),
+                                );
+                            }
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspLibFile),
+                                &palette,
+                                |ui| wrapped_label(ui, RichText::new(rel_path).small().weak()),
+                            );
+                            property_row(
+                                ui,
+                                82.0,
+                                &tr(locale, TextKey::InspLibUuid),
+                                &palette,
+                                |ui| {
+                                    wrapped_label(ui, RichText::new(&uuid_str).monospace().small().weak());
+                                },
+                            );
+                        },
+                    );
+                    if let Some((pkg_file, pkg_name)) = import_pkg_target {
+                        action = Some(InspectorAction::ApplyCommand(
+                            SyssurCommand::AddPackageImport {
+                                file: pkg_file,
+                                package_name: pkg_name,
+                                target: format!("{package_name}::*"),
+                                is_private: true,
+                            },
+                        ));
+                    }
+
+                    if let Some(doc) = sym.and_then(|s| s.doc.as_deref()) {
+                        ui.add_space(6.0);
+                        section_card(
+                            ui,
+                            &palette,
+                            "Documentation",
+                            None,
+                            |_| {},
+                            |ui| wrapped_label(ui, doc),
+                        );
+                    }
+                });
+        }
+    }
 
     action
 }
@@ -997,5 +1246,107 @@ mod tests {
         check("Pkg::Lifecycle::Ready", "State Usage", "state Ready");
         check("Pkg::RangeReq", "Requirement Usage", "RangeReq");
         check("Pkg::DriveCase", "UseCase", "use case DriveCase");
+    }
+
+    #[test]
+    fn inspector_details_renders_all_target_kinds_in_dark_and_light_themes() {
+        let mut files = BTreeMap::new();
+        let src = r#"package Pkg {
+    private import ScalarValues::*;
+    port def PowerPort {
+        out attribute current : Real;
+    }
+    part def BatteryPack {
+        attribute capacityKWh : Real = 4.5;
+        port powerOut : PowerPort;
+    }
+    part rover {
+        part battery : BatteryPack;
+    }
+    view Overview : GeneralView {
+        expose Pkg::*;
+    }
+}
+"#;
+        files.insert("test.sysml".to_string(), src.to_string());
+        let graph = SysmlEngine::parse_workspace(&files).graph;
+        assert!(!resolve_details(&graph, None, &ElementId::new("Pkg::BatteryPack"), None)
+            .unwrap()
+            .supports_value);
+        assert!(resolve_details(&graph, None, &ElementId::new("Pkg::rover::battery"), None)
+            .unwrap()
+            .supports_value);
+
+        let targets = [
+            SelectedTarget::None,
+            SelectedTarget::Element(ElementId::new("Pkg::BatteryPack")),
+            SelectedTarget::Element(ElementId::new("Pkg::rover::battery")),
+            SelectedTarget::Element(ElementId::new("Pkg::Overview")),
+            SelectedTarget::Port {
+                node_key: "Pkg::BatteryPack".to_string(),
+                owner_label: "BatteryPack".to_string(),
+                port_name: "powerOut".to_string(),
+                port_type: Some("PowerPort".to_string()),
+                direction: PortDirection::Out,
+                is_conjugated: false,
+                side: Some(PortSide::Right),
+                file: "test.sysml".to_string(),
+            },
+            SelectedTarget::Edge {
+                name: Some("powerBus".to_string()),
+                source: "battery".to_string(),
+                target: "motor".to_string(),
+                source_port: Some("powerOut".to_string()),
+                target_port: Some("powerIn".to_string()),
+                kind: RelationshipKind::Connection,
+                type_name: None,
+                owner_scope: Some("Rover".to_string()),
+                trigger: None,
+                guard: None,
+                effect: None,
+                span: None,
+                file: "test.sysml".to_string(),
+            },
+        ];
+
+        let collab = ProjectCollab::default();
+        let ext_libs = BTreeMap::new();
+        let cached_syms = BTreeMap::new();
+        let editor_settings = crate::app::EditorSettings::default();
+        let mut llm = crate::llm::LlmAssistantState::default();
+        let mut draft = InspectorDraft::default();
+        let mut tab = InspectorTab::Details;
+
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            let ctx = egui::Context::default();
+            crate::ui::theme::apply_theme(&ctx, theme);
+            for target in &targets {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.allocate_ui(egui::vec2(340.0, 720.0), |ui| {
+                        let _ = show_inspector_panel(
+                            ui,
+                            &mut tab,
+                            target,
+                            &mut draft,
+                            &graph,
+                            None,
+                            &collab,
+                            &ext_libs,
+                            &cached_syms,
+                            "test.sysml",
+                            &editor_settings,
+                            &mut llm,
+                            "test",
+                            false,
+                            Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
     }
 }

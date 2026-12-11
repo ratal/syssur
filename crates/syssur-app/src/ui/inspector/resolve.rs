@@ -41,6 +41,7 @@ pub(super) struct ResolvedDetails {
     pub(super) supports_doc: bool,
     pub(super) supports_short_id: bool,
     pub(super) supports_type: bool,
+    pub(super) supports_value: bool,
     pub(super) supports_def_usage: bool,
     pub(super) supports_modifiers: bool,
     pub(super) block_editor: Option<BlockEditContext>,
@@ -152,6 +153,12 @@ fn details_for_requirement(
     graph: &DefinitionGraph,
     mods: ElementModifiers,
 ) -> ResolvedDetails {
+    let eff_mods = graph
+        .element_modifiers
+        .get(&req.id)
+        .cloned()
+        .unwrap_or(mods);
+    let supports_value = eff_mods.value_expr.is_some();
     ResolvedDetails {
         key: format!("req:{}:{:?}:{:?}", req.id, req.short_id, req.doc),
         kind_label: if req.is_usage {
@@ -169,14 +176,11 @@ fn details_for_requirement(
         doc: req.doc.clone(),
         type_name: req.type_def.as_ref().map(|d| d.short_name().to_string()),
         multiplicity: None,
-        modifiers: graph
-            .element_modifiers
-            .get(&req.id)
-            .cloned()
-            .unwrap_or(mods),
+        modifiers: eff_mods,
         supports_doc: true,
         supports_short_id: true,
         supports_type: false,
+        supports_value,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: None,
@@ -188,6 +192,8 @@ fn details_for_state(
     graph: &DefinitionGraph,
     mods: ElementModifiers,
 ) -> ResolvedDetails {
+    let eff_mods = graph.element_modifiers.get(&st.id).cloned().unwrap_or(mods);
+    let supports_value = eff_mods.value_expr.is_some();
     ResolvedDetails {
         key: format!("state:{}:{:?}", st.id, st.doc),
         kind_label: if st.is_def {
@@ -205,10 +211,11 @@ fn details_for_state(
         doc: st.doc.clone(),
         type_name: None,
         multiplicity: None,
-        modifiers: graph.element_modifiers.get(&st.id).cloned().unwrap_or(mods),
+        modifiers: eff_mods,
         supports_doc: true,
         supports_short_id: false,
         supports_type: false,
+        supports_value,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: None,
@@ -243,6 +250,12 @@ fn details_for_action(
         ActionNodeKind::Merge => "Merge Node",
         ActionNodeKind::Terminate => "Terminate Node",
     };
+    let eff_mods = graph
+        .element_modifiers
+        .get(&act.id)
+        .cloned()
+        .unwrap_or(mods);
+    let supports_value = eff_mods.value_expr.is_some();
     ResolvedDetails {
         key: format!(
             "act:{}:{}:{:?}:{:?}",
@@ -259,14 +272,11 @@ fn details_for_action(
         doc: act.doc.clone(),
         type_name: act.type_def.as_ref().map(|t| t.as_str().to_string()),
         multiplicity: None,
-        modifiers: graph
-            .element_modifiers
-            .get(&act.id)
-            .cloned()
-            .unwrap_or(mods),
+        modifiers: eff_mods,
         supports_doc: act.kind == ActionNodeKind::Action,
         supports_short_id: false,
         supports_type: act.kind == ActionNodeKind::Action && !act.is_def,
+        supports_value,
         supports_def_usage: act.kind == ActionNodeKind::Action,
         supports_modifiers: act.kind == ActionNodeKind::Action,
         block_editor: None,
@@ -278,6 +288,20 @@ fn details_for_generic(
     graph: &DefinitionGraph,
     mods: ElementModifiers,
 ) -> ResolvedDetails {
+    let eff_mods = graph
+        .element_modifiers
+        .get(&elem.id)
+        .cloned()
+        .unwrap_or(mods);
+    let supports_value = eff_mods.value_expr.is_some()
+        || (!elem.is_def
+            && matches!(
+                elem.kind,
+                syssur_model::SysmlElementKind::Attribute
+                    | syssur_model::SysmlElementKind::Item
+                    | syssur_model::SysmlElementKind::Constraint
+                    | syssur_model::SysmlElementKind::Calc
+            ));
     ResolvedDetails {
         key: format!("elem:{}:{:?}:{:?}", elem.id, elem.doc, elem.short_id),
         kind_label: if !elem.custom_keywords.is_empty() {
@@ -314,14 +338,11 @@ fn details_for_generic(
         doc: elem.doc.clone(),
         type_name: elem.type_ref.as_ref().map(|t| t.short_name().to_string()),
         multiplicity: None,
-        modifiers: graph
-            .element_modifiers
-            .get(&elem.id)
-            .cloned()
-            .unwrap_or(mods),
+        modifiers: eff_mods,
         supports_doc: true,
         supports_short_id: true,
         supports_type: false,
+        supports_value,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: None,
@@ -355,6 +376,7 @@ fn details_for_port_def(pdef: &syssur_model::PortDef, mods: ElementModifiers) ->
         supports_doc: true,
         supports_short_id: false,
         supports_type: false,
+        supports_value: false,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: None,
@@ -409,6 +431,12 @@ fn details_for_part_def(
             )
         })
         .collect();
+    let eff_mods = graph
+        .element_modifiers
+        .get(&pd.id)
+        .cloned()
+        .unwrap_or(mods);
+    let supports_value = eff_mods.value_expr.is_some();
     ResolvedDetails {
         key: format!(
             "partdef:{}:{}:{:?}:{:?}",
@@ -429,14 +457,11 @@ fn details_for_part_def(
         doc: None,
         type_name: None,
         multiplicity: None,
-        modifiers: graph
-            .element_modifiers
-            .get(&pd.id)
-            .cloned()
-            .unwrap_or(mods),
+        modifiers: eff_mods,
         supports_doc: true,
         supports_short_id: false,
         supports_type: false,
+        supports_value,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: Some(BlockEditContext {
@@ -550,6 +575,7 @@ fn details_for_part_usage(
         supports_doc: true,
         supports_short_id: false,
         supports_type: true,
+        supports_value: true,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: Some(BlockEditContext {
@@ -581,6 +607,7 @@ fn details_for_package(pkg: &syssur_model::PackageNode, mods: ElementModifiers) 
         supports_doc: true,
         supports_short_id: false,
         supports_type: false,
+        supports_value: false,
         supports_def_usage: false,
         supports_modifiers: false,
         block_editor: None,
@@ -608,6 +635,7 @@ fn details_for_view(view: &syssur_model::ViewDef, mods: ElementModifiers) -> Res
         supports_doc: true,
         supports_short_id: false,
         supports_type: false,
+        supports_value: false,
         supports_def_usage: true,
         supports_modifiers: true,
         block_editor: None,

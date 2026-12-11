@@ -23,6 +23,14 @@ pub enum UiIcon {
     PortLabels,
     Help,
     AlmSync,
+    Code,
+    Copy,
+    Trash,
+    Swap,
+    Plus,
+    Edit,
+    Check,
+    Reset,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -200,6 +208,90 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 stroke,
             );
         }
+        UiIcon::Code => {
+            // < > angle brackets
+            let w = r * 0.45;
+            let h = r * 0.55;
+            let lx = c.x - r * 0.55;
+            let rx = c.x + r * 0.55;
+            painter.line_segment([pos2(lx + w, c.y - h), pos2(lx, c.y)], stroke);
+            painter.line_segment([pos2(lx, c.y), pos2(lx + w, c.y + h)], stroke);
+            painter.line_segment([pos2(rx - w, c.y - h), pos2(rx, c.y)], stroke);
+            painter.line_segment([pos2(rx, c.y), pos2(rx - w, c.y + h)], stroke);
+        }
+        UiIcon::Copy => {
+            let back = Rect::from_min_max(
+                pos2(c.x - r * 0.3, c.y - r * 0.78),
+                pos2(c.x + r * 0.72, c.y + r * 0.32),
+            );
+            let front = Rect::from_min_max(
+                pos2(c.x - r * 0.72, c.y - r * 0.32),
+                pos2(c.x + r * 0.3, c.y + r * 0.78),
+            );
+            painter.rect_stroke(back, CornerRadius::same(1), stroke, StrokeKind::Inside);
+            painter.rect_filled(front, CornerRadius::same(1), color.gamma_multiply(0.15));
+            painter.rect_stroke(front, CornerRadius::same(1), stroke, StrokeKind::Inside);
+        }
+        UiIcon::Trash => {
+            let lid_y = c.y - r * 0.52;
+            painter.line_segment([pos2(c.x - r * 0.68, lid_y), pos2(c.x + r * 0.68, lid_y)], stroke);
+            painter.line_segment(
+                [pos2(c.x - r * 0.28, lid_y - r * 0.25), pos2(c.x + r * 0.28, lid_y - r * 0.25)],
+                stroke,
+            );
+            let body = Rect::from_min_max(
+                pos2(c.x - r * 0.48, lid_y),
+                pos2(c.x + r * 0.48, c.y + r * 0.72),
+            );
+            painter.rect_stroke(body, CornerRadius::same(1), stroke, StrokeKind::Inside);
+            painter.line_segment(
+                [pos2(c.x - r * 0.16, lid_y + r * 0.26), pos2(c.x - r * 0.16, c.y + r * 0.48)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(c.x + r * 0.16, lid_y + r * 0.26), pos2(c.x + r * 0.16, c.y + r * 0.48)],
+                stroke,
+            );
+        }
+        UiIcon::Swap => {
+            let lx = c.x - r * 0.7;
+            let rx = c.x + r * 0.7;
+            let head = r * 0.28;
+            painter.line_segment([pos2(lx, c.y - r * 0.28), pos2(rx, c.y - r * 0.28)], stroke);
+            painter.line_segment([pos2(rx - head, c.y - r * 0.54), pos2(rx, c.y - r * 0.28)], stroke);
+            painter.line_segment([pos2(lx, c.y + r * 0.28), pos2(rx, c.y + r * 0.28)], stroke);
+            painter.line_segment([pos2(lx + head, c.y + r * 0.54), pos2(lx, c.y + r * 0.28)], stroke);
+        }
+        UiIcon::Plus => {
+            painter.line_segment([pos2(c.x - r * 0.65, c.y), pos2(c.x + r * 0.65, c.y)], stroke);
+            painter.line_segment([pos2(c.x, c.y - r * 0.65), pos2(c.x, c.y + r * 0.65)], stroke);
+        }
+        UiIcon::Edit => {
+            let p1 = pos2(c.x - r * 0.58, c.y + r * 0.58);
+            let p2 = pos2(c.x + r * 0.42, c.y - r * 0.42);
+            painter.line_segment([p1, p2], stroke);
+            painter.line_segment([pos2(p1.x, p1.y - r * 0.22), pos2(p1.x - r * 0.12, p1.y + r * 0.12)], stroke);
+            painter.line_segment([pos2(p1.x + r * 0.22, p1.y), pos2(p1.x - r * 0.12, p1.y + r * 0.12)], stroke);
+            painter.line_segment([pos2(p2.x - r * 0.18, p2.y - r * 0.18), pos2(p2.x + r * 0.18, p2.y + r * 0.18)], stroke);
+        }
+        UiIcon::Check => {
+            let p1 = pos2(c.x - r * 0.62, c.y + r * 0.05);
+            let p2 = pos2(c.x - r * 0.15, c.y + r * 0.52);
+            let p3 = pos2(c.x + r * 0.68, c.y - r * 0.48);
+            painter.line_segment([p1, p2], stroke);
+            painter.line_segment([p2, p3], stroke);
+        }
+        UiIcon::Reset => {
+            let lx = c.x - r * 0.55;
+            let rx = c.x + r * 0.55;
+            let top = c.y - r * 0.25;
+            let bot = c.y + r * 0.45;
+            painter.line_segment([pos2(lx, top), pos2(rx, top)], stroke);
+            painter.line_segment([pos2(rx, top), pos2(rx, bot)], stroke);
+            painter.line_segment([pos2(c.x, bot), pos2(rx, bot)], stroke);
+            painter.line_segment([pos2(lx + r * 0.28, top - r * 0.28), pos2(lx, top)], stroke);
+            painter.line_segment([pos2(lx + r * 0.28, top + r * 0.28), pos2(lx, top)], stroke);
+        }
     }
 }
 
@@ -263,6 +355,33 @@ pub fn icon_button(
             palette.text_primary
         } else {
             palette.text_muted
+        };
+        paint_icon(ui.painter(), rect.shrink(3.5), icon, color);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+pub fn mini_icon_button(
+    ui: &mut Ui,
+    icon: UiIcon,
+    tint: Option<Color32>,
+    tooltip: &str,
+    palette: &ThemePalette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            let hover_fill = match tint {
+                Some(c) if c == palette.danger => palette.danger.gamma_multiply(0.18),
+                _ => palette.accent_soft.gamma_multiply(0.6),
+            };
+            ui.painter().rect_filled(rect, 4.0, hover_fill);
+        }
+        let color = if resp.hovered() {
+            tint.unwrap_or(palette.text_primary)
+        } else {
+            tint.map(|c| c.gamma_multiply(0.88))
+                .unwrap_or(palette.text_muted)
         };
         paint_icon(ui.painter(), rect.shrink(3.5), icon, color);
     }
