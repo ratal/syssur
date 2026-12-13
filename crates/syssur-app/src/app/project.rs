@@ -88,6 +88,11 @@ impl SyssurApp {
         }
         initial_tabs.push(CenterTab::Traceability);
         initial_tabs.push(CenterTab::Verification);
+        if preset == ProjectPreset::AutomotiveAebSafety
+            || syssur_lang::safety::workspace_uses_iso26262(&self.graph)
+        {
+            initial_tabs.push(CenterTab::Hara);
+        }
         self.center_dock = DockState::new(initial_tabs);
         self.active_view_tab = self.view_tabs.keys().next().copied();
         self.save_target = None;
@@ -104,6 +109,7 @@ impl SyssurApp {
             crate::app::RecentWorkspaceKind::Preset => {
                 let preset = match entry.path.as_str() {
                     "doorbell-system" => ProjectPreset::DoorbellSystem,
+                    "automotive-aeb-safety" => ProjectPreset::AutomotiveAebSafety,
                     "blank-project" => ProjectPreset::BlankProject,
                     _ => ProjectPreset::RoverSystem,
                 };
@@ -384,6 +390,9 @@ impl SyssurApp {
             let mut dock_tabs = new_center_tabs;
             dock_tabs.push(CenterTab::Traceability);
             dock_tabs.push(CenterTab::Verification);
+            if syssur_lang::safety::workspace_uses_iso26262(&self.graph) {
+                dock_tabs.push(CenterTab::Hara);
+            }
             self.center_dock = DockState::new(dock_tabs);
         } else {
             for ct in &new_center_tabs {

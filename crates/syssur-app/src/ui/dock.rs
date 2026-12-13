@@ -18,6 +18,7 @@ pub(crate) enum CenterTab {
     View(usize),
     Traceability,
     Verification,
+    Hara,
 }
 
 pub(crate) struct CenterTabViewer<'a> {
@@ -53,6 +54,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 .into(),
             CenterTab::Traceability => tr(locale, TextKey::TabTraceability).into(),
             CenterTab::Verification => tr(locale, TextKey::TabVerification).into(),
+            CenterTab::Hara => tr(locale, TextKey::TabHara).into(),
         }
     }
 
@@ -584,6 +586,18 @@ impl TabViewer for CenterTabViewer<'_> {
             }
             CenterTab::Verification => {
                 crate::ui::verification::show_verification_panel(ui, self.app);
+            }
+            CenterTab::Hara => {
+                if let Some(elem_id) = crate::ui::hara::show_hara_view(
+                    ui,
+                    &self.app.graph,
+                    &mut self.app.hara_state,
+                    locale,
+                ) {
+                    self.app.selected_target = SelectedTarget::Element(elem_id);
+                    self.app.inspector_draft.invalidate();
+                    self.app.inspector_open = true;
+                }
             }
         }
     }

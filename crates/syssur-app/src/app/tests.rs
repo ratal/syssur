@@ -1613,3 +1613,53 @@ package System {
         assert!(app.collab.files.contains_key("drone.sysml"));
         assert!(!app.collab.files.contains_key("model.sysml"));
     }
+
+    #[test]
+    fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::AutomotiveAebSafety);
+
+        let err_or_warn: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.severity,
+                    syssur_model::DiagnosticSeverity::Error
+                        | syssur_model::DiagnosticSeverity::Warning
+                )
+            })
+            .collect();
+        assert!(
+            err_or_warn.is_empty(),
+            "AutomotiveAebSafety preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+        );
+
+        let rows = syssur_lang::safety::extract_hara_rows(&app.graph);
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().all(|r| !r.has_asil_mismatch()));
+        assert!(app
+            .center_dock
+            .iter_all_tabs()
+            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Hara)));
+
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::hara::show_hara_view(
+                        ui,
+                        &app.graph,
+                        &mut app.hara_state,
+                        crate::i18n::Locale::En,
+                    );
+                });
+            });
+            out.textures_delta.clear();
+        }
+    }

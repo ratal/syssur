@@ -844,6 +844,25 @@ fn push_metadata_candidates(
         None,
         2,
     );
+    for (kw, detail) in [
+        ("Asil", "ISO 26262 ASIL classification metadata (@Asil)"),
+        ("AsilDecomposition", "ISO 26262-9 ASIL decomposition metadata (@AsilDecomposition)"),
+        ("malfunction", "ISO 26262 MalfunctioningBehavior semantic prefix (#malfunction)"),
+        ("hazardousEvent", "ISO 26262 HazardousEvent semantic prefix (#hazardousEvent)"),
+        ("safetyGoal", "ISO 26262 SafetyGoal semantic prefix (#safetyGoal)"),
+        ("fsr", "ISO 26262 FunctionalSafetyRequirement semantic prefix (#fsr)"),
+        ("tsr", "ISO 26262 TechnicalSafetyRequirement semantic prefix (#tsr)"),
+    ] {
+        push_candidate(
+            out,
+            kw,
+            kw,
+            CompletionKind::Metadata,
+            Some(detail.to_string()),
+            None,
+            2,
+        );
+    }
     if include_stdlib {
         for (pkg, syms) in cached_stdlib_symbols() {
             for s in syms.iter().filter(|s| s.kind == "metadata def") {

@@ -170,6 +170,29 @@ pub fn generic_element_metaclass(elem: &SysmlElement) -> &'static str {
     }
 }
 
+fn parse_asil_badge(raw: &str) -> Option<(&'static str, &'static str, [u8; 3])> {
+    let tail = raw
+        .trim()
+        .trim_matches('"')
+        .rsplit("::")
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .to_ascii_uppercase();
+    let compact: String = tail
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
+        .collect();
+    Some(match compact.as_str() {
+        "ASILD" | "D" => ("ASIL D", "D", [230, 75, 75]),
+        "ASILC" | "C" => ("ASIL C", "C", [235, 135, 65]),
+        "ASILB" | "B" => ("ASIL B", "B", [235, 185, 65]),
+        "ASILA" | "A" => ("ASIL A", "A", [165, 205, 95]),
+        "QM" => ("QM", "QM", [135, 165, 195]),
+        _ => return None,
+    })
+}
+
 pub fn badges_for_element(
     graph: &DefinitionGraph,
     id: &ElementId,
@@ -179,7 +202,42 @@ pub fn badges_for_element(
     for ann in annotations_for_element(graph, id) {
         let short = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
         let lower = short.to_ascii_lowercase();
-        let (lbl, col) = if lower == "risk" {
+        let (lbl, col) = if lower == "asil" {
+            let level = ann
+                .properties
+                .get("level")
+                .and_then(|s| parse_asil_badge(s));
+            let decomp = ann
+                .properties
+                .get("decomposedFrom")
+                .and_then(|s| parse_asil_badge(s));
+            match (level, decomp) {
+                (Some((lvl_lbl, _, rgb)), Some((_, from_letter, _))) => {
+                    (format!("{lvl_lbl}({from_letter})"), rgb)
+                }
+                (Some((lvl_lbl, _, rgb)), None) => (lvl_lbl.to_string(), rgb),
+                _ => ("@Asil".to_string(), [235, 185, 65]),
+            }
+        } else if lower == "asildecomposition" {
+            let orig = ann
+                .properties
+                .get("original")
+                .and_then(|s| parse_asil_badge(s));
+            let pa = ann
+                .properties
+                .get("partA")
+                .and_then(|s| parse_asil_badge(s));
+            let pb = ann
+                .properties
+                .get("partB")
+                .and_then(|s| parse_asil_badge(s));
+            match (orig, pa, pb) {
+                (Some((_, o_l, rgb)), Some((_, a_l, _)), Some((_, b_l, _))) => {
+                    (format!("{o_l}→{a_l}+{b_l}"), rgb)
+                }
+                _ => ("@AsilDecomp".to_string(), [235, 135, 65]),
+            }
+        } else if lower == "risk" {
             let level = ann
                 .properties
                 .get("totalRisk")
@@ -207,6 +265,16 @@ pub fn badges_for_element(
             ("#moe".to_string(), [135, 210, 245])
         } else if lower == "safety" {
             ("@Safety".to_string(), [240, 185, 85])
+        } else if lower == "hazardousevent" {
+            ("#hazardousEvent".to_string(), [235, 125, 95])
+        } else if lower == "malfunction" {
+            ("#malfunction".to_string(), [235, 155, 85])
+        } else if lower == "safetygoal" {
+            ("#safetyGoal".to_string(), [235, 185, 75])
+        } else if lower == "fsr" {
+            ("#fsr".to_string(), [145, 200, 235])
+        } else if lower == "tsr" {
+            ("#tsr".to_string(), [145, 215, 175])
         } else if lower == "security" {
             ("@Security".to_string(), [185, 145, 245])
         } else if lower == "icon" {
@@ -428,4 +496,48 @@ pub fn build_layout_input_for_view(
     }
 
     (input, meta)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::badges_for_element;
+    use std::collections::BTreeMap;
+    use syssur_model::{DefinitionGraph, ElementId, MetadataAnnotation, Span};
+
+    #[test]
+    fn badges_for_iso26262_asil_and_decomposition_render_expected_labels_and_colors() {
+        let mut graph = DefinitionGraph::default();
+        let target = ElementId::new("Aeb::radar");
+        let mut asil_props = BTreeMap::new();
+        asil_props.insert("level".into(), "ASIL::ASIL_B".into());
+        asil_props.insert("decomposedFrom".into(), "ASIL::ASIL_D".into());
+        graph.metadata_annotations.push(MetadataAnnotation {
+            metaclass: "Asil".into(),
+            target: target.clone(),
+            is_prefix: false,
+            properties: asil_props,
+            span: Span::new("test.sysml", 0, 1),
+        });
+
+        let mut dec_props = BTreeMap::new();
+        dec_props.insert("original".into(), "ASIL::ASIL_D".into());
+        dec_props.insert("partA".into(), "ASIL::ASIL_B".into());
+        dec_props.insert("partB".into(), "ASIL::ASIL_B".into());
+        graph.metadata_annotations.push(MetadataAnnotation {
+            metaclass: "AsilDecomposition".into(),
+            target: target.clone(),
+            is_prefix: false,
+            properties: dec_props,
+            span: Span::new("test.sysml", 2, 3),
+        });
+
+        let badges = badges_for_element(&graph, &target);
+        assert_eq!(
+            badges,
+            vec![
+                ("ASIL B(D)".to_string(), [235, 185, 65]),
+                ("D→B+B".to_string(), [230, 75, 75]),
+            ]
+        );
+    }
 }

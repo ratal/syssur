@@ -16,6 +16,7 @@ use syssur_lang::interchange::import_kpar;
 pub enum ProjectPreset {
     RoverSystem,
     DoorbellSystem,
+    AutomotiveAebSafety,
     BlankProject,
 }
 
@@ -57,6 +58,224 @@ impl ProjectPreset {
                     (
                         "requirements.sysml",
                         include_str!("../../../examples/doorbell-system/requirements.sysml"),
+                    ),
+                ],
+            ),
+            Self::AutomotiveAebSafety => (
+                "automotive-aeb-safety",
+                vec![
+                    (
+                        "aeb_safety.sysml",
+                        r#"package AebArchitecture {
+    private import ScalarValues::*;
+    private import AutomotiveSafety::ISO26262::*;
+
+    port def PerceptionFramePort;
+    port def TorqueCommandPort;
+
+    part def RadarChannel {
+        @Asil {
+            level = ASIL::ASIL_B;
+            decomposedFrom = ASIL::ASIL_D;
+        }
+        port targetOut : PerceptionFramePort;
+    }
+
+    part def CameraChannel {
+        @Asil {
+            level = ASIL::ASIL_B;
+            decomposedFrom = ASIL::ASIL_D;
+        }
+        port targetOut : PerceptionFramePort;
+    }
+
+    part def AebController {
+        @Asil { level = ASIL::ASIL_D; }
+        port radarIn : ~PerceptionFramePort;
+        port cameraIn : ~PerceptionFramePort;
+        port brakeCmd : TorqueCommandPort;
+    }
+
+    part def EscBrakeActuator {
+        @Asil { level = ASIL::ASIL_D; }
+        port cmdIn : ~TorqueCommandPort;
+    }
+
+    part def AebSystem :> ItemDefinition {
+        attribute :>> itemVersion = "2.1";
+        attribute :>> boundarySummary = "Radar + Camera perception, AEB fusion controller, ESC hydraulic actuation";
+
+        part radar : RadarChannel {
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                independent = true;
+                rationale = "Diverse radar/optical sensing channels";
+            }
+        }
+        part camera : CameraChannel;
+        part controller : AebController;
+        part actuator : EscBrakeActuator;
+
+        connect radar.targetOut to controller.radarIn;
+        connect camera.targetOut to controller.cameraIn;
+        connect controller.brakeCmd to actuator.cmdIn;
+    }
+
+    part aebSystem : AebSystem;
+}
+
+package AebSafetyHARA {
+    private import AutomotiveSafety::ISO26262::*;
+    private import SI::s;
+
+    #malfunction occurrence mUnintendedBraking : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::UnintendedActivation;
+        attribute :>> affectedFunction = "AEB Emergency Braking";
+    }
+
+    #malfunction occurrence mLossOfBraking : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::LossOfFunction;
+        attribute :>> affectedFunction = "AEB Collision Mitigation";
+    }
+
+    #malfunction occurrence mDelayedBraking : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::DelayedResponse;
+        attribute :>> affectedFunction = "AEB Pre-Fill Alert";
+    }
+
+    #malfunction occurrence mFalseWarningChime : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::ErroneousOutput;
+        attribute :>> affectedFunction = "FCW Audible Chime";
+    }
+
+    occurrence sitHighwayCruise : OperationalSituation {
+        attribute :>> drivingScenario = "Highway driving > 100 km/h with close following traffic";
+        attribute :>> exposure = Exposure::E4;
+    }
+
+    occurrence sitUrbanPedestrian : OperationalSituation {
+        attribute :>> drivingScenario = "Urban crossing 40 km/h with crossing pedestrian";
+        attribute :>> exposure = Exposure::E3;
+    }
+
+    occurrence sitCityTraffic : OperationalSituation {
+        attribute :>> drivingScenario = "Dense urban stop-and-go 30 km/h";
+        attribute :>> exposure = Exposure::E3;
+    }
+
+    #hazardousEvent occurrence <'HE-01'> heUnintendedHighwayBrake : HazardousEvent {
+        @Asil { level = ASIL::ASIL_D; }
+        ref :>> malfunction = mUnintendedBraking;
+        ref :>> situation = sitHighwayCruise;
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    #hazardousEvent occurrence <'HE-02'> heMissedPedestrianStop : HazardousEvent {
+        @Asil { level = ASIL::ASIL_C; }
+        ref :>> malfunction = mLossOfBraking;
+        ref :>> situation = sitUrbanPedestrian;
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E3;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_C;
+    }
+
+    #hazardousEvent occurrence <'HE-03'> heDelayedCityBrake : HazardousEvent {
+        @Asil { level = ASIL::ASIL_B; }
+        ref :>> malfunction = mDelayedBraking;
+        ref :>> situation = sitCityTraffic;
+        attribute :>> severity = Severity::S2;
+        attribute :>> exposure = Exposure::E3;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_B;
+    }
+
+    #hazardousEvent occurrence <'HE-04'> heNuisanceWarningChime : HazardousEvent {
+        @Asil { level = ASIL::QM; }
+        ref :>> malfunction = mFalseWarningChime;
+        ref :>> situation = sitCityTraffic;
+        attribute :>> severity = Severity::S0;
+        attribute :>> exposure = Exposure::E3;
+        attribute :>> controllability = Controllability::C1;
+        attribute :>> asil = ASIL::QM;
+    }
+
+    #safetyGoal requirement <'SG-01'> preventUnintendedDeceleration : SafetyGoal {
+        @Asil { level = ASIL::ASIL_D; }
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> ftti = 0.04 [s];
+        attribute :>> safeState = "Inhibit AEB torque request and illuminate MIL";
+        attribute :>> mitigatedHazard = "HE-01";
+    }
+
+    #safetyGoal requirement <'SG-02'> guaranteeEmergencyDeceleration : SafetyGoal {
+        @Asil { level = ASIL::ASIL_C; }
+        attribute :>> asil = ASIL::ASIL_C;
+        attribute :>> ftti = 0.08 [s];
+        attribute :>> safeState = "Latch degraded single-channel braking and alert driver";
+        attribute :>> mitigatedHazard = "HE-02";
+    }
+
+    #safetyGoal requirement <'SG-03'> boundBrakeLatency : SafetyGoal {
+        @Asil { level = ASIL::ASIL_B; }
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> ftti = 0.12 [s];
+        attribute :>> safeState = "Fall back to baseline hydraulic assist";
+        attribute :>> mitigatedHazard = "HE-03";
+    }
+
+    #fsr requirement <'FSR-01'> dualSensorVoting : FunctionalSafetyRequirement {
+        @Asil { level = ASIL::ASIL_D; }
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> allocatedFunction = "AebController::vote";
+        attribute :>> parentGoal = "SG-01";
+    }
+
+    #tsr requirement <'TSR-01a'> radarPlausibilityCheck : TechnicalSafetyRequirement {
+        @Asil {
+            level = ASIL::ASIL_B;
+            decomposedFrom = ASIL::ASIL_D;
+        }
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> decomposedFrom = ASIL::ASIL_D;
+        attribute :>> allocatedElement = "RadarChannel";
+        attribute :>> parentFsr = "FSR-01";
+    }
+
+    #tsr requirement <'TSR-01b'> cameraPlausibilityCheck : TechnicalSafetyRequirement {
+        @Asil {
+            level = ASIL::ASIL_B;
+            decomposedFrom = ASIL::ASIL_D;
+        }
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> decomposedFrom = ASIL::ASIL_D;
+        attribute :>> allocatedElement = "CameraChannel";
+        attribute :>> parentFsr = "FSR-01";
+    }
+}
+"#,
+                    ),
+                    (
+                        "views.sysml",
+                        r#"package AebViews {
+    import StandardViewDefinitions::*;
+    import AebArchitecture::*;
+    import AebSafetyHARA::*;
+
+    view architecture : InterconnectionView {
+        expose AebArchitecture::aebSystem::**;
+    }
+
+    view safetyTrace : GeneralView {
+        expose AebSafetyHARA::**;
+    }
+}
+"#,
                     ),
                 ],
             ),

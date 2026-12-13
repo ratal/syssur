@@ -871,9 +871,19 @@ occurrence controllerBrownout;
 
 #[test]
 fn stdlib_catalog_external_libs_units_and_interchange_round_trip() {
-    // Catalog covers all 94 files
+    // Catalog covers all 94 OMG stdlib files plus Syssur domain libraries
     let catalog = stdlib_catalog();
-    assert_eq!(catalog.len(), 94, "expected 94 bundled stdlib files");
+    let omg_count = catalog
+        .iter()
+        .filter(|e| e.category != LibraryCategory::SyssurDomain)
+        .count();
+    assert_eq!(omg_count, 94, "expected 94 bundled OMG stdlib files");
+    assert!(
+        catalog
+            .iter()
+            .any(|e| e.category == LibraryCategory::SyssurDomain && e.package_name == "AutomotiveSafety"),
+        "expected AutomotiveSafety in SyssurDomain catalog"
+    );
     let risk_src = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
     let syms = parse_library_symbols("RiskMetadata", risk_src, LibraryCategory::Domain);
     assert!(
@@ -2002,3 +2012,184 @@ fn ambient_migration_source_metadata_parses_without_warnings() {
         "unexpected diagnostics for @MigrationSource: {diags:?}"
     );
 }
+
+#[test]
+fn iso26262_asil_matrix_and_decomposition_rules_match_standard() {
+    use crate::safety::{
+        compute_asil, is_valid_asil_decomposition, AsilLevel, Controllability as C, Exposure as E,
+        Severity as S,
+    };
+
+    let sevs = [(S::S0, 0), (S::S1, 1), (S::S2, 2), (S::S3, 3)];
+    let exps = [(E::E0, 0), (E::E1, 1), (E::E2, 2), (E::E3, 3), (E::E4, 4)];
+    let ctrls = [(C::C0, 0), (C::C1, 1), (C::C2, 2), (C::C3, 3)];
+
+    for (s, sv) in sevs {
+        for (e, ev) in exps {
+            for (c, cv) in ctrls {
+                let expected = if sv == 0 || ev == 0 || cv == 0 {
+                    AsilLevel::Qm
+                } else {
+                    match sv + ev + cv {
+                        10 => AsilLevel::D,
+                        9 => AsilLevel::C,
+                        8 => AsilLevel::B,
+                        7 => AsilLevel::A,
+                        _ => AsilLevel::Qm,
+                    }
+                };
+                assert_eq!(compute_asil(s, e, c), expected, "mismatch for {s:?} {e:?} {c:?}");
+            }
+        }
+    }
+
+    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::B, AsilLevel::B));
+    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::C, AsilLevel::A));
+    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::A, AsilLevel::C));
+    assert!(is_valid_asil_decomposition(AsilLevel::C, AsilLevel::B, AsilLevel::A));
+    assert!(is_valid_asil_decomposition(AsilLevel::B, AsilLevel::A, AsilLevel::A));
+    assert!(!is_valid_asil_decomposition(AsilLevel::D, AsilLevel::B, AsilLevel::A));
+    assert!(!is_valid_asil_decomposition(AsilLevel::C, AsilLevel::A, AsilLevel::A));
+}
+
+#[test]
+fn iso26262_library_parses_user_hara_model_and_lints_violations() {
+    use crate::safety::{extract_hara_rows, run_iso26262_lint, AsilLevel};
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        "aeb_hara.sysml".into(),
+        r#"package AebHARA {
+    private import AutomotiveSafety::ISO26262::*;
+    private import SI::s;
+
+    part aebItem : ItemDefinition {
+        attribute :>> itemVersion = "1.0";
+    }
+
+    #malfunction occurrence mUnintendedBrake : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::UnintendedActivation;
+        attribute :>> affectedFunction = "AEB Emergency Deceleration";
+    }
+
+    occurrence sitHighway : OperationalSituation {
+        attribute :>> drivingScenario = "Highway cruise 120 km/h with following traffic";
+        attribute :>> exposure = Exposure::E4;
+    }
+
+    #hazardousEvent occurrence heUnintendedHighwayBrake : HazardousEvent {
+        @Asil { level = ASIL::ASIL_D; }
+        ref :>> malfunction = mUnintendedBrake;
+        ref :>> situation = sitHighway;
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    #safetyGoal requirement <'SG-01'> preventUnintendedBraking : SafetyGoal {
+        @Asil { level = ASIL::ASIL_D; }
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> ftti = 0.04 [s];
+        attribute :>> safeState = "Inhibit AEB torque request and alert driver";
+        attribute :>> mitigatedHazard = "heUnintendedHighwayBrake";
+    }
+
+    #fsr requirement <'FSR-01'> redundantPlausibilityCheck : FunctionalSafetyRequirement {
+        @Asil { level = ASIL::ASIL_D; }
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> parentGoal = "SG-01";
+    }
+
+    #tsr requirement <'TSR-01a'> radarChannelPlausibility : TechnicalSafetyRequirement {
+        @Asil {
+            level = ASIL::ASIL_B;
+            decomposedFrom = ASIL::ASIL_D;
+        }
+        @AsilDecomposition {
+            original = ASIL::ASIL_D;
+            partA = ASIL::ASIL_B;
+            partB = ASIL::ASIL_B;
+            independent = true;
+        }
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> decomposedFrom = ASIL::ASIL_D;
+        attribute :>> parentFsr = "FSR-01";
+    }
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let err_or_warn: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "valid ISO 26262 model should produce 0 errors/warnings, got: {err_or_warn:?}"
+    );
+
+    let rows = extract_hara_rows(&parsed.graph);
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.event_name, "heUnintendedHighwayBrake");
+    assert_eq!(row.computed_asil, Some(AsilLevel::D));
+    assert_eq!(row.declared_asil, Some(AsilLevel::D));
+    assert_eq!(
+        row.safety_goal_name.as_deref(),
+        Some("[SG-01] preventUnintendedBraking")
+    );
+    assert_eq!(row.ftti.as_deref(), Some("0.04 [s]"));
+    assert_eq!(
+        row.safe_state.as_deref(),
+        Some("Inhibit AEB torque request and alert driver")
+    );
+    assert_eq!(row.derived_fsrs, vec!["[FSR-01] redundantPlausibilityCheck"]);
+    assert_eq!(row.derived_tsrs, vec!["[TSR-01a] radarChannelPlausibility"]);
+
+    // Faulty model exercises all 4 ISO 26262 lint rules
+    let mut bad_files = BTreeMap::new();
+    bad_files.insert(
+        "bad_hara.sysml".into(),
+        r#"package BadHARA {
+    private import AutomotiveSafety::ISO26262::*;
+
+    occurrence heWrongAsil : HazardousEvent {
+        attribute severity = Severity::S3;
+        attribute exposure = Exposure::E4;
+        attribute controllability = Controllability::C3;
+        attribute asil = ASIL::ASIL_B;
+    }
+
+    requirement <'SG-99'> incompleteGoal : SafetyGoal {
+        attribute asil = ASIL::ASIL_C;
+    }
+
+    part badSplit {
+        @AsilDecomposition {
+            original = ASIL::ASIL_D;
+            partA = ASIL::ASIL_B;
+            partB = ASIL::ASIL_A;
+            independent = true;
+        }
+    }
+}
+"#
+        .into(),
+    );
+    let bad = SysmlEngine::parse_workspace(&bad_files);
+    let safety_diags = run_iso26262_lint(&bad.graph);
+    let rules: Vec<_> = safety_diags
+        .iter()
+        .filter_map(|d| d.rule.as_deref())
+        .collect();
+    assert!(rules.contains(&"iso26262-asil-mismatch"), "{rules:?}");
+    assert!(rules.contains(&"iso26262-missing-safety-goal"), "{rules:?}");
+    assert!(rules.contains(&"iso26262-safety-goal-incomplete"), "{rules:?}");
+    assert!(rules.contains(&"iso26262-invalid-decomposition"), "{rules:?}");
+}
+

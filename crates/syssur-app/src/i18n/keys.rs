@@ -450,6 +450,10 @@ pub enum TextKey {
     InspAddAttribute,
     InspAddPort,
     InspRevert,
+    PresetAutomotiveAeb,
+    TabHara,
+    RailHara,
+    CmdPalActOpenHara,
 }
 
 impl TextKey {
@@ -888,6 +892,10 @@ impl TextKey {
         Self::InspAddAttribute,
         Self::InspAddPort,
         Self::InspRevert,
+        Self::PresetAutomotiveAeb,
+        Self::TabHara,
+        Self::RailHara,
+        Self::CmdPalActOpenHara,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1327,6 +1335,10 @@ impl TextKey {
             Self::InspAddAttribute => "insp-add-attribute",
             Self::InspAddPort => "insp-add-port",
             Self::InspRevert => "insp-revert",
+            Self::PresetAutomotiveAeb => "preset-automotive-aeb",
+            Self::TabHara => "tab-hara",
+            Self::RailHara => "rail-hara",
+            Self::CmdPalActOpenHara => "cmd-pal-act-open-hara",
         }
     }
 }

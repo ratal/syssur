@@ -9,6 +9,7 @@ use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LibraryCategory {
+    SyssurDomain,
     Systems,
     Domain,
     Kernel,
@@ -18,6 +19,7 @@ pub enum LibraryCategory {
 impl LibraryCategory {
     pub fn label(self) -> &'static str {
         match self {
+            Self::SyssurDomain => "Syssur Domain Libraries",
             Self::Systems => "Systems Model Library (§9.2)",
             Self::Domain => "Domain Libraries (§9.3–§9.8)",
             Self::Kernel => "Kernel Libraries (KerML)",
@@ -50,7 +52,9 @@ pub struct LibrarySymbol {
 }
 
 fn category_for_path(rel_path: &str) -> LibraryCategory {
-    if rel_path.starts_with("Systems Library/") {
+    if rel_path.starts_with("Syssur Libraries/") {
+        LibraryCategory::SyssurDomain
+    } else if rel_path.starts_with("Systems Library/") {
         LibraryCategory::Systems
     } else if rel_path.starts_with("Domain Libraries/") {
         LibraryCategory::Domain

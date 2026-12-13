@@ -537,6 +537,7 @@ pub struct SyssurApp {
     pub(crate) has_unsaved_changes: bool,
     pub(crate) llm: crate::llm::LlmAssistantState,
     pub(crate) verification: crate::ui::verification::VerificationPanelState,
+    pub(crate) hara_state: crate::ui::hara::HaraViewState,
     pub(crate) local_user_id: String,
     pub(crate) local_display_name: String,
     pub(crate) local_user_color: [u8; 3],
@@ -616,6 +617,7 @@ impl SyssurApp {
             has_unsaved_changes: false,
             llm: crate::llm::LlmAssistantState::load(),
             verification: crate::ui::verification::VerificationPanelState::default(),
+            hara_state: crate::ui::hara::HaraViewState::default(),
             local_user_id,
             local_display_name,
             local_user_color,
@@ -801,6 +803,7 @@ impl SyssurApp {
                 PaletteCommand::ToggleInspector => self.inspector_open = !self.inspector_open,
                 PaletteCommand::OpenVerification => self.focus_center_tab(CenterTab::Verification),
                 PaletteCommand::OpenTraceability => self.focus_center_tab(CenterTab::Traceability),
+                PaletteCommand::OpenHara => self.focus_center_tab(CenterTab::Hara),
                 PaletteCommand::OpenAi => {
                     self.inspector_open = true;
                     self.inspector_tab = InspectorTab::Ai;

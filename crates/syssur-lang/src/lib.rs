@@ -11,6 +11,7 @@ pub mod interchange;
 pub mod lint;
 pub mod rdf;
 mod resolve;
+pub mod safety;
 pub mod stdlib_catalog;
 pub mod units;
 
@@ -312,6 +313,18 @@ impl SysmlEngine {
                 lint_diag.message.clone(),
             )) {
                 graph.diagnostics.push(lint_diag);
+            }
+        }
+        if lint_opts.enabled {
+            for safety_diag in safety::run_iso26262_lint(&graph) {
+                if seen_diags.insert((
+                    safety_diag.span.file.clone(),
+                    safety_diag.span.start,
+                    safety_diag.span.end,
+                    safety_diag.message.clone(),
+                )) {
+                    graph.diagnostics.push(safety_diag);
+                }
             }
         }
 

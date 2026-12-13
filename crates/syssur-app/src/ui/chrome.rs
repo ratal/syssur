@@ -660,6 +660,7 @@ impl SyssurApp {
         let active_center = self.center_dock.find_active_focused().map(|(_, t)| *t);
         let trace_active = matches!(active_center, Some(CenterTab::Traceability));
         let verify_active = matches!(active_center, Some(CenterTab::Verification));
+        let hara_active = matches!(active_center, Some(CenterTab::Hara));
         let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
 
         egui::Panel::left("syssur_activity_rail")
@@ -711,6 +712,19 @@ impl SyssurApp {
                     {
                         self.active_view_tab = None;
                         self.focus_center_tab(CenterTab::Verification);
+                    }
+
+                    if rail_button(
+                        ui,
+                        UiIcon::Safety,
+                        hara_active,
+                        tr(locale, TextKey::RailHara),
+                        &palette,
+                    )
+                    .clicked()
+                    {
+                        self.active_view_tab = None;
+                        self.focus_center_tab(CenterTab::Hara);
                     }
 
                     if rail_button(
@@ -865,6 +879,17 @@ impl SyssurApp {
                                     crate::app::RecentWorkspaceEntry {
                                         label: "Doorbell System".to_string(),
                                         path: "doorbell-system".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
+                                ui.close();
+                            }
+                            if ui.button(tr(locale, TextKey::PresetAutomotiveAeb)).clicked() {
+                                self.load_preset(ProjectPreset::AutomotiveAebSafety);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "Automotive AEB (ISO 26262 HARA)".to_string(),
+                                        path: "automotive-aeb-safety".to_string(),
                                         kind: crate::app::RecentWorkspaceKind::Preset,
                                     },
                                 );

@@ -76,6 +76,7 @@ pub(super) fn render_libraries_tab(
             .map(|p| (p.name.clone(), p.span.file.clone()));
 
         for cat in [
+            LibraryCategory::SyssurDomain,
             LibraryCategory::Systems,
             LibraryCategory::Domain,
             LibraryCategory::Kernel,

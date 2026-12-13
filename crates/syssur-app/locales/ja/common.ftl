@@ -194,3 +194,7 @@ about-build-date = ビルド日:
 about-runtime = ランタイム:
 about-copy-info = バージョン情報をコピー
 about-copied = バージョン情報をクリップボードにコピーしました
+preset-automotive-aeb = 自動車 AEB (ISO 26262 HARA)
+tab-hara = HARA マトリックス
+rail-hara = ISO 26262 HARA マトリックス
+cmd-pal-act-open-hara = ISO 26262 HARA マトリックスを開く

@@ -194,3 +194,7 @@ about-build-date = 빌드 날짜:
 about-runtime = 런타임:
 about-copy-info = 버전 정보 복사
 about-copied = 버전 정보가 클립보드에 복사되었습니다
+preset-automotive-aeb = 자동차 AEB (ISO 26262 HARA)
+tab-hara = HARA 매트릭스
+rail-hara = ISO 26262 HARA 매트릭스
+cmd-pal-act-open-hara = ISO 26262 HARA 매트릭스 열기

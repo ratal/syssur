@@ -197,3 +197,7 @@ about-build-date = Fecha de compilación:
 about-runtime = Entorno:
 about-copy-info = Copiar información de versión
 about-copied = Información de versión copiada al portapapeles
+preset-automotive-aeb = Frenado de emergencia AEB (ISO 26262 HARA)
+tab-hara = Matriz HARA
+rail-hara = Matriz HARA ISO 26262
+cmd-pal-act-open-hara = Abrir matriz HARA ISO 26262

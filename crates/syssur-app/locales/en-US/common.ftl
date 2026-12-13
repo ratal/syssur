@@ -197,3 +197,7 @@ about-build-date = Build Date:
 about-runtime = Runtime:
 about-copy-info = Copy version info
 about-copied = Version info copied to clipboard
+preset-automotive-aeb = Automotive AEB (ISO 26262 HARA)
+tab-hara = HARA Matrix
+rail-hara = ISO 26262 HARA Matrix
+cmd-pal-act-open-hara = Open ISO 26262 HARA Matrix

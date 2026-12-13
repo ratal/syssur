@@ -4,7 +4,9 @@ use crate::ast_util::{
     target_ref_display, target_ref_to_element_id, usage_modifiers, usage_name,
 };
 use crate::extract::behavior::{extract_action_body, extract_state_body};
-use crate::extract::metadata::{extract_metadata_usage, insert_metadata_element_if_anchored};
+use crate::extract::metadata::{
+    extract_metadata_usage, extract_prefix_metadata, insert_metadata_element_if_anchored,
+};
 use crate::extract::structure::{build_attribute_usage, build_connection_edges};
 use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, ElementId, RelationshipKind,
@@ -275,6 +277,7 @@ pub(crate) fn extract_requirement_body(
                         graph
                             .element_modifiers
                             .insert(child_id.clone(), usage_modifiers(m.visibility, u));
+                        extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
                         let child_body =
                             extract_requirement_body(file, &child_id, u.body.as_deref(), graph);
                         graph.requirements.insert(

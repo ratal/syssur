@@ -31,6 +31,7 @@ pub enum UiIcon {
     Edit,
     Check,
     Reset,
+    Safety,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -179,6 +180,28 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 "?",
                 egui::FontId::proportional((s * 0.56).max(10.0)),
                 color,
+            );
+        }
+        UiIcon::Safety => {
+            let pts = [
+                pos2(c.x, c.y - r * 0.88),
+                pos2(c.x + r * 0.72, c.y - r * 0.52),
+                pos2(c.x + r * 0.58, c.y + r * 0.28),
+                pos2(c.x, c.y + r * 0.88),
+                pos2(c.x - r * 0.58, c.y + r * 0.28),
+                pos2(c.x - r * 0.72, c.y - r * 0.52),
+                pos2(c.x, c.y - r * 0.88),
+            ];
+            for w in pts.windows(2) {
+                painter.line_segment([w[0], w[1]], stroke);
+            }
+            painter.line_segment(
+                [pos2(c.x - r * 0.26, c.y), pos2(c.x - r * 0.04, c.y + r * 0.24)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(c.x - r * 0.04, c.y + r * 0.24), pos2(c.x + r * 0.34, c.y - r * 0.24)],
+                stroke,
             );
         }
         UiIcon::AlmSync => {

@@ -194,3 +194,7 @@ about-build-date = 构建日期：
 about-runtime = 运行时：
 about-copy-info = 复制版本信息
 about-copied = 版本信息已复制到剪贴板
+preset-automotive-aeb = 汽车 AEB（ISO 26262 HARA）
+tab-hara = HARA 矩阵
+rail-hara = ISO 26262 HARA 矩阵
+cmd-pal-act-open-hara = 打开 ISO 26262 HARA 矩阵

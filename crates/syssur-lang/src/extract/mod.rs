@@ -1451,7 +1451,7 @@ pub(crate) fn extract_element_body_summary(
                         }
                     }
                 }
-                SysmlElementKind::Metadata => {
+                SysmlElementKind::Occurrence | SysmlElementKind::Metadata => {
                     if matches!(
                         u.kind,
                         UsageKind::Attribute

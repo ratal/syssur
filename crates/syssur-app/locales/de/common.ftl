@@ -197,3 +197,7 @@ about-build-date = Build-Datum:
 about-runtime = Laufzeit:
 about-copy-info = Versionsinfos kopieren
 about-copied = Versionsinfos in die Zwischenablage kopiert
+preset-automotive-aeb = Notbremsassistent AEB (ISO 26262 HARA)
+tab-hara = HARA-Matrix
+rail-hara = ISO 26262 HARA-Matrix
+cmd-pal-act-open-hara = ISO 26262 HARA-Matrix öffnen
