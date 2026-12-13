@@ -462,6 +462,10 @@ pub enum TextKey {
     TabVariability,
     RailVariability,
     CmdPalActOpenVariability,
+    TraceSubMatrix,
+    TraceSubSuspectLinks,
+    TraceActionInitBaseline,
+    TraceActionAckSelected,
 }
 
 impl TextKey {
@@ -912,6 +916,10 @@ impl TextKey {
         Self::TabVariability,
         Self::RailVariability,
         Self::CmdPalActOpenVariability,
+        Self::TraceSubMatrix,
+        Self::TraceSubSuspectLinks,
+        Self::TraceActionInitBaseline,
+        Self::TraceActionAckSelected,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1363,6 +1371,10 @@ impl TextKey {
             Self::TabVariability => "tab-variability",
             Self::RailVariability => "rail-variability",
             Self::CmdPalActOpenVariability => "cmd-pal-act-open-variability",
+            Self::TraceSubMatrix => "trace-sub-matrix",
+            Self::TraceSubSuspectLinks => "trace-sub-suspect-links",
+            Self::TraceActionInitBaseline => "trace-action-init-baseline",
+            Self::TraceActionAckSelected => "trace-action-ack-selected",
         }
     }
 }

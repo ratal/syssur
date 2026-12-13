@@ -12,5 +12,6 @@ pub(crate) mod inspector;
 pub(crate) mod migrate;
 pub(crate) mod tara;
 pub(crate) mod theme;
+pub(crate) mod traceability;
 pub(crate) mod variability;
 pub(crate) mod verification;

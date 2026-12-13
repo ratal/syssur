@@ -208,3 +208,7 @@ preset-vehicle-product-line = Linha de Produto Veículo (MBPLE)
 tab-variability = Matriz de Variabilidade
 rail-variability = Matriz de Variabilidade MBPLE
 cmd-pal-act-open-variability = Abrir matriz de variabilidade MBPLE
+trace-sub-matrix = Matriz de rastreabilidade
+trace-sub-suspect-links = Links suspeitos
+trace-action-init-baseline = Inicializar / Atualizar baseline
+trace-action-ack-selected = Confirmar seleção

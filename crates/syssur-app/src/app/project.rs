@@ -27,6 +27,7 @@ impl SyssurApp {
         }
         self.history = CommandHistory::default();
         self.selected_target = SelectedTarget::None;
+        self.traceability_state = Default::default();
         self.variability_state = Default::default();
         self.inspector_draft.invalidate();
         self.view_tabs.clear();
@@ -193,6 +194,7 @@ impl SyssurApp {
             self.collab = ProjectCollab::default();
             self.history = CommandHistory::default();
             self.selected_target = SelectedTarget::None;
+        self.traceability_state = Default::default();
         self.variability_state = Default::default();
             self.inspector_draft.invalidate();
             self.view_tabs.clear();

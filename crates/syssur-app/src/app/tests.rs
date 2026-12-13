@@ -1893,3 +1893,125 @@ package System {
             }
         }
     }
+
+    #[test]
+    fn suspect_links_workflow_renders_and_supports_atomic_undo() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::RoverSystem);
+
+        let before_baseline = app.collab.snapshot_texts();
+        let edits = syssur_lang::suspect::plan_baseline_edits(
+            &before_baseline,
+            &app.graph,
+            "tester",
+            "2026-12-13T12:00:00Z",
+        );
+        assert!(!edits.is_empty(), "RoverSystem must have traceability links to baseline");
+        let pairs: Vec<(&str, &str)> = edits.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        app.apply_and_broadcast_texts(&pairs);
+        let err_count = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d.severity, syssur_model::DiagnosticSeverity::Error))
+            .count();
+        assert_eq!(err_count, 0, "baselined RoverSystem has errors: {:?}", app.graph.diagnostics);
+
+        let rep_clean = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+        assert_eq!(rep_clean.total_suspect_count(), 0);
+
+        // Modify an upstream requirement doc in workspace file -> triggers DirectSuspect
+        let req_file = app
+            .graph
+            .requirements
+            .values()
+            .next()
+            .map(|r| r.span.file.clone())
+            .expect("RoverSystem must have a requirement");
+        let cur_src = app.collab.files[&req_file].text();
+        let mutated_src = cur_src.replace(
+            "/* Rover powertrain must deliver at least 10 kW continuous power. */",
+            "/* Rover powertrain must deliver at least 12 kW continuous power. */",
+        );
+        assert_ne!(cur_src, mutated_src, "expected Rover requirement doc to match");
+        app.apply_and_broadcast_text(&req_file, &mutated_src);
+
+        let rep_drift = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+        assert!(
+            rep_drift.direct_suspect_count >= 1,
+            "expected DirectSuspect after requirement doc change: {rep_drift:?}"
+        );
+        assert!(!app.graph.suspect_elements.is_empty());
+
+        // Headless UI render for Matrix and SuspectLinks in Dark & Light themes
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            for sub in [
+                crate::ui::traceability::TraceabilitySubView::Matrix,
+                crate::ui::traceability::TraceabilitySubView::SuspectLinks,
+            ] {
+                app.traceability_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::traceability::show_traceability_view(
+                            ui,
+                            &app.graph,
+                            &mut app.traceability_state,
+                            "tester",
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
+
+        // Acknowledge suspect links with HistoryEntry & test Undo
+        let texts_pre_ack = app.collab.snapshot_texts();
+        let suspect_ids: Vec<String> = rep_drift
+            .links
+            .iter()
+            .filter(|l| l.status.is_suspect())
+            .map(|l| l.id.clone())
+            .collect();
+        let ack_updates = syssur_lang::suspect::plan_acknowledge_edits(
+            &texts_pre_ack,
+            &app.graph,
+            &suspect_ids,
+            "tester",
+            "2026-12-13T12:05:00Z",
+            "Verified updated power draw",
+        );
+        assert!(!ack_updates.is_empty());
+        let deltas: Vec<syssur_cmd::FileTextDelta> = ack_updates
+            .iter()
+            .map(|(file, after)| syssur_cmd::FileTextDelta {
+                file: file.clone(),
+                existed_before: true,
+                exists_after: true,
+                before: texts_pre_ack[file].clone(),
+                after: after.clone(),
+            })
+            .collect();
+        app.history.record(
+            syssur_cmd::HistoryEntry::from_deltas("Ack suspect".to_string(), deltas).unwrap(),
+        );
+        let ack_pairs: Vec<(&str, &str)> = ack_updates
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        app.apply_and_broadcast_texts(&ack_pairs);
+        assert_eq!(
+            syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count(),
+            0
+        );
+
+        app.undo();
+        assert!(
+            syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1
+        );
+    }

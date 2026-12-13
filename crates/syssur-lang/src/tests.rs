@@ -3119,3 +3119,203 @@ package VehicleLine {
     assert!(md.contains("evSedan"));
 }
 
+#[test]
+fn suspect_links_baseline_transitive_propagation_ack_reflag_and_lint() {
+    use crate::suspect::{
+        analyze_suspect_links, compute_element_snapshot, format_suspect_csv,
+        format_suspect_markdown, plan_acknowledge_edits, plan_baseline_edits, plan_reflag_edits,
+        run_suspect_lint, SuspectLinkKind, SuspectStatus,
+    };
+    use syssur_model::SuspectImpact;
+
+    let initial_src = r#"
+package TraceChain {
+    private import ScalarValues::*;
+    private import RequirementDerivation::*;
+    private import ModelingMetadata::*;
+
+    part def BrakeUnit;
+    part def AbstractController {
+        doc /* Generic braking control interface */
+    }
+    part brakeCtrl : BrakeUnit {
+        satisfy reqSub;
+    }
+
+    #refinement dependency brakeRefined to AbstractController;
+    part brakeRefined : AbstractController {
+        doc /* Refined 200Hz ABS controller */
+    }
+
+    requirement <'REQ-01'> reqSystem {
+        doc /* Stop distance must stay under 35m. */
+        attribute maxTimeS : Real = 1.0;
+    }
+
+    requirement <'REQ-01.1'> reqSub {
+        doc /* Brake actuator response requirement. */
+        attribute maxLatencyMs : Real = 50.0;
+    }
+
+    #derivation connection {
+        end #original ::> reqSystem;
+        end #derive ::> reqSub;
+    }
+
+    verification def BrakeTest {
+        objective {
+            verify reqSub;
+        }
+    }
+}
+"#;
+
+    let mut files = BTreeMap::new();
+    files.insert("chain.sysml".to_string(), initial_src.to_string());
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let err_or_warn: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(err_or_warn.is_empty(), "initial workspace errs: {err_or_warn:?}");
+
+    // 1. Formatting invariance check
+    let reformatted_src = initial_src.replace("    attribute maxTimeS", "        attribute maxTimeS");
+    let mut fmt_files = BTreeMap::new();
+    fmt_files.insert("chain.sysml".to_string(), reformatted_src);
+    let fmt_parsed = SysmlEngine::parse_workspace(&fmt_files);
+    let req_sys_id = syssur_model::ElementId::new("TraceChain::reqSystem");
+    assert_eq!(
+        compute_element_snapshot(&parsed.graph, &req_sys_id).fingerprint,
+        compute_element_snapshot(&fmt_parsed.graph, &req_sys_id).fingerprint
+    );
+
+    // 2. Unbaselined workspace -> Unbaselined statuses and 0 suspect lint warnings
+    let rep_unbaselined = analyze_suspect_links(&parsed.graph);
+    assert_eq!(rep_unbaselined.links.len(), 4, "expected Derive, Refine, Satisfy, Verify: {:?}", rep_unbaselined.links);
+    assert_eq!(rep_unbaselined.unbaselined_count, 4);
+    assert!(run_suspect_lint(&parsed.graph).is_empty());
+
+    // 3. Initialize baseline -> clean SysML v2 edits, 0 errors/warnings, all Clean
+    let baseline_edits = plan_baseline_edits(&files, &parsed.graph, "alice", "2026-12-13T10:00:00Z");
+    assert!(!baseline_edits.is_empty());
+    for (f, content) in baseline_edits {
+        files.insert(f, content);
+    }
+    let baselined = SysmlEngine::parse_workspace(&files);
+    let base_errs: Vec<_> = baselined
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        base_errs.is_empty(),
+        "baselined SysML v2 must have 0 errors/warnings: {base_errs:?}\n{}",
+        files["chain.sysml"]
+    );
+    let rep_clean = analyze_suspect_links(&baselined.graph);
+    assert_eq!(rep_clean.clean_count, 4, "expected 4 clean links: {rep_clean:?}");
+    assert_eq!(rep_clean.total_suspect_count(), 0);
+
+    // 4. Modify upstream reqSystem -> DirectSuspect on Derive, TransitiveSuspect on Satisfy & Verify
+    let modified_src = files["chain.sysml"].replace(
+        "/* Stop distance must stay under 35m. */",
+        "/* Stop distance must stay under 28m. */",
+    );
+    files.insert("chain.sysml".to_string(), modified_src);
+    let drifted = SysmlEngine::parse_workspace(&files);
+    let rep_drift = analyze_suspect_links(&drifted.graph);
+    assert_eq!(rep_drift.direct_suspect_count, 1, "drift rep: {rep_drift:?}");
+    assert_eq!(rep_drift.transitive_suspect_count, 2, "expected Satisfy & Verify transitive: {rep_drift:?}");
+
+    let derive_link = rep_drift
+        .links
+        .iter()
+        .find(|l| l.kind == SuspectLinkKind::Derive)
+        .unwrap()
+        .clone();
+    assert_eq!(derive_link.status, SuspectStatus::DirectSuspect);
+    assert!(derive_link.diffs.iter().any(|d| d.field == "doc"));
+
+    let satisfy_link = rep_drift
+        .links
+        .iter()
+        .find(|l| l.kind == SuspectLinkKind::Satisfy)
+        .unwrap()
+        .clone();
+    assert_eq!(satisfy_link.status, SuspectStatus::TransitiveSuspect);
+    assert_eq!(satisfy_link.hops, 2);
+    assert_eq!(
+        drifted
+            .graph
+            .suspect_elements
+            .get(&syssur_model::ElementId::new("TraceChain::reqSub"))
+            .copied(),
+        Some(SuspectImpact::Direct)
+    );
+    assert_eq!(
+        drifted
+            .graph
+            .suspect_elements
+            .get(&syssur_model::ElementId::new("TraceChain::brakeCtrl"))
+            .copied(),
+        Some(SuspectImpact::Transitive)
+    );
+
+    let lint_diags = run_suspect_lint(&drifted.graph);
+    assert_eq!(lint_diags.len(), 3);
+    assert!(lint_diags.iter().all(|d| d.rule.as_deref() == Some("suspect-link")));
+
+    let csv = format_suspect_csv(&rep_drift);
+    assert!(csv.contains("Direct Suspect") && csv.contains("Transitive Suspect"));
+    let md = format_suspect_markdown(&rep_drift);
+    assert!(md.contains("Suspect Links Report"));
+
+    // 5. Acknowledge direct + transitive suspect links -> re-parses cleanly & returns to Clean
+    let suspect_ids: Vec<String> = rep_drift
+        .links
+        .iter()
+        .filter(|l| l.status.is_suspect())
+        .map(|l| l.id.clone())
+        .collect();
+    let ack_edits = plan_acknowledge_edits(
+        &files,
+        &drifted.graph,
+        &suspect_ids,
+        "bob",
+        "2026-12-13T11:00:00Z",
+        "Verified 28m margin is satisfied",
+    );
+    for (f, content) in ack_edits {
+        files.insert(f, content);
+    }
+    let acked = SysmlEngine::parse_workspace(&files);
+    let ack_errs: Vec<_> = acked
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        ack_errs.is_empty(),
+        "acknowledged SysML v2 must have 0 errors/warnings: {ack_errs:?}\n{}",
+        files["chain.sysml"]
+    );
+    let rep_acked = analyze_suspect_links(&acked.graph);
+    assert_eq!(rep_acked.total_suspect_count(), 0, "after ack: {rep_acked:?}");
+    assert!(acked.graph.suspect_elements.is_empty());
+
+    // 6. Re-flag direct link restores DirectSuspect + downstream TransitiveSuspect
+    let reflag_edits = plan_reflag_edits(&files, &acked.graph, std::slice::from_ref(&derive_link.id));
+    for (f, content) in reflag_edits {
+        files.insert(f, content);
+    }
+    let reflagged = SysmlEngine::parse_workspace(&files);
+    let rep_reflagged = analyze_suspect_links(&reflagged.graph);
+    assert_eq!(rep_reflagged.direct_suspect_count, 1);
+}
+

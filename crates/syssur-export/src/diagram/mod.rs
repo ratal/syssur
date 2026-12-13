@@ -199,9 +199,23 @@ pub fn badges_for_element(
 ) -> Vec<(String, [u8; 3])> {
     let mut out = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
+    if let Some(impact) = graph.suspect_elements.get(id) {
+        let (lbl, col) = match impact {
+            syssur_model::SuspectImpact::Direct => ("SUSPECT".to_string(), [235, 130, 45]),
+            syssur_model::SuspectImpact::Transitive => {
+                ("SUSPECT (T)".to_string(), [230, 185, 65])
+            }
+        };
+        if seen.insert(lbl.clone()) {
+            out.push((lbl, col));
+        }
+    }
     for ann in annotations_for_element(graph, id) {
         let short = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
         let lower = short.to_ascii_lowercase();
+        if lower == "suspectbaseline" || lower == "linkreview" {
+            continue;
+        }
         let (lbl, col) = if lower == "asil" {
             let level = ann
                 .properties
@@ -538,6 +552,36 @@ mod tests {
                 ("ASIL B(D)".to_string(), [235, 185, 65]),
                 ("D→B+B".to_string(), [230, 75, 75]),
             ]
+        );
+    }
+
+    #[test]
+    fn badges_for_suspect_elements_render_expected_labels_and_clear_on_clean() {
+        let mut graph = DefinitionGraph::default();
+        let direct_el = ElementId::new("Pkg::powertrain");
+        let trans_el = ElementId::new("Pkg::verifyTest");
+        graph
+            .suspect_elements
+            .insert(direct_el.clone(), syssur_model::SuspectImpact::Direct);
+        graph
+            .suspect_elements
+            .insert(trans_el.clone(), syssur_model::SuspectImpact::Transitive);
+        // Internal @SuspectBaseline / @LinkReview metadata should not render raw @-badges
+        graph.metadata_annotations.push(MetadataAnnotation {
+            metaclass: "SuspectBaseline".into(),
+            target: direct_el.clone(),
+            is_prefix: false,
+            properties: BTreeMap::new(),
+            span: Span::new("test.sysml", 0, 1),
+        });
+
+        assert_eq!(
+            badges_for_element(&graph, &direct_el),
+            vec![("SUSPECT".to_string(), [235, 130, 45])]
+        );
+        assert_eq!(
+            badges_for_element(&graph, &trans_el),
+            vec![("SUSPECT (T)".to_string(), [230, 185, 65])]
         );
     }
 }

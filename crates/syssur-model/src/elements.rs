@@ -588,6 +588,13 @@ pub struct ConstraintVerdictItem {
     pub span: Span,
 }
 
+/// Suspect link impact severity stored per impacted downstream element on `DefinitionGraph`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SuspectImpact {
+    Direct,
+    Transitive,
+}
+
 /// Extracted metadata annotation (`@Risk`, `@StatusInfo`, `@Rationale`, `@Icon`, or `#mop`/`#moe` prefix).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetadataAnnotation {

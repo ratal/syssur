@@ -1,17 +1,15 @@
 use crate::app::{SyssurApp, WireMode};
-use crate::i18n::{tr, tr_args, FluentValue, TextKey};
+use crate::i18n::{tr, TextKey};
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
-use crate::ui::theme::ThemePalette;
 use crate::views::{
     browser::show_browser_view, default_direction_for_view, geometry::show_geometry_view,
     grid::show_grid_view, ViewScope,
 };
-use egui::{Id, RichText, ScrollArea, Ui, WidgetText};
+use egui::{Id, RichText, Ui, WidgetText};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::TabViewer;
-use std::collections::BTreeSet;
 use syssur_layout::LayoutDirection;
-use syssur_model::{RelationshipKind, VerificationStatus, ViewKind};
+use syssur_model::ViewKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CenterTab {
@@ -464,129 +462,75 @@ impl TabViewer for CenterTabViewer<'_> {
                 }
             }
             CenterTab::Traceability => {
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new("Requirements, Satisfy & Verify Links, and Verdicts").strong());
-                    let linked: BTreeSet<&str> = self
-                        .app
-                        .graph
-                        .trace_links
-                        .iter()
-                        .filter(|l| {
-                            l.kind == RelationshipKind::Satisfy
-                                || l.kind == RelationshipKind::Verify
-                        })
-                        .map(|l| l.requirement.short_name())
-                        .collect();
-
-                    egui::Grid::new("trace_grid").striped(true).show(ui, |ui| {
-                        ui.strong(tr(locale, TextKey::VerifyColId));
-                        ui.strong(tr(locale, TextKey::VerifyColRequirement));
-                        ui.strong(tr(locale, TextKey::VerifyColLink));
-                        ui.strong(tr(locale, TextKey::VerifyColLinkedElements));
-                        ui.strong(tr(locale, TextKey::VerifyColConstraintVerdict));
-                        ui.end_row();
-
-                        for req in self.app.graph.requirements.values() {
-                            ui.label(req.short_id.as_deref().unwrap_or("-"));
-                            if ui.selectable_label(false, &req.name).clicked() {
-                                self.app.selected_target = SelectedTarget::Element(req.id.clone());
-                            }
-                            let is_linked = linked.contains(req.name.as_str());
-                            ui.label(if is_linked {
-                                tr(locale, TextKey::VerifyCovLinked)
-                            } else {
-                                tr(locale, TextKey::VerifyCovOpen)
-                            });
-                            let targets: Vec<String> = self
-                                .app
-                                .graph
-                                .trace_links
-                                .iter()
-                                .filter(|l| l.requirement.short_name() == req.name)
-                                .map(|l| format!("{:?}: {}", l.kind, l.target))
-                                .collect();
-                            ui.label(if targets.is_empty() {
-                                "-".to_string()
-                            } else {
-                                targets.join(", ")
-                            });
-
-                            let req_verdict = self.app.graph.verdicts.iter().find(|v| {
-                                v.context.as_deref().is_some_and(|ctx| {
-                                    let ctx_short = ctx.rsplit("::").next().unwrap_or(ctx);
-                                    ctx_short.eq_ignore_ascii_case(&req.name)
-                                })
-                            });
-                            let palette = ThemePalette::from_visuals(ui.visuals());
-                            match req_verdict.map(|v| &v.status) {
-                                Some(VerificationStatus::Satisfied) => {
-                                    ui.label(
-                                        RichText::new(tr(locale, TextKey::VerdictSatisfied))
-                                            .color(palette.success),
-                                    );
-                                }
-                                Some(VerificationStatus::Violated) => {
-                                    ui.label(
-                                        RichText::new(tr(locale, TextKey::VerdictViolated))
-                                            .color(palette.danger),
-                                    );
-                                }
-                                Some(VerificationStatus::Undecided(reason)) => {
-                                    let msg = tr_args(
-                                        locale,
-                                        "verdict-undecided",
-                                        &[("reason", FluentValue::from(reason.as_str()))],
-                                    );
-                                    ui.label(RichText::new(msg).color(palette.warning));
-                                }
-                                None => {
-                                    ui.label("-");
-                                }
-                            }
-                            ui.end_row();
+                let default_rev = self.app.local_display_name.clone();
+                if let Some(action) = crate::ui::traceability::show_traceability_view(
+                    ui,
+                    &self.app.graph,
+                    &mut self.app.traceability_state,
+                    &default_rev,
+                    locale,
+                ) {
+                    match action {
+                        crate::ui::traceability::TraceabilityAction::SelectElement(elem_id) => {
+                            self.app.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector_draft.invalidate();
+                            self.app.inspector_open = true;
                         }
-                    });
-
-                    if !self.app.graph.verdicts.is_empty() {
-                        let palette = ThemePalette::from_visuals(ui.visuals());
-                        ui.separator();
-                        ui.label(RichText::new(tr(locale, TextKey::TraceEvaluatedVerdicts)).strong());
-                        egui::Grid::new("verdict_grid").striped(true).show(ui, |ui| {
-                            ui.strong(tr(locale, TextKey::VerifyColContext));
-                            ui.strong(tr(locale, TextKey::VerifyColFile));
-                            ui.strong(tr(locale, TextKey::VerifyColVerdict));
-                            ui.end_row();
-
-                            for v in &self.app.graph.verdicts {
-                                ui.label(v.context.as_deref().unwrap_or(&v.name));
-                                ui.label(&v.span.file);
-                                match &v.status {
-                                    VerificationStatus::Satisfied => {
-                                        ui.label(
-                                            RichText::new(tr(locale, TextKey::VerdictSatisfied))
-                                                .color(palette.success),
-                                        );
-                                    }
-                                    VerificationStatus::Violated => {
-                                        ui.label(
-                                            RichText::new(tr(locale, TextKey::VerdictViolated))
-                                                .color(palette.danger),
-                                        );
-                                    }
-                                    VerificationStatus::Undecided(r) => {
-                                        let msg = tr_args(
-                                            locale,
-                                            "verdict-undecided",
-                                            &[("reason", FluentValue::from(r.as_str()))],
-                                        );
-                                        ui.label(RichText::new(msg).color(palette.warning));
-                                    }
-                                }
-                                ui.end_row();
-                            }
-                        });
+                        crate::ui::traceability::TraceabilityAction::InitializeBaseline => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let ts = syssur_lang::suspect::utc_timestamp_now();
+                            let updates = syssur_lang::suspect::plan_baseline_edits(
+                                &texts,
+                                &self.app.graph,
+                                &default_rev,
+                                &ts,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                "Initialize suspect links baseline",
+                            );
+                        }
+                        crate::ui::traceability::TraceabilityAction::AcknowledgeLinks {
+                            link_ids,
+                            reviewer,
+                            rationale,
+                        } => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let ts = syssur_lang::suspect::utc_timestamp_now();
+                            let updates = syssur_lang::suspect::plan_acknowledge_edits(
+                                &texts,
+                                &self.app.graph,
+                                &link_ids,
+                                &reviewer,
+                                &ts,
+                                &rationale,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                format!("Acknowledge {} suspect link(s)", link_ids.len()),
+                            );
+                            self.app.traceability_state.selected_links.clear();
+                        }
+                        crate::ui::traceability::TraceabilityAction::ReflagLinks { link_ids } => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let updates = syssur_lang::suspect::plan_reflag_edits(
+                                &texts,
+                                &self.app.graph,
+                                &link_ids,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                format!("Re-flag {} traceability link(s)", link_ids.len()),
+                            );
+                        }
                     }
-                });
+                }
             }
             CenterTab::Verification => {
                 crate::ui::verification::show_verification_panel(ui, self.app);
@@ -733,4 +677,48 @@ impl TabViewer for CenterTabViewer<'_> {
             }
         }
     }
+}
+
+fn apply_suspect_updates(
+    app: &mut SyssurApp,
+    before_texts: &std::collections::BTreeMap<String, String>,
+    updates: std::collections::BTreeMap<String, String>,
+    summary: impl Into<String>,
+) {
+    if updates.is_empty() {
+        app.traceability_state.status_msg = Some("No traceability edits needed".to_string());
+        return;
+    }
+    let deltas: Vec<syssur_cmd::FileTextDelta> = updates
+        .iter()
+        .filter_map(|(file, after)| {
+            let before = before_texts.get(file)?.clone();
+            if before == *after {
+                None
+            } else {
+                Some(syssur_cmd::FileTextDelta {
+                    file: file.clone(),
+                    existed_before: true,
+                    exists_after: true,
+                    before,
+                    after: after.clone(),
+                })
+            }
+        })
+        .collect();
+    if deltas.is_empty() {
+        app.traceability_state.status_msg = Some("No traceability edits needed".to_string());
+        return;
+    }
+    let summary_str = summary.into();
+    if let Some(entry) = syssur_cmd::HistoryEntry::from_deltas(summary_str.clone(), deltas) {
+        app.history.record(entry);
+    }
+    let pairs: Vec<(&str, &str)> = updates
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let count = pairs.len();
+    app.apply_and_broadcast_texts(&pairs);
+    app.traceability_state.status_msg = Some(format!("{summary_str} ({count} file(s))"));
 }

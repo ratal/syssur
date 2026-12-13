@@ -423,6 +423,41 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "list_suspect_links",
+                "description": "Analyze Satisfy, Verify, Refine, and Derive links for direct or transitive upstream drift against @SuspectBaseline.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "csv", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
+                "name": "baseline_suspect_links",
+                "description": "Write or refresh @SuspectBaseline annotations on all upstream traceability elements.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "actor": { "type": "string", "default": "syssur-mcp" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "acknowledge_suspect_link",
+                "description": "Write @LinkReview acknowledgements on downstream elements for specified link IDs (or all suspect links).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "link_ids": { "type": "array", "items": { "type": "string" } },
+                        "all": { "type": "boolean", "default": false },
+                        "reviewer": { "type": "string", "default": "syssur-mcp" },
+                        "rationale": { "type": "string", "default": "Reviewed and verified downstream consistency" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -1261,6 +1296,90 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 "sysml": snippet,
             }))
         }
+        "list_suspect_links" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let rep = syssur_lang::suspect::analyze_suspect_links(&session.graph);
+            match fmt {
+                "csv" => tool_ok(json!({
+                    "format": "csv",
+                    "content": syssur_lang::suspect::format_suspect_csv(&rep),
+                })),
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "content": syssur_lang::suspect::format_suspect_markdown(&rep),
+                })),
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "baseline_suspect_links" => {
+            let actor = args
+                .get("actor")
+                .and_then(Value::as_str)
+                .unwrap_or("syssur-mcp");
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let ts = syssur_lang::suspect::utc_timestamp_now();
+            let updates = syssur_lang::suspect::plan_baseline_edits(
+                &session.files,
+                &session.graph,
+                actor,
+                &ts,
+            );
+            commit_or_preview_multi_files(&mut session, &*state.policy, updates, dry_run).await
+        }
+        "acknowledge_suspect_link" => {
+            let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
+            let mut link_ids: Vec<String> = args
+                .get("link_ids")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if all {
+                let rep = syssur_lang::suspect::analyze_suspect_links(&session.graph);
+                link_ids = rep
+                    .links
+                    .iter()
+                    .filter(|l| l.status.is_suspect())
+                    .map(|l| l.id.clone())
+                    .collect();
+            }
+            if link_ids.is_empty() {
+                return tool_ok(json!({
+                    "committed": false,
+                    "message": "No matching suspect links to acknowledge",
+                    "diffs": [],
+                }));
+            }
+            let reviewer = args
+                .get("reviewer")
+                .and_then(Value::as_str)
+                .unwrap_or("syssur-mcp");
+            let rationale = args
+                .get("rationale")
+                .and_then(Value::as_str)
+                .unwrap_or("Reviewed and verified downstream consistency");
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let ts = syssur_lang::suspect::utc_timestamp_now();
+            let updates = syssur_lang::suspect::plan_acknowledge_edits(
+                &session.files,
+                &session.graph,
+                &link_ids,
+                reviewer,
+                &ts,
+                rationale,
+            );
+            commit_or_preview_multi_files(&mut session, &*state.policy, updates, dry_run).await
+        }
         "apply_command" => {
             let Some(cmd_val) = args.get("command").cloned() else {
                 return tool_err("Missing required 'command' object");
@@ -1380,6 +1499,57 @@ async fn commit_or_preview_single_file(
         "committed": true,
         "dry_run": false,
         "diffs": [FileDiffEntry { file, unified_diff: diff }],
+        "diagnostics": diag_report,
+    }))
+}
+
+async fn commit_or_preview_multi_files(
+    session: &mut WorkspaceSession,
+    policy: &dyn AccessPolicy,
+    updates: BTreeMap<String, String>,
+    dry_run: bool,
+) -> Value {
+    if updates.is_empty() {
+        return tool_ok(json!({
+            "committed": false,
+            "dry_run": dry_run,
+            "diffs": [],
+            "message": "No file edits needed",
+        }));
+    }
+    for file in updates.keys() {
+        if let Err(e) = check_file_write_policy(policy, &session.graph, file) {
+            return tool_err(e);
+        }
+    }
+    let mut diffs = Vec::with_capacity(updates.len());
+    let mut staged = session.files.clone();
+    for (file, after) in &updates {
+        let before = session.files.get(file).cloned().unwrap_or_default();
+        diffs.push(FileDiffEntry {
+            file: file.clone(),
+            unified_diff: unified_diff(file, &before, after),
+        });
+        staged.insert(file.clone(), after.clone());
+    }
+    let next_graph = session.parse_files(&staged);
+    let diag_report = lint_report(&staged, &next_graph, policy, false);
+    if dry_run {
+        return tool_ok(json!({
+            "committed": false,
+            "dry_run": true,
+            "diffs": diffs,
+            "diagnostics": diag_report,
+        }));
+    }
+    let changed: Vec<String> = updates.keys().cloned().collect();
+    if let Err(e) = session.commit_files(staged, &changed).await {
+        return tool_err(e);
+    }
+    tool_ok(json!({
+        "committed": true,
+        "dry_run": false,
+        "diffs": diffs,
         "diagnostics": diag_report,
     }))
 }

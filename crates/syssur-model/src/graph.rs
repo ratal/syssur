@@ -2,7 +2,7 @@ use crate::elements::{
     ActionNode, AttributeUsage, ConnectionEdge, ConstraintVerdictItem, DiagnosticItem,
     ElementModifiers, FeatureOrigin, GeometryItem, MetadataAnnotation, PackageNode, PartDef,
     PartUsage, PortDef, PortDirection, PortUsage, RequirementNode, SemanticMetadataDef,
-    SequenceNode, StateNode, SuccessionEdge, SysmlElement, SysmlElementKind, TraceLink,
+    SequenceNode, StateNode, SuccessionEdge, SuspectImpact, SysmlElement, SysmlElementKind, TraceLink,
     TradeStudyNode, TransitionEdge, ViewDef,
 };
 use crate::ids::ElementId;
@@ -41,6 +41,8 @@ pub struct DefinitionGraph {
     pub element_uuids: BTreeMap<ElementId, String>,
     #[serde(default)]
     pub semantic_metadata_defs: BTreeMap<ElementId, SemanticMetadataDef>,
+    #[serde(default)]
+    pub suspect_elements: BTreeMap<ElementId, SuspectImpact>,
 }
 
 impl DefinitionGraph {

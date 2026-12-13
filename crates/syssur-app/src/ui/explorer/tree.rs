@@ -625,6 +625,22 @@ fn explorer_element_context_menu(
     inspect_kind: Option<ViewKind>,
     actions: &mut ExplorerActions<'_>,
 ) {
+    if let Some(&impact) = actions.suspect_elements.get(id) {
+        let color = match impact {
+            syssur_model::SuspectImpact::Direct => Color32::from_rgb(235, 130, 45),
+            syssur_model::SuspectImpact::Transitive => Color32::from_rgb(230, 185, 65),
+        };
+        let rect = resp.rect;
+        let badge_pos = egui::pos2((rect.right() - 10.0).max(rect.left() + 6.0), rect.center().y);
+        let painter = egui::Painter::new(resp.ctx.clone(), resp.layer_id, rect);
+        painter.text(
+            badge_pos,
+            egui::Align2::CENTER_CENTER,
+            "!",
+            egui::FontId::proportional(11.0),
+            color,
+        );
+    }
     let locale = actions.locale;
     resp.context_menu(|ui| {
         if let Some(vk) = inspect_kind {

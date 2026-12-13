@@ -422,7 +422,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         .await
         .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
-    assert_eq!(hyb_tools.len(), 23);
+    assert_eq!(hyb_tools.len(), 26);
     assert!(hyb_tools
         .iter()
         .any(|t| t["name"] == "verify_asil_decompositions"));
@@ -434,6 +434,9 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert!(hyb_tools.iter().any(|t| t["name"] == "list_variations"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "solve_configuration"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "materialize_variant"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "list_suspect_links"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "baseline_suspect_links"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "acknowledge_suspect_link"));
 
     for (req_id, tool_name, tool_args) in [
         (6, "generate_fmea", json!({ "format": "csv" })),
@@ -444,6 +447,9 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         (11, "list_variations", json!({ "format": "json" })),
         (12, "solve_configuration", json!({ "selections": {} })),
         (13, "materialize_variant", json!({ "name": "cfgTest", "selections": {} })),
+        (14, "list_suspect_links", json!({ "format": "csv" })),
+        (15, "baseline_suspect_links", json!({ "actor": "ci-test", "dry_run": true })),
+        (16, "acknowledge_suspect_link", json!({ "all": true, "dry_run": true })),
     ] {
         let resp = handle_jsonrpc(
             &state_hybrid,

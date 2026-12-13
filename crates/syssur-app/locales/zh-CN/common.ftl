@@ -206,3 +206,7 @@ preset-vehicle-product-line = 车辆产品线 (MBPLE)
 tab-variability = 可变性矩阵
 rail-variability = MBPLE 可变性矩阵
 cmd-pal-act-open-variability = 打开 MBPLE 可变性矩阵
+trace-sub-matrix = 可追溯性矩阵
+trace-sub-suspect-links = 可疑链接
+trace-action-init-baseline = 初始化 / 刷新基线
+trace-action-ack-selected = 确认所选链接

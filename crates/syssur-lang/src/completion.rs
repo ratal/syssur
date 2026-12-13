@@ -858,6 +858,8 @@ fn push_metadata_candidates(
         ("Requires", "MBPLE cross-variation implication constraint (@Requires)"),
         ("Excludes", "MBPLE mutual exclusion constraint (@Excludes)"),
         ("VariantGroup", "MBPLE variation point discipline & cardinality (@VariantGroup)"),
+        ("SuspectBaseline", "SysML v2 traceability upstream baseline fingerprint (@SuspectBaseline)"),
+        ("LinkReview", "SysML v2 traceability suspect link acknowledgement (@LinkReview)"),
         ("malfunction", "ISO 26262 MalfunctioningBehavior semantic prefix (#malfunction)"),
         ("hazardousEvent", "ISO 26262 HazardousEvent semantic prefix (#hazardousEvent)"),
         ("safetyGoal", "ISO 26262 SafetyGoal semantic prefix (#safetyGoal)"),

@@ -268,6 +268,11 @@ enum Command {
         #[command(subcommand)]
         action: MbpleSubcommand,
     },
+    /// Traceability Suspect Links: baseline upstream elements, detect drift, acknowledge links
+    Suspect {
+        #[command(subcommand)]
+        action: SuspectSubcommand,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -301,6 +306,37 @@ enum MbpleSubcommand {
         base_def: String,
         #[arg(long)]
         select: Vec<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SuspectSubcommand {
+    /// Inspect Satisfy/Verify/Refine/Derive links for direct or transitive upstream drift
+    Status {
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+        #[arg(long)]
+        fail_on_suspect: bool,
+    },
+    /// Initialize or refresh `@SuspectBaseline` metadata on all upstream elements
+    Baseline {
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Acknowledge suspect links by writing `@LinkReview` metadata
+    Ack {
+        #[arg(long)]
+        link: Vec<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        reviewer: Option<String>,
+        #[arg(long)]
+        rationale: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -1354,6 +1390,7 @@ async fn main() -> ExitCode {
             }
         },
         Command::Mbple { action } => run_mbple_command(&session.graph, action),
+        Command::Suspect { action } => run_suspect_command(&mut session, action).await,
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }
@@ -1685,6 +1722,140 @@ fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcomm
             );
             println!("{snippet}");
             ExitCode::SUCCESS
+        }
+    }
+}
+
+async fn run_suspect_command(
+    session: &mut syssur_cli::workspace::WorkspaceSession,
+    action: SuspectSubcommand,
+) -> ExitCode {
+    match action {
+        SuspectSubcommand::Status {
+            format,
+            fail_on_suspect,
+        } => {
+            let rep = syssur_lang::suspect::analyze_suspect_links(&session.graph);
+            match format {
+                MbpleListFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                }
+                MbpleListFormat::Csv => {
+                    print!("{}", syssur_lang::suspect::format_suspect_csv(&rep));
+                }
+                MbpleListFormat::Markdown => {
+                    print!("{}", syssur_lang::suspect::format_suspect_markdown(&rep));
+                }
+                MbpleListFormat::Human => {
+                    println!(
+                        "Suspect Links: direct={}, transitive={}, clean={}, unbaselined={}",
+                        rep.direct_suspect_count,
+                        rep.transitive_suspect_count,
+                        rep.clean_count,
+                        rep.unbaselined_count
+                    );
+                    for l in &rep.links {
+                        println!(
+                            "  [{}] {} ({} -> {}) path=[{}]",
+                            l.status.label(),
+                            l.kind.label(),
+                            l.upstream_name,
+                            l.downstream_name,
+                            l.propagation_path.join(" -> ")
+                        );
+                        for d in &l.diffs {
+                            println!("    diff {}: '{}' -> '{}'", d.field, d.before, d.after);
+                        }
+                    }
+                }
+            }
+            if fail_on_suspect && rep.total_suspect_count() > 0 {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        SuspectSubcommand::Baseline { actor, dry_run } => {
+            let actor_name = actor
+                .or_else(|| std::env::var("USER").ok())
+                .unwrap_or_else(|| "syssur-cli".to_string());
+            let ts = syssur_lang::suspect::utc_timestamp_now();
+            let updates = syssur_lang::suspect::plan_baseline_edits(
+                &session.files,
+                &session.graph,
+                &actor_name,
+                &ts,
+            );
+            apply_cli_suspect_updates(session, updates, dry_run).await
+        }
+        SuspectSubcommand::Ack {
+            link,
+            all,
+            reviewer,
+            rationale,
+            dry_run,
+        } => {
+            let rep = syssur_lang::suspect::analyze_suspect_links(&session.graph);
+            let target_ids: Vec<String> = if all {
+                rep.links
+                    .iter()
+                    .filter(|l| l.status.is_suspect())
+                    .map(|l| l.id.clone())
+                    .collect()
+            } else {
+                link
+            };
+            if target_ids.is_empty() {
+                println!("No matching suspect links to acknowledge.");
+                return ExitCode::SUCCESS;
+            }
+            let rev = reviewer
+                .or_else(|| std::env::var("USER").ok())
+                .unwrap_or_else(|| "syssur-cli".to_string());
+            let rat = rationale.unwrap_or_else(|| "Verified and acknowledged via CLI".to_string());
+            let ts = syssur_lang::suspect::utc_timestamp_now();
+            let updates = syssur_lang::suspect::plan_acknowledge_edits(
+                &session.files,
+                &session.graph,
+                &target_ids,
+                &rev,
+                &ts,
+                &rat,
+            );
+            apply_cli_suspect_updates(session, updates, dry_run).await
+        }
+    }
+}
+
+async fn apply_cli_suspect_updates(
+    session: &mut syssur_cli::workspace::WorkspaceSession,
+    updates: BTreeMap<String, String>,
+    dry_run: bool,
+) -> ExitCode {
+    if updates.is_empty() {
+        println!("No workspace edits required.");
+        return ExitCode::SUCCESS;
+    }
+    if dry_run {
+        println!("Dry-run: would update {} file(s):", updates.len());
+        for f in updates.keys() {
+            println!("  {f}");
+        }
+        return ExitCode::SUCCESS;
+    }
+    let changed: Vec<String> = updates.keys().cloned().collect();
+    let mut next_files = session.files.clone();
+    for (f, content) in updates {
+        next_files.insert(f, content);
+    }
+    match session.commit_files(next_files, &changed).await {
+        Ok(()) => {
+            println!("Updated {} file(s).", changed.len());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("Failed to commit suspect updates: {err}");
+            ExitCode::from(1)
         }
     }
 }

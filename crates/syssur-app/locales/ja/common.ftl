@@ -206,3 +206,7 @@ preset-vehicle-product-line = 車両プロダクトライン (MBPLE)
 tab-variability = バリアビリティマトリックス
 rail-variability = MBPLE バリアビリティマトリックス
 cmd-pal-act-open-variability = MBPLE バリアビリティマトリックスを開く
+trace-sub-matrix = トレーサビリティマトリックス
+trace-sub-suspect-links = サスペクトリンク
+trace-action-init-baseline = ベースライン初期化 / 更新
+trace-action-ack-selected = 選択項目を承認

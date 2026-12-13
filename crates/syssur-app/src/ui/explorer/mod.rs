@@ -23,6 +23,7 @@ pub(crate) enum ExplorerTab {
 
 pub(super) struct ExplorerActions<'a> {
     pub(super) clipboard: Option<&'a ExplorerClipboard>,
+    pub(super) suspect_elements: &'a std::collections::BTreeMap<ElementId, syssur_model::SuspectImpact>,
     pub(super) select_elem: Option<ElementId>,
     pub(super) open_view_id: Option<ElementId>,
     pub(super) open_root_id: Option<(ElementId, ViewKind)>,
@@ -183,8 +184,10 @@ impl SyssurApp {
                 }
 
                 let clipboard_snapshot = self.explorer_clipboard.clone();
+                let suspect_snapshot = self.graph.suspect_elements.clone();
                 let mut actions = ExplorerActions {
                     clipboard: clipboard_snapshot.as_ref(),
+                    suspect_elements: &suspect_snapshot,
                     select_elem: None,
                     open_view_id: None,
                     open_root_id: None,

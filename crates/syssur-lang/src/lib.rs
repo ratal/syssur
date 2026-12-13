@@ -16,6 +16,7 @@ pub mod safety;
 pub mod safety_analysis;
 pub mod safety_smt;
 pub mod stdlib_catalog;
+pub mod suspect;
 pub mod units;
 pub mod variability;
 
@@ -339,6 +340,34 @@ impl SysmlEngine {
                 )) {
                     graph.diagnostics.push(cyber_diag);
                 }
+            }
+            for suspect_diag in suspect::run_suspect_lint(&graph) {
+                if seen_diags.insert((
+                    suspect_diag.span.file.clone(),
+                    suspect_diag.span.start,
+                    suspect_diag.span.end,
+                    suspect_diag.message.clone(),
+                )) {
+                    graph.diagnostics.push(suspect_diag);
+                }
+            }
+        }
+
+        if graph
+            .metadata_annotations
+            .iter()
+            .any(|a| a.metaclass.rsplit("::").next() == Some("SuspectBaseline"))
+        {
+            let rep = suspect::analyze_suspect_links(&graph);
+            for (elem_id, status) in rep.impacted_elements {
+                let impact = match status {
+                    suspect::SuspectStatus::DirectSuspect => syssur_model::SuspectImpact::Direct,
+                    suspect::SuspectStatus::TransitiveSuspect => {
+                        syssur_model::SuspectImpact::Transitive
+                    }
+                    _ => continue,
+                };
+                graph.suspect_elements.insert(elem_id, impact);
             }
         }
 

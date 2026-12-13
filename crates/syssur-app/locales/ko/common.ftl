@@ -206,3 +206,7 @@ preset-vehicle-product-line = 차량 제품 라인 (MBPLE)
 tab-variability = 가변성 매트릭스
 rail-variability = MBPLE 가변성 매트릭스
 cmd-pal-act-open-variability = MBPLE 가변성 매트릭스 열기
+trace-sub-matrix = 추적성 매트릭스
+trace-sub-suspect-links = 의심 링크
+trace-action-init-baseline = 베이스라인 초기화 / 갱신
+trace-action-ack-selected = 선택 항목 승인
