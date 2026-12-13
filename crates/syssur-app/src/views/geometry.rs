@@ -57,8 +57,8 @@ fn scope_matches_geom(
     }
 }
 
-pub(crate) fn collect_visible_geometry<'a>(
-    graph: &'a DefinitionGraph,
+pub(crate) fn collect_visible_geometry(
+    graph: &DefinitionGraph,
     scope: &ViewScope,
 ) -> Vec<GeometryItem> {
     let filter = view_filter_for_scope(graph, scope);

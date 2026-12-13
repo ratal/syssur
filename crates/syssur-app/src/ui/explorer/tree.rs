@@ -15,17 +15,35 @@ use syssur_model::{
     InstancePath, PackageNode, StateNode, SysmlElementKind, ViewKind,
 };
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct ExplorerTreeView<'a> {
+    pub graph: &'a DefinitionGraph,
+    pub selected_target: &'a SelectedTarget,
+    pub filter_q: &'a str,
+}
+
+struct ExplorerRowSpec<'a> {
+    selected: bool,
+    category: CatalogCategory,
+    keyword: &'a str,
+    is_def: bool,
+    label: String,
+    payload: Option<ElementId>,
+    cut_tag: Option<&'a str>,
+}
+
 pub(super) fn render_explorer_package(
     ui: &mut Ui,
-    graph: &DefinitionGraph,
+    tree_view: &ExplorerTreeView<'_>,
     pkg: &PackageNode,
     depth: usize,
-    selected_target: &SelectedTarget,
     explorer_search: &mut String,
-    filter_q: &str,
     actions: &mut ExplorerActions<'_>,
 ) {
+    let ExplorerTreeView {
+        graph,
+        selected_target,
+        filter_q,
+    } = *tree_view;
     let locale = actions.locale;
     let clipboard = actions.clipboard;
     let pkg_selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pkg.id);
@@ -45,13 +63,15 @@ pub(super) fn render_explorer_package(
         ("exp_pkg", pkg.id.as_str()),
         true,
         depth,
-        pkg_selected,
-        CatalogCategory::NamespacesAndAnnotations,
-        "package",
-        false,
-        pkg_prefix_lbl,
-        draggable_pkg,
-        cut_tag_for(locale, clipboard, &pkg.id),
+        ExplorerRowSpec {
+            selected: pkg_selected,
+            category: CatalogCategory::NamespacesAndAnnotations,
+            keyword: "package",
+            is_def: false,
+            label: pkg_prefix_lbl,
+            payload: draggable_pkg,
+            cut_tag: cut_tag_for(locale, clipboard, &pkg.id),
+        },
         |ui| {
         let child_depth = depth + 1;
         // Direct child sub-packages first
@@ -62,15 +82,18 @@ pub(super) fn render_explorer_package(
             .filter(|p| child_filter.is_empty() || package_matches_filter(graph, p, child_filter))
             .collect();
         child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
+        let child_view = ExplorerTreeView {
+            graph,
+            selected_target,
+            filter_q: child_filter,
+        };
         for child_pkg in child_pkgs {
             render_explorer_package(
                 ui,
-                graph,
+                &child_view,
                 child_pkg,
                 child_depth,
-                selected_target,
                 explorer_search,
-                child_filter,
                 actions,
             );
         }
@@ -93,13 +116,15 @@ pub(super) fn render_explorer_package(
             let resp = explorer_icon_row(
                 ui,
                 child_depth,
-                selected,
-                CatalogCategory::ViewsAndMetadata,
-                "view",
-                !v.is_usage,
-                view_label,
-                Some(v.id.clone()),
-                cut_tag_for(locale, clipboard, &v.id),
+                ExplorerRowSpec {
+                    selected,
+                    category: CatalogCategory::ViewsAndMetadata,
+                    keyword: "view",
+                    is_def: !v.is_usage,
+                    label: view_label,
+                    payload: Some(v.id.clone()),
+                    cut_tag: cut_tag_for(locale, clipboard, &v.id),
+                },
             );
             if resp.clicked() {
                 actions.open_view_id = Some(v.id.clone());
@@ -147,13 +172,15 @@ pub(super) fn render_explorer_package(
             let resp = explorer_icon_row(
                 ui,
                 child_depth,
-                selected,
-                CatalogCategory::Structure,
-                "part",
-                true,
-                format!("part def {}", pd.name),
-                Some(pd.id.clone()),
-                cut_tag_for(locale, clipboard, &pd.id),
+                ExplorerRowSpec {
+                    selected,
+                    category: CatalogCategory::Structure,
+                    keyword: "part",
+                    is_def: true,
+                    label: format!("part def {}", pd.name),
+                    payload: Some(pd.id.clone()),
+                    cut_tag: cut_tag_for(locale, clipboard, &pd.id),
+                },
             );
             if resp.clicked() {
                 actions.select_elem = Some(pd.id.clone());
@@ -198,13 +225,15 @@ pub(super) fn render_explorer_package(
             let resp = explorer_icon_row(
                 ui,
                 child_depth,
-                selected,
-                CatalogCategory::PortsAndInterfaces,
-                "port",
-                true,
-                format!("port def {}", pdef.name),
-                Some(pdef.id.clone()),
-                cut_tag_for(locale, clipboard, &pdef.id),
+                ExplorerRowSpec {
+                    selected,
+                    category: CatalogCategory::PortsAndInterfaces,
+                    keyword: "port",
+                    is_def: true,
+                    label: format!("port def {}", pdef.name),
+                    payload: Some(pdef.id.clone()),
+                    cut_tag: cut_tag_for(locale, clipboard, &pdef.id),
+                },
             );
             if resp.clicked() {
                 actions.select_elem = Some(pdef.id.clone());
@@ -276,13 +305,15 @@ pub(super) fn render_explorer_package(
             let resp = explorer_icon_row(
                 ui,
                 child_depth,
-                selected,
-                CatalogCategory::CalcConstraintsRequirements,
-                "requirement",
-                !req.is_usage,
-                format!("req {badge}{}", req.name),
-                Some(req.id.clone()),
-                cut_tag_for(locale, clipboard, &req.id),
+                ExplorerRowSpec {
+                    selected,
+                    category: CatalogCategory::CalcConstraintsRequirements,
+                    keyword: "requirement",
+                    is_def: !req.is_usage,
+                    label: format!("req {badge}{}", req.name),
+                    payload: Some(req.id.clone()),
+                    cut_tag: cut_tag_for(locale, clipboard, &req.id),
+                },
             );
             if resp.clicked() {
                 actions.select_elem = Some(req.id.clone());
@@ -341,13 +372,15 @@ pub(super) fn render_explorer_package(
             let resp = explorer_icon_row(
                 ui,
                 child_depth,
-                selected,
-                cat,
-                kw,
-                elem.is_def,
-                display_label,
-                Some(elem.id.clone()),
-                cut_tag_for(locale, clipboard, &elem.id),
+                ExplorerRowSpec {
+                    selected,
+                    category: cat,
+                    keyword: kw,
+                    is_def: elem.is_def,
+                    label: display_label,
+                    payload: Some(elem.id.clone()),
+                    cut_tag: cut_tag_for(locale, clipboard, &elem.id),
+                },
             );
             let inspect_kind = if graph.sequences.contains_key(&elem.id) {
                 Some(ViewKind::Sequence)
@@ -391,13 +424,15 @@ pub(super) fn render_explorer_package(
                 ("pkg_filtered", &pkg.id.0),
                 true,
                 child_depth,
-                false,
-                CatalogCategory::NamespacesAndAnnotations,
-                "filter",
-                false,
-                filtered_lbl,
-                None,
-                None,
+                ExplorerRowSpec {
+                    selected: false,
+                    category: CatalogCategory::NamespacesAndAnnotations,
+                    keyword: "filter",
+                    is_def: false,
+                    label: filtered_lbl,
+                    payload: None,
+                    cut_tag: None,
+                },
                 |ui| {
                     let row_h = explorer_row_height(ui);
                     for mid in &pkg.filtered_members {
@@ -794,18 +829,16 @@ fn paint_tree_chevron(ui: &Ui, rect: egui::Rect, openness: f32, hovered: bool) {
         .add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
 }
 
-#[allow(clippy::too_many_arguments)]
-fn explorer_icon_row_inner(
-    ui: &mut Ui,
-    selected: bool,
-    category: CatalogCategory,
-    keyword: &str,
-    is_def: bool,
-    label: impl Into<String>,
-    payload: Option<ElementId>,
-    cut_tag: Option<&str>,
-) -> egui::Response {
-    let label = label.into();
+fn explorer_icon_row_inner(ui: &mut Ui, spec: ExplorerRowSpec<'_>) -> egui::Response {
+    let ExplorerRowSpec {
+        selected,
+        category,
+        keyword,
+        is_def,
+        label,
+        payload,
+        cut_tag,
+    } = spec;
     let dimmed = cut_tag.is_some();
     let palette = ThemePalette::from_visuals(ui.visuals());
     let sense = if payload.is_some() {
@@ -893,52 +926,24 @@ fn explorer_icon_row_inner(
     resp
 }
 
-#[allow(clippy::too_many_arguments)]
-fn explorer_icon_row(
-    ui: &mut Ui,
-    depth: usize,
-    selected: bool,
-    category: CatalogCategory,
-    keyword: &str,
-    is_def: bool,
-    label: impl Into<String>,
-    payload: Option<ElementId>,
-    cut_tag: Option<&str>,
-) -> egui::Response {
+fn explorer_icon_row(ui: &mut Ui, depth: usize, spec: ExplorerRowSpec<'_>) -> egui::Response {
     let row_height = explorer_row_height(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         paint_tree_indent(ui, depth, row_height, false);
-        explorer_icon_row_inner(
-            ui,
-            selected,
-            category,
-            keyword,
-            is_def,
-            label,
-            payload,
-            cut_tag,
-        )
+        explorer_icon_row_inner(ui, spec)
     })
     .inner
 }
 
-#[allow(clippy::too_many_arguments)]
 fn explorer_collapsing_with_icon(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     default_open: bool,
     depth: usize,
-    selected: bool,
-    category: CatalogCategory,
-    keyword: &str,
-    is_def: bool,
-    label: impl Into<String>,
-    drag_payload: Option<ElementId>,
-    cut_tag: Option<&str>,
+    spec: ExplorerRowSpec<'_>,
     add_body: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let label = label.into();
     let id = ui.make_persistent_id(id_salt);
     let row_height = explorer_row_height(ui);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
@@ -958,16 +963,7 @@ fn explorer_collapsing_with_icon(
                 state.toggle(ui);
             }
             paint_tree_chevron(ui, toggle_rect, state.openness(ui.ctx()), toggle_resp.hovered());
-            explorer_icon_row_inner(
-                ui,
-                selected,
-                category,
-                keyword,
-                is_def,
-                label,
-                drag_payload,
-                cut_tag,
-            )
+            explorer_icon_row_inner(ui, spec)
         })
         .inner;
     state.show_body_unindented(ui, add_body);
@@ -994,13 +990,15 @@ fn render_explorer_part(
         let resp = explorer_icon_row(
             ui,
             depth,
-            selected,
-            CatalogCategory::Structure,
-            "part",
-            false,
-            label,
-            Some(part.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::Structure,
+                keyword: "part",
+                is_def: false,
+                label,
+                payload: Some(part.id.clone()),
+                cut_tag,
+            },
         );
         if resp.clicked() {
             actions.select_elem = Some(part.id.clone());
@@ -1023,13 +1021,15 @@ fn render_explorer_part(
             ("exp_part", part.id.as_str()),
             false,
             depth,
-            selected,
-            CatalogCategory::Structure,
-            "part",
-            false,
-            label,
-            Some(part.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::Structure,
+                keyword: "part",
+                is_def: false,
+                label,
+                payload: Some(part.id.clone()),
+                cut_tag,
+            },
             |ui| {
                 for child in &part.nested_parts {
                     render_explorer_part(
@@ -1093,13 +1093,15 @@ fn render_explorer_action(
         let resp = explorer_icon_row(
             ui,
             depth,
-            selected,
-            CatalogCategory::ActionsAndControl,
-            prefix,
-            false,
-            label,
-            Some(act.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::ActionsAndControl,
+                keyword: prefix,
+                is_def: false,
+                label,
+                payload: Some(act.id.clone()),
+                cut_tag,
+            },
         );
         if resp.clicked() {
             actions.select_elem = Some(act.id.clone());
@@ -1119,13 +1121,15 @@ fn render_explorer_action(
             ("exp_act", act.id.as_str()),
             false,
             depth,
-            selected,
-            CatalogCategory::ActionsAndControl,
-            prefix,
-            false,
-            label,
-            Some(act.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::ActionsAndControl,
+                keyword: prefix,
+                is_def: false,
+                label,
+                payload: Some(act.id.clone()),
+                cut_tag,
+            },
             |ui| {
                 for child in &act.children {
                     render_explorer_action(
@@ -1170,13 +1174,15 @@ fn render_explorer_state(
         let resp = explorer_icon_row(
             ui,
             depth,
-            selected,
-            CatalogCategory::StatesAndTransitions,
-            "state",
-            st.is_def,
-            label,
-            Some(st.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::StatesAndTransitions,
+                keyword: "state",
+                is_def: st.is_def,
+                label,
+                payload: Some(st.id.clone()),
+                cut_tag,
+            },
         );
         if resp.clicked() {
             actions.select_elem = Some(st.id.clone());
@@ -1196,13 +1202,15 @@ fn render_explorer_state(
             ("exp_st", st.id.as_str()),
             false,
             depth,
-            selected,
-            CatalogCategory::StatesAndTransitions,
-            "state",
-            st.is_def,
-            label,
-            Some(st.id.clone()),
-            cut_tag,
+            ExplorerRowSpec {
+                selected,
+                category: CatalogCategory::StatesAndTransitions,
+                keyword: "state",
+                is_def: st.is_def,
+                label,
+                payload: Some(st.id.clone()),
+                cut_tag,
+            },
             |ui| {
                 for child in &st.children {
                     render_explorer_state(

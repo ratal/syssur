@@ -1,4 +1,4 @@
-use super::{CanvasAction, DiagramCanvas, NodeMeta};
+use super::{CanvasAction, CanvasViewInput, DiagramCanvas, NodeMeta};
 use crate::catalog::{show_optional_palette, SysmlCatalogItem, SYSML_V2_CATALOG};
 use crate::i18n::Locale;
 use egui::{Pos2, Rect, Vec2};
@@ -89,29 +89,34 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
         active_tool: &mut Option<&'static SysmlCatalogItem>,
         events: Vec<egui::Event>,
     ) -> (Option<CanvasAction>, Rect) {
-        let mut raw = egui::RawInput::default();
-        raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
-        raw.events = events;
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            events,
+            ..Default::default()
+        };
         let mut action = None;
         let mut avail_rect = Rect::NOTHING;
         let mut palette_search = String::new();
+        let pkg_names = vec!["Pkg".to_string()];
         let mut out = ctx.run_ui(raw, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 avail_rect = ui.available_rect_before_wrap();
                 action = canvas.show(
                     ui,
-                    layout,
-                    meta,
-                    &["Pkg".to_string()],
-                    ViewKind::General,
-                    LayoutDirection::TopToBottom,
+                    &CanvasViewInput {
+                        layout,
+                        meta_by_key: meta,
+                        package_names: &pkg_names,
+                        view_kind: ViewKind::General,
+                        direction: LayoutDirection::TopToBottom,
+                        active_file: "test.sysml",
+                        remote_presences: &[],
+                        view_title: "",
+                        locale: Locale::En,
+                    },
                     false,
                     &mut palette_search,
                     active_tool,
-                    "test.sysml",
-                    &[],
-                    "",
-                    Locale::En,
                 );
             });
         });
@@ -123,9 +128,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn click_with_small_jitter_selects_node_without_moving() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -174,9 +181,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn drag_past_threshold_moves_node() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -223,9 +232,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn right_click_jitter_does_not_drag_or_pan_and_records_world_pos() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::new(25.0, 30.0);
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::new(25.0, 30.0),
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -276,9 +287,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn active_palette_tool_click_places_at_cursor_world_pos() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::new(40.0, 20.0);
-        canvas.zoom = 1.25;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::new(40.0, 20.0),
+            zoom: 1.25,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let part_def = SYSML_V2_CATALOG
             .iter()
@@ -341,9 +354,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn scroll_zoom_keeps_world_point_under_cursor_anchored() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::new(60.0, 60.0);
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::new(60.0, 60.0),
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -411,9 +426,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                            active_tool: &mut Option<&'static SysmlCatalogItem>,
                            events: Vec<egui::Event>|
          -> Pos2 {
-            let mut raw = egui::RawInput::default();
-            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0)));
-            raw.events = events;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
             let mut center = Pos2::ZERO;
             let mut out = ctx.run_ui(raw, |ui| {
                 egui::Panel::left("pal_test").show(ui, |ui| {
@@ -473,9 +490,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn dragging_corner_handle_resizes_selected_block() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.selected = Some(InstancePath::root(ElementId::new("Pkg::BlockA")));
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
@@ -542,9 +561,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
             anchor: Point2 { x: 280.0, y: 140.0 },
             normal: Point2 { x: 1.0, y: 0.0 },
         });
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -702,9 +723,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
             },
         };
 
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -762,8 +785,10 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
             }
         }
 
-        let mut raw = egui::RawInput::default();
-        raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0)));
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(raw, |ui| {
             egui::Panel::left("pal_curated_test").show(ui, |ui| {
                 show_optional_palette(ui, &mut search, &mut active_tool);
@@ -816,9 +841,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                 normal: Point2 { x: -1.0, y: 0.0 },
             });
 
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
 
         let conn_tool = SYSML_V2_CATALOG
@@ -947,9 +974,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                 normal: Point2 { x: -1.0, y: 0.0 },
             });
 
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -958,27 +987,32 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
         let p_b = rect.min + Vec2::new(360.0, 140.0);
 
         let mut run_shift = |events: Vec<egui::Event>, canvas: &mut DiagramCanvas| -> Option<CanvasAction> {
-            let mut raw = egui::RawInput::default();
-            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
-            raw.events = events;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                events,
+                ..Default::default()
+            };
             let mut action = None;
             let mut palette_search = String::new();
+            let pkg_names = vec!["Pkg".to_string()];
             let mut out = ctx.run_ui(raw, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     action = canvas.show(
                         ui,
-                        &layout,
-                        &meta,
-                        &["Pkg".to_string()],
-                        ViewKind::General,
-                        LayoutDirection::TopToBottom,
+                        &CanvasViewInput {
+                            layout: &layout,
+                            meta_by_key: &meta,
+                            package_names: &pkg_names,
+                            view_kind: ViewKind::General,
+                            direction: LayoutDirection::TopToBottom,
+                            active_file: "test.sysml",
+                            remote_presences: &[],
+                            view_title: "",
+                            locale: Locale::En,
+                        },
                         false,
                         &mut palette_search,
                         &mut tool,
-                        "test.sysml",
-                        &[],
-                        "",
-                        Locale::En,
                     );
                 });
             });
@@ -1055,9 +1089,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                 normal: Point2 { x: -1.0, y: 0.0 },
             });
 
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let flow_tool = SYSML_V2_CATALOG
             .iter()
@@ -1127,9 +1163,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn ctrl_and_shift_click_multi_select_and_drag_moves_all_selected_nodes() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -1263,9 +1301,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
     fn shift_drag_background_box_selects_multiple_nodes_without_panning() {
         let ctx = egui::Context::default();
         let (layout, meta) = test_layout();
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
 
@@ -1415,9 +1455,11 @@ use syssur_model::{ElementId, FeatureOrigin, InstancePath, PortDirection, Relati
                 Point2 { x: 420.0, y: 160.0 },
             ],
         });
-        let mut canvas = DiagramCanvas::default();
-        canvas.pan = Vec2::ZERO;
-        canvas.zoom = 1.0;
+        let mut canvas = DiagramCanvas {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+            ..Default::default()
+        };
         canvas.rebuild_spatial_index(&layout);
         let mut tool = None;
         let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);

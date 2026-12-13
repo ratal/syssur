@@ -23,9 +23,7 @@ pub(crate) struct ExtractedStateBody {
 }
 
 pub(crate) fn format_state_subaction(kind: StateSubactionKind, action: Option<&Usage>) -> Option<String> {
-    let Some(u) = action else {
-        return None;
-    };
+    let u = action?;
     let label = usage_name(u)
         .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
         .or_else(|| extract_usage_ref_target(u).map(|t| t.short_name().to_string()))
@@ -351,14 +349,16 @@ pub(crate) fn extract_sequence_body(
                 }
             }
             _ => {
-                if let UsageDetail::Succession { source, target } = &u.detail {
-                    if let Some(src) = source {
-                        orders.push(SequenceOrder {
-                            before: target_ref_display(&src.target),
-                            after: target_ref_display(&target.target),
-                            span: mspan,
-                        });
-                    }
+                if let UsageDetail::Succession {
+                    source: Some(src),
+                    target,
+                } = &u.detail
+                {
+                    orders.push(SequenceOrder {
+                        before: target_ref_display(&src.target),
+                        after: target_ref_display(&target.target),
+                        span: mspan,
+                    });
                 }
             }
         }

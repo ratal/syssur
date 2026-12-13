@@ -434,18 +434,20 @@ impl TabViewer for CenterTabViewer<'_> {
                     }
                     vtab.canvas.show(
                         ui,
-                        &vtab.layout,
-                        &vtab.node_meta,
-                        &package_names,
-                        vtab.view_kind,
-                        vtab.direction,
+                        &crate::canvas::CanvasViewInput {
+                            layout: &vtab.layout,
+                            meta_by_key: &vtab.node_meta,
+                            package_names: &package_names,
+                            view_kind: vtab.view_kind,
+                            direction: vtab.direction,
+                            active_file: &active_file,
+                            remote_presences: &remote_presences,
+                            view_title: &vtab.title,
+                            locale,
+                        },
                         vtab.palette_open,
                         &mut vtab.palette_search,
                         &mut vtab.active_tool,
-                        &active_file,
-                        &remote_presences,
-                        &vtab.title,
-                        locale,
                     )
                 } else {
                     None

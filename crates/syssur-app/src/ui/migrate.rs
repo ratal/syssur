@@ -10,6 +10,9 @@ use syssur_migrate::{
     MigrationResult, MigrationVerdict, SourceDialect, WorkspaceMergePlan,
 };
 
+#[cfg(target_arch = "wasm32")]
+type UploadResult = Result<(String, Vec<u8>), String>;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MigratePreviewTab {
     #[default]
@@ -49,7 +52,7 @@ pub(crate) struct MigrateModalState {
     pub(crate) merge_plan: Option<WorkspaceMergePlan>,
     pub(crate) error: Option<String>,
     #[cfg(target_arch = "wasm32")]
-    upload_rx: Option<mpsc::Receiver<Result<(String, Vec<u8>), String>>>,
+    upload_rx: Option<mpsc::Receiver<UploadResult>>,
 }
 
 impl Default for MigrateModalState {

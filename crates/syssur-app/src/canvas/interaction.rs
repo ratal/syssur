@@ -12,20 +12,35 @@ use std::collections::BTreeMap;
 use syssur_layout::{simplify_orthogonal_waypoints, LayoutOutput, NodeShape, Point2, PositionedNode};
 use syssur_model::{ElementId, InstancePath, PortCompatibility, RelationshipKind, ViewKind};
 
+pub(super) struct InteractionCtx<'a> {
+    pub layout: &'a LayoutOutput,
+    pub visible_nodes: &'a [&'a PositionedNode],
+    pub meta_by_key: &'a BTreeMap<String, NodeMeta>,
+    pub avail: Rect,
+    pub origin: Pos2,
+    pub view_aabb: AABB<[f32; 2]>,
+    pub view_kind: ViewKind,
+    pub active_file: &'a str,
+}
+
 impl DiagramCanvas {
     pub(super) fn handle_drag_and_drop(
         &self,
         ui: &Ui,
         painter: &egui::Painter,
         response: &egui::Response,
-        avail: Rect,
-        origin: Pos2,
-        visible_nodes: &[&PositionedNode],
-        meta_by_key: &BTreeMap<String, NodeMeta>,
+        ictx: &InteractionCtx<'_>,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
-        active_file: &str,
         action: &mut Option<CanvasAction>,
     ) {
+        let InteractionCtx {
+            avail,
+            origin,
+            visible_nodes,
+            meta_by_key,
+            active_file,
+            ..
+        } = *ictx;
         if egui::DragAndDrop::payload::<ElementId>(ui.ctx()).is_some() && response.hovered() {
             painter.rect_stroke(
                 avail.shrink(3.0),
@@ -91,19 +106,22 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_pointer_drag_and_zoom(
         &mut self,
         ui: &Ui,
         response: &egui::Response,
-        layout: &LayoutOutput,
-        visible_nodes: &[&PositionedNode],
-        avail: Rect,
-        origin: Pos2,
-        view_kind: ViewKind,
+        ictx: &InteractionCtx<'_>,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
         action: &mut Option<CanvasAction>,
     ) -> (Option<Pos2>, Option<Pos2>) {
+        let InteractionCtx {
+            layout,
+            visible_nodes,
+            avail,
+            origin,
+            view_kind,
+            ..
+        } = *ictx;
         // Drag start priority: 0) Corner Resize -> 1) Port (Shift+Drag or relationship tool -> Wire; plain drag -> Reposition) -> 2) 4-way handle -> 3) Selected Edge -> 4) Node Move / Ctrl|Shift Box-Select -> 5) Background pan
         let shift_held = ui.input(|i| i.modifiers.shift);
         let multi_mod = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
@@ -601,19 +619,22 @@ impl DiagramCanvas {
         (pointer_interact, pointer_world)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_clicks_and_context_target(
         &mut self,
         response: &egui::Response,
-        layout: &LayoutOutput,
-        visible_nodes: &[&PositionedNode],
-        view_aabb: AABB<[f32; 2]>,
-        origin: Pos2,
-        meta_by_key: &BTreeMap<String, NodeMeta>,
+        ictx: &InteractionCtx<'_>,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
-        active_file: &str,
         action: &mut Option<CanvasAction>,
     ) -> Option<Pos2> {
+        let InteractionCtx {
+            layout,
+            visible_nodes,
+            view_aabb,
+            origin,
+            meta_by_key,
+            active_file,
+            ..
+        } = *ictx;
         let click_pos = if response.clicked() {
             response.interact_pointer_pos()
         } else {
@@ -803,20 +824,21 @@ impl DiagramCanvas {
         click_pos
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_left_click_selection(
         &mut self,
         click_pos: Option<Pos2>,
         multi_mod: bool,
         layout: &LayoutOutput,
-        hit_port_this_click: Option<super::types::PortEndpoint>,
-        hit_leaf_this_click: Option<InstancePath>,
-        hit_edge_this_click: Option<usize>,
-        hit_container_this_click: Option<InstancePath>,
+        hits: super::render::ClickHits,
         active_tool: &Option<&'static SysmlCatalogItem>,
         action: &mut Option<CanvasAction>,
     ) {
-        let mut hit_port_this_click = hit_port_this_click;
+        let super::render::ClickHits {
+            port: mut hit_port_this_click,
+            leaf: hit_leaf_this_click,
+            edge: hit_edge_this_click,
+            container: hit_container_this_click,
+        } = hits;
         if let Some(port_ep) = hit_port_this_click.take() {
             let node_key = port_ep.node_path.canonical_key();
             self.clear_selection();

@@ -16,7 +16,7 @@ impl SyssurApp {
         self.project_name = proj_name.to_string();
         self.collab = ProjectCollab::default();
         for (name, src) in &files {
-            let _ = self.collab.open_file(*name, *src);
+            let _ = self.collab.open_file(*name, src);
         }
         self.active_file = files
             .last()

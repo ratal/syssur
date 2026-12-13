@@ -301,11 +301,13 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
             &secrets,
             &files,
             &parsed.graph,
-            connection.as_deref(),
-            SyncDirection::Pull,
-            ConflictResolution::TakeRemote,
-            apply,
-            format,
+            ExecuteDirectionOpts {
+                conn_name: connection.as_deref(),
+                direction: SyncDirection::Pull,
+                conflict_policy: ConflictResolution::TakeRemote,
+                apply,
+                format,
+            },
         ),
         AlmSubcommand::Push {
             connection,
@@ -317,11 +319,13 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
             &secrets,
             &files,
             &parsed.graph,
-            connection.as_deref(),
-            SyncDirection::Push,
-            ConflictResolution::KeepLocal,
-            apply,
-            format,
+            ExecuteDirectionOpts {
+                conn_name: connection.as_deref(),
+                direction: SyncDirection::Push,
+                conflict_policy: ConflictResolution::KeepLocal,
+                apply,
+                format,
+            },
         ),
         AlmSubcommand::Sync {
             connection,
@@ -334,11 +338,13 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
             &secrets,
             &files,
             &parsed.graph,
-            connection.as_deref(),
-            SyncDirection::Bidirectional,
-            on_conflict.into(),
-            apply,
-            format,
+            ExecuteDirectionOpts {
+                conn_name: connection.as_deref(),
+                direction: SyncDirection::Bidirectional,
+                conflict_policy: on_conflict.into(),
+                apply,
+                format,
+            },
         ),
         AlmSubcommand::ReqifImport {
             file,
@@ -526,19 +532,29 @@ fn build_plans_for_selection(
     Ok(plans)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ExecuteDirectionOpts<'a> {
+    conn_name: Option<&'a str>,
+    direction: SyncDirection,
+    conflict_policy: ConflictResolution,
+    apply: bool,
+    format: CliAlmFormat,
+}
+
 fn execute_direction(
     ws_root: &Path,
     cfg: &AlmWorkspaceConfig,
     secrets: &AlmSecretStore,
     files: &BTreeMap<String, String>,
     graph: &syssur_model::DefinitionGraph,
-    conn_name: Option<&str>,
-    direction: SyncDirection,
-    conflict_policy: ConflictResolution,
-    apply: bool,
-    format: CliAlmFormat,
+    opts: ExecuteDirectionOpts<'_>,
 ) -> Result<AlmCliOutcome, String> {
+    let ExecuteDirectionOpts {
+        conn_name,
+        direction,
+        conflict_policy,
+        apply,
+        format,
+    } = opts;
     let conns = select_connections(cfg, conn_name)?;
     if !apply {
         let plans = build_plans_for_selection(
@@ -710,7 +726,7 @@ pub(crate) fn apply_text_edits_to_map(
     for (file, mut file_edits) in by_file {
         let before = next_files.get(&file).cloned().unwrap_or_default();
         let mut after = before.clone();
-        file_edits.sort_by(|a, b| (b.start, b.end).cmp(&(a.start, a.end)));
+        file_edits.sort_by_key(|e| std::cmp::Reverse((e.start, e.end)));
         for ed in file_edits {
             let mut end = ed.end.min(after.len());
             while end > 0 && !after.is_char_boundary(end) {
@@ -797,17 +813,32 @@ pub(crate) fn mcp_alm_diff_blocking(
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) type StagedAlmResult<T> = Result<(T, BTreeMap<String, String>, Vec<String>), String>;
+
+pub(crate) struct McpAlmSyncRequest {
+    pub ws_root: Option<PathBuf>,
+    pub files: BTreeMap<String, String>,
+    pub denied_pkgs: std::collections::BTreeSet<String>,
+    pub connection: Option<String>,
+    pub tracker: Option<String>,
+    pub direction: SyncDirection,
+    pub conflict_strategy: ConflictResolution,
+    pub dry_run: bool,
+}
+
 pub(crate) fn mcp_alm_sync_blocking(
-    ws_root: Option<PathBuf>,
-    files: BTreeMap<String, String>,
-    denied_pkgs: std::collections::BTreeSet<String>,
-    connection: Option<String>,
-    tracker: Option<String>,
-    direction: SyncDirection,
-    conflict_strategy: ConflictResolution,
-    dry_run: bool,
-) -> Result<(serde_json::Value, BTreeMap<String, String>, Vec<String>), String> {
+    req: McpAlmSyncRequest,
+) -> StagedAlmResult<serde_json::Value> {
+    let McpAlmSyncRequest {
+        ws_root,
+        files,
+        denied_pkgs,
+        connection,
+        tracker,
+        direction,
+        conflict_strategy,
+        dry_run,
+    } = req;
     let root = ws_root.ok_or_else(|| {
         "ALM workspace config (.syssur/alm.json) requires a disk-backed workspace".to_string()
     })?;
@@ -907,7 +938,7 @@ pub(crate) fn mcp_reqif_import_staged(
     target_file: &str,
     target_package: &str,
     item_kind: AlmItemKind,
-) -> Result<(usize, BTreeMap<String, String>, Vec<String>), String> {
+) -> StagedAlmResult<usize> {
     let remote = parse_reqif_bytes(bytes, filename).map_err(|e| e.to_string())?;
     let imported_count = remote.len();
     let mapping = TrackerMapping {

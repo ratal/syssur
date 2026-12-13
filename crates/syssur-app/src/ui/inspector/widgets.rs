@@ -140,20 +140,31 @@ pub(super) fn section_card<R>(
         .inner
 }
 
+pub(super) struct SectionCardHeader<'a> {
+    pub id_salt: &'a str,
+    pub title: &'a str,
+    pub default_open: bool,
+    pub force_open: bool,
+    pub count: Option<usize>,
+    pub summary_pills: &'a [(&'a str, Color32)],
+}
+
 /// Collapsible section card that remembers open/closed state and displays summary pills when collapsed.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn collapsible_section_card(
     ui: &mut Ui,
-    id_salt: &str,
     palette: &ThemePalette,
-    title: &str,
-    default_open: bool,
-    force_open: bool,
-    count: Option<usize>,
-    summary_pills: &[(&str, Color32)],
+    header: SectionCardHeader<'_>,
     header_right: impl FnOnce(&mut Ui),
     body: impl FnOnce(&mut Ui),
 ) {
+    let SectionCardHeader {
+        id_salt,
+        title,
+        default_open,
+        force_open,
+        count,
+        summary_pills,
+    } = header;
     let id = ui.make_persistent_id(id_salt);
     let mut is_open = ui
         .data_mut(|d| d.get_temp::<bool>(id))

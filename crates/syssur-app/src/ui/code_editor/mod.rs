@@ -181,19 +181,32 @@ fn format_diagnostic_line(
     (tag_and_loc, full_line, loc)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct CodeTabContext<'a> {
+    pub selected: &'a SelectedTarget,
+    pub graph: &'a DefinitionGraph,
+    pub collab: &'a ProjectCollab,
+    pub external_libraries: &'a BTreeMap<String, String>,
+    pub cached_lib_symbols: &'a BTreeMap<String, Vec<LibrarySymbol>>,
+    pub active_file: &'a str,
+    pub editor_settings: &'a EditorSettings,
+    pub locale: Locale,
+}
+
 pub fn show_code_tab(
     ui: &mut Ui,
-    selected: &SelectedTarget,
     draft: &mut InspectorDraft,
-    graph: &DefinitionGraph,
-    collab: &ProjectCollab,
-    external_libraries: &BTreeMap<String, String>,
-    cached_lib_symbols: &BTreeMap<String, Vec<LibrarySymbol>>,
-    active_file: &str,
-    editor_settings: &EditorSettings,
-    locale: Locale,
+    code_ctx: &CodeTabContext<'_>,
 ) -> Option<InspectorAction> {
+    let CodeTabContext {
+        selected,
+        graph,
+        collab,
+        external_libraries,
+        cached_lib_symbols,
+        active_file,
+        editor_settings,
+        locale,
+    } = *code_ctx;
     let mut action = None;
 
     let library_view = match selected {
@@ -637,10 +650,12 @@ pub fn show_code_tab(
                             &file_diags,
                             &matches,
                             active_idx,
-                            &mono_font,
-                            default_fg,
-                            dark_mode,
-                            eff_wrap,
+                            &self::highlight::CodeLayoutStyle {
+                                mono_font: &mono_font,
+                                default_fg,
+                                dark_mode,
+                                wrap_width: eff_wrap,
+                            },
                         );
                         ui.fonts_mut(|f| f.layout_job(job))
                     };

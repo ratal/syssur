@@ -2,7 +2,7 @@ use super::resolve::ResolvedDetails;
 use super::view_editor::render_view_editor;
 use super::widgets::{
     collapsible_section_card, kind_badge_color, pill_badge, property_row, section_card,
-    segmented_tabs, singleline_commit_field, sub_card, subtle_action_pill,
+    segmented_tabs, singleline_commit_field, sub_card, subtle_action_pill, SectionCardHeader,
 };
 use super::{wrapped_label, InspectorAction, InspectorDraft};
 use crate::i18n::{tr, tr_args, Locale, TextKey};
@@ -118,7 +118,7 @@ pub(super) fn render_element_details(
                         ui,
                         UiIcon::Trash,
                         Some(palette.danger),
-                        &tr(locale, TextKey::DeleteElement),
+                        tr(locale, TextKey::DeleteElement),
                         &palette,
                     )
                     .clicked()
@@ -133,7 +133,7 @@ pub(super) fn render_element_details(
                         ui,
                         UiIcon::Copy,
                         None,
-                        &tr(locale, TextKey::InspCopyId),
+                        tr(locale, TextKey::InspCopyId),
                         &palette,
                     )
                     .clicked()
@@ -145,7 +145,7 @@ pub(super) fn render_element_details(
                             ui,
                             UiIcon::Code,
                             None,
-                            &tr(locale, TextKey::OpenInCode),
+                            tr(locale, TextKey::OpenInCode),
                             &palette,
                         )
                         .clicked()
@@ -223,11 +223,11 @@ pub(super) fn render_element_details(
             section_card(
                 ui,
                 &palette,
-                &tr(locale, TextKey::InspSectionIdentity),
+                tr(locale, TextKey::InspSectionIdentity),
                 None,
                 |_| {},
                 |ui| {
-                    property_row(ui, 82.0, &tr(locale, TextKey::FieldName), &palette, |ui| {
+                    property_row(ui, 82.0, tr(locale, TextKey::FieldName), &palette, |ui| {
                         if let Some(new_name) = singleline_commit_field(
                             ui,
                             &mut draft.name,
@@ -252,7 +252,7 @@ pub(super) fn render_element_details(
                         property_row(
                             ui,
                             82.0,
-                            &tr(locale, TextKey::FieldShortId),
+                            tr(locale, TextKey::FieldShortId),
                             &palette,
                             |ui| {
                                 if let Some(new_sid) = singleline_commit_field(
@@ -282,7 +282,7 @@ pub(super) fn render_element_details(
                             .multiplicity
                             .map(|m| m.to_string())
                             .unwrap_or_default();
-                        property_row(ui, 82.0, &tr(locale, TextKey::FieldType), &palette, |ui| {
+                        property_row(ui, 82.0, tr(locale, TextKey::FieldType), &palette, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 let dirty = draft.type_name.trim() != cur_type
@@ -338,7 +338,7 @@ pub(super) fn render_element_details(
                                         ui,
                                         UiIcon::Reset,
                                         Some(palette.text_muted),
-                                        &tr(locale, TextKey::InspRevert),
+                                        tr(locale, TextKey::InspRevert),
                                         &palette,
                                     )
                                     .clicked()
@@ -369,7 +369,7 @@ pub(super) fn render_element_details(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspSpecializes),
+                                tr(locale, TextKey::InspSpecializes),
                                 &palette,
                                 |ui| {
                                     if let Some(new_spec) = singleline_commit_field(
@@ -399,7 +399,7 @@ pub(super) fn render_element_details(
                         property_row(
                             ui,
                             82.0,
-                            &tr(locale, TextKey::InspValueExpr),
+                            tr(locale, TextKey::InspValueExpr),
                             &palette,
                             |ui| {
                                 if let Some(new_val) = singleline_commit_field(
@@ -448,8 +448,8 @@ pub(super) fn render_element_details(
                     if subtle_action_pill(
                         ui,
                         UiIcon::Plus,
-                        &tr(locale, TextKey::InspAddDocPlaceholder),
-                        &tr(locale, TextKey::FieldDoc),
+                        tr(locale, TextKey::InspAddDocPlaceholder),
+                        tr(locale, TextKey::FieldDoc),
                         &palette,
                     ) {
                         draft.doc_expanded = true;
@@ -464,7 +464,7 @@ pub(super) fn render_element_details(
                     let doc_hdr = section_card(
                         ui,
                         &palette,
-                        &tr(locale, TextKey::FieldDoc),
+                        tr(locale, TextKey::FieldDoc),
                         None,
                         |ui| {
                             let mut res = DocHdrClick::None;
@@ -473,7 +473,7 @@ pub(super) fn render_element_details(
                                     ui,
                                     UiIcon::Reset,
                                     None,
-                                    &tr(locale, TextKey::InspRevert),
+                                    tr(locale, TextKey::InspRevert),
                                     &palette,
                                 )
                                 .clicked()
@@ -507,18 +507,13 @@ pub(super) fn render_element_details(
                                 if cur_doc.is_empty() {
                                     draft.doc_expanded = false;
                                 }
-                            } else if resp.has_focus()
-                                && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter))
-                                && doc_dirty
+                            } else if doc_dirty
+                                && ((resp.has_focus()
+                                    && ui.input(|i| {
+                                        i.modifiers.command && i.key_pressed(Key::Enter)
+                                    }))
+                                    || resp.lost_focus())
                             {
-                                action = Some(InspectorAction::ApplyCommand(
-                                    SyssurCommand::UpdateElementDoc {
-                                        file: info.source_file.clone(),
-                                        element_name: info.short_name.clone(),
-                                        new_doc: draft.doc.clone(),
-                                    },
-                                ));
-                            } else if resp.lost_focus() && doc_dirty {
                                 action = Some(InspectorAction::ApplyCommand(
                                     SyssurCommand::UpdateElementDoc {
                                         file: info.source_file.clone(),
@@ -570,19 +565,21 @@ pub(super) fn render_element_details(
                 let mut add_attr_clicked = false;
                 collapsible_section_card(
                     ui,
-                    "insp_card_attributes",
                     &palette,
-                    &attrs_heading,
-                    !blk.attributes.is_empty(),
-                    draft.adding_attr,
-                    Some(blk.attributes.len()),
-                    &[],
+                    SectionCardHeader {
+                        id_salt: "insp_card_attributes",
+                        title: &attrs_heading,
+                        default_open: !blk.attributes.is_empty(),
+                        force_open: draft.adding_attr,
+                        count: Some(blk.attributes.len()),
+                        summary_pills: &[],
+                    },
                     |ui| {
                         if mini_icon_button(
                             ui,
                             UiIcon::Plus,
                             Some(palette.accent),
-                            &tr(locale, TextKey::InspAddAttribute),
+                            tr(locale, TextKey::InspAddAttribute),
                             &palette,
                         )
                         .clicked()
@@ -627,7 +624,7 @@ pub(super) fn render_element_details(
                                                         ui,
                                                         UiIcon::Reset,
                                                         None,
-                                                        &tr(locale, TextKey::InspRevert),
+                                                        tr(locale, TextKey::InspRevert),
                                                         &palette,
                                                     )
                                                     .clicked()
@@ -646,7 +643,7 @@ pub(super) fn render_element_details(
                                         property_row(
                                             ui,
                                             68.0,
-                                            &tr(locale, TextKey::FieldName),
+                                            tr(locale, TextKey::FieldName),
                                             &palette,
                                             |ui| {
                                                 if singleline_commit_field(
@@ -665,7 +662,7 @@ pub(super) fn render_element_details(
                                         property_row(
                                             ui,
                                             68.0,
-                                            &tr(locale, TextKey::FieldType),
+                                            tr(locale, TextKey::FieldType),
                                             &palette,
                                             |ui| {
                                                 if singleline_commit_field(
@@ -741,7 +738,7 @@ pub(super) fn render_element_details(
                                                             ui,
                                                             UiIcon::Trash,
                                                             Some(palette.danger),
-                                                            &tr(locale, TextKey::DeleteElement),
+                                                            tr(locale, TextKey::DeleteElement),
                                                             &palette,
                                                         )
                                                         .clicked()
@@ -824,7 +821,7 @@ pub(super) fn render_element_details(
                                                 ui,
                                                 UiIcon::Reset,
                                                 None,
-                                                &tr(locale, TextKey::InspRevert),
+                                                tr(locale, TextKey::InspRevert),
                                                 &palette,
                                             )
                                             .clicked()
@@ -905,19 +902,21 @@ pub(super) fn render_element_details(
                 let mut add_port_clicked = false;
                 collapsible_section_card(
                     ui,
-                    "insp_card_ports",
                     &palette,
-                    &ports_heading,
-                    !blk.ports.is_empty(),
-                    draft.adding_port,
-                    Some(blk.ports.len()),
-                    &[],
+                    SectionCardHeader {
+                        id_salt: "insp_card_ports",
+                        title: &ports_heading,
+                        default_open: !blk.ports.is_empty(),
+                        force_open: draft.adding_port,
+                        count: Some(blk.ports.len()),
+                        summary_pills: &[],
+                    },
                     |ui| {
                         if mini_icon_button(
                             ui,
                             UiIcon::Plus,
                             Some(palette.accent),
-                            &tr(locale, TextKey::InspAddPort),
+                            tr(locale, TextKey::InspAddPort),
                             &palette,
                         )
                         .clicked()
@@ -970,7 +969,7 @@ pub(super) fn render_element_details(
                                                     ui,
                                                     UiIcon::Trash,
                                                     Some(palette.danger),
-                                                    &tr(locale, TextKey::CanvasPortDelete),
+                                                    tr(locale, TextKey::CanvasPortDelete),
                                                     &palette,
                                                 )
                                                 .clicked()
@@ -1007,7 +1006,7 @@ pub(super) fn render_element_details(
                                     property_row(
                                         ui,
                                         64.0,
-                                        &tr(locale, TextKey::CanvasPortDirection),
+                                        tr(locale, TextKey::CanvasPortDirection),
                                         &palette,
                                         |ui| {
                                             ui.horizontal(|ui| {
@@ -1042,7 +1041,7 @@ pub(super) fn render_element_details(
                                                         ui,
                                                         UiIcon::Reset,
                                                         None,
-                                                        &tr(locale, TextKey::CanvasPortInherit),
+                                                        tr(locale, TextKey::CanvasPortInherit),
                                                         &palette,
                                                     )
                                                     .clicked()
@@ -1070,18 +1069,18 @@ pub(super) fn render_element_details(
                                         property_row(
                                             ui,
                                             64.0,
-                                            &tr(locale, TextKey::InspBorderSide),
+                                            tr(locale, TextKey::InspBorderSide),
                                             &palette,
                                             |ui| {
                                                 if let Some(chosen) = segmented_tabs(
                                                     ui,
                                                     &mut sel_side,
                                                     &[
-                                                        (Some(PortSide::Top), "T", Some(tip_t.as_ref())),
-                                                        (Some(PortSide::Right), "R", Some(tip_r.as_ref())),
-                                                        (Some(PortSide::Bottom), "B", Some(tip_b.as_ref())),
-                                                        (Some(PortSide::Left), "L", Some(tip_l.as_ref())),
-                                                        (None, "Auto", Some(tip_a.as_ref())),
+                                                        (Some(PortSide::Top), "T", Some(tip_t)),
+                                                        (Some(PortSide::Right), "R", Some(tip_r)),
+                                                        (Some(PortSide::Bottom), "B", Some(tip_b)),
+                                                        (Some(PortSide::Left), "L", Some(tip_l)),
+                                                        (None, "Auto", Some(tip_a)),
                                                     ],
                                                     &palette,
                                                 ) {
@@ -1118,7 +1117,7 @@ pub(super) fn render_element_details(
                                                 ui,
                                                 UiIcon::Reset,
                                                 None,
-                                                &tr(locale, TextKey::InspRevert),
+                                                tr(locale, TextKey::InspRevert),
                                                 &palette,
                                             )
                                             .clicked()
@@ -1346,13 +1345,15 @@ pub(super) fn render_element_details(
                     );
                     collapsible_section_card(
                         ui,
-                        "insp_card_owned_feats",
                         &palette,
-                        &heading,
-                        false,
-                        false,
-                        Some(pd.owned_features.len()),
-                        &[],
+                        SectionCardHeader {
+                            id_salt: "insp_card_owned_feats",
+                            title: &heading,
+                            default_open: false,
+                            force_open: false,
+                            count: Some(pd.owned_features.len()),
+                            summary_pills: &[],
+                        },
                         |_| {},
                         |ui| {
                             for feat in &pd.owned_features {
@@ -1373,13 +1374,15 @@ pub(super) fn render_element_details(
                     );
                     collapsible_section_card(
                         ui,
-                        "insp_card_port_feats",
                         &palette,
-                        &heading,
-                        true,
-                        false,
-                        Some(pdef.features.len()),
-                        &[],
+                        SectionCardHeader {
+                            id_salt: "insp_card_port_feats",
+                            title: &heading,
+                            default_open: true,
+                            force_open: false,
+                            count: Some(pdef.features.len()),
+                            summary_pills: &[],
+                        },
                         |_| {},
                         |ui| {
                             for feat in &pdef.features {
@@ -1439,13 +1442,15 @@ pub(super) fn render_element_details(
                 );
                 collapsible_section_card(
                     ui,
-                    "insp_card_metadata",
                     &palette,
-                    &heading,
-                    true,
-                    false,
-                    Some(anns.len()),
-                    &[],
+                    SectionCardHeader {
+                        id_salt: "insp_card_metadata",
+                        title: &heading,
+                        default_open: true,
+                        force_open: false,
+                        count: Some(anns.len()),
+                        summary_pills: &[],
+                    },
                     |_| {},
                     |ui| {
                         for ann in anns {
@@ -1478,13 +1483,15 @@ pub(super) fn render_element_details(
                 );
                 collapsible_section_card(
                     ui,
-                    "insp_card_geometry",
                     &palette,
-                    &heading,
-                    false,
-                    false,
-                    Some(owned_geoms.len()),
-                    &[],
+                    SectionCardHeader {
+                        id_salt: "insp_card_geometry",
+                        title: &heading,
+                        default_open: false,
+                        force_open: false,
+                        count: Some(owned_geoms.len()),
+                        summary_pills: &[],
+                    },
                     |_| {},
                     |ui| {
                         for g in owned_geoms {
@@ -1509,13 +1516,15 @@ pub(super) fn render_element_details(
                 );
                 collapsible_section_card(
                     ui,
-                    "insp_card_trade_studies",
                     &palette,
-                    &heading,
-                    true,
-                    false,
-                    Some(ts.alternatives.len()),
-                    &[],
+                    SectionCardHeader {
+                        id_salt: "insp_card_trade_studies",
+                        title: &heading,
+                        default_open: true,
+                        force_open: false,
+                        count: Some(ts.alternatives.len()),
+                        summary_pills: &[],
+                    },
                     |_| {},
                     |ui| {
                         if let Some(ref obj) = ts.objective {
@@ -1545,7 +1554,7 @@ pub(super) fn render_element_details(
                 section_card(
                     ui,
                     &palette,
-                    &tr(locale, TextKey::InspAlmLinkHeading),
+                    tr(locale, TextKey::InspAlmLinkHeading),
                     Some(alm_links.len()),
                     |_| {},
                     |ui| {
@@ -1629,13 +1638,15 @@ pub(super) fn render_element_details(
 
                 collapsible_section_card(
                     ui,
-                    "insp_card_modifiers",
                     &palette,
-                    &tr(locale, TextKey::InspModifiersSection),
-                    false,
-                    false,
-                    (!active_pills.is_empty()).then_some(active_pills.len()),
-                    &active_pills,
+                    SectionCardHeader {
+                        id_salt: "insp_card_modifiers",
+                        title: tr(locale, TextKey::InspModifiersSection),
+                        default_open: false,
+                        force_open: false,
+                        count: (!active_pills.is_empty()).then_some(active_pills.len()),
+                        summary_pills: &active_pills,
+                    },
                     |_| {},
                     |ui| {
                         let cur_vis = info.modifiers.visibility.as_deref();
@@ -1644,14 +1655,14 @@ pub(super) fn render_element_details(
                         property_row(
                             ui,
                             72.0,
-                            &tr(locale, TextKey::InspVisibility),
+                            tr(locale, TextKey::InspVisibility),
                             &palette,
                             |ui| {
                                 if let Some(chosen) = segmented_tabs(
                                     ui,
                                     &mut vis_sel,
                                     &[
-                                        (None, def_lbl.as_ref(), None),
+                                        (None, def_lbl, None),
                                         (Some("public"), "public", None),
                                         (Some("private"), "private", None),
                                         (Some("protected"), "protected", None),
@@ -1675,14 +1686,14 @@ pub(super) fn render_element_details(
                             property_row(
                                 ui,
                                 72.0,
-                                &tr(locale, TextKey::InspDirection),
+                                tr(locale, TextKey::InspDirection),
                                 &palette,
                                 |ui| {
                                     if let Some(chosen) = segmented_tabs(
                                         ui,
                                         &mut dir_sel,
                                         &[
-                                            (None, none_lbl.as_ref(), None),
+                                            (None, none_lbl, None),
                                             (Some(PortDirection::In), "in", None),
                                             (Some(PortDirection::Out), "out", None),
                                             (Some(PortDirection::InOut), "inout", None),
@@ -1742,19 +1753,21 @@ pub(super) fn render_element_details(
             ui.add_space(6.0);
             collapsible_section_card(
                 ui,
-                "insp_card_technical",
                 &palette,
-                &tr(locale, TextKey::InspSectionTechnical),
-                false,
-                false,
-                None,
-                &[],
+                SectionCardHeader {
+                    id_salt: "insp_card_technical",
+                    title: tr(locale, TextKey::InspSectionTechnical),
+                    default_open: false,
+                    force_open: false,
+                    count: None,
+                    summary_pills: &[],
+                },
                 |_| {},
                 |ui| {
                     property_row(
                         ui,
                         82.0,
-                        &tr(locale, TextKey::FieldQualifiedName),
+                        tr(locale, TextKey::FieldQualifiedName),
                         &palette,
                         |ui| {
                             wrapped_label(
@@ -1777,7 +1790,7 @@ pub(super) fn render_element_details(
                                     ui,
                                     UiIcon::Copy,
                                     None,
-                                    &tr(locale, TextKey::InspCopyId),
+                                    tr(locale, TextKey::InspCopyId),
                                     &palette,
                                 )
                                 .clicked()
@@ -1791,7 +1804,7 @@ pub(super) fn render_element_details(
                         property_row(
                             ui,
                             82.0,
-                            &tr(locale, TextKey::FieldSourceFile),
+                            tr(locale, TextKey::FieldSourceFile),
                             &palette,
                             |ui| {
                                 wrapped_label(ui, RichText::new(&info.source_file).small().weak());

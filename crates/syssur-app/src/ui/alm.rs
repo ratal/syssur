@@ -237,9 +237,7 @@ impl AlmModalState {
         } else {
             None
         };
-        let Some(res) = msg else {
-            return None;
-        };
+        let res = msg?;
         self.rx = None;
         self.busy = false;
         match res {
@@ -729,17 +727,21 @@ impl AlmModalState {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct AlmModalContext<'a> {
+    pub files: &'a BTreeMap<String, String>,
+    pub graph: &'a DefinitionGraph,
+    pub ws_url: &'a str,
+    pub workspace_dir: Option<&'a std::path::Path>,
+    pub locale: Locale,
+    pub theme: ThemeMode,
+}
+
 pub(crate) fn show_alm_modal(
     ctx: &egui::Context,
     state: &mut AlmModalState,
-    files: &BTreeMap<String, String>,
-    graph: &DefinitionGraph,
-    ws_url: &str,
-    workspace_dir: Option<&std::path::Path>,
-    locale: Locale,
-    theme: ThemeMode,
+    modal_ctx: &AlmModalContext<'_>,
 ) -> Option<AlmUiAction> {
+    let AlmModalContext { locale, theme, .. } = *modal_ctx;
     if !state.open {
         return None;
     }
@@ -785,20 +787,10 @@ pub(crate) fn show_alm_modal(
 
             match state.tab {
                 AlmModalTab::Connection => {
-                    action = render_connection_tab(
-                        ctx,
-                        ui,
-                        state,
-                        files,
-                        graph,
-                        ws_url,
-                        workspace_dir,
-                        &palette,
-                        locale,
-                    );
+                    action = render_connection_tab(ctx, ui, state, modal_ctx, &palette);
                 }
                 AlmModalTab::Preview => {
-                    render_preview_tab(ctx, ui, state, files, graph, ws_url, &palette, locale);
+                    render_preview_tab(ctx, ui, state, modal_ctx, &palette);
                 }
             }
         });
@@ -810,7 +802,13 @@ pub(crate) fn show_alm_modal(
             let mapping = state.config.connections[state.selected_conn].trackers
                 [state.selected_tracker]
                 .clone();
-            match import_reqif_bytes_to_action(&bytes, &filename, files, graph, &mapping) {
+            match import_reqif_bytes_to_action(
+                &bytes,
+                &filename,
+                modal_ctx.files,
+                modal_ctx.graph,
+                &mapping,
+            ) {
                 Ok(act) => action = Some(act),
                 Err(e) => state.error_msg = Some(e),
             }
@@ -849,18 +847,21 @@ fn field_input_with_picker(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_connection_tab(
     ctx: &egui::Context,
     ui: &mut Ui,
     state: &mut AlmModalState,
-    files: &BTreeMap<String, String>,
-    graph: &DefinitionGraph,
-    ws_url: &str,
-    workspace_dir: Option<&std::path::Path>,
+    modal_ctx: &AlmModalContext<'_>,
     palette: &ThemePalette,
-    locale: Locale,
 ) -> Option<AlmUiAction> {
+    let AlmModalContext {
+        files,
+        graph,
+        ws_url,
+        workspace_dir,
+        locale,
+        ..
+    } = *modal_ctx;
     let mut action = None;
     let mut trigger_test = false;
     let mut trigger_diff = false;
@@ -1382,17 +1383,20 @@ fn render_connection_tab(
     action
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_preview_tab(
     ctx: &egui::Context,
     ui: &mut Ui,
     state: &mut AlmModalState,
-    files: &BTreeMap<String, String>,
-    graph: &DefinitionGraph,
-    ws_url: &str,
+    modal_ctx: &AlmModalContext<'_>,
     palette: &ThemePalette,
-    locale: Locale,
 ) {
+    let AlmModalContext {
+        files,
+        graph,
+        ws_url,
+        locale,
+        ..
+    } = *modal_ctx;
     let mut trigger_diff = false;
     let mut trigger_sync = false;
 
@@ -1519,13 +1523,10 @@ fn run_reqif_export_ui(graph: &DefinitionGraph, state: &mut AlmModalState) -> Op
     let records = collect_all_local_records(graph);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let Some(path) = rfd::FileDialog::new()
+        let path = rfd::FileDialog::new()
             .set_file_name("syssur-requirements.reqifz")
             .add_filter("ReqIF Archive", &["reqifz", "reqif"])
-            .save_file()
-        else {
-            return None;
-        };
+            .save_file()?;
         let as_reqifz = path
             .extension()
             .and_then(|e| e.to_str())

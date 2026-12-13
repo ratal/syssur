@@ -23,7 +23,9 @@ use crate::extract::structure::{
     build_attribute_usage, build_connection_edges, build_part_usage, build_port_usage,
     extract_geometry_from_usage, extract_trade_study,
 };
-use crate::extract::views::{expr_to_filter_expr, extract_view_base_views, insert_view_def};
+use crate::extract::views::{
+    expr_to_filter_expr, extract_view_base_views, insert_view_def, ViewDefInsert,
+};
 use syssur_model::{
     ActionNode, ActionNodeKind, ConnectionEdge, DefinitionGraph, ElementId, FilterExpr,
     PackageImport, PackageNode, PartDef, PortDef, PortDirection, RelationshipKind,
@@ -667,13 +669,15 @@ pub(crate) fn extract_definition(
                 .filter_map(target_ref_to_element_id)
                 .collect();
             insert_view_def(
-                file,
-                def_id,
-                name,
-                false,
-                base_views,
-                def.body.as_deref(),
-                span,
+                ViewDefInsert {
+                    file,
+                    view_id: def_id,
+                    name,
+                    is_usage: false,
+                    base_views,
+                    body: def.body.as_deref(),
+                    span,
+                },
                 graph,
             );
         }
@@ -974,13 +978,15 @@ pub(crate) fn extract_top_level_usage(
                 extract_nested_metadata_from_body(&view_id, usage.body.as_deref(), file, graph);
                 let base_views = extract_view_base_views(usage);
                 insert_view_def(
-                    file,
-                    view_id,
-                    name,
-                    true,
-                    base_views,
-                    usage.body.as_deref(),
-                    span,
+                    ViewDefInsert {
+                        file,
+                        view_id,
+                        name,
+                        is_usage: true,
+                        base_views,
+                        body: usage.body.as_deref(),
+                        span,
+                    },
                     graph,
                 );
             }

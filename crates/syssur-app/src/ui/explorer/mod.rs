@@ -3,7 +3,7 @@ mod libraries;
 mod tree;
 
 use filter::package_matches_filter;
-use tree::{render_explorer_package, render_instance_tree_ui};
+use tree::{render_explorer_package, render_instance_tree_ui, ExplorerTreeView};
 use crate::app::{ExplorerClipboard, ExplorerClipboardMode, RenameDialog, SyssurApp};
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::io::IoModalKind;
@@ -225,6 +225,11 @@ impl SyssurApp {
                         root_packages
                             .sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
                         let mut rendered_any = false;
+                        let tree_view = ExplorerTreeView {
+                            graph: &self.graph,
+                            selected_target: &self.selected_target,
+                            filter_q: &filter_q,
+                        };
                         for pkg in root_packages {
                             if !filter_q.is_empty()
                                 && !package_matches_filter(&self.graph, pkg, &filter_q)
@@ -234,12 +239,10 @@ impl SyssurApp {
                             rendered_any = true;
                             render_explorer_package(
                                 ui,
-                                &self.graph,
+                                &tree_view,
                                 pkg,
                                 0,
-                                &self.selected_target,
                                 &mut self.explorer_search,
-                                &filter_q,
                                 &mut actions,
                             );
                         }
@@ -278,14 +281,16 @@ impl SyssurApp {
                     ExplorerTab::Libraries => {
                         let lib_out = libraries::render_libraries_tab(
                             ui,
-                            &self.graph,
-                            &self.active_file,
-                            &self.selected_target,
+                            &libraries::LibrariesTabCtx {
+                                graph: &self.graph,
+                                active_file: &self.active_file,
+                                selected_target: &self.selected_target,
+                                external_libraries: &self.external_libraries,
+                                palette: &palette,
+                                locale,
+                            },
                             &mut self.lib_browser_search,
-                            &self.external_libraries,
                             &mut self.cached_lib_symbols,
-                            &palette,
-                            locale,
                             &mut actions,
                         );
                         select_target = lib_out.select_target;

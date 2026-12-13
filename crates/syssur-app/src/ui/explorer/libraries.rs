@@ -16,19 +16,30 @@ pub(super) struct LibraryTabOut {
     pub(super) open_mount_modal: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct LibrariesTabCtx<'a> {
+    pub graph: &'a DefinitionGraph,
+    pub active_file: &'a str,
+    pub selected_target: &'a SelectedTarget,
+    pub external_libraries: &'a BTreeMap<String, String>,
+    pub palette: &'a ThemePalette,
+    pub locale: Locale,
+}
+
 pub(super) fn render_libraries_tab(
     ui: &mut Ui,
-    graph: &DefinitionGraph,
-    active_file: &str,
-    selected_target: &SelectedTarget,
+    tab_ctx: &LibrariesTabCtx<'_>,
     lib_browser_search: &mut String,
-    external_libraries: &BTreeMap<String, String>,
     cached_lib_symbols: &mut BTreeMap<String, Vec<LibrarySymbol>>,
-    palette: &ThemePalette,
-    locale: Locale,
     actions: &mut ExplorerActions<'_>,
 ) -> LibraryTabOut {
+    let LibrariesTabCtx {
+        graph,
+        active_file,
+        selected_target,
+        external_libraries,
+        palette,
+        locale,
+    } = *tab_ctx;
     let mut out = LibraryTabOut {
         select_target: None,
         select_target_tab: None,
@@ -182,8 +193,8 @@ pub(super) fn render_libraries_tab(
                             }
                         }
                     });
-                    if is_pkg_sel || resp.header_response.clicked() {
-                        if resp.header_response.clicked() {
+                    if (is_pkg_sel || resp.header_response.clicked())
+                        && resp.header_response.clicked() {
                             out.select_target = Some(SelectedTarget::LibraryItem {
                                 rel_path: entry.rel_path.clone(),
                                 package_name: entry.package_name.clone(),
@@ -192,7 +203,6 @@ pub(super) fn render_libraries_tab(
                             });
                             out.select_target_tab = Some(InspectorTab::Details);
                         }
-                    }
                 }
             });
         }

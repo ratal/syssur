@@ -44,16 +44,28 @@ pub fn fit_action_box_size(
     (width, height)
 }
 
-pub fn fit_part_block_size(
-    stereotype: &str,
-    label: &str,
-    type_name: Option<&str>,
-    specializes: Option<&str>,
-    multiplicity: Option<u32>,
-    origin: &FeatureOrigin,
-    attributes: &[String],
-    port_count: usize,
-) -> (f32, f32) {
+pub struct PartBlockSizing<'a> {
+    pub stereotype: &'a str,
+    pub label: &'a str,
+    pub type_name: Option<&'a str>,
+    pub specializes: Option<&'a str>,
+    pub multiplicity: Option<u32>,
+    pub origin: &'a FeatureOrigin,
+    pub attributes: &'a [String],
+    pub port_count: usize,
+}
+
+pub fn fit_part_block_size(spec: &PartBlockSizing<'_>) -> (f32, f32) {
+    let PartBlockSizing {
+        stereotype,
+        label,
+        type_name,
+        specializes,
+        multiplicity,
+        origin,
+        attributes,
+        port_count,
+    } = *spec;
     let stereo_w = stereotype.chars().count() as f32 * 6.8 + 26.0;
     let inh_len = usize::from(matches!(origin, FeatureOrigin::Inherited(_)));
     let suffix_len = specializes

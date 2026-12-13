@@ -84,7 +84,7 @@ pub(crate) fn pin_ports_on_border(
                 PortDirection::In => PortSide::Left,
                 PortDirection::Out => PortSide::Right,
                 PortDirection::InOut => {
-                    let s = if inout_idx % 2 == 0 {
+                    let s = if inout_idx.is_multiple_of(2) {
                         PortSide::Left
                     } else {
                         PortSide::Right
@@ -112,7 +112,7 @@ pub(crate) fn pin_ports_on_border(
                 (PortDirection::In, LayoutDirection::TopToBottom) => PortSide::Top,
                 (PortDirection::Out, LayoutDirection::TopToBottom) => PortSide::Bottom,
                 (PortDirection::InOut, LayoutDirection::LeftToRight) => {
-                    let s = if inout_idx % 2 == 0 {
+                    let s = if inout_idx.is_multiple_of(2) {
                         PortSide::Left
                     } else {
                         PortSide::Right

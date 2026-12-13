@@ -27,11 +27,7 @@ pub trait AlmConnector: Send + Sync {
 pub fn build_auth_header(auth: &AlmAuthConfig, creds: &AlmCredentials) -> Option<(String, String)> {
     match auth {
         AlmAuthConfig::None => {
-            if let Some(tok) = creds.token.as_deref().filter(|s| !s.trim().is_empty()) {
-                Some(("Authorization".to_string(), format!("Bearer {}", tok.trim())))
-            } else {
-                None
-            }
+            creds.token.as_deref().filter(|s| !s.trim().is_empty()).map(|tok| ("Authorization".to_string(), format!("Bearer {}", tok.trim())))
         }
         AlmAuthConfig::Bearer { .. } | AlmAuthConfig::OAuth2 { .. } => creds
             .token

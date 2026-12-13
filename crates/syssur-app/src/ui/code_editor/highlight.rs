@@ -141,19 +141,28 @@ fn clamp_char_boundary(src: &str, idx: usize) -> usize {
     pos
 }
 
+pub struct CodeLayoutStyle<'a> {
+    pub mono_font: &'a FontId,
+    pub default_fg: Color32,
+    pub dark_mode: bool,
+    pub wrap_width: f32,
+}
+
 /// Builds a `LayoutJob` composing syntax highlight spans, diagnostic underlines, and search matches.
-#[allow(clippy::too_many_arguments)]
 pub fn build_code_layout_job(
     src: &str,
     syntax_spans: Option<&[HighlightSpan]>,
     diags: &[&DiagnosticItem],
     matches: &[CodeMatch],
     active_match_idx: usize,
-    mono_font: &FontId,
-    default_fg: Color32,
-    dark_mode: bool,
-    wrap_width: f32,
+    style: &CodeLayoutStyle<'_>,
 ) -> LayoutJob {
+    let CodeLayoutStyle {
+        mono_font,
+        default_fg,
+        dark_mode,
+        wrap_width,
+    } = *style;
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
     job.keep_trailing_whitespace = true;
@@ -299,10 +308,12 @@ mod tests {
             &[&diag],
             &matches,
             0,
-            &FontId::monospace(13.0),
-            Color32::WHITE,
-            true,
-            f32::INFINITY,
+            &CodeLayoutStyle {
+                mono_font: &FontId::monospace(13.0),
+                default_fg: Color32::WHITE,
+                dark_mode: true,
+                wrap_width: f32::INFINITY,
+            },
         );
         assert_eq!(job.text, src);
         assert!(!job.sections.is_empty());

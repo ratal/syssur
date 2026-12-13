@@ -11,6 +11,14 @@ use syssur_cmd::SyssurCommand;
 use syssur_layout::{LayoutOutput, PortPlacement, PortSide};
 use syssur_model::RelationshipKind;
 
+pub(super) struct ContextMenuCtx<'a> {
+    pub layout: &'a LayoutOutput,
+    pub meta_by_key: &'a BTreeMap<String, NodeMeta>,
+    pub package_names: &'a [String],
+    pub active_file: &'a str,
+    pub locale: Locale,
+}
+
 impl DiagramCanvas {
     pub(super) fn show_pending_choice_popup(
         &mut self,
@@ -95,17 +103,19 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn show_context_menu(
         &mut self,
         response: &egui::Response,
-        layout: &LayoutOutput,
-        meta_by_key: &BTreeMap<String, NodeMeta>,
-        package_names: &[String],
-        active_file: &str,
-        locale: Locale,
+        menu_ctx: &ContextMenuCtx<'_>,
         action: &mut Option<CanvasAction>,
     ) {
+        let ContextMenuCtx {
+            layout,
+            meta_by_key,
+            package_names,
+            active_file,
+            locale,
+        } = *menu_ctx;
         egui::Popup::context_menu(response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {

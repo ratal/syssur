@@ -125,8 +125,8 @@ pub(crate) fn layout_sequence_diagram(
                 }
             }
         }
-        for i in 0..msg_edges.len() {
-            if !visited[i] {
+        for (i, seen) in visited.iter().enumerate().take(msg_edges.len()) {
+            if !seen {
                 msg_order.push(i);
             }
         }

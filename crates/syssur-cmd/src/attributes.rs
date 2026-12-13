@@ -53,7 +53,6 @@ fn find_attr_line_in_owner<'a>(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_attribute_edit(
     file: &str,
     text: &str,

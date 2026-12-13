@@ -7,6 +7,7 @@ use generic_nodes::{
 };
 use helpers::{
     collect_layout_nodes_filtered, resolve_connection_node_path, sysml_metaclass_for_generic,
+    FilteredLayoutCollect, LayoutAccumulator,
 };
 pub use helpers::split_port_ref;
 
@@ -16,7 +17,7 @@ use super::requirements::{
 };
 use super::sizing::{
     fit_generic_element_size, fit_labeled_box_size, fit_package_folder_size, fit_part_block_size,
-    part_block_container_top_inset, PACKAGE_CONTAINER_HEADER_H,
+    part_block_container_top_inset, PartBlockSizing, PACKAGE_CONTAINER_HEADER_H,
 };
 use super::ViewScope;
 use super::NodeMeta;
@@ -28,19 +29,30 @@ use syssur_model::{
 };
 
 
-#[allow(clippy::too_many_arguments)]
-fn populate_filtered_structural_nodes(
-    graph: &DefinitionGraph,
+struct FilteredStructuralOpts<'a> {
     view_kind: ViewKind,
     include_root_parent: bool,
-    filter: &ViewFilter,
+    filter: &'a ViewFilter,
     max_part_defs: usize,
     max_extras: usize,
-    active_view_id: Option<&ElementId>,
+    active_view_id: Option<&'a ElementId>,
+}
+
+fn populate_filtered_structural_nodes(
+    graph: &DefinitionGraph,
+    opts: &FilteredStructuralOpts<'_>,
     expanded_keys: &mut BTreeSet<String>,
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
 ) {
+    let FilteredStructuralOpts {
+        view_kind,
+        include_root_parent,
+        filter,
+        max_part_defs,
+        max_extras,
+        active_view_id,
+    } = *opts;
     let part_def_roots: Vec<ElementId> = graph
         .part_defs
         .keys()
@@ -179,12 +191,16 @@ fn populate_filtered_structural_nodes(
                         graph,
                         &tree,
                         None,
-                        include_root_parent,
-                        Some(filter),
-                        expand_matched_descendants,
-                        expanded_keys,
-                        input,
-                        meta,
+                        FilteredLayoutCollect {
+                            is_compound_root: include_root_parent,
+                            filter: Some(filter),
+                            expand_matched_descendants,
+                        },
+                        &mut LayoutAccumulator {
+                            seen_keys: expanded_keys,
+                            input,
+                            meta,
+                        },
                     );
                 }
             }
@@ -208,12 +224,16 @@ fn populate_filtered_structural_nodes(
                     graph,
                     &tree,
                     None,
-                    include_root_parent,
-                    Some(filter),
-                    expand_matched_descendants,
-                    expanded_keys,
-                    input,
-                    meta,
+                    FilteredLayoutCollect {
+                        is_compound_root: include_root_parent,
+                        filter: Some(filter),
+                        expand_matched_descendants,
+                    },
+                    &mut LayoutAccumulator {
+                        seen_keys: expanded_keys,
+                        input,
+                        meta,
+                    },
                 );
             }
         }
@@ -229,12 +249,16 @@ fn populate_filtered_structural_nodes(
                     graph,
                     &tree,
                     None,
-                    include_root_parent,
-                    Some(filter),
-                    expand_matched_descendants,
-                    expanded_keys,
-                    input,
-                    meta,
+                    FilteredLayoutCollect {
+                        is_compound_root: include_root_parent,
+                        filter: Some(filter),
+                        expand_matched_descendants,
+                    },
+                    &mut LayoutAccumulator {
+                        seen_keys: expanded_keys,
+                        input,
+                        meta,
+                    },
                 );
             }
         }
@@ -414,12 +438,14 @@ pub(super) fn build_structural_layout(
             let f = filter.cloned().unwrap_or_default();
             populate_filtered_structural_nodes(
                 graph,
-                view_kind,
-                include_root_parent,
-                &f,
-                48,
-                usize::MAX,
-                Some(active_vid),
+                &FilteredStructuralOpts {
+                    view_kind,
+                    include_root_parent,
+                    filter: &f,
+                    max_part_defs: 48,
+                    max_extras: usize::MAX,
+                    active_view_id: Some(active_vid),
+                },
                 &mut expanded_keys,
                 input,
                 meta,
@@ -431,12 +457,16 @@ pub(super) fn build_structural_layout(
                     graph,
                     &tree,
                     None,
-                    include_root_parent,
-                    None,
-                    view_kind == ViewKind::Interconnection,
-                    &mut expanded_keys,
-                    input,
-                    meta,
+                    FilteredLayoutCollect {
+                        is_compound_root: include_root_parent,
+                        filter: None,
+                        expand_matched_descendants: view_kind == ViewKind::Interconnection,
+                    },
+                    &mut LayoutAccumulator {
+                        seen_keys: &mut expanded_keys,
+                        input,
+                        meta,
+                    },
                 );
             } else if let Some(pkg) = graph.packages.get(root_id) {
                 let mut expose_patterns = vec![format!("{}::**", root_id.as_str())];
@@ -451,12 +481,14 @@ pub(super) fn build_structural_layout(
                 };
                 populate_filtered_structural_nodes(
                     graph,
-                    view_kind,
-                    include_root_parent,
-                    &pkg_filter,
-                    48,
-                    48,
-                    None,
+                    &FilteredStructuralOpts {
+                        view_kind,
+                        include_root_parent,
+                        filter: &pkg_filter,
+                        max_part_defs: 48,
+                        max_extras: 48,
+                        active_view_id: None,
+                    },
                     &mut expanded_keys,
                     input,
                     meta,
@@ -573,16 +605,16 @@ pub(super) fn build_structural_layout(
                             let path = InstancePath::root(resolved.element_id.clone());
                             if expanded_keys.insert(path.canonical_key()) {
                                 let (width, height) = if resolved.shape == NodeShape::PartBlock {
-                                    fit_part_block_size(
-                                        &resolved.stereotype,
-                                        &resolved.label,
-                                        resolved.type_name.as_deref(),
-                                        None,
-                                        None,
-                                        &FeatureOrigin::Owned,
-                                        &resolved.attributes,
-                                        0,
-                                    )
+                                    fit_part_block_size(&PartBlockSizing {
+                                        stereotype: &resolved.stereotype,
+                                        label: &resolved.label,
+                                        type_name: resolved.type_name.as_deref(),
+                                        specializes: None,
+                                        multiplicity: None,
+                                        origin: &FeatureOrigin::Owned,
+                                        attributes: &resolved.attributes,
+                                        port_count: 0,
+                                    })
                                 } else {
                                     fit_generic_element_size(
                                         &resolved.stereotype,
@@ -714,12 +746,16 @@ pub(super) fn build_structural_layout(
                                 graph,
                                 &tree,
                                 None,
-                                include_root_parent,
-                                None,
-                                false,
-                                &mut expanded_keys,
-                                input,
-                                meta,
+                                FilteredLayoutCollect {
+                                    is_compound_root: include_root_parent,
+                                    filter: None,
+                                    expand_matched_descendants: false,
+                                },
+                                &mut LayoutAccumulator {
+                                    seen_keys: &mut expanded_keys,
+                                    input,
+                                    meta,
+                                },
                             );
                             pushed_exposed += 1;
                         }
@@ -835,16 +871,16 @@ pub(super) fn build_structural_layout(
                         let path = InstancePath::root(resolved.element_id.clone());
                         if expanded_keys.insert(path.canonical_key()) {
                             let (width, height) = if resolved.shape == NodeShape::PartBlock {
-                                fit_part_block_size(
-                                    &resolved.stereotype,
-                                    &resolved.label,
-                                    resolved.type_name.as_deref(),
-                                    None,
-                                    None,
-                                    &FeatureOrigin::Owned,
-                                    &resolved.attributes,
-                                    0,
-                                )
+                                fit_part_block_size(&PartBlockSizing {
+                                    stereotype: &resolved.stereotype,
+                                    label: &resolved.label,
+                                    type_name: resolved.type_name.as_deref(),
+                                    specializes: None,
+                                    multiplicity: None,
+                                    origin: &FeatureOrigin::Owned,
+                                    attributes: &resolved.attributes,
+                                    port_count: 0,
+                                })
                             } else {
                                 fit_generic_element_size(
                                     &resolved.stereotype,

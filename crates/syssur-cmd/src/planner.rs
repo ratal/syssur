@@ -366,13 +366,15 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
         } => create_sysml_element_edit(
             &file,
             current_text,
-            container,
-            keyword,
-            name,
-            *is_def,
-            specializes.as_deref(),
-            type_ref.as_deref(),
-            doc.as_deref(),
+            &SysmlElementSpec {
+                container,
+                keyword,
+                name,
+                is_def: *is_def,
+                specializes: specializes.as_deref(),
+                type_ref: type_ref.as_deref(),
+                doc: doc.as_deref(),
+            },
         ),
         SyssurCommand::CreateStateTransition {
             owner_state,
@@ -423,12 +425,14 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
         } => create_relationship_edit(
             &file,
             current_text,
-            owner_scope,
-            kind,
-            source,
-            target,
-            label.as_deref(),
-            guard.as_deref(),
+            &RelationshipSpec {
+                owner_scope,
+                kind,
+                source,
+                target,
+                label: label.as_deref(),
+                guard: guard.as_deref(),
+            },
         ),
         SyssurCommand::ToggleModifier {
             element_name,
@@ -669,18 +673,30 @@ fn delete_span_edit(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+struct SysmlElementSpec<'a> {
+    container: &'a str,
+    keyword: &'a str,
+    name: &'a str,
+    is_def: bool,
+    specializes: Option<&'a str>,
+    type_ref: Option<&'a str>,
+    doc: Option<&'a str>,
+}
+
 fn create_sysml_element_edit(
     file: &str,
     text: &str,
-    container: &str,
-    keyword: &str,
-    name: &str,
-    is_def: bool,
-    specializes: Option<&str>,
-    type_ref: Option<&str>,
-    doc: Option<&str>,
+    spec: &SysmlElementSpec<'_>,
 ) -> Result<TextEdit, CommandError> {
+    let SysmlElementSpec {
+        container,
+        keyword,
+        name,
+        is_def,
+        specializes,
+        type_ref,
+        doc,
+    } = *spec;
     let fname = format_sysml_name(name);
     let kw = keyword.trim();
 
@@ -791,17 +807,28 @@ fn create_sysml_element_edit(
     plan_insert_into_container(file, text, ALL_CONTAINER_PREFIXES, container, &stmt)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct RelationshipSpec<'a> {
+    owner_scope: &'a str,
+    kind: &'a str,
+    source: &'a str,
+    target: &'a str,
+    label: Option<&'a str>,
+    guard: Option<&'a str>,
+}
+
 fn create_relationship_edit(
     file: &str,
     text: &str,
-    owner_scope: &str,
-    kind: &str,
-    source: &str,
-    target: &str,
-    label: Option<&str>,
-    guard: Option<&str>,
+    spec: &RelationshipSpec<'_>,
 ) -> Result<TextEdit, CommandError> {
+    let RelationshipSpec {
+        owner_scope,
+        kind,
+        source,
+        target,
+        label,
+        guard,
+    } = *spec;
     let src_fmt = format_endpoint(source);
     let dst_fmt = format_endpoint(target);
 

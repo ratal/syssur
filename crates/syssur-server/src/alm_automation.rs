@@ -62,7 +62,7 @@ pub(crate) struct AlmRegisterAutomationRequest {
 
 pub(crate) fn hex_decode(raw: &str) -> Option<Vec<u8>> {
     let s = raw.trim();
-    if s.is_empty() || s.len() % 2 != 0 {
+    if s.is_empty() || !s.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(s.len() / 2);
@@ -95,7 +95,7 @@ fn apply_edits_to_files(files: &BTreeMap<String, String>, edits: &[TextEdit]) ->
     for (file, mut file_edits) in by_file {
         let before = files.get(&file).cloned().unwrap_or_default();
         let mut after = before.clone();
-        file_edits.sort_by(|a, b| (b.start, b.end).cmp(&(a.start, a.end)));
+        file_edits.sort_by_key(|e| std::cmp::Reverse((e.start, e.end)));
         for edit in file_edits {
             let mut end = edit.end.min(after.len());
             while end > 0 && !after.is_char_boundary(end) {

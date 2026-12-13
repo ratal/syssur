@@ -48,7 +48,7 @@ pub fn compute_canonical_edge_keys(edges: &[LayoutEdgeSpec]) -> Vec<String> {
 
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut out = Vec::with_capacity(edges.len());
-    for (edge, base) in edges.iter().zip(bases.into_iter()) {
+    for (edge, base) in edges.iter().zip(bases) {
         if base_counts.get(&base).copied().unwrap_or(0) <= 1 {
             out.push(base);
             continue;

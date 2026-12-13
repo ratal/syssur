@@ -6,8 +6,10 @@ use serde_json::{json, Value};
 
 #[test]
 fn config_persistence_respects_remember_api_key_flag() {
-    let mut cfg = LlmConfig::default();
-    cfg.preset = LlmProviderPreset::OpenRouter;
+    let mut cfg = LlmConfig {
+        preset: LlmProviderPreset::OpenRouter,
+        ..Default::default()
+    };
     cfg.apply_preset(LlmProviderPreset::OpenRouter);
     cfg.api_key = "sk-or-secret-123".to_string();
     cfg.remember_api_key = false;
@@ -351,8 +353,10 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
             );
         });
 
-        let mut llm = LlmAssistantState::default();
-        llm.prompt_draft = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6".into();
+        let mut llm = LlmAssistantState {
+            prompt_draft: "line 1\nline 2\nline 3\nline 4\nline 5\nline 6".into(),
+            ..Default::default()
+        };
         if with_history {
             for i in 0..8 {
                 llm.chat_log.push(ChatEntry::User(format!("Question {i}")));
@@ -826,25 +830,27 @@ fn settings_window_renders_ai_assistant_tab_with_detected_backends() {
     use super::ui::show_ai_settings_panel;
     use super::LlmAssistantState;
 
-    let mut llm = LlmAssistantState::default();
-    llm.detected_backends = vec![
-        DetectedBackend {
-            preset: LlmProviderPreset::ClaudeCli,
-            kind: DetectedSourceKind::CliAgent,
-            label: "Claude Code (CLI)".into(),
-            detail: "/usr/local/bin/claude".into(),
-            binary_path: Some("/usr/local/bin/claude".into()),
-            models: vec![],
-        },
-        DetectedBackend {
-            preset: LlmProviderPreset::Ollama,
-            kind: DetectedSourceKind::LocalServer,
-            label: "Ollama (Local)".into(),
-            detail: "localhost:11434 (2 models)".into(),
-            binary_path: None,
-            models: vec!["qwen2.5-coder:14b".into(), "llama3.2:latest".into()],
-        },
-    ];
+    let mut llm = LlmAssistantState {
+        detected_backends: vec![
+            DetectedBackend {
+                preset: LlmProviderPreset::ClaudeCli,
+                kind: DetectedSourceKind::CliAgent,
+                label: "Claude Code (CLI)".into(),
+                detail: "/usr/local/bin/claude".into(),
+                binary_path: Some("/usr/local/bin/claude".into()),
+                models: vec![],
+            },
+            DetectedBackend {
+                preset: LlmProviderPreset::Ollama,
+                kind: DetectedSourceKind::LocalServer,
+                label: "Ollama (Local)".into(),
+                detail: "localhost:11434 (2 models)".into(),
+                binary_path: None,
+                models: vec!["qwen2.5-coder:14b".into(), "llama3.2:latest".into()],
+            },
+        ],
+        ..Default::default()
+    };
     llm.config.apply_preset(LlmProviderPreset::Ollama);
 
     let ctx = egui::Context::default();

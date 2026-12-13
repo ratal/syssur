@@ -546,7 +546,6 @@ pub(super) fn expand_case_element_children(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn view_compartment_lines(view: &syssur_model::ViewDef) -> Vec<String> {
     let mut lines = Vec::new();
     if !view.viewpoints.is_empty() {

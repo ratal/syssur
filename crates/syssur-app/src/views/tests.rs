@@ -1,4 +1,4 @@
-use super::sizing::fit_part_block_size;
+use super::sizing::{fit_part_block_size, PartBlockSizing};
 use super::{build_layout_input_for_view, ViewScope};
 use std::collections::BTreeMap;
 use syssur_lang::SysmlEngine;
@@ -24,42 +24,42 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
 
     #[test]
     fn block_auto_size_fit_grows_with_title_and_attributes() {
-        let (w_short, h_short) = fit_part_block_size(
-            "«part def»",
-            "Wheel",
-            None,
-            None,
-            None,
-            &FeatureOrigin::Owned,
-            &[],
-            0,
-        );
-        let (w_long, _) = fit_part_block_size(
-            "«part»",
-            "powerSubsystemController",
-            Some("RedundantPowerController"),
-            None,
-            Some(2),
-            &FeatureOrigin::Owned,
-            &[],
-            0,
-        );
+        let (w_short, h_short) = fit_part_block_size(&PartBlockSizing {
+            stereotype: "«part def»",
+            label: "Wheel",
+            type_name: None,
+            specializes: None,
+            multiplicity: None,
+            origin: &FeatureOrigin::Owned,
+            attributes: &[],
+            port_count: 0,
+        });
+        let (w_long, _) = fit_part_block_size(&PartBlockSizing {
+            stereotype: "«part»",
+            label: "powerSubsystemController",
+            type_name: Some("RedundantPowerController"),
+            specializes: None,
+            multiplicity: Some(2),
+            origin: &FeatureOrigin::Owned,
+            attributes: &[],
+            port_count: 0,
+        });
         let attrs = vec![
             "mass : Real = 12.5".to_string(),
             "voltage : Real = 24.0".to_string(),
             "temperatureLimitCelsius : Real = 85.0".to_string(),
             "efficiency : Real = 0.94".to_string(),
         ];
-        let (w_attrs, h_attrs) = fit_part_block_size(
-            "«part def»",
-            "Motor",
-            None,
-            None,
-            None,
-            &FeatureOrigin::Owned,
-            &attrs,
-            0,
-        );
+        let (w_attrs, h_attrs) = fit_part_block_size(&PartBlockSizing {
+            stereotype: "«part def»",
+            label: "Motor",
+            type_name: None,
+            specializes: None,
+            multiplicity: None,
+            origin: &FeatureOrigin::Owned,
+            attributes: &attrs,
+            port_count: 0,
+        });
 
         assert!(w_short < 160.0 && h_short < 60.0, "compact block: ({w_short}, {h_short})");
         assert!(

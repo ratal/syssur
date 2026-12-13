@@ -857,7 +857,7 @@ impl SyssurApp {
                         .map(|d| d.text())
                         .unwrap_or_default();
                     let mut after = before.clone();
-                    file_edits.sort_by(|a, b| (b.start, b.end).cmp(&(a.start, a.end)));
+                    file_edits.sort_by_key(|e| std::cmp::Reverse((e.start, e.end)));
                     for edit in file_edits {
                         let mut end = edit.end.min(after.len());
                         while end > 0 && !after.is_char_boundary(end) {
@@ -1005,12 +1005,14 @@ impl eframe::App for SyssurApp {
             if let Some(io_act) = show_io_modal(
                 &ctx,
                 &mut self.io_modal,
-                &self.project_name,
-                &self.active_file,
-                &texts,
-                &self.external_libraries,
-                active_scene.as_ref(),
-                self.settings.locale,
+                &crate::io::IoModalContext {
+                    project_name: &self.project_name,
+                    active_file: &self.active_file,
+                    files: &texts,
+                    external_libraries: &self.external_libraries,
+                    active_scene: active_scene.as_ref(),
+                    locale: self.settings.locale,
+                },
             ) {
                 match io_act {
                     IoAction::ImportFiles {
@@ -1048,12 +1050,14 @@ impl eframe::App for SyssurApp {
             if let Some(alm_act) = show_alm_modal(
                 &ctx,
                 &mut self.alm_modal,
-                &texts,
-                &self.graph,
-                &self.ws_url,
-                workspace_dir,
-                self.settings.locale,
-                self.settings.theme,
+                &crate::ui::alm::AlmModalContext {
+                    files: &texts,
+                    graph: &self.graph,
+                    ws_url: &self.ws_url,
+                    workspace_dir,
+                    locale: self.settings.locale,
+                    theme: self.settings.theme,
+                },
             ) {
                 self.apply_alm_ui_action(alm_act);
             }

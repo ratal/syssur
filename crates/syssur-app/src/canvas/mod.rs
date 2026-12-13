@@ -17,6 +17,9 @@ pub(crate) mod types;
 
 pub use types::{CanvasAction, NodeMeta, PortEndpoint, RenderLod};
 
+use self::context_menu::ContextMenuCtx;
+use self::interaction::InteractionCtx;
+use self::render::RenderFrameCtx;
 use self::spatial::{IndexedEdge, IndexedNode};
 use self::types::{InteractionMode, RelationshipPickState};
 use crate::catalog::{show_optional_palette, SysmlCatalogItem};
@@ -27,6 +30,18 @@ use rstar::{RTree, AABB};
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutDirection, LayoutOutput, PositionedNode, RoutedEdge};
 use syssur_model::{check_port_direction_and_type, PortCompatibility, ViewKind};
+
+pub struct CanvasViewInput<'a> {
+    pub layout: &'a LayoutOutput,
+    pub meta_by_key: &'a BTreeMap<String, NodeMeta>,
+    pub package_names: &'a [String],
+    pub view_kind: ViewKind,
+    pub direction: LayoutDirection,
+    pub active_file: &'a str,
+    pub remote_presences: &'a [syssur_collab::UserPresence],
+    pub view_title: &'a str,
+    pub locale: Locale,
+}
 
 pub struct DiagramCanvas {
     pub pan: Vec2,
@@ -291,22 +306,13 @@ impl DiagramCanvas {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        layout: &LayoutOutput,
-        meta_by_key: &BTreeMap<String, NodeMeta>,
-        package_names: &[String],
-        view_kind: ViewKind,
-        direction: LayoutDirection,
+        input: &CanvasViewInput<'_>,
         palette_open: bool,
         palette_search: &mut String,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
-        active_file: &str,
-        remote_presences: &[syssur_collab::UserPresence],
-        view_title: &str,
-        locale: Locale,
     ) -> Option<CanvasAction> {
         let mut action = None;
 
@@ -321,55 +327,33 @@ impl DiagramCanvas {
                         show_optional_palette(ui, palette_search, active_tool);
                     });
 
-                action = self.paint_canvas_area(
-                    ui,
-                    layout,
-                    meta_by_key,
-                    package_names,
-                    view_kind,
-                    direction,
-                    active_tool,
-                    active_file,
-                    remote_presences,
-                    view_title,
-                    locale,
-                );
+                action = self.paint_canvas_area(ui, input, active_tool);
             });
         } else {
-            action = self.paint_canvas_area(
-                ui,
-                layout,
-                meta_by_key,
-                package_names,
-                view_kind,
-                direction,
-                active_tool,
-                active_file,
-                remote_presences,
-                view_title,
-                locale,
-            );
+            action = self.paint_canvas_area(ui, input, active_tool);
         }
 
-        self.show_pending_choice_popup(ui, locale, &mut action);
+        self.show_pending_choice_popup(ui, input.locale, &mut action);
         action
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn paint_canvas_area(
         &mut self,
         ui: &mut Ui,
-        layout: &LayoutOutput,
-        meta_by_key: &BTreeMap<String, NodeMeta>,
-        package_names: &[String],
-        view_kind: ViewKind,
-        direction: LayoutDirection,
+        input: &CanvasViewInput<'_>,
         active_tool: &mut Option<&'static SysmlCatalogItem>,
-        active_file: &str,
-        remote_presences: &[syssur_collab::UserPresence],
-        view_title: &str,
-        locale: Locale,
     ) -> Option<CanvasAction> {
+        let CanvasViewInput {
+            layout,
+            meta_by_key,
+            package_names,
+            view_kind,
+            direction,
+            active_file,
+            remote_presences,
+            view_title,
+            locale,
+        } = *input;
         let mut action = None;
         let palette = ThemePalette::from_visuals(ui.visuals());
         let avail = ui.available_rect_before_wrap();
@@ -402,66 +386,49 @@ impl DiagramCanvas {
         });
         self.last_visible_nodes = visible_nodes.len();
 
-        self.handle_drag_and_drop(
-            ui,
-            &painter,
-            &response,
+        let ictx = InteractionCtx {
+            layout,
+            visible_nodes: &visible_nodes,
+            meta_by_key,
             avail,
             origin,
-            &visible_nodes,
-            meta_by_key,
-            active_tool,
+            view_aabb,
+            view_kind,
             active_file,
-            &mut action,
-        );
+        };
+
+        self.handle_drag_and_drop(ui, &painter, &response, &ictx, active_tool, &mut action);
 
         let (pointer_interact, pointer_world) = if pointer_in_hud {
             (None, None)
         } else {
-            self.handle_pointer_drag_and_zoom(
-                ui,
-                &response,
-                layout,
-                &visible_nodes,
-                avail,
-                origin,
-                view_kind,
-                active_tool,
-                &mut action,
-            )
+            self.handle_pointer_drag_and_zoom(ui, &response, &ictx, active_tool, &mut action)
         };
 
         let click_pos = if pointer_in_hud {
             None
         } else {
-            self.handle_clicks_and_context_target(
-                &response,
-                layout,
-                &visible_nodes,
-                view_aabb,
-                origin,
-                meta_by_key,
-                active_tool,
-                active_file,
-                &mut action,
-            )
+            self.handle_clicks_and_context_target(&response, &ictx, active_tool, &mut action)
         };
 
         let clipped = painter.with_clip_rect(avail);
-        let hits = self.paint_layers(
-            &clipped,
+        let frame = RenderFrameCtx {
+            clipped: &clipped,
             layout,
-            &visible_nodes,
+            visible_nodes: &visible_nodes,
             meta_by_key,
             view_aabb,
+            avail,
             origin,
             lod,
             direction,
-            click_pos,
-            action.is_some(),
             active_tool,
-            &palette,
-        );
+            remote_presences,
+            view_title,
+            locale,
+            palette: &palette,
+        };
+        let hits = self.paint_layers(&frame, click_pos, action.is_some());
 
         if matches!(self.mode, InteractionMode::Idle)
             && !ui.ctx().egui_wants_keyboard_input()
@@ -476,43 +443,24 @@ impl DiagramCanvas {
             click_pos,
             multi_mod,
             layout,
-            hits.port,
-            hits.leaf,
-            hits.edge,
-            hits.container,
+            hits,
             active_tool,
             &mut action,
         );
 
-        self.paint_overlays_and_hud(
-            &clipped,
-            layout,
-            &visible_nodes,
-            avail,
-            origin,
-            lod,
-            pointer_interact,
-            pointer_world,
-            hover_screen,
-            active_tool,
-            remote_presences,
-            view_title,
-            locale,
-            &palette,
-        );
+        self.paint_overlays_and_hud(&frame, pointer_interact, pointer_world, hover_screen);
 
         self.paint_floating_hud(ui, avail, layout, locale, &palette, view_title);
 
         if !pointer_in_hud {
-            self.show_context_menu(
-                &response,
+            let menu_ctx = ContextMenuCtx {
                 layout,
                 meta_by_key,
                 package_names,
                 active_file,
                 locale,
-                &mut action,
-            );
+            };
+            self.show_context_menu(&response, &menu_ctx, &mut action);
         }
 
         action

@@ -725,13 +725,15 @@ fn emit_member(
                 emit_classifier_block(
                     ctx,
                     &el,
-                    &local_v2,
-                    qn,
-                    "port def",
-                    indent,
-                    current_file,
+                    ClassifierEmitSpec {
+                        local_v2: &local_v2,
+                        qn,
+                        kw: "port def",
+                        indent,
+                        current_file,
+                        note: "«InterfaceBlock» mapped to `port def`",
+                    },
                     out,
-                    "«InterfaceBlock» mapped to `port def`",
                 );
             } else if is_constraint_block_el(&el) {
                 emit_constraint_block(ctx, &el, &local_v2, qn, indent, current_file, out);
@@ -743,25 +745,29 @@ fn emit_member(
                 emit_classifier_block(
                     ctx,
                     &el,
-                    &local_v2,
-                    qn,
-                    "part def",
-                    indent,
-                    current_file,
+                    ClassifierEmitSpec {
+                        local_v2: &local_v2,
+                        qn,
+                        kw: "part def",
+                        indent,
+                        current_file,
+                        note: "«Block» mapped to `part def`",
+                    },
                     out,
-                    "«Block» mapped to `part def`",
                 );
             } else {
                 emit_classifier_block(
                     ctx,
                     &el,
-                    &local_v2,
-                    qn,
-                    "occurrence def",
-                    indent,
-                    current_file,
+                    ClassifierEmitSpec {
+                        local_v2: &local_v2,
+                        qn,
+                        kw: "occurrence def",
+                        indent,
+                        current_file,
+                        note: "Plain UML Class mapped to `occurrence def`",
+                    },
                     out,
-                    "Plain UML Class mapped to `occurrence def`",
                 );
             }
         }
@@ -1021,18 +1027,29 @@ fn emit_member(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ClassifierEmitSpec<'a> {
+    local_v2: &'a str,
+    qn: Option<String>,
+    kw: &'a str,
+    indent: &'a str,
+    current_file: &'a str,
+    note: &'a str,
+}
+
 fn emit_classifier_block(
     ctx: &mut EmitCtx<'_>,
     el: &V1Element,
-    local_v2: &str,
-    qn: Option<String>,
-    kw: &str,
-    indent: &str,
-    current_file: &str,
+    spec_opts: ClassifierEmitSpec<'_>,
     out: &mut String,
-    note: &str,
 ) {
+    let ClassifierEmitSpec {
+        local_v2,
+        qn,
+        kw,
+        indent,
+        current_file,
+        note,
+    } = spec_opts;
     let abs = if el.is_abstract { "abstract " } else { "" };
     let spec = specializations_suffix(ctx, el, current_file);
     let has_body = !el.children_ids.is_empty() || ctx.options.trace_ids;

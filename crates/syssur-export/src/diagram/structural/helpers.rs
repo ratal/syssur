@@ -1,4 +1,6 @@
-use super::super::sizing::{fit_part_block_size, part_block_container_top_inset};
+use super::super::sizing::{
+    fit_part_block_size, part_block_container_top_inset, PartBlockSizing,
+};
 use super::super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
@@ -105,18 +107,31 @@ pub(super) fn sysml_metaclass_for_generic(kind: SysmlElementKind, is_def: bool) 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+pub(super) struct FilteredLayoutCollect<'a> {
+    pub is_compound_root: bool,
+    pub filter: Option<&'a ViewFilter>,
+    pub expand_matched_descendants: bool,
+}
+
+pub(super) struct LayoutAccumulator<'a> {
+    pub seen_keys: &'a mut BTreeSet<String>,
+    pub input: &'a mut LayoutInput,
+    pub meta: &'a mut BTreeMap<String, NodeMeta>,
+}
+
 pub(super) fn collect_layout_nodes_filtered(
     graph: &DefinitionGraph,
     node: &InstanceNode,
     parent_path: Option<&InstancePath>,
-    is_compound_root: bool,
-    filter: Option<&ViewFilter>,
-    expand_matched_descendants: bool,
-    seen_keys: &mut BTreeSet<String>,
-    input: &mut LayoutInput,
-    meta: &mut BTreeMap<String, NodeMeta>,
+    opts: FilteredLayoutCollect<'_>,
+    acc: &mut LayoutAccumulator<'_>,
 ) {
+    let FilteredLayoutCollect {
+        is_compound_root,
+        filter,
+        expand_matched_descendants,
+    } = opts;
     let leaf_id = node.path.leaf();
     let is_def =
         node.path.0.len() == 1 && leaf_id.is_some_and(|leaf| graph.part_defs.contains_key(leaf));
@@ -135,7 +150,7 @@ pub(super) fn collect_layout_nodes_filtered(
 
     if self_matches {
         let key = node.path.canonical_key();
-        if seen_keys.insert(key.clone()) {
+        if acc.seen_keys.insert(key.clone()) {
             let attributes: Vec<String> = node
                 .attributes
                 .iter()
@@ -190,18 +205,18 @@ pub(super) fn collect_layout_nodes_filtered(
                 leaf_id.and_then(|leaf| find_part_multiplicity(graph, leaf))
             };
             let type_name = node.type_def.as_ref().map(|d| d.short_name().to_string());
-            let (width, height) = fit_part_block_size(
-                &stereotype,
-                &node.label,
-                type_name.as_deref(),
-                specializes.as_deref(),
+            let (width, height) = fit_part_block_size(&PartBlockSizing {
+                stereotype: &stereotype,
+                label: &node.label,
+                type_name: type_name.as_deref(),
+                specializes: specializes.as_deref(),
                 multiplicity,
-                &node.origin,
-                &attributes,
-                ports.len(),
-            );
+                origin: &node.origin,
+                attributes: &attributes,
+                port_count: ports.len(),
+            });
             let header_height = part_block_container_top_inset(&node.origin, &attributes);
-            input.nodes.push(LayoutNodeSpec {
+            acc.input.nodes.push(LayoutNodeSpec {
                 path: node.path.clone(),
                 parent: if is_compound_root {
                     None
@@ -224,7 +239,7 @@ pub(super) fn collect_layout_nodes_filtered(
                 .map(|pd| pd.span.file.clone())
                 .unwrap_or_else(|| node.span.file.clone());
 
-            meta.insert(
+            acc.meta.insert(
                 key,
                 NodeMeta {
                     is_def,
@@ -262,18 +277,13 @@ pub(super) fn collect_layout_nodes_filtered(
         filter
     };
 
+    let child_opts = FilteredLayoutCollect {
+        is_compound_root: false,
+        filter: child_filter,
+        expand_matched_descendants,
+    };
     for child in &node.children {
-        collect_layout_nodes_filtered(
-            graph,
-            child,
-            next_parent,
-            false,
-            child_filter,
-            expand_matched_descendants,
-            seen_keys,
-            input,
-            meta,
-        );
+        collect_layout_nodes_filtered(graph, child, next_parent, child_opts, acc);
     }
 }
 

@@ -38,6 +38,8 @@ struct RoomState {
     next_session_id: AtomicU64,
 }
 
+pub(crate) type AlmSyncLockMap = HashMap<(String, String), Arc<Mutex<()>>>;
+
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) store: SqliteStore,
@@ -49,7 +51,7 @@ pub(crate) struct AppState {
     pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
     pub(crate) alm_registry: Arc<Mutex<HashMap<(String, String), alm_automation::AlmRegisteredConnection>>>,
     pub(crate) alm_runs: Arc<Mutex<Vec<alm_automation::AlmSyncRunRecord>>>,
-    pub(crate) alm_sync_locks: Arc<Mutex<HashMap<(String, String), Arc<Mutex<()>>>>>,
+    pub(crate) alm_sync_locks: Arc<Mutex<AlmSyncLockMap>>,
 }
 
 #[derive(Serialize)]

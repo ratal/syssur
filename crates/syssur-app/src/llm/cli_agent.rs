@@ -721,12 +721,20 @@ pub fn parse_cli_stdout(preset: LlmProviderPreset, stdout: &str) -> (String, Opt
     }
 }
 
+/// A `(path, content)` entry in a workspace file snapshot.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub type WorkspaceFileEntry = (String, String);
+
+/// `(modified_files, created_files)` between two workspace snapshots.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub type WorkspaceFileDiff = (Vec<WorkspaceFileEntry>, Vec<WorkspaceFileEntry>);
+
 /// Computes `(modified_files, created_files)` for `.sysml` and `.kerml` files only.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn diff_workspace_files(
     before: &BTreeMap<String, String>,
     after: &BTreeMap<String, String>,
-) -> (Vec<(String, String)>, Vec<(String, String)>) {
+) -> WorkspaceFileDiff {
     let mut modified = Vec::new();
     let mut created = Vec::new();
     for (name, new_content) in after {

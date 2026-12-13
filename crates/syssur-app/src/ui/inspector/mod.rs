@@ -146,24 +146,40 @@ use widgets::{
     singleline_commit_field,
 };
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct InspectorContext<'a> {
+    pub selected: &'a SelectedTarget,
+    pub graph: &'a DefinitionGraph,
+    pub active_layout: Option<&'a LayoutOutput>,
+    pub collab: &'a ProjectCollab,
+    pub external_libraries: &'a BTreeMap<String, String>,
+    pub cached_lib_symbols: &'a BTreeMap<String, Vec<LibrarySymbol>>,
+    pub active_file: &'a str,
+    pub editor_settings: &'a crate::app::EditorSettings,
+    pub llm_context_badge: &'a str,
+    pub can_undo_ai: bool,
+    pub locale: Locale,
+}
+
 pub(crate) fn show_inspector_panel(
     ui: &mut Ui,
     tab: &mut InspectorTab,
-    selected: &SelectedTarget,
     draft: &mut InspectorDraft,
-    graph: &DefinitionGraph,
-    active_layout: Option<&LayoutOutput>,
-    collab: &ProjectCollab,
-    external_libraries: &BTreeMap<String, String>,
-    cached_lib_symbols: &BTreeMap<String, Vec<LibrarySymbol>>,
-    active_file: &str,
-    editor_settings: &crate::app::EditorSettings,
     llm: &mut crate::llm::LlmAssistantState,
-    llm_context_badge: &str,
-    can_undo_ai: bool,
-    locale: Locale,
+    ins_ctx: &InspectorContext<'_>,
 ) -> Option<InspectorAction> {
+    let InspectorContext {
+        selected,
+        graph,
+        active_layout,
+        collab,
+        external_libraries,
+        cached_lib_symbols,
+        active_file,
+        editor_settings,
+        llm_context_badge,
+        can_undo_ai,
+        locale,
+    } = *ins_ctx;
     let palette = ThemePalette::from_visuals(ui.visuals());
     let lbl_details = tr(locale, TextKey::TabDetails);
     let lbl_code = tr(locale, TextKey::TabCodeEditor);
@@ -172,9 +188,9 @@ pub(crate) fn show_inspector_panel(
         ui,
         tab,
         &[
-            (InspectorTab::Details, lbl_details.as_ref(), None),
-            (InspectorTab::Code, lbl_code.as_ref(), None),
-            (InspectorTab::Ai, lbl_ai.as_ref(), None),
+            (InspectorTab::Details, lbl_details, None),
+            (InspectorTab::Code, lbl_code, None),
+            (InspectorTab::Ai, lbl_ai, None),
         ],
         &palette,
     );
@@ -186,15 +202,17 @@ pub(crate) fn show_inspector_panel(
         }
         InspectorTab::Code => crate::ui::code_editor::show_code_tab(
             ui,
-            selected,
             draft,
-            graph,
-            collab,
-            external_libraries,
-            cached_lib_symbols,
-            active_file,
-            editor_settings,
-            locale,
+            &crate::ui::code_editor::CodeTabContext {
+                selected,
+                graph,
+                collab,
+                external_libraries,
+                cached_lib_symbols,
+                active_file,
+                editor_settings,
+                locale,
+            },
         ),
         InspectorTab::Ai => {
             crate::llm::ui::show_ai_tab(ui, llm, llm_context_badge, can_undo_ai, locale)
@@ -344,7 +362,6 @@ pub(super) fn wrapped_label(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
     ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Wrap));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn show_details_tab(
     ui: &mut Ui,
     selected: &SelectedTarget,
@@ -437,7 +454,7 @@ fn show_details_tab(
                                     ui,
                                     UiIcon::Trash,
                                     Some(palette.danger),
-                                    &tr(locale, TextKey::CanvasEdgeDelete),
+                                    tr(locale, TextKey::CanvasEdgeDelete),
                                     &palette,
                                 )
                                 .clicked()
@@ -456,7 +473,7 @@ fn show_details_tab(
                                 ui,
                                 UiIcon::Code,
                                 None,
-                                &tr(locale, TextKey::OpenInCode),
+                                tr(locale, TextKey::OpenInCode),
                                 &palette,
                             )
                             .clicked()
@@ -495,7 +512,7 @@ fn show_details_tab(
                     section_card(
                         ui,
                         &palette,
-                        &tr(locale, TextKey::InspSectionIdentity),
+                        tr(locale, TextKey::InspSectionIdentity),
                         None,
                         |_| {},
                         |ui| {
@@ -527,7 +544,7 @@ fn show_details_tab(
                                 property_row(
                                     ui,
                                     82.0,
-                                    &tr(locale, TextKey::FieldSourceFile),
+                                    tr(locale, TextKey::FieldSourceFile),
                                     &palette,
                                     |ui| {
                                         wrapped_label(ui, RichText::new(file).small().weak());
@@ -543,7 +560,7 @@ fn show_details_tab(
                         let clear_clicked = section_card(
                             ui,
                             &palette,
-                            &tr(locale, TextKey::FieldGuard),
+                            tr(locale, TextKey::FieldGuard),
                             None,
                             |ui| {
                                 !cur_guard.is_empty()
@@ -551,7 +568,7 @@ fn show_details_tab(
                                         ui,
                                         UiIcon::Trash,
                                         Some(palette.danger),
-                                        &tr(locale, TextKey::ClearGuard),
+                                        tr(locale, TextKey::ClearGuard),
                                         &palette,
                                     )
                                     .clicked()
@@ -735,7 +752,7 @@ fn show_details_tab(
                                 ui,
                                 UiIcon::Trash,
                                 Some(palette.danger),
-                                &tr(locale, TextKey::CanvasPortDelete),
+                                tr(locale, TextKey::CanvasPortDelete),
                                 &palette,
                             )
                             .clicked()
@@ -752,7 +769,7 @@ fn show_details_tab(
                                 ui,
                                 UiIcon::Code,
                                 None,
-                                &tr(locale, TextKey::OpenInCode),
+                                tr(locale, TextKey::OpenInCode),
                                 &palette,
                             )
                             .clicked()
@@ -797,11 +814,11 @@ fn show_details_tab(
                     section_card(
                         ui,
                         &palette,
-                        &tr(locale, TextKey::InspSectionIdentity),
+                        tr(locale, TextKey::InspSectionIdentity),
                         None,
                         |_| {},
                         |ui| {
-                            property_row(ui, 82.0, &tr(locale, TextKey::FieldName), &palette, |ui| {
+                            property_row(ui, 82.0, tr(locale, TextKey::FieldName), &palette, |ui| {
                                 if let Some(new_name) = singleline_commit_field(
                                     ui,
                                     &mut draft.name,
@@ -820,14 +837,14 @@ fn show_details_tab(
                                     }
                                 }
                             });
-                            property_row(ui, 82.0, &tr(locale, TextKey::InspOwner), &palette, |ui| {
+                            property_row(ui, 82.0, tr(locale, TextKey::InspOwner), &palette, |ui| {
                                 wrapped_label(ui, RichText::new(owner_label).small());
                             });
                             if let Some(ref pt) = eff_type {
                                 property_row(
                                     ui,
                                     82.0,
-                                    &tr(locale, TextKey::InspPortDef),
+                                    tr(locale, TextKey::InspPortDef),
                                     &palette,
                                     |ui| {
                                         let label = if eff_conj {
@@ -847,7 +864,7 @@ fn show_details_tab(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspDeclaredDir),
+                                tr(locale, TextKey::InspDeclaredDir),
                                 &palette,
                                 |ui| {
                                     wrapped_label(ui, RichText::new(declared_label).small());
@@ -870,7 +887,7 @@ fn show_details_tab(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspEffectiveDir),
+                                tr(locale, TextKey::InspEffectiveDir),
                                 &palette,
                                 |ui| {
                                     ui.horizontal(|ui| {
@@ -899,12 +916,12 @@ fn show_details_tab(
                                                 },
                                             ));
                                         }
-                                        if explicit_dir.is_some() && eff_type.is_some() {
-                                            if mini_icon_button(
+                                        if explicit_dir.is_some() && eff_type.is_some()
+                                            && mini_icon_button(
                                                 ui,
                                                 UiIcon::Reset,
                                                 None,
-                                                &tr(locale, TextKey::CanvasPortInherit),
+                                                tr(locale, TextKey::CanvasPortInherit),
                                                 &palette,
                                             )
                                             .clicked()
@@ -918,7 +935,6 @@ fn show_details_tab(
                                                     },
                                                 ));
                                             }
-                                        }
                                     });
                                 },
                             );
@@ -947,18 +963,18 @@ fn show_details_tab(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspBorderSide),
+                                tr(locale, TextKey::InspBorderSide),
                                 &palette,
                                 |ui| {
                                     if let Some(chosen) = segmented_tabs(
                                         ui,
                                         &mut cur_side,
                                         &[
-                                            (Some(PortSide::Top), "T", Some(tip_t.as_ref())),
-                                            (Some(PortSide::Right), "R", Some(tip_r.as_ref())),
-                                            (Some(PortSide::Bottom), "B", Some(tip_b.as_ref())),
-                                            (Some(PortSide::Left), "L", Some(tip_l.as_ref())),
-                                            (None, "Auto", Some(tip_a.as_ref())),
+                                            (Some(PortSide::Top), "T", Some(tip_t)),
+                                            (Some(PortSide::Right), "R", Some(tip_r)),
+                                            (Some(PortSide::Bottom), "B", Some(tip_b)),
+                                            (Some(PortSide::Left), "L", Some(tip_l)),
+                                            (None, "Auto", Some(tip_a)),
                                         ],
                                         &palette,
                                     ) {
@@ -1052,7 +1068,7 @@ fn show_details_tab(
                                 ui,
                                 UiIcon::Copy,
                                 None,
-                                &tr(locale, TextKey::InspCopyId),
+                                tr(locale, TextKey::InspCopyId),
                                 &palette,
                             )
                             .clicked()
@@ -1107,7 +1123,7 @@ fn show_details_tab(
                     let import_pkg_target = section_card(
                         ui,
                         &palette,
-                        &tr(locale, TextKey::InspSectionIdentity),
+                        tr(locale, TextKey::InspSectionIdentity),
                         None,
                         |ui| {
                             graph.packages.values().next().and_then(|pkg| {
@@ -1120,7 +1136,7 @@ fn show_details_tab(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspLibPackage),
+                                tr(locale, TextKey::InspLibPackage),
                                 &palette,
                                 |ui| wrapped_label(ui, package_name),
                             );
@@ -1128,7 +1144,7 @@ fn show_details_tab(
                                 property_row(
                                     ui,
                                     82.0,
-                                    &tr(locale, TextKey::InspLibSymbol),
+                                    tr(locale, TextKey::InspLibSymbol),
                                     &palette,
                                     |ui| wrapped_label(ui, format!("{} {}", s.kind, s.name)),
                                 );
@@ -1136,14 +1152,14 @@ fn show_details_tab(
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspLibFile),
+                                tr(locale, TextKey::InspLibFile),
                                 &palette,
                                 |ui| wrapped_label(ui, RichText::new(rel_path).small().weak()),
                             );
                             property_row(
                                 ui,
                                 82.0,
-                                &tr(locale, TextKey::InspLibUuid),
+                                tr(locale, TextKey::InspLibUuid),
                                 &palette,
                                 |ui| {
                                     wrapped_label(ui, RichText::new(&uuid_str).monospace().small().weak());
@@ -1329,19 +1345,21 @@ mod tests {
                         let _ = show_inspector_panel(
                             ui,
                             &mut tab,
-                            target,
                             &mut draft,
-                            &graph,
-                            None,
-                            &collab,
-                            &ext_libs,
-                            &cached_syms,
-                            "test.sysml",
-                            &editor_settings,
                             &mut llm,
-                            "test",
-                            false,
-                            Locale::En,
+                            &InspectorContext {
+                                selected: target,
+                                graph: &graph,
+                                active_layout: None,
+                                collab: &collab,
+                                external_libraries: &ext_libs,
+                                cached_lib_symbols: &cached_syms,
+                                active_file: "test.sysml",
+                                editor_settings: &editor_settings,
+                                llm_context_badge: "test",
+                                can_undo_ai: false,
+                                locale: Locale::En,
+                            },
                         );
                     });
                 });
@@ -1375,11 +1393,13 @@ mod tests {
             let ctx = egui::Context::default();
             let mut last_w = 0.0f32;
             for _frame in 0..10 {
-                let mut raw_input = egui::RawInput::default();
-                raw_input.screen_rect = Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1400.0, 900.0),
-                ));
+                let raw_input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1400.0, 900.0),
+                    )),
+                    ..Default::default()
+                };
                 let mut out = ctx.run_ui(raw_input, |ui| {
                     let resp = egui::Panel::right("syssur_right_inspector")
                         .resizable(true)
@@ -1397,19 +1417,21 @@ mod tests {
                             let _ = show_inspector_panel(
                                 &mut child_ui,
                                 &mut tab,
-                                &target,
                                 &mut draft,
-                                &graph,
-                                None,
-                                &collab,
-                                &ext_libs,
-                                &cached_syms,
-                                "test.sysml",
-                                &editor_settings,
                                 &mut llm,
-                                "Active file: test.sysml",
-                                false,
-                                Locale::En,
+                                &InspectorContext {
+                                    selected: &target,
+                                    graph: &graph,
+                                    active_layout: None,
+                                    collab: &collab,
+                                    external_libraries: &ext_libs,
+                                    cached_lib_symbols: &cached_syms,
+                                    active_file: "test.sysml",
+                                    editor_settings: &editor_settings,
+                                    llm_context_badge: "Active file: test.sysml",
+                                    can_undo_ai: false,
+                                    locale: Locale::En,
+                                },
                             );
                         });
                     last_w = resp.response.rect.width();

@@ -95,18 +95,28 @@ fn render_leaf_row(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+struct BrowserTreeCtx<'a> {
+    graph: &'a DefinitionGraph,
+    scope: &'a ViewScope,
+    filter: Option<&'a ViewFilter>,
+    query_lower: &'a str,
+    expand_override: Option<bool>,
+}
+
 fn render_package_subtree(
     ui: &mut Ui,
-    graph: &DefinitionGraph,
+    tree_ctx: &BrowserTreeCtx<'_>,
     pkg: &PackageNode,
-    scope: &ViewScope,
-    filter: Option<&ViewFilter>,
-    query_lower: &str,
-    expand_override: Option<bool>,
     selected_element: &mut Option<ElementId>,
     visited_pkgs: &mut BTreeSet<ElementId>,
 ) {
+    let BrowserTreeCtx {
+        graph,
+        scope,
+        filter,
+        query_lower,
+        expand_override,
+    } = *tree_ctx;
     if !visited_pkgs.insert(pkg.id.clone()) {
         return;
     }
@@ -226,17 +236,7 @@ fn render_package_subtree(
     }
     let resp = header.show(ui, |ui| {
         for sub in child_pkgs {
-            render_package_subtree(
-                ui,
-                graph,
-                sub,
-                scope,
-                filter,
-                query_lower,
-                expand_override,
-                selected_element,
-                visited_pkgs,
-            );
+            render_package_subtree(ui, tree_ctx, sub, selected_element, visited_pkgs);
         }
         for pd in part_defs {
             let mut sub_h = egui::CollapsingHeader::new(format!("«part def» {}", pd.name))
@@ -430,6 +430,13 @@ pub(crate) fn show_browser_view(
 
     ScrollArea::vertical().show(ui, |ui| {
         let mut visited_pkgs = BTreeSet::new();
+        let tree_ctx = BrowserTreeCtx {
+            graph,
+            scope,
+            filter: filter.as_ref(),
+            query_lower: &query_lower,
+            expand_override: override_this_frame,
+        };
         for pkg in root_pkgs {
             let matches_subtree =
                 matches_scope_or_filter(graph, scope, filter.as_ref(), &pkg.id, "Package")
@@ -460,12 +467,8 @@ pub(crate) fn show_browser_view(
             if matches_subtree {
                 render_package_subtree(
                     ui,
-                    graph,
+                    &tree_ctx,
                     pkg,
-                    scope,
-                    filter.as_ref(),
-                    &query_lower,
-                    override_this_frame,
                     &mut selected_element,
                     &mut visited_pkgs,
                 );

@@ -244,10 +244,7 @@ impl AlmSecretStore {
         runtime: &AlmCredentials,
     ) -> AlmCredentials {
         let persisted = self.entries.get(&profile.name);
-        let mut out = AlmCredentials::default();
-
-        // Username resolution
-        out.username = runtime
+        let username = runtime
             .username
             .as_deref()
             .map(str::trim)
@@ -267,6 +264,10 @@ impl AlmSecretStore {
                 })
             })
             .or_else(|| persisted.and_then(|c| c.username.clone()));
+        let mut out = AlmCredentials {
+            username,
+            ..Default::default()
+        };
 
         // Password resolution
         let custom_pass_env = match &profile.auth {

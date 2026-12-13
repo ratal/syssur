@@ -6,7 +6,9 @@ use crate::i18n::{
 use crate::io::{IoModalKind, ProjectPreset};
 use crate::ui::dock::CenterTab;
 use crate::ui::icons::{icon_button, paint_icon, rail_button, UiIcon};
-use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorTab};
+use crate::ui::inspector::{
+    show_inspector_panel, InspectorAction, InspectorContext, InspectorTab,
+};
 use crate::ui::theme::{paint_modal_backdrop, save_theme_mode, ThemeMode, ThemePalette};
 use egui::{Color32, RichText, TextEdit, Ui};
 use syssur_cmd::{SplitPackageOptions, SyssurCommand};
@@ -655,7 +657,7 @@ impl SyssurApp {
     pub(crate) fn show_activity_rail(&mut self, ui: &mut Ui) {
         let locale = self.settings.locale;
         let palette = ThemePalette::for_mode(self.settings.theme);
-        let active_center = self.center_dock.find_active_focused().map(|(_, t)| t.clone());
+        let active_center = self.center_dock.find_active_focused().map(|(_, t)| *t);
         let trace_active = matches!(active_center, Some(CenterTab::Traceability));
         let verify_active = matches!(active_center, Some(CenterTab::Verification));
         let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
@@ -1288,19 +1290,21 @@ impl SyssurApp {
                 if let Some(act) = show_inspector_panel(
                     &mut child_ui,
                     &mut self.inspector_tab,
-                    &self.selected_target,
                     &mut self.inspector_draft,
-                    &self.graph,
-                    active_layout,
-                    &self.collab,
-                    &self.external_libraries,
-                    &self.cached_lib_symbols,
-                    &self.active_file,
-                    &self.settings.editor,
                     &mut self.llm,
-                    &llm_badge,
-                    can_undo_ai,
-                    locale,
+                    &InspectorContext {
+                        selected: &self.selected_target,
+                        graph: &self.graph,
+                        active_layout,
+                        collab: &self.collab,
+                        external_libraries: &self.external_libraries,
+                        cached_lib_symbols: &self.cached_lib_symbols,
+                        active_file: &self.active_file,
+                        editor_settings: &self.settings.editor,
+                        llm_context_badge: &llm_badge,
+                        can_undo_ai,
+                        locale,
+                    },
                 ) {
                     match act {
                         InspectorAction::ApplyCommand(cmd) => {

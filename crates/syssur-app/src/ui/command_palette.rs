@@ -342,7 +342,7 @@ pub(crate) fn show_command_palette(
                                         Align2::LEFT_CENTER,
                                         &entry.title,
                                         egui::FontId::proportional(13.0),
-                                        if is_sel { palette.text_primary } else { palette.text_primary },
+                                        palette.text_primary,
                                     );
                                     if !entry.subtitle.is_empty() {
                                         ui.painter().text(

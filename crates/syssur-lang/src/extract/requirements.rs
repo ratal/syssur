@@ -141,8 +141,8 @@ pub(crate) fn collect_nested_part_satisfies(
                         );
                     }
                 }
-                UsageKind::Perform | UsageKind::Action => {
-                    if u.body.as_ref().is_some_and(|b| !b.is_empty()) {
+                UsageKind::Perform | UsageKind::Action
+                    if u.body.as_ref().is_some_and(|b| !b.is_empty()) => {
                         if let Some(aname) = usage_name(u) {
                             let aid = part_id.child(&aname);
                             let doc = extract_doc_from_members(u.body.as_deref());
@@ -171,7 +171,6 @@ pub(crate) fn collect_nested_part_satisfies(
                             );
                         }
                     }
-                }
                 _ => {}
             }
         }

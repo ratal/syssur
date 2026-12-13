@@ -674,7 +674,7 @@ fn rewrite_existing_element_text(
 
     let header = elem_src[..open_brace].trim_end();
     let body_raw = match alm_meta_rel_span {
-        Some((rs, re)) if rs >= open_brace + 1 && re <= close_brace => {
+        Some((rs, re)) if rs > open_brace && re <= close_brace => {
             let mut s = String::new();
             s.push_str(&elem_src[open_brace + 1..rs]);
             s.push_str(&elem_src[re..close_brace]);

@@ -5,12 +5,8 @@ use crate::ui::inspector::SelectedTarget;
 use syssur_layout::{LayoutDirection, Point2};
 use syssur_model::{ElementId, ViewKind};
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn doorbell_and_rover_presets_build_non_empty_layouts() {
+#[test]
+fn doorbell_and_rover_presets_build_non_empty_layouts() {
         let app_rover = SyssurApp::default();
         assert!(!app_rover.view_tabs.is_empty());
         assert!(app_rover
@@ -1387,12 +1383,14 @@ package System {
             let _ = crate::ui::alm::show_alm_modal(
                 ui.ctx(),
                 &mut app.alm_modal,
-                &texts,
-                &app.graph,
-                &app.ws_url,
-                None,
-                app.settings.locale,
-                app.settings.theme,
+                &crate::ui::alm::AlmModalContext {
+                    files: &texts,
+                    graph: &app.graph,
+                    ws_url: &app.ws_url,
+                    workspace_dir: None,
+                    locale: app.settings.locale,
+                    theme: app.settings.theme,
+                },
             );
         });
         out.textures_delta.clear();
@@ -1552,12 +1550,14 @@ package System {
             let _ = crate::ui::alm::show_alm_modal(
                 ui.ctx(),
                 &mut app.alm_modal,
-                &texts,
-                &app.graph,
-                &app.ws_url,
-                None,
-                app.settings.locale,
-                app.settings.theme,
+                &crate::ui::alm::AlmModalContext {
+                    files: &texts,
+                    graph: &app.graph,
+                    ws_url: &app.ws_url,
+                    workspace_dir: None,
+                    locale: app.settings.locale,
+                    theme: app.settings.theme,
+                },
             );
         });
         out.textures_delta.clear();
@@ -1613,4 +1613,3 @@ package System {
         assert!(app.collab.files.contains_key("drone.sysml"));
         assert!(!app.collab.files.contains_key("model.sysml"));
     }
-}

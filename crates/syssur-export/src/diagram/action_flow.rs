@@ -32,22 +32,20 @@ pub(super) fn build_action_flow_layout(
         }
     }
 
-    let mut visible_scopes: std::collections::BTreeSet<ElementId> =
-        std::collections::BTreeSet::new();
-    let mut path_by_scope_name: BTreeMap<(ElementId, String), InstancePath> = BTreeMap::new();
-    let mut path_by_name: BTreeMap<String, InstancePath> = BTreeMap::new();
+    let mut state = ActionCollectState {
+        visible_scopes: std::collections::BTreeSet::new(),
+        path_by_scope_name: BTreeMap::new(),
+        path_by_name: BTreeMap::new(),
+        input,
+        meta,
+    };
     for root in roots {
-        collect_action_nodes_recursive(
-            graph,
-            root,
-            None,
-            &mut visible_scopes,
-            &mut path_by_scope_name,
-            &mut path_by_name,
-            input,
-            meta,
-        );
+        collect_action_nodes_recursive(graph, root, None, &mut state);
     }
+    let visible_scopes = state.visible_scopes;
+    let path_by_scope_name = state.path_by_scope_name;
+    let path_by_name = state.path_by_name;
+    let input = state.input;
 
     for (idx, succ) in graph.successions.iter().enumerate() {
         if !visible_scopes.contains(&succ.owner_scope) {
@@ -110,16 +108,19 @@ pub(super) fn build_action_flow_layout(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ActionCollectState<'a> {
+    visible_scopes: std::collections::BTreeSet<ElementId>,
+    path_by_scope_name: BTreeMap<(ElementId, String), InstancePath>,
+    path_by_name: BTreeMap<String, InstancePath>,
+    input: &'a mut LayoutInput,
+    meta: &'a mut BTreeMap<String, NodeMeta>,
+}
+
 fn collect_action_nodes_recursive(
     graph: &DefinitionGraph,
     node: &ActionNode,
     parent: Option<&InstancePath>,
-    visible_scopes: &mut std::collections::BTreeSet<ElementId>,
-    path_by_scope_name: &mut BTreeMap<(ElementId, String), InstancePath>,
-    path_by_name: &mut BTreeMap<String, InstancePath>,
-    input: &mut LayoutInput,
-    meta: &mut BTreeMap<String, NodeMeta>,
+    state: &mut ActionCollectState<'_>,
 ) {
     let path = match parent {
         Some(p) => p.push(node.id.clone()),
@@ -216,14 +217,18 @@ fn collect_action_nodes_recursive(
         ActionNodeKind::Terminate => (NodeShape::TerminateCross, 28.0, 28.0),
     };
 
-    visible_scopes.insert(node.id.clone());
+    state.visible_scopes.insert(node.id.clone());
     if let Some(owner_id) = parent.and_then(|p| p.0.last()) {
-        path_by_scope_name.insert((owner_id.clone(), node.name.clone()), path.clone());
+        state
+            .path_by_scope_name
+            .insert((owner_id.clone(), node.name.clone()), path.clone());
     } else {
-        path_by_scope_name.insert((node.id.clone(), node.name.clone()), path.clone());
+        state
+            .path_by_scope_name
+            .insert((node.id.clone(), node.name.clone()), path.clone());
     }
-    path_by_name.insert(node.name.clone(), path.clone());
-    meta.insert(
+    state.path_by_name.insert(node.name.clone(), path.clone());
+    state.meta.insert(
         path.canonical_key(),
         NodeMeta {
             is_def: node.is_def,
@@ -240,7 +245,7 @@ fn collect_action_nodes_recursive(
             badges: Vec::new(),
         },
     );
-    input.nodes.push(LayoutNodeSpec {
+    state.input.nodes.push(LayoutNodeSpec {
         path: path.clone(),
         parent: parent.cloned(),
         label: node.name.clone(),
@@ -253,15 +258,6 @@ fn collect_action_nodes_recursive(
     });
 
     for child in &node.children {
-        collect_action_nodes_recursive(
-            graph,
-            child,
-            Some(&path),
-            visible_scopes,
-            path_by_scope_name,
-            path_by_name,
-            input,
-            meta,
-        );
+        collect_action_nodes_recursive(graph, child, Some(&path), state);
     }
 }

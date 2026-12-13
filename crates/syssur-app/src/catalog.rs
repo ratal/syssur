@@ -1447,14 +1447,12 @@ pub fn show_create_submenus(
             .iter()
             .filter(|i| is_allowed_in_context(i, ctx))
         {
-            if item.label.to_ascii_lowercase().contains(&q)
-                || item.keyword.to_ascii_lowercase().contains(&q)
-            {
-                if catalog_item_row(ui, item, false, false).clicked() {
+            if (item.label.to_ascii_lowercase().contains(&q)
+                || item.keyword.to_ascii_lowercase().contains(&q))
+                && catalog_item_row(ui, item, false, false).clicked() {
                     picked = Some(item);
                     ui.close();
                 }
-            }
         }
         return picked;
     }

@@ -1,4 +1,5 @@
 use super::edges::{paint_arrowhead, paint_dashed_line};
+use super::shapes::NodePaintCtx;
 use super::types::{InteractionMode, NodeHandleDrag, NodeMeta, PortEndpoint, RenderLod, WireDraft};
 use super::DiagramCanvas;
 use crate::catalog::SysmlCatalogItem;
@@ -17,23 +18,43 @@ pub(super) struct ClickHits {
     pub(super) container: Option<InstancePath>,
 }
 
+pub(super) struct RenderFrameCtx<'a> {
+    pub clipped: &'a egui::Painter,
+    pub layout: &'a LayoutOutput,
+    pub visible_nodes: &'a [&'a PositionedNode],
+    pub meta_by_key: &'a BTreeMap<String, NodeMeta>,
+    pub view_aabb: AABB<[f32; 2]>,
+    pub avail: Rect,
+    pub origin: Pos2,
+    pub lod: RenderLod,
+    pub direction: LayoutDirection,
+    pub active_tool: &'a Option<&'static SysmlCatalogItem>,
+    pub remote_presences: &'a [syssur_collab::UserPresence],
+    pub view_title: &'a str,
+    pub locale: Locale,
+    pub palette: &'a ThemePalette,
+}
+
 impl DiagramCanvas {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_layers(
         &mut self,
-        clipped: &egui::Painter,
-        layout: &LayoutOutput,
-        visible_nodes: &[&PositionedNode],
-        meta_by_key: &BTreeMap<String, NodeMeta>,
-        view_aabb: AABB<[f32; 2]>,
-        origin: Pos2,
-        lod: RenderLod,
-        direction: LayoutDirection,
+        frame: &RenderFrameCtx<'_>,
         click_pos: Option<Pos2>,
         has_active_action: bool,
-        active_tool: &Option<&'static SysmlCatalogItem>,
-        palette: &ThemePalette,
     ) -> ClickHits {
+        let RenderFrameCtx {
+            clipped,
+            layout,
+            visible_nodes,
+            meta_by_key,
+            view_aabb,
+            origin,
+            lod,
+            direction,
+            active_tool,
+            palette,
+            ..
+        } = *frame;
         let action_is_none = !has_active_action;
         // Partition visible nodes into compound containers vs leaf blocks so edges NEVER draw over leaf blocks.
         let mut container_nodes: Vec<&PositionedNode> = Vec::new();
@@ -101,19 +122,19 @@ impl DiagramCanvas {
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
             let is_selected = self.is_node_selected(&node.path);
-            self.paint_node(
-                clipped,
+            self.paint_node(&NodePaintCtx {
+                painter: clipped,
                 node,
                 meta,
-                screen_rect,
+                rect: screen_rect,
                 origin,
                 lod,
-                is_selected,
-                true,
+                selected: is_selected,
+                is_container: true,
                 direction,
-                false,
+                paint_ports: false,
                 palette,
-            );
+            });
         }
 
         // Layer 1b: Sequence lifelines (headers + dashed vertical stems beneath message arrows)
@@ -125,19 +146,19 @@ impl DiagramCanvas {
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
             let is_selected = self.is_node_selected(&node.path);
-            self.paint_node(
-                clipped,
+            self.paint_node(&NodePaintCtx {
+                painter: clipped,
                 node,
                 meta,
-                screen_rect,
+                rect: screen_rect,
                 origin,
                 lod,
-                is_selected,
-                false,
+                selected: is_selected,
+                is_container: false,
                 direction,
-                false,
+                paint_ports: false,
                 palette,
-            );
+            });
         }
 
         // Layer 2: Frustum-culled deduplicated edges (lines + arrowheads, underneath leaf blocks)
@@ -195,19 +216,19 @@ impl DiagramCanvas {
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
             );
             let is_selected = self.is_node_selected(&node.path);
-            self.paint_node(
-                clipped,
+            self.paint_node(&NodePaintCtx {
+                painter: clipped,
                 node,
                 meta,
-                screen_rect,
+                rect: screen_rect,
                 origin,
                 lod,
-                is_selected,
-                false,
+                selected: is_selected,
+                is_container: false,
                 direction,
-                true,
+                paint_ports: true,
                 palette,
-            );
+            });
         }
 
         // Layer 4: Compound container border ports above edge endpoints
@@ -239,24 +260,27 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_overlays_and_hud(
         &self,
-        clipped: &egui::Painter,
-        layout: &LayoutOutput,
-        visible_nodes: &[&PositionedNode],
-        avail: Rect,
-        origin: Pos2,
-        _lod: RenderLod,
+        frame: &RenderFrameCtx<'_>,
         pointer_interact: Option<Pos2>,
         pointer_world: Option<Pos2>,
         hover_pos: Option<Pos2>,
-        active_tool: &Option<&'static SysmlCatalogItem>,
-        remote_presences: &[syssur_collab::UserPresence],
-        view_title: &str,
-        _locale: Locale,
-        palette: &ThemePalette,
     ) {
+        let RenderFrameCtx {
+            clipped,
+            layout,
+            visible_nodes,
+            avail,
+            origin,
+            lod: _lod,
+            active_tool,
+            remote_presences,
+            view_title,
+            locale: _locale,
+            palette,
+            ..
+        } = *frame;
         let pan = self.pan;
         let zoom = self.zoom;
         // Alignment guide lines while moving a node freely

@@ -762,13 +762,15 @@ async fn main() -> ExitCode {
                     );
                     export_diagram_cli(
                         filtered_graph.as_ref(),
-                        format,
-                        out.as_ref(),
-                        view.as_deref(),
-                        all_views,
-                        theme.into(),
-                        scale,
-                        direction.map(Into::into),
+                        ExportDiagramCliArgs {
+                            format,
+                            out: out.as_ref(),
+                            view: view.as_deref(),
+                            all_views,
+                            theme: theme.into(),
+                            scale,
+                            direction_override: direction.map(Into::into),
+                        },
                     )
                 }
             })();
@@ -1004,17 +1006,29 @@ fn render_diagram_payload(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn export_diagram_cli(
-    graph: &syssur_model::DefinitionGraph,
+struct ExportDiagramCliArgs<'a> {
     format: ExportFormat,
-    out: Option<&PathBuf>,
-    view: Option<&str>,
+    out: Option<&'a PathBuf>,
+    view: Option<&'a str>,
     all_views: bool,
     theme: ExportTheme,
     scale: f32,
     direction_override: Option<LayoutDirection>,
+}
+
+fn export_diagram_cli(
+    graph: &syssur_model::DefinitionGraph,
+    args: ExportDiagramCliArgs<'_>,
 ) -> Result<(), String> {
+    let ExportDiagramCliArgs {
+        format,
+        out,
+        view,
+        all_views,
+        theme,
+        scale,
+        direction_override,
+    } = args;
     if all_views {
         let dir = out
             .ok_or_else(|| "--out <DIR> is required when using --all-views".to_string())?;

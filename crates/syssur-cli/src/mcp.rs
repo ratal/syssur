@@ -113,9 +113,7 @@ pub async fn handle_jsonrpc(state: &McpServerState, req: Value) -> Option<Value>
     };
 
     // Notifications (no id) require no response.
-    let Some(req_id) = id else {
-        return None;
-    };
+    let req_id = id?;
 
     let params = req.get("params").cloned().unwrap_or(Value::Null);
 
@@ -514,16 +512,16 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
             let before_files = session.files.clone();
             let before_c = before_files.clone();
             match tokio::task::spawn_blocking(move || {
-                mcp_alm_sync_blocking(
+                mcp_alm_sync_blocking(crate::alm::McpAlmSyncRequest {
                     ws_root,
-                    before_c,
+                    files: before_c,
                     denied_pkgs,
                     connection,
                     tracker,
                     direction,
                     conflict_strategy,
                     dry_run,
-                )
+                })
             })
             .await
             {
@@ -989,7 +987,7 @@ async fn commit_or_preview_single_file(
             .unwrap_or_default(),
         );
     }
-    if let Err(e) = session.commit_files(staged, &[file.clone()]).await {
+    if let Err(e) = session.commit_files(staged, std::slice::from_ref(&file)).await {
         return tool_err(e);
     }
     tool_ok(json!({

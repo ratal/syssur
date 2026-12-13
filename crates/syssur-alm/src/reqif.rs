@@ -186,11 +186,10 @@ pub fn parse_reqif_bytes(bytes: &[u8], filename: &str) -> Result<Vec<AlmRecord>,
                             item_kind = AlmItemKind::Constraint;
                         }
                     }
-                    "Status" | "ReqIF.Status" => {
-                        if !clean.is_empty() {
+                    "Status" | "ReqIF.Status"
+                        if !clean.is_empty() => {
                             status = Some(clean);
                         }
-                    }
                     _ => {}
                 }
             }

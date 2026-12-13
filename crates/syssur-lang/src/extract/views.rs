@@ -32,16 +32,26 @@ pub(crate) fn extract_view_base_views(usage: &Usage) -> Vec<ElementId> {
     base_views
 }
 
-pub(crate) fn insert_view_def(
-    file: &str,
-    view_id: ElementId,
-    name: String,
-    is_usage: bool,
-    base_views: Vec<ElementId>,
-    body: Option<&[Member]>,
-    span: Span,
-    graph: &mut DefinitionGraph,
-) {
+pub(crate) struct ViewDefInsert<'a> {
+    pub file: &'a str,
+    pub view_id: ElementId,
+    pub name: String,
+    pub is_usage: bool,
+    pub base_views: Vec<ElementId>,
+    pub body: Option<&'a [Member]>,
+    pub span: Span,
+}
+
+pub(crate) fn insert_view_def(spec: ViewDefInsert<'_>, graph: &mut DefinitionGraph) {
+    let ViewDefInsert {
+        file,
+        view_id,
+        name,
+        is_usage,
+        base_views,
+        body,
+        span,
+    } = spec;
     let kind = infer_view_kind(&name, base_views.first());
     let doc = extract_doc_from_members(body);
     let viewpoints = extract_view_viewpoints(file, &view_id, body, graph);
@@ -93,13 +103,15 @@ pub(crate) fn extract_child_views(
                     let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
                     let base_views = extract_view_base_views(u);
                     insert_view_def(
-                        file,
-                        child_id.clone(),
-                        cname,
-                        true,
-                        base_views,
-                        u.body.as_deref(),
-                        mspan,
+                        ViewDefInsert {
+                            file,
+                            view_id: child_id.clone(),
+                            name: cname,
+                            is_usage: true,
+                            base_views,
+                            body: u.body.as_deref(),
+                            span: mspan,
+                        },
                         graph,
                     );
                     children.push(child_id);

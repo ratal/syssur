@@ -166,10 +166,7 @@ fn collect_colon_chain(sig_tokens: &[&Token], source: &str) -> Option<String> {
     }
     let mut parts: Vec<&str> = Vec::new();
     let mut idx = sig_tokens.len().saturating_sub(2);
-    loop {
-        let Some(tok) = sig_tokens.get(idx) else {
-            break;
-        };
+    while let Some(tok) = sig_tokens.get(idx) {
         if matches!(tok.kind, TokenKind::Ident | TokenKind::UnrestrictedName) {
             parts.push(tok.text(source).trim_matches('\''));
         } else {
@@ -195,10 +192,7 @@ fn collect_dot_chain(sig_tokens: &[&Token], source: &str) -> Option<Vec<String>>
     }
     let mut parts: Vec<String> = Vec::new();
     let mut idx = sig_tokens.len().saturating_sub(2);
-    loop {
-        let Some(tok) = sig_tokens.get(idx) else {
-            break;
-        };
+    while let Some(tok) = sig_tokens.get(idx) {
         if matches!(tok.kind, TokenKind::Ident | TokenKind::UnrestrictedName) {
             parts.push(tok.text(source).trim_matches('\'').to_string());
         } else {

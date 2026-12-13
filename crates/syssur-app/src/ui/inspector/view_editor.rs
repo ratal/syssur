@@ -30,7 +30,7 @@ pub(super) fn render_view_editor(
     let open_view_clicked = section_card(
         ui,
         palette,
-        &tr(locale, TextKey::InspViewSpec),
+        tr(locale, TextKey::InspViewSpec),
         None,
         |ui| {
             ui.small_button(tr(locale, TextKey::InspViewOpenDiagram))
@@ -43,7 +43,7 @@ pub(super) fn render_view_editor(
             } else {
                 tr(locale, TextKey::InspViewSuper)
             };
-            property_row(ui, 82.0, rel_label.as_ref(), palette, |ui| {
+            property_row(ui, 82.0, rel_label, palette, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     let right_reserve = if !committed_base.is_empty() { 48.0 } else { 26.0 };
@@ -115,7 +115,7 @@ pub(super) fn render_view_editor(
                             ui,
                             UiIcon::Trash,
                             Some(palette.danger),
-                            &tr(locale, TextKey::InspViewClear),
+                            tr(locale, TextKey::InspViewClear),
                             palette,
                         )
                         .clicked()
@@ -135,7 +135,7 @@ pub(super) fn render_view_editor(
             property_row(
                 ui,
                 82.0,
-                tr(locale, TextKey::InspViewRendering).as_ref(),
+                tr(locale, TextKey::InspViewRendering),
                 palette,
                 |ui| {
                     ui.horizontal(|ui| {
@@ -185,8 +185,8 @@ pub(super) fn render_view_editor(
                                     }
                                 }
                                 for g in graph.generic_elements.values() {
-                                    if g.kind == syssur_model::SysmlElementKind::Rendering && !g.is_def {
-                                        if ui
+                                    if g.kind == syssur_model::SysmlElementKind::Rendering && !g.is_def
+                                        && ui
                                             .selectable_label(draft.view_rendering == g.name, &g.name)
                                             .clicked()
                                         {
@@ -199,7 +199,6 @@ pub(super) fn render_view_editor(
                                                 },
                                             ));
                                         }
-                                    }
                                 }
                             });
                         if view.rendering.is_some()
@@ -207,7 +206,7 @@ pub(super) fn render_view_editor(
                                 ui,
                                 UiIcon::Trash,
                                 Some(palette.danger),
-                                &tr(locale, TextKey::InspViewClear),
+                                tr(locale, TextKey::InspViewClear),
                                 palette,
                             )
                             .clicked()
@@ -239,7 +238,7 @@ pub(super) fn render_view_editor(
                         if removable_chip(
                             ui,
                             pat,
-                            &tr(locale, TextKey::InspViewRemoveExpose),
+                            tr(locale, TextKey::InspViewRemoveExpose),
                             palette,
                         ) {
                             action = Some(InspectorAction::ApplyCommand(
@@ -297,7 +296,7 @@ pub(super) fn render_view_editor(
                     ui,
                     UiIcon::Plus,
                     Some(palette.accent),
-                    &tr(locale, TextKey::InspViewAddExpose),
+                    tr(locale, TextKey::InspViewAddExpose),
                     palette,
                 )
                 .clicked()
@@ -332,7 +331,7 @@ pub(super) fn render_view_editor(
                         if removable_chip(
                             ui,
                             flt,
-                            &tr(locale, TextKey::InspViewRemoveFilter),
+                            tr(locale, TextKey::InspViewRemoveFilter),
                             palette,
                         ) {
                             action = Some(InspectorAction::ApplyCommand(
@@ -386,7 +385,7 @@ pub(super) fn render_view_editor(
                     ui,
                     UiIcon::Plus,
                     Some(palette.accent),
-                    &tr(locale, TextKey::InspViewAddFilter),
+                    tr(locale, TextKey::InspViewAddFilter),
                     palette,
                 )
                 .clicked()
@@ -416,7 +415,7 @@ pub(super) fn render_view_editor(
                         if removable_chip(
                             ui,
                             vp,
-                            &tr(locale, TextKey::InspViewRemoveViewpoint),
+                            tr(locale, TextKey::InspViewRemoveViewpoint),
                             palette,
                         ) {
                             action = Some(InspectorAction::ApplyCommand(
@@ -446,8 +445,8 @@ pub(super) fn render_view_editor(
                     .width(24.0)
                     .show_ui(ui, |ui| {
                         for g in graph.generic_elements.values() {
-                            if g.kind == syssur_model::SysmlElementKind::Viewpoint && !g.is_def {
-                                if ui.selectable_label(false, &g.name).clicked() {
+                            if g.kind == syssur_model::SysmlElementKind::Viewpoint && !g.is_def
+                                && ui.selectable_label(false, &g.name).clicked() {
                                     action = Some(InspectorAction::ApplyCommand(
                                         SyssurCommand::AddViewSatisfyViewpoint {
                                             file: file.clone(),
@@ -456,14 +455,13 @@ pub(super) fn render_view_editor(
                                         },
                                     ));
                                 }
-                            }
                         }
                     });
                 let icon_add = mini_icon_button(
                     ui,
                     UiIcon::Plus,
                     Some(palette.accent),
-                    &tr(locale, TextKey::InspViewAddSatisfy),
+                    tr(locale, TextKey::InspViewAddSatisfy),
                     palette,
                 )
                 .clicked()

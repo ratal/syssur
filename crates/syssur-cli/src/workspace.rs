@@ -86,14 +86,14 @@ impl WorkspaceSession {
                 let delta_res = if self.collab.files.contains_key(path) {
                     self.collab.set_file_text(path, new_text)
                 } else {
-                    self.collab.open_file(path, new_text).and_then(|()| {
+                    self.collab.open_file(path, new_text).map(|()| {
                         let bytes = self
                             .collab
                             .files
                             .get(path)
                             .and_then(|d| d.export_snapshot().ok())
                             .filter(|b| !b.is_empty());
-                        Ok(bytes)
+                        bytes
                     })
                 };
                 match delta_res {

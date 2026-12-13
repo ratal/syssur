@@ -166,16 +166,28 @@ pub enum IoAction {
     Status(String),
 }
 
+pub struct IoModalContext<'a> {
+    pub project_name: &'a str,
+    pub active_file: &'a str,
+    pub files: &'a BTreeMap<String, String>,
+    pub external_libraries: &'a BTreeMap<String, String>,
+    pub active_scene: Option<&'a syssur_export::DiagramScene>,
+    pub locale: Locale,
+}
+
 pub fn show_io_modal(
     ctx: &egui::Context,
     state: &mut IoModalState,
-    project_name: &str,
-    active_file: &str,
-    files: &BTreeMap<String, String>,
-    external_libraries: &BTreeMap<String, String>,
-    active_scene: Option<&syssur_export::DiagramScene>,
-    locale: Locale,
+    io_ctx: &IoModalContext<'_>,
 ) -> Option<IoAction> {
+    let IoModalContext {
+        project_name,
+        active_file,
+        files,
+        external_libraries,
+        active_scene,
+        locale,
+    } = *io_ctx;
     if !state.open {
         return None;
     }
@@ -260,10 +272,7 @@ pub fn show_io_modal(
                             let body = state.paste_content.trim();
                             if !name.is_empty() && !body.is_empty() {
                                 let imported = if body.starts_with('[') || body.starts_with('{') {
-                                    match import_interchange_json(body) {
-                                        Ok(v) => Ok(v),
-                                        Err(e) => Err(e),
-                                    }
+                                    import_interchange_json(body)
                                 } else {
                                     let final_name =
                                         if name.ends_with(".sysml") || name.ends_with(".kerml") {
@@ -637,9 +646,12 @@ pub fn read_folder_model_files(dir: &std::path::Path) -> Result<Vec<(String, Str
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) type LoadedWorkspace = (Vec<(String, String)>, SaveTarget, String);
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_workspace_from_path_native(
     path: &std::path::Path,
-) -> Result<(Vec<(String, String)>, SaveTarget, String), String> {
+) -> Result<LoadedWorkspace, String> {
     if !path.exists() {
         return Err(format!("Path no longer exists: {}", path.display()));
     }

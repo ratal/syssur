@@ -351,17 +351,54 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
     out
 }
 
-fn svg_text(
-    out: &mut String,
-    x: f32,
-    y_top: f32,
+struct SvgTextStyle<'a> {
     size: f32,
-    fill: &str,
-    anchor: &str,
-    weight: &str,
-    class: Option<&str>,
-    txt: &str,
-) {
+    fill: &'a str,
+    anchor: &'a str,
+    weight: &'a str,
+    class: Option<&'a str>,
+}
+
+impl<'a> SvgTextStyle<'a> {
+    const fn normal(size: f32, fill: &'a str, anchor: &'a str) -> Self {
+        Self {
+            size,
+            fill,
+            anchor,
+            weight: "normal",
+            class: None,
+        }
+    }
+
+    const fn bold(size: f32, fill: &'a str, anchor: &'a str) -> Self {
+        Self {
+            size,
+            fill,
+            anchor,
+            weight: "bold",
+            class: None,
+        }
+    }
+
+    const fn mono(size: f32, fill: &'a str, anchor: &'a str) -> Self {
+        Self {
+            size,
+            fill,
+            anchor,
+            weight: "normal",
+            class: Some("mono"),
+        }
+    }
+}
+
+fn svg_text(out: &mut String, x: f32, y_top: f32, style: SvgTextStyle<'_>, txt: &str) {
+    let SvgTextStyle {
+        size,
+        fill,
+        anchor,
+        weight,
+        class,
+    } = style;
     let baseline_y = y_top + size * 0.86;
     let class_attr = class.map(|c| format!(r#" class="{c}""#)).unwrap_or_default();
     let weight_attr = if weight == "normal" {
@@ -432,11 +469,7 @@ fn render_node(
                 out,
                 bx + bw + 6.0,
                 by - 2.0,
-                10.5,
-                pal.muted,
-                "start",
-                "normal",
-                None,
+                SvgTextStyle::normal(10.5, pal.muted, "start"),
                 &node.label,
             );
         }
@@ -461,11 +494,7 @@ fn render_node(
                 out,
                 cx,
                 cy - 6.0,
-                11.0,
-                pal.title,
-                "middle",
-                "bold",
-                None,
+                SvgTextStyle::bold(11.0, pal.title, "middle"),
                 lbl,
             );
         }
@@ -523,22 +552,14 @@ fn render_node(
                 out,
                 r.x + 8.0,
                 r.y + 5.0,
-                10.0,
-                pal.pkg_stereo,
-                "start",
-                "normal",
-                None,
+                SvgTextStyle::normal(10.0, pal.pkg_stereo, "start"),
                 stereo,
             );
             svg_text(
                 out,
                 r.x + 10.0,
                 body_y + 7.0,
-                13.0,
-                pal.title,
-                "start",
-                "bold",
-                None,
+                SvgTextStyle::bold(13.0, pal.title, "start"),
                 &node.label,
             );
         }
@@ -556,16 +577,18 @@ fn render_node(
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«use case»");
-            svg_text(out, cx, r.y + 7.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
+            svg_text(
+                out,
+                cx,
+                r.y + 7.0,
+                SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                stereo,
+            );
             svg_text(
                 out,
                 cx,
                 r.y + 21.0,
-                12.5,
-                pal.title,
-                "middle",
-                "bold",
-                None,
+                SvgTextStyle::bold(12.5, pal.title, "middle"),
                 &format_node_title(node, meta),
             );
         }
@@ -606,11 +629,7 @@ fn render_node(
                 out,
                 cx,
                 foot_y + 5.0,
-                11.5,
-                pal.title,
-                "middle",
-                "bold",
-                None,
+                SvgTextStyle::bold(11.5, pal.title, "middle"),
                 &format_node_title(node, meta),
             );
         }
@@ -639,18 +658,20 @@ fn render_node(
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«comment»");
-            svg_text(out, r.x + 8.0, r.y + 6.0, 9.5, pal.stereo, "start", "normal", None, stereo);
+            svg_text(
+                out,
+                r.x + 8.0,
+                r.y + 6.0,
+                SvgTextStyle::normal(9.5, pal.stereo, "start"),
+                stereo,
+            );
             let body = meta.and_then(|m| m.doc.as_deref()).unwrap_or(&node.label);
             for (i, line) in body.lines().take(5).enumerate() {
                 svg_text(
                     out,
                     r.x + 8.0,
                     r.y + 21.0 + i as f32 * 13.5,
-                    10.5,
-                    pal.attr_txt,
-                    "start",
-                    "normal",
-                    None,
+                    SvgTextStyle::normal(10.5, pal.attr_txt, "start"),
                     &truncate_chars(line.trim(), 46),
                 );
             }
@@ -667,16 +688,18 @@ fn render_node(
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«part»");
-            svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
+            svg_text(
+                out,
+                cx,
+                r.y + 5.0,
+                SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                stereo,
+            );
             svg_text(
                 out,
                 cx,
                 r.y + 19.0,
-                12.5,
-                pal.title,
-                "middle",
-                "bold",
-                None,
+                SvgTextStyle::bold(12.5, pal.title, "middle"),
                 &format_node_title(node, meta),
             );
             if r.h > hdr_h + 6.0 {
@@ -706,17 +729,25 @@ fn render_node(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    12.5,
-                    pal.title,
-                    "start",
-                    "bold",
-                    None,
+                    SvgTextStyle::bold(12.5, pal.title, "start"),
                     &format!("{stereo} {title}"),
                 );
             } else {
                 let cx = r.x + r.w * 0.5;
-                svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
-                svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 5.0,
+                    SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                    stereo,
+                );
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 19.0,
+                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    &title,
+                );
             }
         }
         NodeShape::StateBox => {
@@ -735,17 +766,25 @@ fn render_node(
                     out,
                     r.x + 12.0,
                     r.y + 6.0,
-                    12.5,
-                    pal.title,
-                    "start",
-                    "bold",
-                    None,
+                    SvgTextStyle::bold(12.5, pal.title, "start"),
                     &format!("{stereo} {title}"),
                 );
             } else {
                 let cx = r.x + r.w * 0.5;
-                svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
-                svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 5.0,
+                    SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                    stereo,
+                );
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 19.0,
+                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    &title,
+                );
                 if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
                 {
                     render_compartments(out, r, 38.0, attrs, 8, pal);
@@ -765,12 +804,24 @@ fn render_node(
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«requirement»");
             let cx = r.x + r.w * 0.5;
-            svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
+            svg_text(
+                out,
+                cx,
+                r.y + 5.0,
+                SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                stereo,
+            );
             let title = match meta.and_then(|m| m.short_id.as_deref()) {
                 Some(sid) => format!("[{sid}] {}", node.label),
                 None => node.label.clone(),
             };
-            svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
+            svg_text(
+                out,
+                cx,
+                r.y + 19.0,
+                SvgTextStyle::bold(12.5, pal.title, "middle"),
+                &title,
+            );
             let mut y_off = 38.0;
             if let Some(doc) = meta.and_then(|m| m.doc.as_deref()) {
                 let div_y = r.y + y_off;
@@ -785,11 +836,7 @@ fn render_node(
                     out,
                     r.x + 8.0,
                     div_y + 4.0,
-                    10.0,
-                    pal.attr_txt,
-                    "start",
-                    "normal",
-                    None,
+                    SvgTextStyle::normal(10.0, pal.attr_txt, "start"),
                     &truncate_chars(doc.trim(), 52),
                 );
                 y_off += 24.0;
@@ -816,17 +863,25 @@ fn render_node(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    12.5,
-                    pal.title,
-                    "start",
-                    "bold",
-                    None,
+                    SvgTextStyle::bold(12.5, pal.title, "start"),
                     &format!("{stereo} {title}"),
                 );
             } else {
                 let cx = r.x + r.w * 0.5;
-                svg_text(out, cx, r.y + 5.0, 10.0, pal.stereo, "middle", "normal", None, stereo);
-                svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 5.0,
+                    SvgTextStyle::normal(10.0, pal.stereo, "middle"),
+                    stereo,
+                );
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 19.0,
+                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    &title,
+                );
                 if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
                 {
                     render_compartments(out, r, 39.0, attrs, 18, pal);
@@ -871,11 +926,7 @@ fn render_node(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    12.5,
-                    pal.title,
-                    "start",
-                    "bold",
-                    None,
+                    SvgTextStyle::bold(12.5, pal.title, "start"),
                     &format!("{stereo} {title}"),
                 );
             } else {
@@ -889,24 +940,22 @@ fn render_node(
                     out,
                     cx,
                     r.y + 5.0,
-                    10.0,
-                    part_stereo,
-                    "middle",
-                    "normal",
-                    None,
+                    SvgTextStyle::normal(10.0, part_stereo, "middle"),
                     stereo,
                 );
-                svg_text(out, cx, r.y + 19.0, 12.5, pal.title, "middle", "bold", None, &title);
+                svg_text(
+                    out,
+                    cx,
+                    r.y + 19.0,
+                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    &title,
+                );
                 if let Some(sp) = meta.and_then(|m| m.specializes.as_deref()) {
                     svg_text(
                         out,
                         cx,
                         r.y + 34.0,
-                        10.0,
-                        pal.muted,
-                        "middle",
-                        "normal",
-                        None,
+                        SvgTextStyle::normal(10.0, pal.muted, "middle"),
                         &format!(":> {sp}"),
                     );
                 }
@@ -930,11 +979,7 @@ fn render_node(
                             out,
                             cx,
                             div_y + 3.0,
-                            9.5,
-                            pal.attr_hdr,
-                            "middle",
-                            "normal",
-                            None,
+                            SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
                             "attributes",
                         );
                         let mut y = div_y + PART_ATTR_HEADER_H;
@@ -946,11 +991,7 @@ fn render_node(
                                 out,
                                 r.x + 8.0,
                                 y,
-                                10.5,
-                                pal.attr_txt,
-                                "start",
-                                "normal",
-                                Some("mono"),
+                                SvgTextStyle::mono(10.5, pal.attr_txt, "start"),
                                 attr,
                             );
                             y += PART_ATTR_ROW_H;
@@ -960,11 +1001,7 @@ fn render_node(
                                 out,
                                 r.x + 8.0,
                                 y,
-                                9.5,
-                                pal.muted,
-                                "start",
-                                "normal",
-                                None,
+                                SvgTextStyle::normal(9.5, pal.muted, "start"),
                                 &format!("+{} more", attrs.len() - MAX_VISIBLE_BLOCK_ATTRS),
                             );
                         }
@@ -1039,14 +1076,26 @@ fn render_compartments(
             if y + sec_h > bottom {
                 break;
             }
-            svg_text(out, cx, y, 9.5, pal.attr_hdr, "middle", "normal", None, sec_name);
+            svg_text(
+                out,
+                cx,
+                y,
+                SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
+                sec_name,
+            );
             y += sec_h;
             continue;
         }
         if y + row_h > bottom {
             break;
         }
-        svg_text(out, rect.x + 8.0, y, 10.5, pal.attr_txt, "start", "normal", None, item);
+        svg_text(
+            out,
+            rect.x + 8.0,
+            y,
+            SvgTextStyle::normal(10.5, pal.attr_txt, "start"),
+            item,
+        );
         y += row_h;
     }
 }
@@ -1089,7 +1138,7 @@ fn render_port(out: &mut String, port: &PositionedPort, pal: &Palette) {
         PortSide::Top => (px, py - 18.0, "middle"),
         PortSide::Bottom => (px, py + 8.0, "middle"),
     };
-    svg_text(out, lx, ly, 9.5, pal.muted, anchor, "normal", Some("mono"), &lbl);
+    svg_text(out, lx, ly, SvgTextStyle::mono(9.5, pal.muted, anchor), &lbl);
 }
 
 fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
@@ -1267,11 +1316,7 @@ fn render_edge_label(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
         out,
         best_mid.x,
         ty - font_sz * 0.5,
-        font_sz,
-        fg,
-        "middle",
-        "normal",
-        Some("mono"),
+        SvgTextStyle::mono(font_sz, fg, "middle"),
         &txt,
     );
 }

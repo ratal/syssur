@@ -11,177 +11,56 @@ use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind
 use syssur_layout::{LayoutDirection, NodeShape, PortSide, PositionedNode, PositionedPort};
 use syssur_model::{FeatureOrigin, PortDirection};
 
+pub(super) struct NodePaintCtx<'a> {
+    pub painter: &'a egui::Painter,
+    pub node: &'a PositionedNode,
+    pub meta: Option<&'a NodeMeta>,
+    pub rect: Rect,
+    pub origin: Pos2,
+    pub lod: RenderLod,
+    pub selected: bool,
+    pub is_container: bool,
+    pub direction: LayoutDirection,
+    pub paint_ports: bool,
+    pub palette: &'a ThemePalette,
+}
+
 impl DiagramCanvas {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn paint_node(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        origin: Pos2,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        direction: LayoutDirection,
-        paint_ports: bool,
-        palette: &ThemePalette,
-    ) {
-        let sel_stroke = palette.accent;
-        match node.shape {
+    pub(super) fn paint_node(&self, ctx: &NodePaintCtx<'_>) {
+        match ctx.node.shape {
             NodeShape::StartCircle
             | NodeShape::DoneBullseye
             | NodeShape::ForkJoinBar
             | NodeShape::DecideDiamond
             | NodeShape::MergeDiamond
-            | NodeShape::TerminateCross => {
-                self.paint_control_node(
-                    painter,
-                    node,
-                    rect,
-                    lod,
-                    selected,
-                    direction,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::ActionBox => {
-                self.paint_action_box(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    origin,
-                    lod,
-                    selected,
-                    is_container,
-                    paint_ports,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::StateBox => {
-                self.paint_state_box(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    is_container,
-                    sel_stroke,
-                    palette,
-                );
-            }
+            | NodeShape::TerminateCross => self.paint_control_node(ctx),
+            NodeShape::ActionBox => self.paint_action_box(ctx),
+            NodeShape::StateBox => self.paint_state_box(ctx),
             NodeShape::RequirementCard | NodeShape::ConstraintCard => {
-                self.paint_requirement_card(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    sel_stroke,
-                    palette,
-                );
+                self.paint_requirement_card(ctx);
             }
-            NodeShape::CaseOval => {
-                self.paint_case_oval(painter, node, meta, rect, lod, selected, sel_stroke, palette);
-            }
-            NodeShape::ActorStickFigure => {
-                self.paint_actor_stick_figure(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::CommentNote => {
-                self.paint_comment_note(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::PackageFolder => {
-                self.paint_package_folder(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    is_container,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::GenericElement => {
-                self.paint_generic_element(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    lod,
-                    selected,
-                    is_container,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::Lifeline => {
-                self.paint_lifeline(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    origin,
-                    lod,
-                    selected,
-                    sel_stroke,
-                    palette,
-                );
-            }
-            NodeShape::PartBlock => {
-                self.paint_part_block(
-                    painter,
-                    node,
-                    meta,
-                    rect,
-                    origin,
-                    lod,
-                    selected,
-                    is_container,
-                    paint_ports,
-                    sel_stroke,
-                    palette,
-                );
-            }
+            NodeShape::CaseOval => self.paint_case_oval(ctx),
+            NodeShape::ActorStickFigure => self.paint_actor_stick_figure(ctx),
+            NodeShape::CommentNote => self.paint_comment_note(ctx),
+            NodeShape::PackageFolder => self.paint_package_folder(ctx),
+            NodeShape::GenericElement => self.paint_generic_element(ctx),
+            NodeShape::Lifeline => self.paint_lifeline(ctx),
+            NodeShape::PartBlock => self.paint_part_block(ctx),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_control_node(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        direction: LayoutDirection,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_control_node(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            rect,
+            lod,
+            selected,
+            direction,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let ctrl = ShapePalette::from_theme(palette).control;
         let ink = ctrl.ink;
         let label_col = ctrl.label;
@@ -278,22 +157,21 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
-    fn paint_action_box(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        origin: Pos2,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        paint_ports: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_action_box(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            origin,
+            lod,
+            selected,
+            is_container,
+            paint_ports,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let is_def = meta.is_some_and(|m| m.is_def);
         let radius = if is_def {
             CornerRadius::ZERO
@@ -348,15 +226,7 @@ impl DiagramCanvas {
                     if let Some(attrs) =
                         meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
                     {
-                        self.paint_meta_compartment(
-                            painter,
-                            rect,
-                            39.0,
-                            div_col,
-                            meta_col,
-                            attrs,
-                            palette,
-                        );
+                        self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                     }
                 }
             }
@@ -369,19 +239,19 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_state_box(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_state_box(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            is_container,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let is_def = meta.is_some_and(|m| m.is_def);
         let radius = if is_def {
             CornerRadius::ZERO
@@ -432,32 +302,24 @@ impl DiagramCanvas {
                 if let Some(attrs) =
                     meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
                 {
-                    self.paint_meta_compartment(
-                        painter,
-                        rect,
-                        39.0,
-                        div_col,
-                        meta_col,
-                        attrs,
-                        palette,
-                    );
+                    self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                 }
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_requirement_card(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_requirement_card(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let is_def = meta.is_some_and(|m| m.is_def);
         let radius = if is_def {
             CornerRadius::ZERO
@@ -565,17 +427,18 @@ impl DiagramCanvas {
         self.paint_node_badges(painter, meta, rect, lod, palette);
     }
 
-    fn paint_case_oval(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_case_oval(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let is_def = meta.is_some_and(|m| m.is_def);
         let radius = if is_def {
             CornerRadius::ZERO
@@ -656,18 +519,18 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_actor_stick_figure(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_actor_stick_figure(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let default_col = ShapePalette::from_theme(palette).actor_stroke;
         let col = if selected { sel_stroke } else { default_col };
         if selected {
@@ -719,18 +582,18 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_comment_note(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_comment_note(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let fold = (12.0 * self.zoom)
             .clamp(6.0, 18.0)
             .min(rect.width() * 0.25)
@@ -817,19 +680,19 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_package_folder(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_package_folder(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            is_container,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
         let pkg_stereo = meta.map(|m| m.stereotype.as_str()).unwrap_or("«package»");
         let is_lib = pkg_stereo.contains("library");
@@ -959,19 +822,19 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_generic_element(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_generic_element(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            lod,
+            selected,
+            is_container,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let is_def = meta.is_some_and(|m| m.is_def);
         let radius = if is_def {
             CornerRadius::ZERO
@@ -1038,15 +901,7 @@ impl DiagramCanvas {
                     if let Some(attrs) =
                         meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
                     {
-                        self.paint_meta_compartment(
-                            painter,
-                            rect,
-                            39.0,
-                            div_col,
-                            meta_col,
-                            attrs,
-                            palette,
-                        );
+                        self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                     }
                 }
             }
@@ -1054,17 +909,20 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn paint_meta_compartment(
         &self,
-        painter: &egui::Painter,
-        rect: Rect,
+        ctx: &NodePaintCtx<'_>,
         top_offset: f32,
         divider_col: Color32,
         text_col: Color32,
         attrs: &[String],
-        palette: &ThemePalette,
     ) {
+        let NodePaintCtx {
+            painter,
+            rect,
+            palette,
+            ..
+        } = *ctx;
         let mut y = rect.top() + top_offset * self.zoom;
         if y + 10.0 * self.zoom > rect.bottom() {
             return;
@@ -1128,19 +986,19 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_lifeline(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        origin: Pos2,
-        lod: RenderLod,
-        selected: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_lifeline(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            origin,
+            lod,
+            selected,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         let header_h = (44.0 * self.zoom).min(rect.height());
         let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
         let radius = CornerRadius::same((8.0 * self.zoom).clamp(3.0, 12.0) as u8);
@@ -1209,21 +1067,21 @@ impl DiagramCanvas {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint_part_block(
-        &self,
-        painter: &egui::Painter,
-        node: &PositionedNode,
-        meta: Option<&NodeMeta>,
-        rect: Rect,
-        origin: Pos2,
-        lod: RenderLod,
-        selected: bool,
-        is_container: bool,
-        paint_ports: bool,
-        sel_stroke: Color32,
-        palette: &ThemePalette,
-    ) {
+    fn paint_part_block(&self, ctx: &NodePaintCtx<'_>) {
+        let NodePaintCtx {
+            painter,
+            node,
+            meta,
+            rect,
+            origin,
+            lod,
+            selected,
+            is_container,
+            paint_ports,
+            palette,
+            ..
+        } = *ctx;
+        let sel_stroke = palette.accent;
         // SysML v2 Table 4 PartBlock rendering:
         // Sharp square corners for definitions (`part def`), rounded corners for usages (`part`).
         let is_def = meta.is_some_and(|m| m.is_def);

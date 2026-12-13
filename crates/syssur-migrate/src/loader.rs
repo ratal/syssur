@@ -398,7 +398,6 @@ fn extract_default_or_spec_value(node: Node<'_, '_>, child_name: &str) -> Option
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_uml_element(
     node: Node<'_, '_>,
     owner_id: Option<&str>,
