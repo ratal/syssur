@@ -662,6 +662,7 @@ impl SyssurApp {
         let verify_active = matches!(active_center, Some(CenterTab::Verification));
         let hara_active = matches!(active_center, Some(CenterTab::Hara));
         let tara_active = matches!(active_center, Some(CenterTab::Tara));
+        let variability_active = matches!(active_center, Some(CenterTab::Variability));
         let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
 
         egui::Panel::left("syssur_activity_rail")
@@ -739,6 +740,19 @@ impl SyssurApp {
                     {
                         self.active_view_tab = None;
                         self.focus_center_tab(CenterTab::Tara);
+                    }
+
+                    if rail_button(
+                        ui,
+                        UiIcon::Variability,
+                        variability_active,
+                        tr(locale, TextKey::RailVariability),
+                        &palette,
+                    )
+                    .clicked()
+                    {
+                        self.active_view_tab = None;
+                        self.focus_center_tab(CenterTab::Variability);
                     }
 
                     if rail_button(
@@ -915,6 +929,17 @@ impl SyssurApp {
                                     crate::app::RecentWorkspaceEntry {
                                         label: "Connected Vehicle (ISO 21434 TARA)".to_string(),
                                         path: "connected-vehicle-tara".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
+                                ui.close();
+                            }
+                            if ui.button(tr(locale, TextKey::PresetVehicleProductLine)).clicked() {
+                                self.load_preset(ProjectPreset::VehicleProductLine);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "Vehicle Product Line (MBPLE)".to_string(),
+                                        path: "vehicle-product-line".to_string(),
                                         kind: crate::app::RecentWorkspaceKind::Preset,
                                     },
                                 );

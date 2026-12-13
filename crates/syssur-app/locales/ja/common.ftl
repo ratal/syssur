@@ -202,3 +202,7 @@ preset-connected-vehicle-tara = コネクテッドカー (ISO 21434 TARA)
 tab-tara = TARA サイバーセキュリティ
 rail-tara = ISO 21434 TARA サイバーセキュリティ
 cmd-pal-act-open-tara = ISO 21434 TARA サイバーセキュリティを開く
+preset-vehicle-product-line = 車両プロダクトライン (MBPLE)
+tab-variability = バリアビリティマトリックス
+rail-variability = MBPLE バリアビリティマトリックス
+cmd-pal-act-open-variability = MBPLE バリアビリティマトリックスを開く

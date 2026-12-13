@@ -539,6 +539,7 @@ pub struct SyssurApp {
     pub(crate) verification: crate::ui::verification::VerificationPanelState,
     pub(crate) hara_state: crate::ui::hara::HaraViewState,
     pub(crate) tara_state: crate::ui::tara::TaraViewState,
+    pub(crate) variability_state: crate::ui::variability::VariabilityViewState,
     pub(crate) local_user_id: String,
     pub(crate) local_display_name: String,
     pub(crate) local_user_color: [u8; 3],
@@ -620,6 +621,7 @@ impl SyssurApp {
             verification: crate::ui::verification::VerificationPanelState::default(),
             hara_state: crate::ui::hara::HaraViewState::default(),
             tara_state: crate::ui::tara::TaraViewState::default(),
+            variability_state: crate::ui::variability::VariabilityViewState::default(),
             local_user_id,
             local_display_name,
             local_user_color,
@@ -807,6 +809,9 @@ impl SyssurApp {
                 PaletteCommand::OpenTraceability => self.focus_center_tab(CenterTab::Traceability),
                 PaletteCommand::OpenHara => self.focus_center_tab(CenterTab::Hara),
                 PaletteCommand::OpenTara => self.focus_center_tab(CenterTab::Tara),
+                PaletteCommand::OpenVariability => {
+                    self.focus_center_tab(CenterTab::Variability)
+                }
                 PaletteCommand::OpenAi => {
                     self.inspector_open = true;
                     self.inspector_tab = InspectorTab::Ai;

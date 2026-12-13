@@ -30,6 +30,10 @@ pub(crate) fn build_part_usage(
     })?;
 
     let id = parent_id.child(&name);
+    let mods = crate::ast_util::usage_modifiers(None, usage);
+    if mods.is_variation || mods.is_variant {
+        graph.element_modifiers.insert(id.clone(), mods);
+    }
     let type_def = first_type_ref(usage).map(|(t, _)| t);
     let multiplicity = usage
         .declaration
@@ -57,6 +61,10 @@ pub(crate) fn build_part_usage(
                     }
                 } else if child.kind == UsageKind::Attribute {
                     if let Some(attr) = build_attribute_usage(&id, child, mspan.clone()) {
+                        let cmods = crate::ast_util::usage_modifiers(None, child);
+                        if cmods.is_variation || cmods.is_variant {
+                            graph.element_modifiers.insert(attr.id.clone(), cmods);
+                        }
                         extract_prefix_metadata(&child.prefix.metadata, &attr.id, &mspan, graph);
                         attributes.push(attr);
                     }

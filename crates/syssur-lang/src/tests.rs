@@ -2912,3 +2912,210 @@ fn iso21434_tara_attack_paths_safety_bridge_and_lint_rules_work() {
     assert!(rules.contains(&"iso21434-missing-cwe-or-r155".to_string()), "{rules:?}");
 }
 
+#[test]
+fn mbple_variability_extraction_csp_blocking_z3_and_materialization() {
+    use crate::variability::{
+        autocomplete_configuration, evaluate_configuration, extract_variability_model,
+        format_variability_csv, format_variability_markdown, materialize_configuration_sysml,
+        verify_configuration_with_z3, workspace_has_variability, VariationDiscipline,
+    };
+
+    let mut files = BTreeMap::new();
+    let src = r#"
+package VehicleLine {
+    private import ScalarValues::*;
+    private import Variability::MBPLE::*;
+
+    part def PowertrainUnit;
+    part def ElectricDrive :> PowertrainUnit;
+    part def HybridDrive :> PowertrainUnit;
+    part def ThermalDrive :> PowertrainUnit;
+
+    part def EnergyStorageUnit;
+    part def BatteryPack :> EnergyStorageUnit;
+    part def HybridPack :> EnergyStorageUnit;
+    part def FuelTank :> EnergyStorageUnit;
+
+    part def BrakingUnit;
+    part def RegenBraking :> BrakingUnit;
+    part def HydraulicBraking :> BrakingUnit;
+
+    enum def DriveModeChoice {
+        enum Eco;
+        enum Sport;
+    }
+
+    part def VehicleProductLine {
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "electricDrive";
+            pointB = "energyStorage";
+            variantB = "fuelTank";
+            rationale = "Pure EV has no combustion fuel tank.";
+        }
+        @Requires {
+            whenPoint = "powertrain";
+            whenVariant = "electricDrive";
+            requirePoint = "braking";
+            requireVariant = "regenBraking";
+            rationale = "EV mandates regenerative braking.";
+        }
+        @Requires {
+            whenPoint = "powertrain";
+            whenVariant = "hybridDrive";
+            requirePoint = "energyStorage";
+            requireVariant = "hybridPack";
+        }
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "thermalDrive";
+            pointB = "energyStorage";
+            variantB = "batteryPack";
+        }
+
+        variation part powertrain : PowertrainUnit {
+            variant part electricDrive : ElectricDrive;
+            variant part hybridDrive : HybridDrive;
+            variant part thermalDrive : ThermalDrive;
+        }
+        variation part energyStorage : EnergyStorageUnit {
+            variant part batteryPack : BatteryPack;
+            variant part hybridPack : HybridPack;
+            variant part fuelTank : FuelTank;
+        }
+        variation part braking : BrakingUnit {
+            variant part regenBraking : RegenBraking;
+            variant part hydraulicBraking : HydraulicBraking;
+        }
+        variation attribute driveMode : String {
+            variant attribute eco : String = "Eco";
+            variant attribute sport : String = "Sport";
+        }
+
+        assert constraint evStorage { powertrain == powertrain.electricDrive implies energyStorage == energyStorage.batteryPack }
+    }
+
+    part evSedan : VehicleProductLine {
+        part :>> powertrain : ElectricDrive;
+        part :>> energyStorage : BatteryPack;
+        part :>> braking : RegenBraking;
+        attribute :>> driveMode = "Eco";
+    }
+}
+"#;
+    files.insert("product_line.sysml".to_string(), src.to_string());
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let err_or_warn: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "MBPLE workspace must parse without errors/warnings: {err_or_warn:?}"
+    );
+    assert!(workspace_has_variability(&parsed.graph));
+
+    let model = extract_variability_model(&parsed.graph);
+    assert!(
+        model.points.iter().any(|p| p.name == "powertrain" && p.variants.len() == 3),
+        "points: {:?}",
+        model.points
+    );
+    assert!(
+        model.points.iter().any(|p| p.name == "energyStorage" && p.variants.len() == 3),
+        "points: {:?}",
+        model.points
+    );
+    assert!(
+        model
+            .points
+            .iter()
+            .any(|p| p.name == "driveMode" && p.discipline == VariationDiscipline::Parameters),
+        "expected driveMode parameter variation: {:?}",
+        model.points
+    );
+    assert!(
+        model.constraints.len() >= 5,
+        "expected @Excludes, @Requires, and assert constraint: {:?}",
+        model.constraints
+    );
+    assert_eq!(model.configurations.len(), 1);
+    assert_eq!(
+        model.configurations[0].selections.get("powertrain").map(String::as_str),
+        Some("electricDrive")
+    );
+
+    // Selecting electricDrive must block fuelTank & hybridPack & hydraulicBraking in real time.
+    let mut partial = BTreeMap::new();
+    partial.insert("powertrain".to_string(), "electricDrive".to_string());
+    let eval_partial = evaluate_configuration(&model, &partial);
+    assert!(eval_partial.is_consistent);
+    assert!(!eval_partial.is_complete);
+    assert!(
+        eval_partial
+            .blocked_choices
+            .iter()
+            .any(|b| b.point_name == "energyStorage" && b.variant_name == "fuelTank"),
+        "fuelTank must be blocked when electricDrive is active: {:?}",
+        eval_partial.blocked_choices
+    );
+    assert!(
+        eval_partial
+            .blocked_choices
+            .iter()
+            .any(|b| b.point_name == "braking" && b.variant_name == "hydraulicBraking"),
+        "hydraulicBraking must be blocked when electricDrive requires regenBraking: {:?}",
+        eval_partial.blocked_choices
+    );
+
+    // Auto-complete partial selection with hybridDrive.
+    let mut partial_hybrid = BTreeMap::new();
+    partial_hybrid.insert("powertrain".to_string(), "hybridDrive".to_string());
+    let completed = autocomplete_configuration(&model, &partial_hybrid)
+        .expect("hybridDrive partial config must auto-complete");
+    assert_eq!(completed.get("energyStorage").map(String::as_str), Some("hybridPack"));
+
+    // Verify valid configuration with Z3 / interval bridge -> SAT
+    let sat_rep = verify_configuration_with_z3(&model, &completed);
+    assert!(
+        sat_rep.sat_status.starts_with("SAT"),
+        "expected SAT status, got: {sat_rep:?}"
+    );
+
+    // Verify conflicting configuration -> UNSAT
+    let mut conflict = BTreeMap::new();
+    conflict.insert("powertrain".to_string(), "electricDrive".to_string());
+    conflict.insert("energyStorage".to_string(), "fuelTank".to_string());
+    let unsat_rep = verify_configuration_with_z3(&model, &conflict);
+    assert_eq!(unsat_rep.sat_status, "UNSAT");
+    assert!(!unsat_rep.unsat_reasons.is_empty());
+
+    // Materialize into SysML v2 and re-parse with 0 errors/warnings
+    let mat_block =
+        materialize_configuration_sysml(&model, "customEv", "VehicleProductLine", &completed);
+    let last_brace = src.rfind('}').unwrap();
+    let updated_src = format!("{}\n{}\n}}", &src[..last_brace], mat_block);
+    files.insert("product_line.sysml".to_string(), updated_src);
+    let reparsed = SysmlEngine::parse_workspace(&files);
+    let re_errs: Vec<_> = reparsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        re_errs.is_empty(),
+        "materialized SysML v2 must parse cleanly: {re_errs:?}\nBlock:\n{mat_block}"
+    );
+
+    let csv = format_variability_csv(&model, &eval_partial, &partial);
+    assert!(csv.contains("powertrain,electricDrive,true,Selected"));
+    assert!(csv.contains("energyStorage,fuelTank,false,Blocked"));
+    let md = format_variability_markdown(&model, &eval_partial, &partial);
+    assert!(md.contains("MBPLE Configuration Matrix"));
+    assert!(md.contains("evSedan"));
+}
+

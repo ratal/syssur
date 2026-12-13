@@ -375,6 +375,10 @@ pub(crate) fn extract_definition(
                             }
                             UsageKind::Attribute => {
                                 if let Some(attr) = build_attribute_usage(&def_id, usage, mspan.clone()) {
+                                    let amods = crate::ast_util::usage_modifiers(None, usage);
+                                    if amods.is_variation || amods.is_variant {
+                                        graph.element_modifiers.insert(attr.id.clone(), amods);
+                                    }
                                     extract_prefix_metadata(&usage.prefix.metadata, &attr.id, &mspan, graph);
                                     part_def.attributes.push(attr.display_label());
                                     part_def.attribute_usages.push(attr);
@@ -391,7 +395,19 @@ pub(crate) fn extract_definition(
                                 }
                             }
                             UsageKind::Ref | UsageKind::Event | UsageKind::AssertConstraint => {
-                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                if let Some(mut lbl) = format_owned_part_feature(usage) {
+                                    if usage.kind == UsageKind::AssertConstraint {
+                                        if let Some(body_expr) = usage.body.as_deref().and_then(|ms| {
+                                            ms.iter().find_map(|m| match &m.kind {
+                                                MemberKind::Result(e) => Some(format_expr(e)),
+                                                _ => None,
+                                            })
+                                        }) {
+                                            if !lbl.contains(&body_expr) {
+                                                lbl = format!("{lbl} {{ {body_expr} }}");
+                                            }
+                                        }
+                                    }
                                     part_def.owned_features.push(lbl);
                                 }
                             }
@@ -512,6 +528,19 @@ pub(crate) fn extract_definition(
                                         );
                                     }
                                 }
+                            }
+                            UsageKind::Requirement => {
+                                if let Some(lbl) = format_owned_part_feature(usage) {
+                                    part_def.owned_features.push(lbl);
+                                }
+                                extract_top_level_usage(
+                                    file,
+                                    Some(&def_id),
+                                    member.visibility,
+                                    usage,
+                                    mspan,
+                                    graph,
+                                );
                             }
                             _ => {}
                         },

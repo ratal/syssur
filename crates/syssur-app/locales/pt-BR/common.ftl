@@ -204,3 +204,7 @@ preset-connected-vehicle-tara = Veículo conectado (ISO 21434 TARA)
 tab-tara = Cibersegurança TARA
 rail-tara = Cibersegurança TARA ISO 21434
 cmd-pal-act-open-tara = Abrir cibersegurança TARA ISO 21434
+preset-vehicle-product-line = Linha de Produto Veículo (MBPLE)
+tab-variability = Matriz de Variabilidade
+rail-variability = Matriz de Variabilidade MBPLE
+cmd-pal-act-open-variability = Abrir matriz de variabilidade MBPLE

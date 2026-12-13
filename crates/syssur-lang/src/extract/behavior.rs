@@ -525,6 +525,10 @@ pub(crate) fn extract_action_body(
                         .or_else(|| detail.clone())
                         .unwrap_or_else(|| format!("{nk:?}_{}", children.len()));
                     let child_id = owner_action.child(&name);
+                    let umods = crate::ast_util::usage_modifiers(None, u);
+                    if umods.is_variation || umods.is_variant {
+                        graph.element_modifiers.insert(child_id.clone(), umods);
+                    }
                     extract_prefix_metadata(&u.prefix.metadata, &child_id, &mspan, graph);
                     extract_nested_metadata_from_body(&child_id, u.body.as_deref(), file, graph);
                     let doc = extract_doc_from_members(u.body.as_deref());

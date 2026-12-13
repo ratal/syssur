@@ -17,6 +17,7 @@ pub mod safety_analysis;
 pub mod safety_smt;
 pub mod stdlib_catalog;
 pub mod units;
+pub mod variability;
 
 #[cfg(test)]
 mod tests;

@@ -20,6 +20,7 @@ pub(crate) enum CenterTab {
     Verification,
     Hara,
     Tara,
+    Variability,
 }
 
 pub(crate) struct CenterTabViewer<'a> {
@@ -57,6 +58,7 @@ impl TabViewer for CenterTabViewer<'_> {
             CenterTab::Verification => tr(locale, TextKey::TabVerification).into(),
             CenterTab::Hara => tr(locale, TextKey::TabHara).into(),
             CenterTab::Tara => tr(locale, TextKey::TabTara).into(),
+            CenterTab::Variability => tr(locale, TextKey::TabVariability).into(),
         }
     }
 
@@ -645,6 +647,88 @@ impl TabViewer for CenterTabViewer<'_> {
                     self.app.selected_target = SelectedTarget::Element(elem_id);
                     self.app.inspector_draft.invalidate();
                     self.app.inspector_open = true;
+                }
+            }
+            CenterTab::Variability => {
+                if let Some(action) = crate::ui::variability::show_variability_view(
+                    ui,
+                    &self.app.graph,
+                    &mut self.app.variability_state,
+                    locale,
+                ) {
+                    match action {
+                        crate::ui::variability::VariabilityAction::SelectElement(elem_id) => {
+                            self.app.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector_draft.invalidate();
+                            self.app.inspector_open = true;
+                        }
+                        crate::ui::variability::VariabilityAction::VerifyZ3 => {
+                            let model =
+                                syssur_lang::variability::extract_variability_model(&self.app.graph);
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                let res = syssur_lang::variability::verify_configuration_with_z3(
+                                    &model,
+                                    &self.app.variability_state.active_selections,
+                                );
+                                self.app.variability_state.status_msg =
+                                    Some(format!("{} [{}]", res.sat_status, res.engine));
+                                self.app.variability_state.z3_result = Some(res);
+                            }
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                let eval = syssur_lang::variability::evaluate_configuration(
+                                    &model,
+                                    &self.app.variability_state.active_selections,
+                                );
+                                self.app.variability_state.status_msg = Some(if eval.is_consistent {
+                                    "CSP/SAT Consistent (Browser)".to_string()
+                                } else {
+                                    "UNSAT Conflict (Browser)".to_string()
+                                });
+                            }
+                        }
+                        crate::ui::variability::VariabilityAction::MaterializeConfig {
+                            name,
+                            base_def,
+                            selections,
+                        } => {
+                            let model =
+                                syssur_lang::variability::extract_variability_model(&self.app.graph);
+                            let snippet =
+                                syssur_lang::variability::materialize_configuration_sysml(
+                                    &model,
+                                    &name,
+                                    &base_def,
+                                    &selections,
+                                );
+                            let target_file = model
+                                .points
+                                .first()
+                                .map(|p| p.span.file.clone())
+                                .filter(|f| self.app.collab.files.contains_key(f))
+                                .unwrap_or_else(|| self.app.active_file.clone());
+                            if let Some(doc) = self.app.collab.files.get(&target_file) {
+                                let before = doc.text();
+                                let after = if let Some(last_brace) = before.rfind('}') {
+                                    let (head, tail) = before.split_at(last_brace);
+                                    let sep = if head.ends_with('\n') { "" } else { "\n" };
+                                    format!("{head}{sep}\n{snippet}\n{tail}")
+                                } else {
+                                    format!("{before}\n{snippet}\n")
+                                };
+                                self.app.history.record(syssur_cmd::HistoryEntry::single(
+                                    format!("Materialize MBPLE config '{name}'"),
+                                    target_file.clone(),
+                                    before,
+                                    after.clone(),
+                                ));
+                                self.app.apply_and_broadcast_text(&target_file, &after);
+                                self.app.variability_state.status_msg =
+                                    Some(format!("Materialized `{name}` into {target_file}"));
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -386,6 +386,43 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "list_variations",
+                "description": "List SysML v2 variation points grouped by discipline, named configurations, and inter-variation constraints.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "csv", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
+                "name": "solve_configuration",
+                "description": "Evaluate partial/full variant selections, report blocked options, auto-complete via CSP/SAT, and optionally verify via Z3.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "selections": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "autocomplete": { "type": "boolean", "default": false },
+                        "verify_z3": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "materialize_variant",
+                "description": "Generate concrete SysML v2 specialization code for a product configuration, optionally splicing into a workspace file.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["name", "selections"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "base_def": { "type": "string", "default": "" },
+                        "selections": { "type": "object", "additionalProperties": { "type": "string" } },
+                        "file": { "type": "string" },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -1112,6 +1149,118 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
             }
         }
+        "list_variations" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let model = syssur_lang::variability::extract_variability_model(&session.graph);
+            let empty = BTreeMap::new();
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &empty);
+            match fmt {
+                "csv" => tool_ok(json!({
+                    "format": "csv",
+                    "content": syssur_lang::variability::format_variability_csv(&model, &eval, &empty),
+                })),
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "content": syssur_lang::variability::format_variability_markdown(&model, &eval, &empty),
+                })),
+                _ => tool_ok(serde_json::to_value(model).unwrap_or(Value::Null)),
+            }
+        }
+        "solve_configuration" => {
+            let model = syssur_lang::variability::extract_variability_model(&session.graph);
+            let mut selections = BTreeMap::new();
+            if let Some(obj) = args.get("selections").and_then(Value::as_object) {
+                for (k, v) in obj {
+                    if let Some(s) = v.as_str() {
+                        selections.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            let autocomplete = args
+                .get("autocomplete")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if autocomplete {
+                if let Some(completed) =
+                    syssur_lang::variability::autocomplete_configuration(&model, &selections)
+                {
+                    selections = completed;
+                }
+            }
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &selections);
+            let z3 = if args
+                .get("verify_z3")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                Some(syssur_lang::variability::verify_configuration_with_z3(
+                    &model,
+                    &selections,
+                ))
+            } else {
+                None
+            };
+            tool_ok(json!({
+                "selections": selections,
+                "evaluation": eval,
+                "z3_verification": z3,
+            }))
+        }
+        "materialize_variant" => {
+            let Some(config_name) = args.get("name").and_then(Value::as_str) else {
+                return tool_err("Missing required 'name'");
+            };
+            let base_def = args.get("base_def").and_then(Value::as_str).unwrap_or("");
+            let mut selections = BTreeMap::new();
+            if let Some(obj) = args.get("selections").and_then(Value::as_object) {
+                for (k, v) in obj {
+                    if let Some(s) = v.as_str() {
+                        selections.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            let model = syssur_lang::variability::extract_variability_model(&session.graph);
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &selections);
+            if !eval.is_consistent {
+                return tool_err(format!(
+                    "Cannot materialize inconsistent configuration: {}",
+                    eval.unsat_core.join("; ")
+                ));
+            }
+            let snippet = syssur_lang::variability::materialize_configuration_sysml(
+                &model,
+                config_name,
+                base_def,
+                &selections,
+            );
+            if let Some(file) = args.get("file").and_then(Value::as_str) {
+                if !session.files.contains_key(file) {
+                    return tool_err(format!("File '{file}' not found"));
+                }
+                if let Err(e) = check_file_write_policy(&*state.policy, &session.graph, file) {
+                    return tool_err(e);
+                }
+                let dry_run = args
+                    .get("dry_run")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let before = session.files[file].clone();
+                let after = splice_config_into_sysml(&before, &snippet);
+                return commit_or_preview_single_file(
+                    &mut session,
+                    &*state.policy,
+                    file.to_string(),
+                    before,
+                    after,
+                    dry_run,
+                )
+                .await;
+            }
+            tool_ok(json!({
+                "name": config_name,
+                "sysml": snippet,
+            }))
+        }
         "apply_command" => {
             let Some(cmd_val) = args.get("command").cloned() else {
                 return tool_err("Missing required 'command' object");
@@ -1427,4 +1576,14 @@ pub async fn run_http(state: Arc<McpServerState>, addr: &str) -> Result<(), Stri
         return Err(e.to_string());
     }
     Ok(())
+}
+
+fn splice_config_into_sysml(source: &str, config_block: &str) -> String {
+    if let Some(last_brace) = source.rfind('}') {
+        let (head, tail) = source.split_at(last_brace);
+        let sep = if head.ends_with('\n') { "" } else { "\n" };
+        format!("{head}{sep}\n{config_block}\n{tail}")
+    } else {
+        format!("{source}\n{config_block}\n")
+    }
 }

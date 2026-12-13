@@ -1798,3 +1798,98 @@ package System {
             }
         }
     }
+
+    #[test]
+    fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::VehicleProductLine);
+        let err_or_warn: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+            .map(|d| format!("{:?}: {}", d.severity, d.message))
+            .collect();
+        assert!(
+            err_or_warn.is_empty(),
+            "VehicleProductLine preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+        );
+
+        assert!(app
+            .center_dock
+            .iter_all_tabs()
+            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Variability)));
+
+        let model = syssur_lang::variability::extract_variability_model(&app.graph);
+        assert!(
+            model.points.len() >= 4,
+            "expected >=4 variation points in VehicleProductLine preset, got: {:?}",
+            model.points
+        );
+        assert!(model.configurations.len() >= 3);
+
+        // Selecting electricDrive blocks fuelTank in real-time CSP evaluation
+        app.variability_state
+            .active_selections
+            .insert("powertrain".to_string(), "electricDrive".to_string());
+        let eval = syssur_lang::variability::evaluate_configuration(
+            &model,
+            &app.variability_state.active_selections,
+        );
+        assert!(eval
+            .blocked_choices
+            .iter()
+            .any(|b| b.point_name == "energyStorage" && b.variant_name == "fuelTank"));
+
+        // Auto-complete and test Materialization + Undo
+        let completed = syssur_lang::variability::autocomplete_configuration(
+            &model,
+            &app.variability_state.active_selections,
+        )
+        .expect("autocomplete must find valid EV completion");
+        let snippet = syssur_lang::variability::materialize_configuration_sysml(
+            &model,
+            "materializedEv",
+            "VehicleProductLine",
+            &completed,
+        );
+        let before = app.collab.files["product_line.sysml"].text();
+        let last_brace = before.rfind('}').unwrap();
+        let after = format!("{}\n{}\n}}", &before[..last_brace], snippet);
+        app.history.record(syssur_cmd::HistoryEntry::single(
+            "Materialize EV config".to_string(),
+            "product_line.sysml".to_string(),
+            before.clone(),
+            after.clone(),
+        ));
+        app.apply_and_broadcast_text("product_line.sysml", &after);
+        assert!(app.graph.top_level_parts.keys().any(|id| id.short_name() == "materializedEv"));
+        app.undo();
+        assert_eq!(app.collab.files["product_line.sysml"].text(), before);
+
+        // Render Matrix and Constraints subviews in both Dark & Light themes
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            for sub in [
+                crate::ui::variability::VariabilitySubView::Matrix,
+                crate::ui::variability::VariabilitySubView::Constraints,
+            ] {
+                app.variability_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::variability::show_variability_view(
+                            ui,
+                            &app.graph,
+                            &mut app.variability_state,
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }

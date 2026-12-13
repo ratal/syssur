@@ -263,6 +263,53 @@ enum Command {
         #[command(subcommand)]
         action: CyberSubcommand,
     },
+    /// Model-Based Product Line Engineering (MBPLE): variation points, CSP/Z3 solving, and materialization
+    Mbple {
+        #[command(subcommand)]
+        action: MbpleSubcommand,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum MbpleSubcommand {
+    /// List variation points, inter-variation constraints, and named configurations
+    List {
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+    },
+    /// Evaluate partial/full variant selections (`--select point=variant`) and run optional Z3 SMT check
+    Check {
+        #[arg(long)]
+        select: Vec<String>,
+        #[arg(long)]
+        z3: bool,
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+    },
+    /// Auto-complete partial selections into a valid configuration using the CSP/SAT solver
+    Solve {
+        #[arg(long)]
+        select: Vec<String>,
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+    },
+    /// Materialize a valid configuration as concrete SysML v2 source
+    Materialize {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "")]
+        base_def: String,
+        #[arg(long)]
+        select: Vec<String>,
+    },
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum MbpleListFormat {
+    Human,
+    Json,
+    Csv,
+    Markdown,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1306,6 +1353,7 @@ async fn main() -> ExitCode {
                 }
             }
         },
+        Command::Mbple { action } => run_mbple_command(&session.graph, action),
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }
@@ -1456,5 +1504,187 @@ fn export_diagram_cli(
     } else {
         let text = String::from_utf8(bytes).map_err(|e| format!("UTF-8 error: {e}"))?;
         write_text_out(out, &text)
+    }
+}
+
+fn parse_select_pairs(pairs: &[String]) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    for pair in pairs {
+        if let Some((k, v)) = pair.split_once('=') {
+            let kt = k.trim();
+            let vt = v.trim();
+            if !kt.is_empty() && !vt.is_empty() {
+                map.insert(kt.to_string(), vt.to_string());
+            }
+        }
+    }
+    map
+}
+
+fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcommand) -> ExitCode {
+    let model = syssur_lang::variability::extract_variability_model(graph);
+    match action {
+        MbpleSubcommand::List { format } => {
+            let empty = std::collections::BTreeMap::new();
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &empty);
+            match format {
+                MbpleListFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&model).unwrap_or_default());
+                }
+                MbpleListFormat::Csv => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_csv(&model, &eval, &empty)
+                    );
+                }
+                MbpleListFormat::Markdown => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_markdown(
+                            &model, &eval, &empty
+                        )
+                    );
+                }
+                MbpleListFormat::Human => {
+                    println!(
+                        "MBPLE Variability Model: {} variation point(s), {} constraint(s), {} named config(s)",
+                        model.points.len(),
+                        model.constraints.len(),
+                        model.configurations.len()
+                    );
+                    for p in &model.points {
+                        let names: Vec<&str> = p.variants.iter().map(|v| v.name.as_str()).collect();
+                        println!("  [{}] {} => [{}]", p.discipline.label(), p.name, names.join(", "));
+                    }
+                    for c in &model.constraints {
+                        println!("  [{}] {}: {}", c.kind.label(), c.name, c.expression);
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        MbpleSubcommand::Check { select, z3, format } => {
+            let sel = parse_select_pairs(&select);
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &sel);
+            let z3_rep = if z3 {
+                Some(syssur_lang::variability::verify_configuration_with_z3(
+                    &model, &sel,
+                ))
+            } else {
+                None
+            };
+            match format {
+                MbpleListFormat::Json => {
+                    let payload = serde_json::json!({
+                        "evaluation": eval,
+                        "z3": z3_rep,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload).unwrap_or_default()
+                    );
+                }
+                MbpleListFormat::Csv => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_csv(&model, &eval, &sel)
+                    );
+                }
+                MbpleListFormat::Markdown => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_markdown(&model, &eval, &sel)
+                    );
+                }
+                MbpleListFormat::Human => {
+                    println!(
+                        "MBPLE Check: consistent={}, complete={}, blocked={}",
+                        eval.is_consistent,
+                        eval.is_complete,
+                        eval.blocked_choices.len()
+                    );
+                    if let Some(ref zr) = z3_rep {
+                        println!("  Solver [{}]: {}", zr.engine, zr.sat_status);
+                    }
+                    for o in &eval.outcomes {
+                        println!("  [{}] {}: {}", o.status.label(), o.name, o.expression);
+                    }
+                    for b in &eval.blocked_choices {
+                        println!(
+                            "  BLOCKED {}.{} => {}",
+                            b.point_name,
+                            b.variant_name,
+                            b.reasons.join("; ")
+                        );
+                    }
+                }
+            }
+            if eval.is_consistent {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        MbpleSubcommand::Solve { select, format } => {
+            let sel = parse_select_pairs(&select);
+            let Some(completed) =
+                syssur_lang::variability::autocomplete_configuration(&model, &sel)
+            else {
+                eprintln!("UNSAT: no valid completion exists for the provided selections.");
+                return ExitCode::from(1);
+            };
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &completed);
+            match format {
+                MbpleListFormat::Json => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&completed).unwrap_or_default()
+                    );
+                }
+                MbpleListFormat::Csv => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_csv(
+                            &model, &eval, &completed
+                        )
+                    );
+                }
+                MbpleListFormat::Markdown => {
+                    print!(
+                        "{}",
+                        syssur_lang::variability::format_variability_markdown(
+                            &model, &eval, &completed
+                        )
+                    );
+                }
+                MbpleListFormat::Human => {
+                    println!("SAT witness configuration ({} selections):", completed.len());
+                    for (k, v) in &completed {
+                        println!("  {k} = {v}");
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        MbpleSubcommand::Materialize {
+            name,
+            base_def,
+            select,
+        } => {
+            let sel = parse_select_pairs(&select);
+            let eval = syssur_lang::variability::evaluate_configuration(&model, &sel);
+            if !eval.is_consistent {
+                eprintln!(
+                    "Cannot materialize inconsistent configuration: {}",
+                    eval.unsat_core.join("; ")
+                );
+                return ExitCode::from(1);
+            }
+            let snippet = syssur_lang::variability::materialize_configuration_sysml(
+                &model, &name, &base_def, &sel,
+            );
+            println!("{snippet}");
+            ExitCode::SUCCESS
+        }
     }
 }

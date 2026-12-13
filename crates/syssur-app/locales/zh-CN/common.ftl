@@ -202,3 +202,7 @@ preset-connected-vehicle-tara = 网联汽车（ISO 21434 TARA）
 tab-tara = TARA 网络安全
 rail-tara = ISO 21434 TARA 网络安全
 cmd-pal-act-open-tara = 打开 ISO 21434 TARA 网络安全
+preset-vehicle-product-line = 车辆产品线 (MBPLE)
+tab-variability = 可变性矩阵
+rail-variability = MBPLE 可变性矩阵
+cmd-pal-act-open-variability = 打开 MBPLE 可变性矩阵

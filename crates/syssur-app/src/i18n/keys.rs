@@ -458,6 +458,10 @@ pub enum TextKey {
     TabTara,
     RailTara,
     CmdPalActOpenTara,
+    PresetVehicleProductLine,
+    TabVariability,
+    RailVariability,
+    CmdPalActOpenVariability,
 }
 
 impl TextKey {
@@ -904,6 +908,10 @@ impl TextKey {
         Self::TabTara,
         Self::RailTara,
         Self::CmdPalActOpenTara,
+        Self::PresetVehicleProductLine,
+        Self::TabVariability,
+        Self::RailVariability,
+        Self::CmdPalActOpenVariability,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1351,6 +1359,10 @@ impl TextKey {
             Self::TabTara => "tab-tara",
             Self::RailTara => "rail-tara",
             Self::CmdPalActOpenTara => "cmd-pal-act-open-tara",
+            Self::PresetVehicleProductLine => "preset-vehicle-product-line",
+            Self::TabVariability => "tab-variability",
+            Self::RailVariability => "rail-variability",
+            Self::CmdPalActOpenVariability => "cmd-pal-act-open-variability",
         }
     }
 }

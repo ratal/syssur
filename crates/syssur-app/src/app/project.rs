@@ -27,6 +27,7 @@ impl SyssurApp {
         }
         self.history = CommandHistory::default();
         self.selected_target = SelectedTarget::None;
+        self.variability_state = Default::default();
         self.inspector_draft.invalidate();
         self.view_tabs.clear();
         self.next_tab_id = 1;
@@ -99,6 +100,11 @@ impl SyssurApp {
         {
             initial_tabs.push(CenterTab::Tara);
         }
+        if preset == ProjectPreset::VehicleProductLine
+            || syssur_lang::variability::workspace_has_variability(&self.graph)
+        {
+            initial_tabs.push(CenterTab::Variability);
+        }
         self.center_dock = DockState::new(initial_tabs);
         self.active_view_tab = self.view_tabs.keys().next().copied();
         self.save_target = None;
@@ -117,6 +123,7 @@ impl SyssurApp {
                     "doorbell-system" => ProjectPreset::DoorbellSystem,
                     "automotive-aeb-safety" => ProjectPreset::AutomotiveAebSafety,
                     "connected-vehicle-tara" => ProjectPreset::ConnectedVehicleTara,
+                    "vehicle-product-line" => ProjectPreset::VehicleProductLine,
                     "blank-project" => ProjectPreset::BlankProject,
                     _ => ProjectPreset::RoverSystem,
                 };
@@ -186,6 +193,7 @@ impl SyssurApp {
             self.collab = ProjectCollab::default();
             self.history = CommandHistory::default();
             self.selected_target = SelectedTarget::None;
+        self.variability_state = Default::default();
             self.inspector_draft.invalidate();
             self.view_tabs.clear();
             self.next_tab_id = 1;
@@ -402,6 +410,9 @@ impl SyssurApp {
             }
             if syssur_lang::cyber::workspace_uses_iso21434(&self.graph) {
                 dock_tabs.push(CenterTab::Tara);
+            }
+            if syssur_lang::variability::workspace_has_variability(&self.graph) {
+                dock_tabs.push(CenterTab::Variability);
             }
             self.center_dock = DockState::new(dock_tabs);
         } else {

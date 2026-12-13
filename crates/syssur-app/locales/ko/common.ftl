@@ -202,3 +202,7 @@ preset-connected-vehicle-tara = 커넥티드 카 (ISO 21434 TARA)
 tab-tara = TARA 사이버보안
 rail-tara = ISO 21434 TARA 사이버보안
 cmd-pal-act-open-tara = ISO 21434 TARA 사이버보안 열기
+preset-vehicle-product-line = 차량 제품 라인 (MBPLE)
+tab-variability = 가변성 매트릭스
+rail-variability = MBPLE 가변성 매트릭스
+cmd-pal-act-open-variability = MBPLE 가변성 매트릭스 열기

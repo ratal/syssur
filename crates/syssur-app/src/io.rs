@@ -18,6 +18,7 @@ pub enum ProjectPreset {
     DoorbellSystem,
     AutomotiveAebSafety,
     ConnectedVehicleTara,
+    VehicleProductLine,
     BlankProject,
 }
 
@@ -572,6 +573,213 @@ package ConnectedVehicleSecurityAndSafety {
 
     view cyberTrace : GeneralView {
         expose ConnectedVehicleSecurityAndSafety::**;
+    }
+}
+"#,
+                    ),
+                ],
+            ),
+            Self::VehicleProductLine => (
+                "vehicle-product-line",
+                vec![
+                    (
+                        "product_line.sysml",
+                        r#"package VehicleLineArchitecture {
+    private import ScalarValues::*;
+    private import Variability::MBPLE::*;
+
+    part def PowertrainUnit {
+        attribute powerKw : Real;
+        attribute massKg : Real;
+        attribute co2GPerKm : Real;
+    }
+
+    part def EnergyStorageUnit {
+        attribute capacityKwh : Real;
+        attribute fuelLiters : Real;
+    }
+
+    part def BrakingUnit {
+        attribute regenRatio : Real;
+    }
+
+    part def ElectricDrive :> PowertrainUnit {
+        attribute :>> powerKw = 180.0;
+        attribute :>> massKg = 95.0;
+        attribute :>> co2GPerKm = 0.0;
+    }
+
+    part def HybridDrive :> PowertrainUnit {
+        attribute :>> powerKw = 155.0;
+        attribute :>> massKg = 145.0;
+        attribute :>> co2GPerKm = 48.0;
+    }
+
+    part def ThermalDrive :> PowertrainUnit {
+        attribute :>> powerKw = 140.0;
+        attribute :>> massKg = 165.0;
+        attribute :>> co2GPerKm = 135.0;
+    }
+
+    part def BatteryPack :> EnergyStorageUnit {
+        attribute :>> capacityKwh = 78.0;
+        attribute :>> fuelLiters = 0.0;
+    }
+
+    part def HybridPack :> EnergyStorageUnit {
+        attribute :>> capacityKwh = 18.0;
+        attribute :>> fuelLiters = 42.0;
+    }
+
+    part def FuelTank :> EnergyStorageUnit {
+        attribute :>> capacityKwh = 0.0;
+        attribute :>> fuelLiters = 60.0;
+    }
+
+    part def RegenBraking :> BrakingUnit {
+        attribute :>> regenRatio = 0.35;
+    }
+
+    part def HydraulicBraking :> BrakingUnit {
+        attribute :>> regenRatio = 0.0;
+    }
+
+    enum def DriveModeChoice {
+        enum Eco;
+        enum Comfort;
+        enum Sport;
+    }
+
+    requirement def EmissionsComplianceReq;
+    requirement def ZeroEmissionReq :> EmissionsComplianceReq {
+        doc /* EU Zero-Emission Urban ZEV mandate (0 g CO2/km). */
+    }
+    requirement def Euro7EmissionReq :> EmissionsComplianceReq {
+        doc /* Euro 7 tailpipe and particulate threshold compliance. */
+    }
+
+    part def VehicleProductLine {
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "electricDrive";
+            pointB = "energyStorage";
+            variantB = "fuelTank";
+            rationale = "Pure battery electric powertrain has no combustion fuel tank.";
+        }
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "thermalDrive";
+            pointB = "energyStorage";
+            variantB = "batteryPack";
+            rationale = "Thermal ICE powertrain cannot run on HV traction battery pack alone.";
+        }
+        @Requires {
+            whenPoint = "powertrain";
+            whenVariant = "electricDrive";
+            requirePoint = "braking";
+            requireVariant = "regenBraking";
+            rationale = "EV architecture mandates regenerative braking recovery.";
+        }
+        @Requires {
+            whenPoint = "powertrain";
+            whenVariant = "electricDrive";
+            requirePoint = "emissionsReq";
+            requireVariant = "zeroEmission";
+            rationale = "Pure EV targets Zero-Emission certification.";
+        }
+        @Requires {
+            whenPoint = "powertrain";
+            whenVariant = "hybridDrive";
+            requirePoint = "energyStorage";
+            requireVariant = "hybridPack";
+            rationale = "Plug-in hybrid powertrain requires dual battery and fuel storage.";
+        }
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "thermalDrive";
+            pointB = "braking";
+            variantB = "regenBraking";
+            rationale = "Conventional thermal drive lacks traction inverter for regenerative braking.";
+        }
+        @Excludes {
+            pointA = "powertrain";
+            variantA = "thermalDrive";
+            pointB = "emissionsReq";
+            variantB = "zeroEmission";
+            rationale = "Internal combustion vehicle emits CO2 and cannot claim Zero-Emission.";
+        }
+
+        variation part powertrain : PowertrainUnit {
+            variant part electricDrive : ElectricDrive;
+            variant part hybridDrive : HybridDrive;
+            variant part thermalDrive : ThermalDrive;
+        }
+
+        variation part energyStorage : EnergyStorageUnit {
+            variant part batteryPack : BatteryPack;
+            variant part hybridPack : HybridPack;
+            variant part fuelTank : FuelTank;
+        }
+
+        variation part braking : BrakingUnit {
+            variant part regenBraking : RegenBraking;
+            variant part hydraulicBraking : HydraulicBraking;
+        }
+
+        @VariantGroup {
+            discipline = "Parameters";
+            minSelect = 1;
+            maxSelect = 1;
+        }
+        variation attribute driveMode : String {
+            variant attribute eco : String = "Eco";
+            variant attribute comfort : String = "Comfort";
+            variant attribute sport : String = "Sport";
+        }
+
+        variation requirement emissionsReq : EmissionsComplianceReq {
+            variant requirement zeroEmission : ZeroEmissionReq;
+            variant requirement euro7 : Euro7EmissionReq;
+        }
+
+        assert constraint evCoherence { powertrain == powertrain.electricDrive implies energyStorage == energyStorage.batteryPack }
+        assert constraint regenPower { braking == braking.regenBraking implies powertrain != powertrain.thermalDrive }
+    }
+
+    part evSedan : VehicleProductLine {
+        doc /* Pure Electric Sedan Baseline */
+        part :>> powertrain : ElectricDrive;
+        part :>> energyStorage : BatteryPack;
+        part :>> braking : RegenBraking;
+        attribute :>> driveMode = "Eco";
+    }
+
+    part hybridSuv : VehicleProductLine {
+        doc /* Plug-in Hybrid SUV */
+        part :>> powertrain : HybridDrive;
+        part :>> energyStorage : HybridPack;
+        part :>> braking : RegenBraking;
+        attribute :>> driveMode = "Comfort";
+    }
+
+    part thermalSedan : VehicleProductLine {
+        doc /* Conventional Thermal Sedan */
+        part :>> powertrain : ThermalDrive;
+        part :>> energyStorage : FuelTank;
+        part :>> braking : HydraulicBraking;
+        attribute :>> driveMode = "Sport";
+    }
+}
+"#,
+                    ),
+                    (
+                        "views.sysml",
+                        r#"package VehicleLineViews {
+    private import StandardViewDefinitions::*;
+    private import VehicleLineArchitecture::*;
+
+    view architecture : GeneralView {
+        expose VehicleLineArchitecture::VehicleProductLine::**;
     }
 }
 "#,

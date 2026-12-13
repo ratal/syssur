@@ -33,6 +33,7 @@ pub enum UiIcon {
     Reset,
     Safety,
     Cyber,
+    Variability,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -225,6 +226,22 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 stroke,
             );
             painter.circle_filled(pos2(c.x, c.y + r * 0.24), r * 0.14, color);
+        }
+        UiIcon::Variability => {
+            // Branching product-line decision tree representing MBPLE variation points.
+            let root = pos2(c.x - r * 0.62, c.y);
+            let top = pos2(c.x + r * 0.56, c.y - r * 0.52);
+            let mid = pos2(c.x + r * 0.56, c.y);
+            let bot = pos2(c.x + r * 0.56, c.y + r * 0.52);
+            let fork = pos2(c.x - r * 0.12, c.y);
+            painter.line_segment([root, fork], stroke);
+            painter.line_segment([fork, top], stroke);
+            painter.line_segment([fork, mid], stroke);
+            painter.line_segment([fork, bot], stroke);
+            painter.circle_filled(root, r * 0.16, color);
+            painter.circle_filled(top, r * 0.15, color);
+            painter.circle_filled(mid, r * 0.15, color);
+            painter.circle_filled(bot, r * 0.15, color);
         }
         UiIcon::AlmSync => {
             let top_y = c.y - r * 0.35;
