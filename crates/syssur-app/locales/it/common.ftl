@@ -213,3 +213,7 @@ trace-sub-matrix = Matrice di tracciabilità
 trace-sub-suspect-links = Collegamenti sospetti
 trace-action-init-baseline = Inizializza / Aggiorna baseline
 trace-action-ack-selected = Conferma selezione
+trace-sub-req-quality = Qualità e Glossario
+trace-action-number-missing = Numera ID mancanti
+trace-action-fix-duplicates = Risolvi ID duplicati
+trace-action-formalize = Formalizza

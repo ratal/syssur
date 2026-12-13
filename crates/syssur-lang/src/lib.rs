@@ -11,6 +11,7 @@ pub mod highlight;
 pub mod interchange;
 pub mod lint;
 pub mod rdf;
+pub mod req_engineering;
 mod resolve;
 pub mod safety;
 pub mod safety_analysis;
@@ -350,6 +351,16 @@ impl SysmlEngine {
                 )) {
                     graph.diagnostics.push(suspect_diag);
                 }
+            }
+        }
+        for req_diag in req_engineering::run_req_engineering_lint(&graph, files, lint_opts.enabled) {
+            if seen_diags.insert((
+                req_diag.span.file.clone(),
+                req_diag.span.start,
+                req_diag.span.end,
+                req_diag.message.clone(),
+            )) {
+                graph.diagnostics.push(req_diag);
             }
         }
 

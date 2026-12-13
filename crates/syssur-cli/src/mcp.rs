@@ -458,6 +458,40 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "check_requirements",
+                "description": "Audit requirement ID uniqueness, INCOSE/EARS textual quality scores, domain glossary matches, and formalization suggestions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "csv", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
+                "name": "assign_requirement_ids",
+                "description": "Assign unique requirement short IDs to requirements missing IDs (preserving existing IDs) and optionally resolve duplicates.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "fix_duplicates": { "type": "boolean", "default": false },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
+                "name": "formalize_requirement",
+                "description": "Synthesize (and optionally insert) a SysML v2 `require constraint { ... }` for a requirement using the glossary and quantitative analysis.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["requirement"],
+                    "properties": {
+                        "requirement": { "type": "string" },
+                        "apply": { "type": "boolean", "default": false },
+                        "dry_run": { "type": "boolean", "default": false }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -1379,6 +1413,97 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 rationale,
             );
             commit_or_preview_multi_files(&mut session, &*state.policy, updates, dry_run).await
+        }
+        "check_requirements" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let rep = syssur_lang::req_engineering::analyze_requirements(&session.graph);
+            match fmt {
+                "csv" => tool_ok(json!({
+                    "format": "csv",
+                    "content": syssur_lang::req_engineering::format_req_analysis_csv(&rep),
+                })),
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "content": syssur_lang::req_engineering::format_req_analysis_markdown(&rep),
+                })),
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "assign_requirement_ids" => {
+            let fix_dups = args
+                .get("fix_duplicates")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut updates = syssur_lang::req_engineering::plan_assign_missing_ids(
+                &session.files,
+                &session.graph,
+            );
+            if fix_dups {
+                let mut staged = session.files.clone();
+                for (f, c) in &updates {
+                    staged.insert(f.clone(), c.clone());
+                }
+                let next_graph = session.parse_files(&staged);
+                let dup_updates =
+                    syssur_lang::req_engineering::plan_fix_duplicate_ids(&staged, &next_graph);
+                for (f, c) in dup_updates {
+                    updates.insert(f, c);
+                }
+            }
+            commit_or_preview_multi_files(&mut session, &*state.policy, updates, dry_run).await
+        }
+        "formalize_requirement" => {
+            let Some(req_query) = args.get("requirement").and_then(Value::as_str) else {
+                return tool_err("Missing required 'requirement'");
+            };
+            let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
+            let dry_run = args
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let rep = syssur_lang::req_engineering::analyze_requirements(&session.graph);
+            let Some(item) = rep.items.iter().find(|it| {
+                it.name.eq_ignore_ascii_case(req_query)
+                    || it
+                        .short_id
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(req_query))
+                    || it.id.as_str().eq_ignore_ascii_case(req_query)
+            }) else {
+                return tool_err(format!("Requirement '{req_query}' not found"));
+            };
+            if apply {
+                let Some(sug) = item.suggestions.first() else {
+                    return tool_err(format!(
+                        "No quantitative constraint suggestion found for '{}'",
+                        item.name
+                    ));
+                };
+                let updates = syssur_lang::req_engineering::plan_insert_formalized_constraint(
+                    &session.files,
+                    &session.graph,
+                    &item.id,
+                    sug,
+                );
+                return commit_or_preview_multi_files(
+                    &mut session,
+                    &*state.policy,
+                    updates,
+                    dry_run,
+                )
+                .await;
+            }
+            tool_ok(json!({
+                "requirement": item.name,
+                "short_id": item.short_id,
+                "quality_score": item.quality_score,
+                "matched_glossary_terms": item.matched_glossary_terms,
+                "suggestions": item.suggestions,
+            }))
         }
         "apply_command" => {
             let Some(cmd_val) = args.get("command").cloned() else {

@@ -210,3 +210,7 @@ trace-sub-matrix = 可追溯性矩阵
 trace-sub-suspect-links = 可疑链接
 trace-action-init-baseline = 初始化 / 刷新基线
 trace-action-ack-selected = 确认所选链接
+trace-sub-req-quality = 质量与术语表
+trace-action-number-missing = 自动编号缺失ID
+trace-action-fix-duplicates = 修复重复ID
+trace-action-formalize = 形式化约束

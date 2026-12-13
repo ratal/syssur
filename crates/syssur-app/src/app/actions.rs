@@ -700,10 +700,16 @@ impl SyssurApp {
                 doc: None,
             });
         } else if let Some(name) = raw.strip_prefix("req ") {
+            let pkg_id = syssur_model::ElementId::new(&pkg);
+            let next_id = syssur_lang::req_engineering::next_requirement_id(
+                &self.graph,
+                Some(&pkg_id),
+                None,
+            );
             self.execute_command(SyssurCommand::CreateRequirement {
                 file,
                 package: pkg,
-                short_id: None,
+                short_id: Some(next_id),
                 name: name.trim().to_string(),
                 doc: String::new(),
                 is_usage: true,

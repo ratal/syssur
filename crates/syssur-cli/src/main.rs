@@ -273,6 +273,11 @@ enum Command {
         #[command(subcommand)]
         action: SuspectSubcommand,
     },
+    /// Requirements Engineering: auto-numbering, uniqueness check, glossary, and constraint formalization
+    Req {
+        #[command(subcommand)]
+        action: ReqSubcommand,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -335,6 +340,38 @@ enum SuspectSubcommand {
         reviewer: Option<String>,
         #[arg(long)]
         rationale: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum ReqSubcommand {
+    /// Audit requirement IDs, INCOSE quality scores, glossary terms, and formalization candidates
+    Check {
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+        #[arg(long)]
+        fail_on_duplicate: bool,
+    },
+    /// Assign unique IDs to requirements missing short IDs (and optionally renumber duplicates)
+    Number {
+        #[arg(long)]
+        fix_duplicates: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List explicit `@GlossaryTerm` entries and auto-indexed model glossary terms
+    Glossary {
+        #[arg(long, value_enum, default_value_t = MbpleListFormat::Human)]
+        format: MbpleListFormat,
+    },
+    /// Suggest or insert SysML v2 `require constraint { ... }` from requirement text and glossary
+    Formalize {
+        #[arg(long)]
+        req: Option<String>,
+        #[arg(long)]
+        apply: bool,
         #[arg(long)]
         dry_run: bool,
     },
@@ -1391,6 +1428,7 @@ async fn main() -> ExitCode {
         },
         Command::Mbple { action } => run_mbple_command(&session.graph, action),
         Command::Suspect { action } => run_suspect_command(&mut session, action).await,
+        Command::Req { action } => run_req_command(&mut session, action).await,
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }
@@ -1856,6 +1894,142 @@ async fn apply_cli_suspect_updates(
         Err(err) => {
             eprintln!("Failed to commit suspect updates: {err}");
             ExitCode::from(1)
+        }
+    }
+}
+
+async fn run_req_command(
+    session: &mut syssur_cli::workspace::WorkspaceSession,
+    action: ReqSubcommand,
+) -> ExitCode {
+    match action {
+        ReqSubcommand::Check {
+            format,
+            fail_on_duplicate,
+        } => {
+            let rep = syssur_lang::req_engineering::analyze_requirements(&session.graph);
+            match format {
+                MbpleListFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                }
+                MbpleListFormat::Csv => {
+                    print!("{}", syssur_lang::req_engineering::format_req_analysis_csv(&rep));
+                }
+                MbpleListFormat::Markdown => {
+                    print!(
+                        "{}",
+                        syssur_lang::req_engineering::format_req_analysis_markdown(&rep)
+                    );
+                }
+                MbpleListFormat::Human => {
+                    println!(
+                        "Requirements: total={}, duplicates={}, missing_ids={}, avg_quality={}/100, formalizable={}, glossary={}",
+                        rep.items.len(),
+                        rep.duplicate_id_count,
+                        rep.missing_id_count,
+                        rep.avg_quality_score,
+                        rep.formalizable_count,
+                        rep.glossary.len()
+                    );
+                    for it in &rep.items {
+                        println!(
+                            "  [{}] {} ({}) quality={}/100 terms=[{}]",
+                            it.id_status.label(),
+                            it.short_id.as_deref().unwrap_or("—"),
+                            it.name,
+                            it.quality_score,
+                            it.matched_glossary_terms.join(", ")
+                        );
+                        for sug in &it.suggestions {
+                            println!(
+                                "    suggest ({}%): {}",
+                                sug.confidence_pct,
+                                sug.sysml_snippet.replace('\n', " ")
+                            );
+                        }
+                    }
+                }
+            }
+            if fail_on_duplicate && rep.duplicate_id_count > 0 {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        ReqSubcommand::Number {
+            fix_duplicates,
+            dry_run,
+        } => {
+            let mut updates = syssur_lang::req_engineering::plan_assign_missing_ids(
+                &session.files,
+                &session.graph,
+            );
+            if fix_duplicates {
+                let mut staged = session.files.clone();
+                for (f, c) in &updates {
+                    staged.insert(f.clone(), c.clone());
+                }
+                let next_graph = session.parse_files(&staged);
+                let dup_updates =
+                    syssur_lang::req_engineering::plan_fix_duplicate_ids(&staged, &next_graph);
+                for (f, c) in dup_updates {
+                    updates.insert(f, c);
+                }
+            }
+            apply_cli_suspect_updates(session, updates, dry_run).await
+        }
+        ReqSubcommand::Glossary { format } => {
+            let entries = syssur_lang::req_engineering::extract_glossary(&session.graph);
+            match format {
+                MbpleListFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
+                }
+                _ => {
+                    println!("Glossary entries: {}", entries.len());
+                    for g in &entries {
+                        println!(
+                            "  [{}] {} -> {} ({}) aliases=[{}]",
+                            g.source.label(),
+                            g.term,
+                            g.binds_to,
+                            g.unit,
+                            g.aliases.join(", ")
+                        );
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        ReqSubcommand::Formalize {
+            req,
+            apply,
+            dry_run,
+        } => {
+            let rep = syssur_lang::req_engineering::analyze_requirements(&session.graph);
+            let target_item = rep.items.iter().find(|it| {
+                !it.suggestions.is_empty()
+                    && req.as_deref().is_none_or(|q| {
+                        it.name.eq_ignore_ascii_case(q)
+                            || it.short_id.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(q))
+                            || it.id.as_str().eq_ignore_ascii_case(q)
+                    })
+            });
+            let Some(item) = target_item else {
+                println!("No matching formalizable requirement found.");
+                return ExitCode::SUCCESS;
+            };
+            let sug = &item.suggestions[0];
+            println!("Requirement `{}` -> {}", item.name, sug.sysml_snippet);
+            if apply {
+                let updates = syssur_lang::req_engineering::plan_insert_formalized_constraint(
+                    &session.files,
+                    &session.graph,
+                    &item.id,
+                    sug,
+                );
+                return apply_cli_suspect_updates(session, updates, dry_run).await;
+            }
+            ExitCode::SUCCESS
         }
     }
 }

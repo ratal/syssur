@@ -466,6 +466,10 @@ pub enum TextKey {
     TraceSubSuspectLinks,
     TraceActionInitBaseline,
     TraceActionAckSelected,
+    TraceSubReqQuality,
+    TraceActionNumberMissing,
+    TraceActionFixDuplicates,
+    TraceActionFormalize,
 }
 
 impl TextKey {
@@ -920,6 +924,10 @@ impl TextKey {
         Self::TraceSubSuspectLinks,
         Self::TraceActionInitBaseline,
         Self::TraceActionAckSelected,
+        Self::TraceSubReqQuality,
+        Self::TraceActionNumberMissing,
+        Self::TraceActionFixDuplicates,
+        Self::TraceActionFormalize,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1375,6 +1383,10 @@ impl TextKey {
             Self::TraceSubSuspectLinks => "trace-sub-suspect-links",
             Self::TraceActionInitBaseline => "trace-action-init-baseline",
             Self::TraceActionAckSelected => "trace-action-ack-selected",
+            Self::TraceSubReqQuality => "trace-sub-req-quality",
+            Self::TraceActionNumberMissing => "trace-action-number-missing",
+            Self::TraceActionFixDuplicates => "trace-action-fix-duplicates",
+            Self::TraceActionFormalize => "trace-action-formalize",
         }
     }
 }

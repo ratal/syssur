@@ -703,10 +703,16 @@ impl SyssurApp {
                 });
             }
             "requirement" => {
+                let pkg_id = ElementId::new(&pkg);
+                let next_id = syssur_lang::req_engineering::next_requirement_id(
+                    &self.graph,
+                    Some(&pkg_id),
+                    None,
+                );
                 self.execute_command(SyssurCommand::CreateRequirement {
                     file,
                     package: pkg,
-                    short_id: Some(format!("REQ-{idx:02}")),
+                    short_id: Some(next_id),
                     name,
                     doc: item.doc_hint.to_string(),
                     is_usage: !item.is_def,

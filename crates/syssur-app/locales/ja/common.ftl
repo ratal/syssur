@@ -210,3 +210,7 @@ trace-sub-matrix = トレーサビリティマトリックス
 trace-sub-suspect-links = サスペクトリンク
 trace-action-init-baseline = ベースライン初期化 / 更新
 trace-action-ack-selected = 選択項目を承認
+trace-sub-req-quality = 品質と用語集
+trace-action-number-missing = 未設定IDを採番
+trace-action-fix-duplicates = 重複IDを修正
+trace-action-formalize = 制約を形式化

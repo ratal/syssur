@@ -2015,3 +2015,79 @@ package System {
             syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1
         );
     }
+
+    #[test]
+    fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::RoverSystem);
+
+        // Quick-CLI `req extraCheck` auto-assigns a unique short ID without colliding with REQ-01/REQ-02
+        app.run_quick_cli("req extraCheck");
+        let extra = app
+            .graph
+            .requirements
+            .values()
+            .find(|r| r.name == "extraCheck")
+            .expect("extraCheck requirement created");
+        assert!(
+            extra.short_id.as_deref().is_some_and(|s| s.starts_with("REQ-")),
+            "expected auto-assigned REQ-* short_id, got: {:?}",
+            extra.short_id
+        );
+
+        // Assign missing IDs on RoverSystem usages (powerBudgetReq, mobilityReq) with HistoryEntry + Undo
+        let before_num = app.collab.snapshot_texts();
+        let num_updates =
+            syssur_lang::req_engineering::plan_assign_missing_ids(&before_num, &app.graph);
+        assert!(!num_updates.is_empty());
+        let deltas: Vec<syssur_cmd::FileTextDelta> = num_updates
+            .iter()
+            .map(|(file, after)| syssur_cmd::FileTextDelta {
+                file: file.clone(),
+                existed_before: true,
+                exists_after: true,
+                before: before_num[file].clone(),
+                after: after.clone(),
+            })
+            .collect();
+        app.history.record(
+            syssur_cmd::HistoryEntry::from_deltas("Assign missing IDs".to_string(), deltas)
+                .unwrap(),
+        );
+        let pairs: Vec<(&str, &str)> = num_updates
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        app.apply_and_broadcast_texts(&pairs);
+        let rep_after = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+        assert_eq!(rep_after.missing_id_count, 0);
+        assert_eq!(rep_after.duplicate_id_count, 0);
+
+        // Render RequirementsQuality subview in both Dark & Light themes
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            app.traceability_state.sub_view =
+                crate::ui::traceability::TraceabilitySubView::RequirementsQuality;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::traceability::show_traceability_view(
+                        ui,
+                        &app.graph,
+                        &mut app.traceability_state,
+                        "tester",
+                        crate::i18n::Locale::En,
+                    );
+                });
+            });
+            out.textures_delta.clear();
+        }
+
+        // Undo restores missing IDs cleanly
+        app.undo();
+        let rep_undone = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+        assert!(rep_undone.missing_id_count >= 1);
+    }

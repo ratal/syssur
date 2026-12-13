@@ -529,6 +529,71 @@ impl TabViewer for CenterTabViewer<'_> {
                                 format!("Re-flag {} traceability link(s)", link_ids.len()),
                             );
                         }
+                        crate::ui::traceability::TraceabilityAction::AssignMissingIds => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let updates = syssur_lang::req_engineering::plan_assign_missing_ids(
+                                &texts,
+                                &self.app.graph,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                "Assign missing requirement IDs",
+                            );
+                        }
+                        crate::ui::traceability::TraceabilityAction::FixDuplicateIds => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let updates = syssur_lang::req_engineering::plan_fix_duplicate_ids(
+                                &texts,
+                                &self.app.graph,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                "Resolve duplicate requirement IDs",
+                            );
+                        }
+                        crate::ui::traceability::TraceabilityAction::AddGlossaryTerm {
+                            pkg_id,
+                            entry,
+                        } => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let term_lbl = entry.term.clone();
+                            let updates = syssur_lang::req_engineering::plan_add_glossary_term(
+                                &texts,
+                                &self.app.graph,
+                                &pkg_id,
+                                &entry,
+                            );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                format!("Add @GlossaryTerm '{term_lbl}'"),
+                            );
+                        }
+                        crate::ui::traceability::TraceabilityAction::InsertFormalizedConstraint {
+                            req_id,
+                            suggestion,
+                        } => {
+                            let texts = self.app.collab.snapshot_texts();
+                            let req_name = req_id.short_name().to_string();
+                            let updates =
+                                syssur_lang::req_engineering::plan_insert_formalized_constraint(
+                                    &texts,
+                                    &self.app.graph,
+                                    &req_id,
+                                    &suggestion,
+                                );
+                            apply_suspect_updates(
+                                self.app,
+                                &texts,
+                                updates,
+                                format!("Formalize constraint on '{req_name}'"),
+                            );
+                        }
                     }
                 }
             }

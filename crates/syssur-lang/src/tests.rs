@@ -3319,3 +3319,212 @@ package TraceChain {
     assert_eq!(rep_reflagged.direct_suspect_count, 1);
 }
 
+#[test]
+fn req_engineering_numbering_uniqueness_glossary_and_formalization() {
+    use crate::req_engineering::{
+        analyze_requirements, format_req_analysis_csv, format_req_analysis_markdown,
+        next_requirement_id, plan_add_glossary_term, plan_assign_missing_ids,
+        plan_fix_duplicate_ids, plan_insert_formalized_constraint, GlossaryEntry, GlossarySource,
+        IdUniquenessStatus, QualityFindingKind,
+    };
+
+    let src = r#"
+package ReqEngDemo {
+    private import ScalarValues::*;
+    private import RequirementsEngineering::*;
+
+    @IdScheme {
+        prefix = "SYS";
+        padWidth = 3;
+        separator = "-";
+        hierarchical = true;
+    }
+
+    @GlossaryTerm {
+        termName = "puissance moteur";
+        aliases = "motor power, continuous power";
+        termDefinition = "Continuous mechanical power output at shaft";
+        bindsTo = "pt.maxPowerKW";
+        unitSymbol = "kW";
+        category = "Powertrain";
+    }
+
+    part def Powertrain {
+        attribute maxPowerKW : Real;
+        attribute operatingTempC : Real;
+    }
+
+    requirement def <'SYS-001'> MotorPowerReq {
+        doc /* Le groupe motopropulseur doit fournir une puissance moteur d'au moins 12 kW. */
+        subject pt : Powertrain;
+        requirement childLatencyReq {
+            doc /* The controller shall respond within 50 ms. */
+        }
+    }
+
+    requirement def <'SYS-001'> DuplicateIdReq {
+        doc /* The system should be fast and sufficient for normal operation. */
+    }
+
+    requirement def ThermalRangeReq {
+        doc /* The powertrain shall maintain operating temp between 20 and 60 °C. */
+        subject pt : Powertrain;
+    }
+}
+"#;
+    let mut files = BTreeMap::new();
+    files.insert("reqs.sysml".to_string(), src.to_string());
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    // Active uniqueness control must raise `req-duplicate-id` Error with Quick-Fix!
+    let dup_diag = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .find(|d| d.rule.as_deref() == Some("req-duplicate-id"))
+        .expect("duplicate short_id must trigger req-duplicate-id error");
+    assert_eq!(dup_diag.severity, syssur_model::DiagnosticSeverity::Error);
+    assert!(!dup_diag.fixes.is_empty(), "req-duplicate-id must provide a Quick-Fix");
+
+    let rep = analyze_requirements(&parsed.graph);
+    assert_eq!(rep.duplicate_id_count, 1);
+    assert_eq!(rep.missing_id_count, 2);
+
+    // Next ID for child of SYS-001 must be hierarchical SYS-001.1
+    let pkg_id = syssur_model::ElementId::new("ReqEngDemo");
+    let parent_id = syssur_model::ElementId::new("ReqEngDemo::MotorPowerReq");
+    assert_eq!(
+        next_requirement_id(&parsed.graph, Some(&pkg_id), Some(&parent_id)),
+        "SYS-001.1"
+    );
+
+    // Check French glossary match + quantitative formalization (`pt.maxPowerKW >= 12.0`)
+    let power_item = rep
+        .items
+        .iter()
+        .find(|i| i.name == "MotorPowerReq")
+        .expect("MotorPowerReq item");
+    assert!(
+        power_item
+            .matched_glossary_terms
+            .iter()
+            .any(|t| t == "puissance moteur"),
+        "expected glossary match: {:?}",
+        power_item.matched_glossary_terms
+    );
+    let power_sug = power_item
+        .suggestions
+        .first()
+        .expect("expected >= 12.0 kW suggestion")
+        .clone();
+    assert_eq!(power_sug.lhs, "pt.maxPowerKW");
+    assert_eq!(power_sug.operator, ">=");
+    assert!(power_sug.sysml_snippet.contains("require constraint { pt.maxPowerKW >= 12.0 }"));
+
+    // Check INCOSE ambiguity findings on DuplicateIdReq
+    let amb_item = rep
+        .items
+        .iter()
+        .find(|i| i.name == "DuplicateIdReq")
+        .expect("DuplicateIdReq item");
+    assert!(amb_item.quality_score < 80);
+    assert!(amb_item
+        .findings
+        .iter()
+        .any(|f| f.kind == QualityFindingKind::AmbiguousTerm));
+
+    // Check range formalization on ThermalRangeReq
+    let therm_item = rep
+        .items
+        .iter()
+        .find(|i| i.name == "ThermalRangeReq")
+        .expect("ThermalRangeReq item");
+    let therm_sug = therm_item
+        .suggestions
+        .first()
+        .expect("expected 20..60 range suggestion")
+        .clone();
+    assert!(
+        therm_sug.sysml_snippet.contains(">= 20.0") && therm_sug.sysml_snippet.contains("<= 60.0"),
+        "range snippet: {}",
+        therm_sug.sysml_snippet
+    );
+
+    // Apply: assign missing IDs, fix duplicate IDs, insert formalized constraint, add glossary term
+    for (f, c) in plan_assign_missing_ids(&files, &parsed.graph) {
+        files.insert(f, c);
+    }
+    let after_missing = SysmlEngine::parse_workspace(&files);
+    for (f, c) in plan_fix_duplicate_ids(&files, &after_missing.graph) {
+        files.insert(f, c);
+    }
+    let after_dups = SysmlEngine::parse_workspace(&files);
+    let rep_unique = analyze_requirements(&after_dups.graph);
+    assert_eq!(rep_unique.duplicate_id_count, 0, "duplicates fixed: {rep_unique:?}");
+    assert_eq!(rep_unique.missing_id_count, 0, "missing IDs assigned: {rep_unique:?}");
+    assert!(rep_unique
+        .items
+        .iter()
+        .all(|i| i.id_status == IdUniquenessStatus::Unique));
+    // First SYS-001 preserved, child assigned SYS-001.1
+    assert_eq!(
+        rep_unique
+            .items
+            .iter()
+            .find(|i| i.name == "MotorPowerReq")
+            .and_then(|i| i.short_id.as_deref()),
+        Some("SYS-001")
+    );
+    assert_eq!(
+        rep_unique
+            .items
+            .iter()
+            .find(|i| i.name == "childLatencyReq")
+            .and_then(|i| i.short_id.as_deref()),
+        Some("SYS-001.1")
+    );
+
+    // Insert formalized constraint on MotorPowerReq and add new @GlossaryTerm
+    for (f, c) in plan_insert_formalized_constraint(
+        &files,
+        &after_dups.graph,
+        &parent_id,
+        &power_sug,
+    ) {
+        files.insert(f, c);
+    }
+    let after_formal = SysmlEngine::parse_workspace(&files);
+    let new_term = GlossaryEntry {
+        term: "stopping distance".to_string(),
+        aliases: vec!["distance d'arrêt".to_string()],
+        definition: "Total vehicle deceleration distance to standstill".to_string(),
+        binds_to: "stopDistanceM".to_string(),
+        unit: "m".to_string(),
+        category: "Braking".to_string(),
+        source: GlossarySource::Metadata,
+        element_id: None,
+    };
+    for (f, c) in plan_add_glossary_term(&files, &after_formal.graph, &pkg_id, &new_term) {
+        files.insert(f, c);
+    }
+    let final_parsed = SysmlEngine::parse_workspace(&files);
+    let final_errs: Vec<_> = final_parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        final_errs.is_empty(),
+        "final req_engineering workspace must have 0 errors/warnings: {final_errs:?}\n{}",
+        files["reqs.sysml"]
+    );
+    let final_rep = analyze_requirements(&final_parsed.graph);
+    assert!(final_rep
+        .glossary
+        .iter()
+        .any(|g| g.term == "stopping distance"));
+    assert!(format_req_analysis_csv(&final_rep).contains("SYS-001"));
+    assert!(format_req_analysis_markdown(&final_rep).contains("Requirements Engineering"));
+}
+

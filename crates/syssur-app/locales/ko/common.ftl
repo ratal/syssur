@@ -210,3 +210,7 @@ trace-sub-matrix = 추적성 매트릭스
 trace-sub-suspect-links = 의심 링크
 trace-action-init-baseline = 베이스라인 초기화 / 갱신
 trace-action-ack-selected = 선택 항목 승인
+trace-sub-req-quality = 품질 및 용어집
+trace-action-number-missing = 누락된 ID 자동 부여
+trace-action-fix-duplicates = 중복 ID 해결
+trace-action-formalize = 제약 조건 형식화
