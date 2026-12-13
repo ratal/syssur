@@ -201,3 +201,7 @@ preset-automotive-aeb = Automotive AEB (ISO 26262 HARA)
 tab-hara = HARA Matrix
 rail-hara = ISO 26262 HARA Matrix
 cmd-pal-act-open-hara = Open ISO 26262 HARA Matrix
+preset-connected-vehicle-tara = Connected Vehicle (ISO 21434 TARA)
+tab-tara = TARA Cybersecurity
+rail-tara = ISO 21434 TARA Cybersecurity
+cmd-pal-act-open-tara = Open ISO 21434 TARA Cybersecurity

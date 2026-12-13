@@ -32,6 +32,7 @@ pub enum UiIcon {
     Check,
     Reset,
     Safety,
+    Cyber,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -203,6 +204,27 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 [pos2(c.x - r * 0.04, c.y + r * 0.24), pos2(c.x + r * 0.34, c.y - r * 0.24)],
                 stroke,
             );
+        }
+        UiIcon::Cyber => {
+            // Padlock + circuit keyway representing ISO 21434 cybersecurity.
+            let body = egui::Rect::from_center_size(
+                pos2(c.x, c.y + r * 0.24),
+                vec2(r * 1.18, r * 0.92),
+            );
+            painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [pos2(c.x - r * 0.34, c.y - r * 0.22), pos2(c.x - r * 0.34, c.y - r * 0.65)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(c.x - r * 0.34, c.y - r * 0.65), pos2(c.x + r * 0.34, c.y - r * 0.65)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(c.x + r * 0.34, c.y - r * 0.65), pos2(c.x + r * 0.34, c.y - r * 0.22)],
+                stroke,
+            );
+            painter.circle_filled(pos2(c.x, c.y + r * 0.24), r * 0.14, color);
         }
         UiIcon::AlmSync => {
             let top_y = c.y - r * 0.35;

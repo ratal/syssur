@@ -1725,3 +1725,76 @@ package System {
             out_v.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::ConnectedVehicleTara);
+
+        let err_or_warn: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.severity,
+                    syssur_model::DiagnosticSeverity::Error
+                        | syssur_model::DiagnosticSeverity::Warning
+                )
+            })
+            .collect();
+        assert!(
+            err_or_warn.is_empty(),
+            "ConnectedVehicleTara preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+        );
+
+        assert!(app
+            .center_dock
+            .iter_all_tabs()
+            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Tara)));
+
+        let tara = syssur_lang::cyber::generate_tara(&app.graph);
+        assert!(tara.assets.len() >= 3);
+        assert!(tara.threats.len() >= 4);
+        assert_eq!(tara.unmitigated_high_count, 0, "all high threats mitigated: {:?}", tara.threats);
+        assert!(tara.safety_linked_count >= 1);
+
+        let paths = syssur_lang::cyber::generate_attack_paths(&app.graph);
+        assert!(
+            paths
+                .multi_hop_paths
+                .iter()
+                .any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
+            "expected multi-hop path tcu -> gateway -> brakeEcu: {:?}",
+            paths.multi_hop_paths
+        );
+
+        let comp = syssur_lang::cyber::generate_compliance_report(&app.graph);
+        assert!(comp.findings.is_empty(), "expected 0 compliance findings: {:?}", comp.findings);
+
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            for sub in [
+                crate::ui::tara::TaraSubView::TaraMatrix,
+                crate::ui::tara::TaraSubView::AttackPaths,
+                crate::ui::tara::TaraSubView::Compliance,
+            ] {
+                app.tara_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::tara::show_tara_view(
+                            ui,
+                            &app.graph,
+                            &mut app.tara_state,
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }

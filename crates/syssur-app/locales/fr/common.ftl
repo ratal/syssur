@@ -201,3 +201,7 @@ preset-automotive-aeb = Freinage d'urgence AEB (ISO 26262 HARA)
 tab-hara = Matrice HARA
 rail-hara = Matrice HARA ISO 26262
 cmd-pal-act-open-hara = Ouvrir la matrice HARA ISO 26262
+preset-connected-vehicle-tara = Véhicule connecté (ISO 21434 TARA)
+tab-tara = Cybersécurité TARA
+rail-tara = Cybersécurité TARA ISO 21434
+cmd-pal-act-open-tara = Ouvrir la cybersécurité TARA ISO 21434

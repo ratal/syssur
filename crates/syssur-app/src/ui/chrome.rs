@@ -661,6 +661,7 @@ impl SyssurApp {
         let trace_active = matches!(active_center, Some(CenterTab::Traceability));
         let verify_active = matches!(active_center, Some(CenterTab::Verification));
         let hara_active = matches!(active_center, Some(CenterTab::Hara));
+        let tara_active = matches!(active_center, Some(CenterTab::Tara));
         let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
 
         egui::Panel::left("syssur_activity_rail")
@@ -725,6 +726,19 @@ impl SyssurApp {
                     {
                         self.active_view_tab = None;
                         self.focus_center_tab(CenterTab::Hara);
+                    }
+
+                    if rail_button(
+                        ui,
+                        UiIcon::Cyber,
+                        tara_active,
+                        tr(locale, TextKey::RailTara),
+                        &palette,
+                    )
+                    .clicked()
+                    {
+                        self.active_view_tab = None;
+                        self.focus_center_tab(CenterTab::Tara);
                     }
 
                     if rail_button(
@@ -890,6 +904,17 @@ impl SyssurApp {
                                     crate::app::RecentWorkspaceEntry {
                                         label: "Automotive AEB (ISO 26262 HARA)".to_string(),
                                         path: "automotive-aeb-safety".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
+                                ui.close();
+                            }
+                            if ui.button(tr(locale, TextKey::PresetConnectedVehicleTara)).clicked() {
+                                self.load_preset(ProjectPreset::ConnectedVehicleTara);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "Connected Vehicle (ISO 21434 TARA)".to_string(),
+                                        path: "connected-vehicle-tara".to_string(),
                                         kind: crate::app::RecentWorkspaceKind::Preset,
                                     },
                                 );

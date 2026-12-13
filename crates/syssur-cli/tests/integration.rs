@@ -411,7 +411,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert_eq!(http_resp.status(), StatusCode::OK);
     assert!(http_resp.headers().contains_key("mcp-session-id"));
 
-    // 3. Hybrid Mode (2 + 15 = 17 tools)
+    // 3. Hybrid Mode (2 + 18 = 20 tools)
     let state_hybrid = McpServerState::new(
         WorkspaceSession::from_in_memory(rover_files()),
         policy,
@@ -422,43 +422,39 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         .await
         .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
-    assert_eq!(hyb_tools.len(), 17);
+    assert_eq!(hyb_tools.len(), 20);
     assert!(hyb_tools
         .iter()
         .any(|t| t["name"] == "verify_asil_decompositions"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fmea"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fta"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_tara"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_attack_paths"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "check_iso21434"));
 
-    let fmea_call = handle_jsonrpc(
-        &state_hybrid,
-        json!({
-            "jsonrpc": "2.0",
-            "id": 6,
-            "method": "tools/call",
-            "params": { "name": "generate_fmea", "arguments": { "format": "csv" } }
-        }),
-    )
-    .await
-    .unwrap();
-    assert!(
-        fmea_call["result"]["isError"] != json!(true),
-        "generate_fmea failed: {fmea_call:?}"
-    );
-    let fta_call = handle_jsonrpc(
-        &state_hybrid,
-        json!({
-            "jsonrpc": "2.0",
-            "id": 7,
-            "method": "tools/call",
-            "params": { "name": "generate_fta", "arguments": { "format": "mermaid" } }
-        }),
-    )
-    .await
-    .unwrap();
-    assert!(
-        fta_call["result"]["isError"] != json!(true),
-        "generate_fta failed: {fta_call:?}"
-    );
+    for (req_id, tool_name, tool_args) in [
+        (6, "generate_fmea", json!({ "format": "csv" })),
+        (7, "generate_fta", json!({ "format": "mermaid" })),
+        (8, "generate_tara", json!({ "format": "csv" })),
+        (9, "generate_attack_paths", json!({ "format": "svg" })),
+        (10, "check_iso21434", json!({ "format": "markdown" })),
+    ] {
+        let resp = handle_jsonrpc(
+            &state_hybrid,
+            json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "tools/call",
+                "params": { "name": tool_name, "arguments": tool_args }
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            resp["result"]["isError"] != json!(true),
+            "{tool_name} failed: {resp:?}"
+        );
+    }
 }
 
 #[tokio::test]

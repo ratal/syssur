@@ -1,4 +1,5 @@
 pub(crate) mod alm;
+pub(crate) mod attack_canvas;
 pub(crate) mod chrome;
 pub(crate) mod code_editor;
 pub(crate) mod command_palette;
@@ -9,5 +10,6 @@ pub(crate) mod hara;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub(crate) mod migrate;
+pub(crate) mod tara;
 pub(crate) mod theme;
 pub(crate) mod verification;

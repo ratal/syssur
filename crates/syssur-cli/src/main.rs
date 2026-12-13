@@ -258,6 +258,55 @@ enum Command {
         #[command(subcommand)]
         action: SafetySubcommand,
     },
+    /// Automated ISO/SAE 21434 cybersecurity modeling, TARA, MITRE CWE attack paths, and UNECE R155 compliance
+    Cyber {
+        #[command(subcommand)]
+        action: CyberSubcommand,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum CyberSubcommand {
+    /// Derive ISO/SAE 21434 TARA risk matrix (STRIDE, S/F/O/P Impact, Attack Potential, CAL)
+    Tara {
+        #[arg(long, value_enum, default_value_t = TaraFormat::Human)]
+        format: TaraFormat,
+    },
+    /// Derive MITRE CWE attack trees and multi-hop architectural attack paths
+    Attacks {
+        #[arg(long, value_enum, default_value_t = AttackFormat::Human)]
+        format: AttackFormat,
+        #[arg(long)]
+        target: Option<String>,
+    },
+    /// Check ISO/SAE 21434 compliance rules and UNECE R155 Annex 5 coverage
+    Compliance {
+        #[arg(long, value_enum, default_value_t = ComplianceFormat::Human)]
+        format: ComplianceFormat,
+    },
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum TaraFormat {
+    Human,
+    Json,
+    Csv,
+    Markdown,
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum AttackFormat {
+    Human,
+    Json,
+    Mermaid,
+    Svg,
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum ComplianceFormat {
+    Human,
+    Json,
+    Markdown,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1123,6 +1172,138 @@ async fn main() -> ExitCode {
                     }
                 }
                 ExitCode::SUCCESS
+            }
+        },
+        Command::Cyber { action } => match action {
+            CyberSubcommand::Tara { format } => {
+                let rep = syssur_lang::cyber::generate_tara(&session.graph);
+                match format {
+                    TaraFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
+                    TaraFormat::Csv => {
+                        print!("{}", syssur_lang::cyber::format_tara_csv(&rep));
+                    }
+                    TaraFormat::Markdown => {
+                        print!("{}", syssur_lang::cyber::format_tara_markdown(&rep));
+                    }
+                    TaraFormat::Human => {
+                        println!(
+                            "TARA: {} asset(s), {} threat(s) (Max Risk: {}/5, High/Critical: {}, Unmitigated High: {}, Safety-linked: {})",
+                            rep.assets.len(),
+                            rep.threats.len(),
+                            rep.max_risk,
+                            rep.critical_high_count,
+                            rep.unmitigated_high_count,
+                            rep.safety_linked_count,
+                        );
+                        for t in &rep.threats {
+                            println!(
+                                "  [{}] {} | asset={} | STRIDE={} | CWE={} | Risk={}/5 -> {} ({})",
+                                t.id,
+                                t.name,
+                                t.target_asset,
+                                t.stride.label(),
+                                t.cwe_id.as_deref().unwrap_or("—"),
+                                t.risk_value,
+                                t.residual_risk,
+                                t.cal.label(),
+                            );
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            CyberSubcommand::Attacks { format, target } => {
+                let mut rep = syssur_lang::cyber::generate_attack_paths(&session.graph);
+                if let Some(ref q) = target {
+                    let ql = q.to_ascii_lowercase();
+                    rep.trees.retain(|t| {
+                        t.target_asset.to_ascii_lowercase().contains(&ql)
+                            || t.title.to_ascii_lowercase().contains(&ql)
+                    });
+                    rep.multi_hop_paths.retain(|p| {
+                        p.target_asset.to_ascii_lowercase().contains(&ql)
+                            || p.entry_asset.to_ascii_lowercase().contains(&ql)
+                    });
+                }
+                match format {
+                    AttackFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
+                    AttackFormat::Mermaid => {
+                        for t in &rep.trees {
+                            println!("%% {}", t.title);
+                            print!("{}", syssur_lang::cyber::format_attack_tree_mermaid(t));
+                        }
+                    }
+                    AttackFormat::Svg => {
+                        if let Some(t) = rep.trees.first() {
+                            print!("{}", syssur_lang::cyber::format_attack_tree_svg(t));
+                        }
+                    }
+                    AttackFormat::Human => {
+                        println!(
+                            "Attack Paths: {} tree(s), {} multi-hop path(s)",
+                            rep.trees.len(),
+                            rep.multi_hop_paths.len(),
+                        );
+                        for t in &rep.trees {
+                            println!(
+                                "  [{}] asset={} | feasibility={} | steps={} (unmitigated={})",
+                                t.title,
+                                t.target_asset,
+                                t.overall_feasibility.label(),
+                                t.step_count,
+                                t.unmitigated_steps,
+                            );
+                        }
+                        for p in &rep.multi_hop_paths {
+                            println!(
+                                "    {}: {} [feas={}, CWE={}]",
+                                p.id,
+                                p.hops.join(" -> "),
+                                p.estimated_feasibility.label(),
+                                p.cwe_hints.join(", "),
+                            );
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            CyberSubcommand::Compliance { format } => {
+                let rep = syssur_lang::cyber::generate_compliance_report(&session.graph);
+                let has_errors = rep.findings.iter().any(|f| f.severity == "Error");
+                match format {
+                    ComplianceFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
+                    ComplianceFormat::Markdown => {
+                        print!("{}", syssur_lang::cyber::format_compliance_markdown(&rep));
+                    }
+                    ComplianceFormat::Human => {
+                        println!(
+                            "ISO 21434 / UNECE R155: {}/7 categories addressed ({} mitigated), score={}%",
+                            rep.categories_addressed,
+                            rep.categories_mitigated,
+                            rep.compliance_pct,
+                        );
+                        for c in &rep.unece_coverage {
+                            println!(
+                                "  [{}] {} — {} (threats={}, mitigated={}, max_risk={})",
+                                c.code, c.title, c.status, c.threat_count, c.mitigated_count, c.max_risk
+                            );
+                        }
+                        for f in &rep.findings {
+                            println!("  [{}] {}: {}", f.severity, f.rule, f.message);
+                        }
+                    }
+                }
+                if has_errors {
+                    ExitCode::from(1)
+                } else {
+                    ExitCode::SUCCESS
+                }
             }
         },
         Command::SyncPermissions { .. }

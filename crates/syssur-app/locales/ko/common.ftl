@@ -198,3 +198,7 @@ preset-automotive-aeb = 자동차 AEB (ISO 26262 HARA)
 tab-hara = HARA 매트릭스
 rail-hara = ISO 26262 HARA 매트릭스
 cmd-pal-act-open-hara = ISO 26262 HARA 매트릭스 열기
+preset-connected-vehicle-tara = 커넥티드 카 (ISO 21434 TARA)
+tab-tara = TARA 사이버보안
+rail-tara = ISO 21434 TARA 사이버보안
+cmd-pal-act-open-tara = ISO 21434 TARA 사이버보안 열기

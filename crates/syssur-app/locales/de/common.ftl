@@ -201,3 +201,7 @@ preset-automotive-aeb = Notbremsassistent AEB (ISO 26262 HARA)
 tab-hara = HARA-Matrix
 rail-hara = ISO 26262 HARA-Matrix
 cmd-pal-act-open-hara = ISO 26262 HARA-Matrix öffnen
+preset-connected-vehicle-tara = Vernetztes Fahrzeug (ISO 21434 TARA)
+tab-tara = Cybersicherheit TARA
+rail-tara = ISO 21434 TARA Cybersicherheit
+cmd-pal-act-open-tara = ISO 21434 TARA Cybersicherheit öffnen

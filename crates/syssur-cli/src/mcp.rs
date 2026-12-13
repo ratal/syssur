@@ -355,6 +355,37 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "generate_tara",
+                "description": "Derive ISO/SAE 21434 TARA risk matrix (assets, STRIDE, UNECE R155, Impact S/F/O/P, Attack Potential, Risk 1..5, CAL).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "csv", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
+                "name": "generate_attack_paths",
+                "description": "Derive MITRE CWE attack trees and discover multi-hop architectural attack paths across connections.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "mermaid", "svg"], "default": "json" },
+                        "target": { "type": "string" }
+                    }
+                }
+            }),
+            json!({
+                "name": "check_iso21434",
+                "description": "Evaluate ISO/SAE 21434 compliance rules and UNECE R155 Annex 5 threat coverage.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -1004,6 +1035,80 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                         .collect();
                     tool_ok(json!({ "format": "openpsa", "trees": rendered }))
                 }
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "generate_tara" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let rep = syssur_lang::cyber::generate_tara(&session.graph);
+            match fmt {
+                "csv" => tool_ok(json!({
+                    "format": "csv",
+                    "threats": rep.threats.len(),
+                    "content": syssur_lang::cyber::format_tara_csv(&rep),
+                })),
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "threats": rep.threats.len(),
+                    "content": syssur_lang::cyber::format_tara_markdown(&rep),
+                })),
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "generate_attack_paths" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let target = args.get("target").and_then(Value::as_str);
+            let mut rep = syssur_lang::cyber::generate_attack_paths(&session.graph);
+            if let Some(q) = target {
+                let ql = q.to_ascii_lowercase();
+                rep.trees.retain(|t| {
+                    t.target_asset.to_ascii_lowercase().contains(&ql)
+                        || t.title.to_ascii_lowercase().contains(&ql)
+                });
+                rep.multi_hop_paths.retain(|p| {
+                    p.target_asset.to_ascii_lowercase().contains(&ql)
+                        || p.entry_asset.to_ascii_lowercase().contains(&ql)
+                });
+            }
+            match fmt {
+                "mermaid" => {
+                    let rendered: Vec<Value> = rep
+                        .trees
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "title": t.title,
+                                "mermaid": syssur_lang::cyber::format_attack_tree_mermaid(t),
+                            })
+                        })
+                        .collect();
+                    tool_ok(json!({ "format": "mermaid", "trees": rendered }))
+                }
+                "svg" => {
+                    let rendered: Vec<Value> = rep
+                        .trees
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "title": t.title,
+                                "svg": syssur_lang::cyber::format_attack_tree_svg(t),
+                            })
+                        })
+                        .collect();
+                    tool_ok(json!({ "format": "svg", "trees": rendered }))
+                }
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "check_iso21434" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let rep = syssur_lang::cyber::generate_compliance_report(&session.graph);
+            match fmt {
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "compliance_pct": rep.compliance_pct,
+                    "content": syssur_lang::cyber::format_compliance_markdown(&rep),
+                })),
                 _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
             }
         }

@@ -2722,3 +2722,193 @@ fn safety_analysis_derives_fta_gates_mcs_pmhf_and_exports() {
     assert!(xml.contains("<opsa-mef>") && xml.contains("<define-fault-tree") && xml.contains("<and>"));
 }
 
+#[test]
+fn iso21434_risk_matrix_attack_potential_and_cal_match_standard() {
+    use crate::cyber::{
+        compute_cal, compute_risk_value, AttackPotential, CalLevel, FeasibilityLevel, ImpactLevel,
+    };
+
+    let high_ap = AttackPotential {
+        elapsed_time: 1,
+        expertise: 3,
+        knowledge: 3,
+        window: 1,
+        equipment: 0,
+    };
+    assert_eq!(high_ap.total(), 8);
+    assert_eq!(high_ap.feasibility(), FeasibilityLevel::High);
+
+    let vlow_ap = AttackPotential {
+        elapsed_time: 19,
+        expertise: 8,
+        knowledge: 7,
+        window: 10,
+        equipment: 7,
+    };
+    assert_eq!(vlow_ap.total(), 51);
+    assert_eq!(vlow_ap.feasibility(), FeasibilityLevel::VeryLow);
+
+    assert_eq!(compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::High), 5);
+    assert_eq!(compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::Medium), 4);
+    assert_eq!(compute_risk_value(ImpactLevel::Major, FeasibilityLevel::High), 4);
+    assert_eq!(compute_risk_value(ImpactLevel::Negligible, FeasibilityLevel::High), 1);
+
+    assert_eq!(compute_cal(ImpactLevel::Severe, FeasibilityLevel::High), CalLevel::Cal4);
+    assert_eq!(compute_cal(ImpactLevel::Major, FeasibilityLevel::High), CalLevel::Cal3);
+    assert_eq!(compute_cal(ImpactLevel::Major, FeasibilityLevel::Medium), CalLevel::Cal2);
+    assert_eq!(compute_cal(ImpactLevel::Negligible, FeasibilityLevel::Low), CalLevel::Qm);
+}
+
+#[test]
+fn iso21434_tara_attack_paths_safety_bridge_and_lint_rules_work() {
+    use crate::cyber::{
+        format_attack_tree_mermaid, format_attack_tree_svg, format_compliance_markdown,
+        format_tara_csv, format_tara_markdown, generate_attack_paths, generate_compliance_report,
+        generate_tara, run_iso21434_lint, CalLevel, ImpactLevel,
+    };
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        "tara.sysml".into(),
+        r#"package ConnectedTaraDemo {
+    private import AutomotiveSafety::ISO26262::*;
+    private import AutomotiveCybersecurity::ISO21434::*;
+
+    port def WanPort;
+    port def BusPort;
+
+    part def Tcu {
+        @Asset { assetName = "tcu"; entryPoint = true; }
+        port wanOut : WanPort;
+    }
+    part def Gateway {
+        @Asset { assetName = "gateway"; }
+        @CyberControl {
+            mechanism = "SecOC Firewall";
+            mitigatedCwe = "CWE-345";
+            riskReduction = 2;
+        }
+        port inWan : ~WanPort;
+        port outBus : BusPort;
+    }
+    part def BrakeEcu {
+        @Asil { level = ASIL::ASIL_D; }
+        @Asset { assetName = "brakeEcu"; linkedSafetyItem = "HE-99"; }
+        port inBus : ~BusPort;
+    }
+    part def Veh {
+        part tcu : Tcu;
+        part gateway : Gateway;
+        part brakeEcu : BrakeEcu;
+        connect tcu.wanOut to gateway.inWan;
+        connect gateway.outBus to brakeEcu.inBus;
+    }
+    part veh : Veh;
+
+    #hazardousEvent occurrence <'HE-99'> heBrakeAttack : HazardousEvent {
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    #safetyGoal requirement <'SG-99'> sgBrake : SafetyGoal {
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> ftti = 0.05;
+        attribute :>> safeState = "Inhibit spoofed torque";
+        attribute :>> mitigatedHazard = "HE-99";
+    }
+
+    #damageScenario occurrence <'DS-99'> dsBrake : DamageScenario {
+        attribute :>> targetAsset = "brakeEcu";
+        attribute :>> linkedHazard = "HE-99";
+    }
+
+    #threatScenario occurrence <'TS-99'> tsCanSpoof : ThreatScenario {
+        attribute :>> targetAsset = "brakeEcu";
+        attribute :>> targetDamage = "DS-99";
+        attribute :>> stride = StrideCategory::Tampering;
+        attribute :>> uneceR155 = UneceR155Category::CommunicationChannels_4_3_2;
+        attribute :>> cweId = "CWE-345";
+        attribute :>> elapsedTime = ElapsedTime::LessThanOneWeek;
+        attribute :>> expertise = ExpertiseLevel::Proficient;
+        attribute :>> knowledge = KnowledgeLevel::Restricted;
+        attribute :>> windowOfOpportunity = WindowOfOpportunity::Easy;
+        attribute :>> equipment = EquipmentLevel::Standard;
+        attribute :>> treatment = RiskTreatment::Reduce;
+    }
+
+    #attackPath occurrence <'AP-99'> apSpoof : AttackPath {
+        attribute :>> targetThreat = "TS-99";
+        attribute :>> cweId = "CWE-345";
+        attribute :>> gate = AttackGateKind::AND;
+    }
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let errs: Vec<_> = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .collect();
+    assert!(errs.is_empty(), "expected 0 errors/warnings on ConnectedTaraDemo: {errs:?}");
+
+    let tara = generate_tara(&parsed.graph);
+    assert!(tara.assets.len() >= 3);
+    let ts99 = tara
+        .threats
+        .iter()
+        .find(|t| t.name.contains("TS-99"))
+        .expect("TS-99 threat");
+    assert_eq!(ts99.impact.safety, ImpactLevel::Severe);
+    assert_eq!(ts99.safety_asil, Some(crate::safety::AsilLevel::D));
+    assert_eq!(ts99.risk_value, 5);
+    assert_eq!(ts99.cal, CalLevel::Cal4);
+    assert!(ts99.residual_risk < ts99.risk_value, "expected SecOC Firewall to reduce risk");
+
+    let paths = generate_attack_paths(&parsed.graph);
+    assert!(
+        paths.multi_hop_paths.iter().any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
+        "expected multi-hop path tcu -> gateway -> brakeEcu: {:?}",
+        paths.multi_hop_paths
+    );
+    assert!(!paths.trees.is_empty());
+    assert!(format_attack_tree_mermaid(&paths.trees[0]).starts_with("flowchart TD"));
+    assert!(format_attack_tree_svg(&paths.trees[0]).contains("<svg"));
+    assert!(format_tara_csv(&tara).contains("CWE-345"));
+    assert!(format_tara_markdown(&tara).contains("| TS-001 |"));
+
+    let comp = generate_compliance_report(&parsed.graph);
+    assert!(comp.categories_addressed >= 1);
+    assert!(format_compliance_markdown(&comp).contains("UNECE R155"));
+
+    // Faulty model exercises ISO 21434 lint rules
+    let mut bad_files = BTreeMap::new();
+    bad_files.insert(
+        "bad_cyber.sysml".into(),
+        r#"package BadCyber {
+    private import AutomotiveCybersecurity::ISO21434::*;
+    #threatScenario occurrence tsUnmitigated : ThreatScenario {
+        attribute :>> targetAsset = "ecu";
+        attribute :>> stride = StrideCategory::Spoofing;
+        attribute :>> safetyImpact = ImpactLevel::Severe;
+        attribute :>> feasibility = FeasibilityLevel::High;
+    }
+}
+"#
+        .into(),
+    );
+    let bad = SysmlEngine::parse_workspace(&bad_files);
+    let rules: Vec<_> = run_iso21434_lint(&bad.graph)
+        .into_iter()
+        .filter_map(|d| d.rule)
+        .collect();
+    assert!(rules.contains(&"iso21434-unmitigated-high-risk".to_string()), "{rules:?}");
+    assert!(rules.contains(&"iso21434-missing-treatment".to_string()), "{rules:?}");
+    assert!(rules.contains(&"iso21434-missing-cwe-or-r155".to_string()), "{rules:?}");
+}
+

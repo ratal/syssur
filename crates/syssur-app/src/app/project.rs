@@ -89,9 +89,15 @@ impl SyssurApp {
         initial_tabs.push(CenterTab::Traceability);
         initial_tabs.push(CenterTab::Verification);
         if preset == ProjectPreset::AutomotiveAebSafety
+            || preset == ProjectPreset::ConnectedVehicleTara
             || syssur_lang::safety::workspace_uses_iso26262(&self.graph)
         {
             initial_tabs.push(CenterTab::Hara);
+        }
+        if preset == ProjectPreset::ConnectedVehicleTara
+            || syssur_lang::cyber::workspace_uses_iso21434(&self.graph)
+        {
+            initial_tabs.push(CenterTab::Tara);
         }
         self.center_dock = DockState::new(initial_tabs);
         self.active_view_tab = self.view_tabs.keys().next().copied();
@@ -110,6 +116,7 @@ impl SyssurApp {
                 let preset = match entry.path.as_str() {
                     "doorbell-system" => ProjectPreset::DoorbellSystem,
                     "automotive-aeb-safety" => ProjectPreset::AutomotiveAebSafety,
+                    "connected-vehicle-tara" => ProjectPreset::ConnectedVehicleTara,
                     "blank-project" => ProjectPreset::BlankProject,
                     _ => ProjectPreset::RoverSystem,
                 };
@@ -392,6 +399,9 @@ impl SyssurApp {
             dock_tabs.push(CenterTab::Verification);
             if syssur_lang::safety::workspace_uses_iso26262(&self.graph) {
                 dock_tabs.push(CenterTab::Hara);
+            }
+            if syssur_lang::cyber::workspace_uses_iso21434(&self.graph) {
+                dock_tabs.push(CenterTab::Tara);
             }
             self.center_dock = DockState::new(dock_tabs);
         } else {

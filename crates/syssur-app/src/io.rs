@@ -17,6 +17,7 @@ pub enum ProjectPreset {
     RoverSystem,
     DoorbellSystem,
     AutomotiveAebSafety,
+    ConnectedVehicleTara,
     BlankProject,
 }
 
@@ -344,6 +345,233 @@ package AebSafetyHARA {
 
     view safetyTrace : GeneralView {
         expose AebSafetyHARA::**;
+    }
+}
+"#,
+                    ),
+                ],
+            ),
+            Self::ConnectedVehicleTara => (
+                "connected-vehicle-tara",
+                vec![
+                    (
+                        "cyber_tara.sysml",
+                        r#"package ConnectedCyberArchitecture {
+    private import ScalarValues::*;
+    private import AutomotiveSafety::ISO26262::*;
+    private import AutomotiveCybersecurity::ISO21434::*;
+
+    port def TelematicsPort;
+    port def CanFdPort;
+    port def BrakeCmdPort;
+
+    part def TelematicsControlUnit {
+        @Asset {
+            assetName = "tcu";
+            properties = "Confidentiality, Authenticity";
+            entryPoint = true;
+        }
+        @AttackVector {
+            cweId = "CWE-287";
+            elapsedTime = ElapsedTime::LessThanOneWeek;
+            expertise = ExpertiseLevel::Proficient;
+            knowledge = KnowledgeLevel::Restricted;
+            windowOfOpportunity = WindowOfOpportunity::Unlimited;
+            equipment = EquipmentLevel::Standard;
+            mitigatedBy = "mTLS Cellular APN Authentication";
+            description = "Spoof diagnostic cellular session via unauthenticated modem";
+        }
+        port cellularOut : TelematicsPort;
+    }
+
+    part def CentralGateway {
+        @Asset {
+            assetName = "gateway";
+            properties = "Integrity, Authenticity, Authorization";
+        }
+        @CyberControl {
+            mechanism = "HSM SecOC + Stateful CAN Firewall";
+            mitigatedCwe = "CWE-345";
+            uneceR155 = UneceR155Category::ExternalConnectivity_4_3_5;
+            riskReduction = 2;
+        }
+        @AttackVector {
+            cweId = "CWE-345";
+            elapsedTime = ElapsedTime::LessThanOneMonth;
+            expertise = ExpertiseLevel::Expert;
+            knowledge = KnowledgeLevel::Confidential;
+            windowOfOpportunity = WindowOfOpportunity::Moderate;
+            equipment = EquipmentLevel::Specialized;
+            mitigatedBy = "ECDSA Signed OTA Image";
+            description = "Bypass gateway firmware signature verification";
+        }
+        port wanIn : ~TelematicsPort;
+        port chassisOut : CanFdPort;
+    }
+
+    part def BrakeActuationEcu {
+        @Asil { level = ASIL::ASIL_D; }
+        @Asset {
+            assetName = "brakeEcu";
+            properties = "Integrity, Availability";
+            linkedSafetyItem = "HE-CV-01";
+        }
+        @AttackVector {
+            cweId = "CWE-345";
+            elapsedTime = ElapsedTime::LessThanOneWeek;
+            expertise = ExpertiseLevel::Proficient;
+            knowledge = KnowledgeLevel::Confidential;
+            windowOfOpportunity = WindowOfOpportunity::Easy;
+            equipment = EquipmentLevel::Specialized;
+            mitigatedBy = "AUTOSAR SecOC MAC Verification";
+            description = "Inject forged emergency deceleration CAN-FD frames";
+        }
+        port canIn : ~CanFdPort;
+        port cmdOut : BrakeCmdPort;
+    }
+
+    part def ConnectedVehicleSystem {
+        part tcu : TelematicsControlUnit;
+        part gateway : CentralGateway;
+        part brakeEcu : BrakeActuationEcu;
+
+        connect tcu.cellularOut to gateway.wanIn;
+        connect gateway.chassisOut to brakeEcu.canIn;
+    }
+
+    part connectedVehicle : ConnectedVehicleSystem;
+}
+
+package ConnectedVehicleSecurityAndSafety {
+    private import AutomotiveSafety::ISO26262::*;
+    private import AutomotiveCybersecurity::ISO21434::*;
+
+    #malfunction occurrence mSpoofedBrakeReq : MalfunctioningBehavior {
+        attribute :>> failureMode = FailureModeCategory::UnintendedActivation;
+        attribute :>> affectedFunction = "Remote / CAN Brake Command";
+    }
+
+    occurrence sitHighwayConnected : OperationalSituation {
+        attribute :>> drivingScenario = "Connected highway cruise with active telematics";
+        attribute :>> exposure = Exposure::E4;
+    }
+
+    #hazardousEvent occurrence <'HE-CV-01'> heRemoteBrakeSpoof : HazardousEvent {
+        @Asil { level = ASIL::ASIL_D; }
+        ref :>> malfunction = mSpoofedBrakeReq;
+        ref :>> situation = sitHighwayConnected;
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    #safetyGoal requirement <'SG-CV-01'> preventUnauthorizedBrakeCmd : SafetyGoal {
+        @Asil { level = ASIL::ASIL_D; }
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> ftti = 0.03;
+        attribute :>> safeState = "Reject unauthenticated CAN frames and inhibit torque";
+        attribute :>> mitigatedHazard = "HE-CV-01";
+    }
+
+    #damageScenario occurrence <'DS-01'> dsSpoofedCanBrake : DamageScenario {
+        attribute :>> targetAsset = "brakeEcu";
+        attribute :>> compromisedProperty = CyberProperty::Integrity;
+        attribute :>> safetyImpact = ImpactLevel::Severe;
+        attribute :>> operationalImpact = ImpactLevel::Major;
+        attribute :>> linkedHazard = "HE-CV-01";
+        attribute :>> consequenceSummary = "Unauthorized full braking during highway driving";
+    }
+
+    #threatScenario occurrence <'TS-01'> tsSpoofRemoteCell : ThreatScenario {
+        attribute :>> targetAsset = "tcu";
+        attribute :>> stride = StrideCategory::Spoofing;
+        attribute :>> uneceR155 = UneceR155Category::ExternalConnectivity_4_3_5;
+        attribute :>> cweId = "CWE-287";
+        attribute :>> financialImpact = ImpactLevel::Moderate;
+        attribute :>> operationalImpact = ImpactLevel::Major;
+        attribute :>> elapsedTime = ElapsedTime::LessThanOneWeek;
+        attribute :>> expertise = ExpertiseLevel::Proficient;
+        attribute :>> knowledge = KnowledgeLevel::Restricted;
+        attribute :>> windowOfOpportunity = WindowOfOpportunity::Unlimited;
+        attribute :>> equipment = EquipmentLevel::Standard;
+        attribute :>> treatment = RiskTreatment::Reduce;
+        attribute :>> controlName = "mTLS + Cellular APN Auth";
+    }
+
+    #threatScenario occurrence <'TS-02'> tsTamperOtaUpdate : ThreatScenario {
+        attribute :>> targetAsset = "gateway";
+        attribute :>> stride = StrideCategory::Tampering;
+        attribute :>> uneceR155 = UneceR155Category::UpdateProcedures_4_3_3;
+        attribute :>> cweId = "CWE-345";
+        attribute :>> financialImpact = ImpactLevel::Major;
+        attribute :>> operationalImpact = ImpactLevel::Major;
+        attribute :>> elapsedTime = ElapsedTime::LessThanOneMonth;
+        attribute :>> expertise = ExpertiseLevel::Expert;
+        attribute :>> knowledge = KnowledgeLevel::Confidential;
+        attribute :>> windowOfOpportunity = WindowOfOpportunity::Moderate;
+        attribute :>> equipment = EquipmentLevel::Specialized;
+        attribute :>> treatment = RiskTreatment::Reduce;
+        attribute :>> controlName = "ECDSA Signed OTA Image & Secure Boot";
+    }
+
+    #threatScenario occurrence <'TS-03'> tsBrakeCanInjection : ThreatScenario {
+        attribute :>> targetAsset = "brakeEcu";
+        attribute :>> targetDamage = "DS-01";
+        attribute :>> stride = StrideCategory::Tampering;
+        attribute :>> uneceR155 = UneceR155Category::CommunicationChannels_4_3_2;
+        attribute :>> cweId = "CWE-345";
+        attribute :>> elapsedTime = ElapsedTime::LessThanOneWeek;
+        attribute :>> expertise = ExpertiseLevel::Proficient;
+        attribute :>> knowledge = KnowledgeLevel::Confidential;
+        attribute :>> windowOfOpportunity = WindowOfOpportunity::Easy;
+        attribute :>> equipment = EquipmentLevel::Specialized;
+        attribute :>> treatment = RiskTreatment::Reduce;
+        attribute :>> controlName = "AUTOSAR SecOC MAC Verification";
+    }
+
+    #threatScenario occurrence <'TS-04'> tsDosGatewayFlood : ThreatScenario {
+        attribute :>> targetAsset = "gateway";
+        attribute :>> stride = StrideCategory::DenialOfService;
+        attribute :>> uneceR155 = UneceR155Category::CommunicationChannels_4_3_2;
+        attribute :>> cweId = "CWE-400";
+        attribute :>> operationalImpact = ImpactLevel::Major;
+        attribute :>> elapsedTime = ElapsedTime::LessThanOneDay;
+        attribute :>> expertise = ExpertiseLevel::Layman;
+        attribute :>> knowledge = KnowledgeLevel::Public;
+        attribute :>> windowOfOpportunity = WindowOfOpportunity::Unlimited;
+        attribute :>> equipment = EquipmentLevel::Standard;
+        attribute :>> treatment = RiskTreatment::Reduce;
+        attribute :>> controlName = "CAN-FD Rate Limiter & VLAN Isolation";
+    }
+
+    #attackPath occurrence <'AP-01'> apRemoteBrakeCompromise : AttackPath {
+        attribute :>> targetThreat = "TS-03";
+        attribute :>> cweId = "CWE-345";
+        attribute :>> gate = AttackGateKind::AND;
+        attribute :>> stepsSummary = "TCU cellular spoof -> Gateway pivot -> Brake CAN injection";
+        attribute :>> mitigatedBy = "HSM SecOC + Stateful CAN Firewall";
+    }
+
+    #cyberGoal requirement <'CG-01'> enforceSecOcBrakeBus : CybersecurityGoal {
+        attribute :>> cal = CyberAssuranceLevel::CAL_4;
+        attribute :>> mitigatedThreat = "TS-03";
+        attribute :>> uneceR155 = UneceR155Category::CommunicationChannels_4_3_2;
+    }
+}
+"#,
+                    ),
+                    (
+                        "views.sysml",
+                        r#"package ConnectedVehicleViews {
+    private import StandardViewDefinitions::*;
+
+    view architecture : InterconnectionView {
+        expose ConnectedCyberArchitecture::connectedVehicle::**;
+    }
+
+    view cyberTrace : GeneralView {
+        expose ConnectedVehicleSecurityAndSafety::**;
     }
 }
 "#,

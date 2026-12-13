@@ -454,6 +454,10 @@ pub enum TextKey {
     TabHara,
     RailHara,
     CmdPalActOpenHara,
+    PresetConnectedVehicleTara,
+    TabTara,
+    RailTara,
+    CmdPalActOpenTara,
 }
 
 impl TextKey {
@@ -896,6 +900,10 @@ impl TextKey {
         Self::TabHara,
         Self::RailHara,
         Self::CmdPalActOpenHara,
+        Self::PresetConnectedVehicleTara,
+        Self::TabTara,
+        Self::RailTara,
+        Self::CmdPalActOpenTara,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1339,6 +1347,10 @@ impl TextKey {
             Self::TabHara => "tab-hara",
             Self::RailHara => "rail-hara",
             Self::CmdPalActOpenHara => "cmd-pal-act-open-hara",
+            Self::PresetConnectedVehicleTara => "preset-connected-vehicle-tara",
+            Self::TabTara => "tab-tara",
+            Self::RailTara => "rail-tara",
+            Self::CmdPalActOpenTara => "cmd-pal-act-open-tara",
         }
     }
 }

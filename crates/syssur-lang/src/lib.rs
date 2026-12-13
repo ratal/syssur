@@ -4,6 +4,7 @@
 
 mod ast_util;
 pub mod completion;
+pub mod cyber;
 pub mod eval;
 mod extract;
 pub mod highlight;
@@ -326,6 +327,16 @@ impl SysmlEngine {
                     safety_diag.message.clone(),
                 )) {
                     graph.diagnostics.push(safety_diag);
+                }
+            }
+            for cyber_diag in cyber::run_iso21434_lint(&graph) {
+                if seen_diags.insert((
+                    cyber_diag.span.file.clone(),
+                    cyber_diag.span.start,
+                    cyber_diag.span.end,
+                    cyber_diag.message.clone(),
+                )) {
+                    graph.diagnostics.push(cyber_diag);
                 }
             }
         }
