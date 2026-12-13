@@ -63,6 +63,19 @@ library package AutomotiveSafety {
 			PartialDegradation;
 		}
 
+		enum def FaultGateKind {
+			doc /* Boolean logic gate kind for Fault Tree Analysis (IEC 61025). */
+			AND;
+			OR;
+		}
+
+		enum def ActionPriority {
+			doc /* AIAG-VDA FMEA Action Priority level. */
+			Low;
+			Medium;
+			High;
+		}
+
 		calc def DetermineASIL {
 			doc /* Computes the normative ASIL from Severity, Exposure, and Controllability (ISO 26262-3 Table 4). */
 			in s : Severity;
@@ -97,6 +110,26 @@ library package AutomotiveSafety {
 				else if total == 8 ? ASIL::ASIL_B
 				else if total == 7 ? ASIL::ASIL_A
 				else ASIL::QM;
+		}
+
+		calc def AsilRank {
+			doc /* Numeric ISO 26262 rank: QM=0, A=1, B=2, C=3, D=4. */
+			in asil : ASIL;
+			return rank : Integer =
+				if asil == ASIL::ASIL_D ? 4
+				else if asil == ASIL::ASIL_C ? 3
+				else if asil == ASIL::ASIL_B ? 2
+				else if asil == ASIL::ASIL_A ? 1
+				else 0;
+		}
+
+		constraint def AsilDecompositionConstraint {
+			doc /* Formal ISO 26262-9 Clause 5 algebraic + independence constraint: rank(A) + rank(B) >= rank(original) and independent. */
+			in originalRank : Integer;
+			in rankA : Integer;
+			in rankB : Integer;
+			in independent : Boolean;
+			independent and rankA >= 0 and rankA <= 4 and rankB >= 0 and rankB <= 4 and (rankA + rankB >= originalRank)
 		}
 
 		part def ItemDefinition {
@@ -182,8 +215,40 @@ library package AutomotiveSafety {
 			doc /* Documents an ISO 26262-9 Clause 5 ASIL tailoring decomposition across independent elements. */
 			attribute original : ASIL;
 			attribute partA : ASIL;
-			attribute partB : ASIL;
+			attribute partB : ASIL [0..1];
+			attribute elementA : String [0..1];
+			attribute elementB : String [0..1];
 			attribute independent : Boolean default true;
+			attribute rationale : String [0..1];
+		}
+
+		metadata def FreedomFromInterference {
+			doc /* Documents an architectural Freedom From Interference (FFI) boundary or partitioning mechanism between elements. */
+			attribute betweenA : String [0..1];
+			attribute betweenB : String [0..1];
+			attribute mechanism : String [0..1];
+			attribute rationale : String [0..1];
+		}
+
+		metadata def FailureMode {
+			doc /* Annotates a part, port, or action with FMEA/FMECA and FTA failure parameters. */
+			attribute mode : String;
+			attribute category : FailureModeCategory [0..1];
+			attribute cause : String [0..1];
+			attribute localEffect : String [0..1];
+			attribute systemEffect : String [0..1];
+			attribute detection : String [0..1];
+			attribute severity : Integer [0..1];
+			attribute occurrenceRating : Integer [0..1];
+			attribute detectionRating : Integer [0..1];
+			attribute fitRate : Real [0..1];
+			attribute diagnosticCoverage : Real [0..1];
+			attribute relatedHazard : String [0..1];
+		}
+
+		metadata def FaultTreeGate {
+			doc /* Overrides the inferred FTA gate logic (AND / OR) on a system element or hazardous event. */
+			attribute gate : FaultGateKind default FaultGateKind::OR;
 			attribute rationale : String [0..1];
 		}
 

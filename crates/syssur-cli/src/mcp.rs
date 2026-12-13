@@ -323,6 +323,38 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "verify_asil_decompositions",
+                "description": "Verify ISO 26262-9 ASIL decompositions via SMT algebraic solver and architectural Freedom From Interference (FFI/CCF) analysis.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "use_z3": { "type": "boolean", "default": true }
+                    }
+                }
+            }),
+            json!({
+                "name": "generate_fmea",
+                "description": "Derive an ISO 26262 / AIAG-VDA FMEA/FMECA grid from SysML v2 instances, actions, connections, and @FailureMode metadata.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "csv", "markdown"], "default": "json" }
+                    }
+                }
+            }),
+            json!({
+                "name": "generate_fta",
+                "description": "Derive Fault Trees (FTA) with AND/OR gates, Minimal Cut Sets (SPF/DPF), and ISO 26262-5 PMHF metrics.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["json", "mermaid", "svg", "openpsa"], "default": "json" },
+                        "mission_hours": { "type": "number", "default": 10000.0 },
+                        "top_event": { "type": "string" }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -873,6 +905,106 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             match impact_analysis(&session.graph, &*state.policy, target, depth) {
                 Ok(rep) => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
                 Err(e) => tool_err(e),
+            }
+        }
+        "verify_asil_decompositions" => {
+            let use_z3 = args.get("use_z3").and_then(Value::as_bool).unwrap_or(true);
+            let rep = syssur_lang::eval::verify_workspace_with_solver(
+                &session.files,
+                &session.external_libraries,
+                use_z3,
+            );
+            let passed = rep
+                .asil_decompositions
+                .iter()
+                .filter(|d| d.overall_valid)
+                .count();
+            let total = rep.asil_decompositions.len();
+            let failed = total.saturating_sub(passed);
+            tool_ok(json!({
+                "engine": rep.engine,
+                "z3_available": rep.z3_available,
+                "z3_version": rep.z3_version,
+                "total": total,
+                "passed": passed,
+                "failed": failed,
+                "decompositions": rep.asil_decompositions,
+            }))
+        }
+        "generate_fmea" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let rep = syssur_lang::safety_analysis::generate_fmea(&session.graph);
+            match fmt {
+                "csv" => tool_ok(json!({
+                    "format": "csv",
+                    "rows": rep.rows.len(),
+                    "content": syssur_lang::safety_analysis::format_fmea_csv(&rep),
+                })),
+                "markdown" => tool_ok(json!({
+                    "format": "markdown",
+                    "rows": rep.rows.len(),
+                    "content": syssur_lang::safety_analysis::format_fmea_markdown(&rep),
+                })),
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
+            }
+        }
+        "generate_fta" => {
+            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
+            let mission_hours = args
+                .get("mission_hours")
+                .and_then(Value::as_f64)
+                .unwrap_or(syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS);
+            let top_filter = args.get("top_event").and_then(Value::as_str);
+            let mut rep =
+                syssur_lang::safety_analysis::generate_fta(&session.graph, mission_hours);
+            if let Some(q) = top_filter {
+                let ql = q.to_ascii_lowercase();
+                rep.trees.retain(|t| {
+                    t.top_event_name.to_ascii_lowercase().contains(&ql)
+                        || t.top_event_id.as_str().to_ascii_lowercase().contains(&ql)
+                });
+            }
+            match fmt {
+                "mermaid" => {
+                    let rendered: Vec<Value> = rep
+                        .trees
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "top_event": t.top_event_name,
+                                "mermaid": syssur_lang::safety_analysis::format_fta_mermaid(t),
+                            })
+                        })
+                        .collect();
+                    tool_ok(json!({ "format": "mermaid", "trees": rendered }))
+                }
+                "svg" => {
+                    let rendered: Vec<Value> = rep
+                        .trees
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "top_event": t.top_event_name,
+                                "svg": syssur_lang::safety_analysis::format_fta_svg(t),
+                            })
+                        })
+                        .collect();
+                    tool_ok(json!({ "format": "svg", "trees": rendered }))
+                }
+                "openpsa" => {
+                    let rendered: Vec<Value> = rep
+                        .trees
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "top_event": t.top_event_name,
+                                "xml": syssur_lang::safety_analysis::format_fta_open_psa_xml(t),
+                            })
+                        })
+                        .collect();
+                    tool_ok(json!({ "format": "openpsa", "trees": rendered }))
+                }
+                _ => tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null)),
             }
         }
         "apply_command" => {

@@ -4,6 +4,7 @@ pub(crate) mod code_editor;
 pub(crate) mod command_palette;
 pub(crate) mod dock;
 pub(crate) mod explorer;
+pub(crate) mod fta_canvas;
 pub(crate) mod hara;
 pub(crate) mod icons;
 pub(crate) mod inspector;

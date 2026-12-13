@@ -1088,6 +1088,10 @@ impl eframe::App for SyssurApp {
                     .style(dock_style(theme, ui.style().as_ref()))
                     .show_inside(ui, &mut viewer);
                 self.center_dock = dock;
+                if self.hara_state.open_verification_requested {
+                    self.hara_state.open_verification_requested = false;
+                    self.focus_center_tab(CenterTab::Verification);
+                }
             });
 
         if let Some(outcome) = show_command_palette(

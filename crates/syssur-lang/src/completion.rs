@@ -847,6 +847,9 @@ fn push_metadata_candidates(
     for (kw, detail) in [
         ("Asil", "ISO 26262 ASIL classification metadata (@Asil)"),
         ("AsilDecomposition", "ISO 26262-9 ASIL decomposition metadata (@AsilDecomposition)"),
+        ("FreedomFromInterference", "ISO 26262-9 Freedom From Interference justification (@FreedomFromInterference)"),
+        ("FailureMode", "ISO 26262 FMEA/FTA failure mode metadata (@FailureMode)"),
+        ("FaultTreeGate", "ISO 26262 FTA logic gate override metadata (@FaultTreeGate)"),
         ("malfunction", "ISO 26262 MalfunctioningBehavior semantic prefix (#malfunction)"),
         ("hazardousEvent", "ISO 26262 HazardousEvent semantic prefix (#hazardousEvent)"),
         ("safetyGoal", "ISO 26262 SafetyGoal semantic prefix (#safetyGoal)"),

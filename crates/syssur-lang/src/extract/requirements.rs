@@ -5,7 +5,8 @@ use crate::ast_util::{
 };
 use crate::extract::behavior::{extract_action_body, extract_state_body};
 use crate::extract::metadata::{
-    extract_metadata_usage, extract_prefix_metadata, insert_metadata_element_if_anchored,
+    extract_metadata_usage, extract_nested_metadata_from_body, extract_prefix_metadata,
+    insert_metadata_element_if_anchored,
 };
 use crate::extract::structure::{build_attribute_usage, build_connection_edges};
 use syssur_model::{
@@ -147,6 +148,8 @@ pub(crate) fn collect_nested_part_satisfies(
                     if u.body.as_ref().is_some_and(|b| !b.is_empty()) => {
                         if let Some(aname) = usage_name(u) {
                             let aid = part_id.child(&aname);
+                            extract_prefix_metadata(&u.prefix.metadata, &aid, &mspan, graph);
+                            extract_nested_metadata_from_body(&aid, u.body.as_deref(), file, graph);
                             let doc = extract_doc_from_members(u.body.as_deref());
                             let type_def = first_type_ref(u).map(|(id, _)| id);
                             let (children, params, return_param) =

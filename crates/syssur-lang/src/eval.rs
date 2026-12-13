@@ -50,6 +50,8 @@ pub struct SmtVerifyResponse {
     pub satisfied: usize,
     pub violated: usize,
     pub undecided: usize,
+    #[serde(default)]
+    pub asil_decompositions: Vec<crate::safety_smt::AsilDecompositionProof>,
 }
 
 fn build_workspace_model(
@@ -249,7 +251,24 @@ pub fn verify_workspace_with_solver(
             None
         };
 
-        let (model, unit_files) = match build_workspace_model(&files_owned, &libs_owned) {
+        let parsed = crate::SysmlEngine::parse_workspace_with_options(
+            &files_owned,
+            &libs_owned,
+            &crate::lint::LintOptions {
+                enabled: false,
+                config_json: None,
+            },
+        );
+        let asil_specs = crate::safety_smt::extract_asil_decomposition_specs(&parsed.graph);
+        let mut solver_files = files_owned.clone();
+        if let Some(asil_unit) = crate::safety_smt::synthesize_asil_smt_unit(&asil_specs) {
+            solver_files.insert(
+                crate::safety_smt::ASIL_SMT_VIRTUAL_FILE.to_string(),
+                asil_unit,
+            );
+        }
+
+        let (model, unit_files) = match build_workspace_model(&solver_files, &libs_owned) {
             Ok(pair) => pair,
             Err(err) => {
                 return SmtVerifyResponse {
@@ -261,6 +280,9 @@ pub fn verify_workspace_with_solver(
                     satisfied: 0,
                     violated: 0,
                     undecided: 0,
+                    asil_decompositions: crate::safety_smt::evaluate_asil_decompositions_pure(
+                        &parsed.graph,
+                    ),
                 };
             }
         };
@@ -277,10 +299,19 @@ pub fn verify_workspace_with_solver(
             }
         };
 
+        #[derive(Clone)]
+        struct AsilSolverOutcome {
+            satisfied: bool,
+            violated: bool,
+            smt_status: Option<String>,
+            witnesses: Vec<(String, String)>,
+        }
+
         let mut constraints = Vec::with_capacity(report.constraints.len());
         let mut satisfied = 0usize;
         let mut violated = 0usize;
         let mut undecided = 0usize;
+        let mut asil_outcomes: BTreeMap<String, AsilSolverOutcome> = BTreeMap::new();
 
         for c in report.constraints {
             let file = unit_files
@@ -328,6 +359,41 @@ pub fn verify_workspace_with_solver(
                     Some(PropagateOutcome::Violated | PropagateOutcome::Unsatisfiable)
                 )
                 || matches!(c.solve, Some(SolveOutcome::Unsatisfiable));
+
+            if file == crate::safety_smt::ASIL_SMT_VIRTUAL_FILE {
+                let pkg_prefix = format!("{}::", crate::safety_smt::ASIL_SMT_PACKAGE);
+                let key = c
+                    .bindings
+                    .iter()
+                    .find_map(|b| {
+                        b.feature
+                            .strip_prefix(&pkg_prefix)
+                            .and_then(|rest| rest.split("::").next())
+                            .map(ToString::to_string)
+                    })
+                    .unwrap_or_else(|| {
+                        let raw_name = c.name.clone().unwrap_or_default();
+                        raw_name
+                            .strip_prefix(&pkg_prefix)
+                            .unwrap_or(&raw_name)
+                            .split("::")
+                            .next()
+                            .unwrap_or(&raw_name)
+                            .to_string()
+                    });
+                let effective_smt = smt_status.or(propagate_status);
+                asil_outcomes.insert(
+                    key,
+                    AsilSolverOutcome {
+                        satisfied: is_sat,
+                        violated: is_viol,
+                        smt_status: effective_smt,
+                        witnesses,
+                    },
+                );
+                continue;
+            }
+
             if is_sat {
                 satisfied += 1;
             } else if is_viol {
@@ -358,20 +424,56 @@ pub fn verify_workspace_with_solver(
             });
         }
 
-        let narrowed_ranges = report
-            .ranges
-            .into_iter()
-            .filter(|r| r.narrowed)
-            .map(|r| {
-                let range_str = match (r.as_written, r.unit) {
-                    (Some(wr), _) => format!("{} [{}] ({} SI)", wr.range, wr.unit, r.range),
-                    (None, Some(u)) => format!("{} [{u}]", r.range),
-                    (None, None) => r.range,
-                };
-                FeatureDomainEntry {
+        let asil_prefix = format!("{}::", crate::safety_smt::ASIL_SMT_PACKAGE);
+        let mut narrowed_ranges = Vec::new();
+        let mut asil_narrowed_ranges: Vec<(String, String)> = Vec::new();
+        for r in report.ranges {
+            if !r.narrowed {
+                continue;
+            }
+            let range_str = match (r.as_written, r.unit) {
+                (Some(wr), _) => format!("{} [{}] ({} SI)", wr.range, wr.unit, r.range),
+                (None, Some(u)) => format!("{} [{u}]", r.range),
+                (None, None) => r.range,
+            };
+            if r.feature.starts_with(&asil_prefix) {
+                asil_narrowed_ranges.push((r.feature, range_str));
+            } else {
+                narrowed_ranges.push(FeatureDomainEntry {
                     feature: r.feature,
                     range: range_str,
-                }
+                });
+            }
+        }
+
+        let asil_decompositions = asil_specs
+            .into_iter()
+            .enumerate()
+            .map(|(idx, spec)| {
+                let req_name = format!("asil_decomp_{idx}");
+                let outcome = asil_outcomes
+                    .remove(&req_name)
+                    .or_else(|| {
+                        asil_outcomes
+                            .iter()
+                            .find(|(k, _)| k.contains(&req_name))
+                            .map(|(_, v)| v.clone())
+                    })
+                    .unwrap_or(AsilSolverOutcome {
+                        satisfied: false,
+                        violated: false,
+                        smt_status: None,
+                        witnesses: Vec::new(),
+                    });
+                crate::safety_smt::finalize_spec_with_solver(
+                    &req_name,
+                    spec,
+                    outcome.satisfied,
+                    outcome.violated,
+                    outcome.smt_status,
+                    outcome.witnesses,
+                    &asil_narrowed_ranges,
+                )
             })
             .collect();
 
@@ -390,6 +492,7 @@ pub fn verify_workspace_with_solver(
             satisfied,
             violated,
             undecided,
+            asil_decompositions,
         }
     })
 }

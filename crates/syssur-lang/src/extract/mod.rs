@@ -470,6 +470,18 @@ pub(crate) fn extract_definition(
                                 if usage.body.as_ref().is_some_and(|b| !b.is_empty()) {
                                     if let Some(aname) = usage_name(usage) {
                                         let aid = def_id.child(&aname);
+                                        extract_prefix_metadata(
+                                            &usage.prefix.metadata,
+                                            &aid,
+                                            &mspan,
+                                            graph,
+                                        );
+                                        extract_nested_metadata_from_body(
+                                            &aid,
+                                            usage.body.as_deref(),
+                                            file,
+                                            graph,
+                                        );
                                         let doc = extract_doc_from_members(usage.body.as_deref());
                                         let type_def = first_type_ref(usage).map(|(id, _)| id);
                                         let (children, params, return_param) = extract_action_body(

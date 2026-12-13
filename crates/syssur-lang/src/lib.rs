@@ -12,6 +12,8 @@ pub mod lint;
 pub mod rdf;
 mod resolve;
 pub mod safety;
+pub mod safety_analysis;
+pub mod safety_smt;
 pub mod stdlib_catalog;
 pub mod units;
 

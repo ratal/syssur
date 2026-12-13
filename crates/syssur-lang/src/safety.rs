@@ -304,7 +304,7 @@ fn is_hazardous_event(graph: &DefinitionGraph, elem: &SysmlElement) -> bool {
             || has_annotation(graph, &elem.id, "hazardousEvent"))
 }
 
-fn is_safety_goal(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
+pub(crate) fn is_safety_goal(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
     req.is_usage
         && (req
             .type_def
@@ -313,7 +313,7 @@ fn is_safety_goal(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
             || has_annotation(graph, &req.id, "safetyGoal"))
 }
 
-fn is_fsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
+pub(crate) fn is_fsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
     req.is_usage
         && (req
             .type_def
@@ -322,7 +322,7 @@ fn is_fsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
             || has_annotation(graph, &req.id, "fsr"))
 }
 
-fn is_tsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
+pub(crate) fn is_tsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
     req.is_usage
         && (req
             .type_def
@@ -331,7 +331,7 @@ fn is_tsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
             || has_annotation(graph, &req.id, "tsr"))
 }
 
-fn clean_value_token(raw: &str) -> String {
+pub(crate) fn clean_value_token(raw: &str) -> String {
     raw.trim()
         .trim_end_matches(';')
         .trim()
@@ -369,7 +369,7 @@ fn parse_elem_members_kv(members: &[String]) -> BTreeMap<String, String> {
     out
 }
 
-fn req_attr_value(req: &RequirementNode, key: &str) -> Option<String> {
+pub(crate) fn req_attr_value(req: &RequirementNode, key: &str) -> Option<String> {
     let target = key.to_ascii_lowercase();
     req.attributes.iter().find_map(|a| {
         let name = a.name.trim().trim_start_matches(":>>").trim();
@@ -384,7 +384,7 @@ fn req_attr_value(req: &RequirementNode, key: &str) -> Option<String> {
     })
 }
 
-fn asil_from_annotations(graph: &DefinitionGraph, id: &ElementId) -> Option<AsilLevel> {
+pub(crate) fn asil_from_annotations(graph: &DefinitionGraph, id: &ElementId) -> Option<AsilLevel> {
     for a in &graph.metadata_annotations {
         if a.target != *id {
             continue;

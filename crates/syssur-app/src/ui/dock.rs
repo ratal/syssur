@@ -588,15 +588,49 @@ impl TabViewer for CenterTabViewer<'_> {
                 crate::ui::verification::show_verification_panel(ui, self.app);
             }
             CenterTab::Hara => {
-                if let Some(elem_id) = crate::ui::hara::show_hara_view(
+                if let Some(action) = crate::ui::hara::show_hara_view(
                     ui,
                     &self.app.graph,
                     &mut self.app.hara_state,
+                    self.app.verification.solver_report.as_ref(),
                     locale,
                 ) {
-                    self.app.selected_target = SelectedTarget::Element(elem_id);
-                    self.app.inspector_draft.invalidate();
-                    self.app.inspector_open = true;
+                    match action {
+                        crate::ui::hara::HaraAction::SelectElement(elem_id) => {
+                            self.app.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector_draft.invalidate();
+                            self.app.inspector_open = true;
+                        }
+                        crate::ui::hara::HaraAction::TriggerSmtVerify => {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                let texts = self.app.collab.snapshot_texts();
+                                let res = syssur_lang::eval::verify_workspace_with_solver(
+                                    &texts,
+                                    &self.app.external_libraries,
+                                    self.app.verification.use_z3,
+                                );
+                                let ok_cnt = res
+                                    .asil_decompositions
+                                    .iter()
+                                    .filter(|d| d.overall_valid)
+                                    .count();
+                                let total = res.asil_decompositions.len();
+                                self.app.verification.solver_error = None;
+                                self.app.verification.solver_report = Some(res);
+                                self.app.hara_state.status_msg = Some(format!(
+                                    "ASIL SMT: {ok_cnt}/{total} decomposition(s) verified"
+                                ));
+                            }
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                self.app.trigger_server_verify(ui.ctx());
+                            }
+                        }
+                        crate::ui::hara::HaraAction::OpenVerificationTab => {
+                            self.app.hara_state.open_verification_requested = true;
+                        }
+                    }
                 }
             }
         }

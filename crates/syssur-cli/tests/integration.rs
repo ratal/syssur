@@ -411,7 +411,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert_eq!(http_resp.status(), StatusCode::OK);
     assert!(http_resp.headers().contains_key("mcp-session-id"));
 
-    // 3. Hybrid Mode (2 + 7 = 9 tools)
+    // 3. Hybrid Mode (2 + 15 = 17 tools)
     let state_hybrid = McpServerState::new(
         WorkspaceSession::from_in_memory(rover_files()),
         policy,
@@ -421,7 +421,44 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     let list_hyb = handle_jsonrpc(&state_hybrid, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }))
         .await
         .unwrap();
-    assert_eq!(list_hyb["result"]["tools"].as_array().unwrap().len(), 14);
+    let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
+    assert_eq!(hyb_tools.len(), 17);
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "verify_asil_decompositions"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fmea"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fta"));
+
+    let fmea_call = handle_jsonrpc(
+        &state_hybrid,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": { "name": "generate_fmea", "arguments": { "format": "csv" } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        fmea_call["result"]["isError"] != json!(true),
+        "generate_fmea failed: {fmea_call:?}"
+    );
+    let fta_call = handle_jsonrpc(
+        &state_hybrid,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": { "name": "generate_fta", "arguments": { "format": "mermaid" } }
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        fta_call["result"]["isError"] != json!(true),
+        "generate_fta failed: {fta_call:?}"
+    );
 }
 
 #[tokio::test]

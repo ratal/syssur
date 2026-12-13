@@ -253,6 +253,47 @@ enum Command {
     },
     /// Import and migrate a SysML v1 model (.xmi, .uml, .mdzip, .xml) into SysML v2
     Migrate(MigrateCommandArgs),
+    /// Automated ISO 26262 safety analysis artifact generation (FMEA/FMECA and FTA)
+    Safety {
+        #[command(subcommand)]
+        action: SafetySubcommand,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SafetySubcommand {
+    /// Derive FMEA / FMECA grid from instances, actions, and @FailureMode metadata
+    Fmea {
+        #[arg(long, value_enum, default_value_t = FmeaFormat::Human)]
+        format: FmeaFormat,
+    },
+    /// Derive Fault Tree Analysis (FTA), Minimal Cut Sets, and PMHF metrics
+    Fta {
+        #[arg(long, value_enum, default_value_t = FtaFormat::Human)]
+        format: FtaFormat,
+        #[arg(long, default_value_t = syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS)]
+        mission_hours: f64,
+        #[arg(long)]
+        top_event: Option<String>,
+    },
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum FmeaFormat {
+    Human,
+    Json,
+    Csv,
+    Markdown,
+}
+
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+enum FtaFormat {
+    Human,
+    Json,
+    Mermaid,
+    Svg,
+    #[value(name = "openpsa")]
+    OpenPsa,
 }
 
 fn print_lint_human(rep: &LintReport) {
@@ -530,9 +571,11 @@ async fn main() -> ExitCode {
             } else {
                 None
             };
-            let smt_passed = smt_rep
-                .as_ref()
-                .is_none_or(|s| s.violated == 0 && (!strict || s.undecided == 0));
+            let smt_passed = smt_rep.as_ref().is_none_or(|s| {
+                s.violated == 0
+                    && (!strict || s.undecided == 0)
+                    && s.asil_decompositions.iter().all(|d| d.overall_valid)
+            });
             let passed = rep.passed && smt_passed;
 
             match format {
@@ -572,6 +615,41 @@ async fn main() -> ExitCode {
                             println!("  Narrowed feature domains:");
                             for r in &smt.narrowed_ranges {
                                 println!("    {}: {}", r.feature, r.range);
+                            }
+                        }
+                        if !smt.asil_decompositions.is_empty() {
+                            println!(
+                                "  ISO 26262-9 ASIL decompositions ({}):",
+                                smt.asil_decompositions.len()
+                            );
+                            for d in &smt.asil_decompositions {
+                                let badge = if d.overall_valid { "PASS" } else { "FAIL" };
+                                println!(
+                                    "    [{badge}] {} ({}) — {} [algebraic: {}, FFI: {}]",
+                                    d.source_element,
+                                    d.kind,
+                                    d.formula,
+                                    d.algebraic_status,
+                                    if d.independence.verified {
+                                        "verified"
+                                    } else {
+                                        "violated"
+                                    }
+                                );
+                                if !d.witnesses.is_empty() {
+                                    let w: Vec<String> = d
+                                        .witnesses
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect();
+                                    println!("      witness: {}", w.join(", "));
+                                }
+                                for f in &d.independence.findings {
+                                    println!("      ffi finding: {f}");
+                                }
+                                for j in &d.independence.ffi_justifications {
+                                    println!("      ffi ok: {j}");
+                                }
                             }
                         }
                     }
@@ -931,6 +1009,122 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Command::Safety { action } => match action {
+            SafetySubcommand::Fmea { format } => {
+                let rep = syssur_lang::safety_analysis::generate_fmea(&session.graph);
+                match format {
+                    FmeaFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
+                    FmeaFormat::Csv => {
+                        print!("{}", syssur_lang::safety_analysis::format_fmea_csv(&rep));
+                    }
+                    FmeaFormat::Markdown => {
+                        print!(
+                            "{}",
+                            syssur_lang::safety_analysis::format_fmea_markdown(&rep)
+                        );
+                    }
+                    FmeaFormat::Human => {
+                        println!(
+                            "FMEA/FMECA: {} row(s) (High AP: {}, Med AP: {}, Low AP: {}, Max RPN: {}, Total Residual FIT: {})",
+                            rep.rows.len(),
+                            rep.high_ap_count,
+                            rep.medium_ap_count,
+                            rep.low_ap_count,
+                            rep.max_rpn.map_or("—".to_string(), |v| v.to_string()),
+                            rep.total_residual_fit
+                                .map_or("—".to_string(), |v| format!("{v:.2}")),
+                        );
+                        for r in &rep.rows {
+                            println!(
+                                "  [{}] {} | {} | {} | RPN={} AP={} FIT_res={}",
+                                r.id,
+                                r.instance_path,
+                                r.function_or_action,
+                                r.failure_mode,
+                                r.rpn.map_or("—".to_string(), |v| v.to_string()),
+                                r.action_priority.map_or("—", |ap| ap.label()),
+                                r.residual_fit
+                                    .map_or("—".to_string(), |v| format!("{v:.2}")),
+                            );
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            SafetySubcommand::Fta {
+                format,
+                mission_hours,
+                top_event,
+            } => {
+                let mut rep =
+                    syssur_lang::safety_analysis::generate_fta(&session.graph, mission_hours);
+                if let Some(ref q) = top_event {
+                    let ql = q.to_ascii_lowercase();
+                    rep.trees.retain(|t| {
+                        t.top_event_name.to_ascii_lowercase().contains(&ql)
+                            || t.top_event_id.as_str().to_ascii_lowercase().contains(&ql)
+                    });
+                }
+                match format {
+                    FtaFormat::Json => {
+                        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    }
+                    FtaFormat::Mermaid => {
+                        for t in &rep.trees {
+                            println!("%% {}", t.top_event_name);
+                            print!("{}", syssur_lang::safety_analysis::format_fta_mermaid(t));
+                        }
+                    }
+                    FtaFormat::Svg => {
+                        if let Some(t) = rep.trees.first() {
+                            print!("{}", syssur_lang::safety_analysis::format_fta_svg(t));
+                        }
+                    }
+                    FtaFormat::OpenPsa => {
+                        if let Some(t) = rep.trees.first() {
+                            print!(
+                                "{}",
+                                syssur_lang::safety_analysis::format_fta_open_psa_xml(t)
+                            );
+                        }
+                    }
+                    FtaFormat::Human => {
+                        println!(
+                            "FTA: {} tree(s) (mission = {:.0} h)",
+                            rep.trees.len(),
+                            rep.mission_hours
+                        );
+                        for t in &rep.trees {
+                            println!(
+                                "  [{}] target={:?} PMHF={} target_FIT={} complies={:?} | MCS={} (SPF={}, DPF={})",
+                                t.top_event_name,
+                                t.target_asil,
+                                t.computed_pmhf_fit
+                                    .map_or("—".to_string(), |v| format!("{v:.3} FIT")),
+                                t.pmhf_target_fit
+                                    .map_or("—".to_string(), |v| format!("{v:.1} FIT")),
+                                t.pmhf_meets_target,
+                                t.minimal_cut_sets.len(),
+                                t.spf_count,
+                                t.dpf_count,
+                            );
+                            for m in t.minimal_cut_sets.iter().take(12) {
+                                println!(
+                                    "    MCS[ord={}]: {} (FIT_eq={})",
+                                    m.order,
+                                    m.events.join(" AND "),
+                                    m.equivalent_fit
+                                        .map_or("—".to_string(), |v| format!("{v:.4}")),
+                                );
+                            }
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+        },
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }

@@ -513,6 +513,88 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                         }
                     });
                 }
+
+                if !report.asil_decompositions.is_empty() {
+                    let asil_pass = report
+                        .asil_decompositions
+                        .iter()
+                        .filter(|d| d.overall_valid)
+                        .count();
+                    let asil_total = report.asil_decompositions.len();
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "ISO 26262-9 ASIL Decomposition Proofs (SMT + FFI): {asil_pass}/{asil_total} valid"
+                        ))
+                        .strong(),
+                    );
+                    egui::Grid::new("smt_asil_decomp_grid")
+                        .striped(true)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.strong("Source");
+                            ui.strong("Kind");
+                            ui.strong("Formula");
+                            ui.strong("Algebraic SMT / Witnesses");
+                            ui.strong("Structural FFI");
+                            ui.strong("Verdict");
+                            ui.end_row();
+                            for d in &report.asil_decompositions {
+                                ui.label(RichText::new(&d.source_element).strong());
+                                ui.label(&d.kind);
+                                ui.label(RichText::new(&d.formula).monospace());
+
+                                let mut alg = d.algebraic_status.clone();
+                                if let Some(ref st) = d.smt_status {
+                                    alg.push_str(&format!(" ({st})"));
+                                }
+                                if !d.witnesses.is_empty() {
+                                    let w: Vec<String> = d
+                                        .witnesses
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect();
+                                    alg.push_str(&format!(" [witness: {}]", w.join(", ")));
+                                }
+                                let alg_col = if d.algebraic_valid {
+                                    Color32::from_rgb(90, 210, 120)
+                                } else {
+                                    Color32::from_rgb(245, 100, 100)
+                                };
+                                ui.label(RichText::new(alg).color(alg_col));
+
+                                let mut ffi_parts = Vec::new();
+                                if !d.independence.elements_resolved.is_empty() {
+                                    ffi_parts.push(d.independence.elements_resolved.join(" | "));
+                                }
+                                ffi_parts.extend(d.independence.findings.iter().cloned());
+                                ffi_parts.extend(d.independence.ffi_justifications.iter().cloned());
+                                let ffi_txt = if ffi_parts.is_empty() {
+                                    if d.independence.verified {
+                                        "Independent".to_string()
+                                    } else {
+                                        "Violated".to_string()
+                                    }
+                                } else {
+                                    ffi_parts.join(" ; ")
+                                };
+                                let ffi_col = if d.independence.verified {
+                                    Color32::from_rgb(90, 210, 120)
+                                } else {
+                                    Color32::from_rgb(245, 100, 100)
+                                };
+                                ui.label(RichText::new(ffi_txt).color(ffi_col));
+
+                                let (verdict_txt, verdict_col) = if d.overall_valid {
+                                    ("PASS", Color32::from_rgb(90, 210, 120))
+                                } else {
+                                    ("FAIL", Color32::from_rgb(245, 100, 100))
+                                };
+                                ui.label(RichText::new(verdict_txt).strong().color(verdict_col));
+                                ui.end_row();
+                            }
+                        });
+                }
             });
         }
 

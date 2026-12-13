@@ -73,12 +73,33 @@ impl ProjectPreset {
     port def PerceptionFramePort;
     port def TorqueCommandPort;
 
+    action def SenseRadarTargets;
+    action def SenseCameraTargets;
+    action def FuseAndVote;
+    action def ApplyHydraulicBrake;
+
     part def RadarChannel {
         @Asil {
             level = ASIL::ASIL_B;
             decomposedFrom = ASIL::ASIL_D;
         }
         port targetOut : PerceptionFramePort;
+        perform action senseRadarTargets : SenseRadarTargets {
+            @FailureMode {
+                mode = "False ghost radar target detection";
+                category = FailureModeCategory::ErroneousOutput;
+                cause = "Multipath radar clutter or ADC bit-flip";
+                localEffect = "Spurious target frame sent to fusion voter";
+                systemEffect = "Unintended AEB activation if optical channel agrees";
+                detection = "Range-rate plausibility & CRC-16";
+                severity = 9;
+                occurrenceRating = 3;
+                detectionRating = 3;
+                fitRate = 85.0;
+                diagnosticCoverage = 0.90;
+                relatedHazard = "HE-01";
+            }
+        }
     }
 
     part def CameraChannel {
@@ -87,6 +108,22 @@ impl ProjectPreset {
             decomposedFrom = ASIL::ASIL_D;
         }
         port targetOut : PerceptionFramePort;
+        perform action senseCameraTargets : SenseCameraTargets {
+            @FailureMode {
+                mode = "Misclassified obstacle on highway";
+                category = FailureModeCategory::ErroneousOutput;
+                cause = "Optical glare or CNN classifier false positive";
+                localEffect = "Erroneous bounding box sent to fusion voter";
+                systemEffect = "Unintended AEB activation if radar channel agrees";
+                detection = "Watchdog frame freeze & temporal plausibility";
+                severity = 9;
+                occurrenceRating = 3;
+                detectionRating = 3;
+                fitRate = 95.0;
+                diagnosticCoverage = 0.90;
+                relatedHazard = "HE-01";
+            }
+        }
     }
 
     part def AebController {
@@ -94,11 +131,43 @@ impl ProjectPreset {
         port radarIn : ~PerceptionFramePort;
         port cameraIn : ~PerceptionFramePort;
         port brakeCmd : TorqueCommandPort;
+        perform action fuseAndVote : FuseAndVote {
+            @FailureMode {
+                mode = "Spurious brake torque arbitration";
+                category = FailureModeCategory::UnintendedActivation;
+                cause = "Lockstep CPU voting error or ALU transient";
+                localEffect = "Uncommanded deceleration request on TorqueCommandPort";
+                systemEffect = "Sudden unintended braking on highway (HE-01)";
+                detection = "Dual-core lockstep & E2E CAN CRC monitor";
+                severity = 10;
+                occurrenceRating = 2;
+                detectionRating = 2;
+                fitRate = 200.0;
+                diagnosticCoverage = 0.99;
+                relatedHazard = "HE-01";
+            }
+        }
     }
 
     part def EscBrakeActuator {
         @Asil { level = ASIL::ASIL_D; }
         port cmdIn : ~TorqueCommandPort;
+        perform action applyHydraulicBrake : ApplyHydraulicBrake {
+            @FailureMode {
+                mode = "Uncommanded solenoid valve pressure buildup";
+                category = FailureModeCategory::UnintendedActivation;
+                cause = "Valve driver FET short-to-battery";
+                localEffect = "Hydraulic pressure applied without controller command";
+                systemEffect = "Unintended vehicle deceleration (HE-01)";
+                detection = "Current sense feedback & redundant shutoff FET";
+                severity = 10;
+                occurrenceRating = 2;
+                detectionRating = 2;
+                fitRate = 150.0;
+                diagnosticCoverage = 0.985;
+                relatedHazard = "HE-01";
+            }
+        }
     }
 
     part def AebSystem :> ItemDefinition {
@@ -110,6 +179,8 @@ impl ProjectPreset {
                 original = ASIL::ASIL_D;
                 partA = ASIL::ASIL_B;
                 partB = ASIL::ASIL_B;
+                elementA = "radar";
+                elementB = "camera";
                 independent = true;
                 rationale = "Diverse radar/optical sensing channels";
             }

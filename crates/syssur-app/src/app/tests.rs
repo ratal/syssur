@@ -1644,22 +1644,84 @@ package System {
             .iter_all_tabs()
             .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Hara)));
 
+        let rep = syssur_lang::eval::verify_workspace_with_solver(
+            &app.collab.snapshot_texts(),
+            &app.external_libraries,
+            true,
+        );
+        assert!(
+            rep.asil_decompositions.len() >= 2,
+            "Expected >= 2 ASIL decomposition proofs on AutomotiveAebSafety, got {:?}",
+            rep.asil_decompositions
+        );
+        assert!(
+            rep.asil_decompositions.iter().all(|d| d.overall_valid),
+            "All AutomotiveAebSafety ASIL decompositions must verify cleanly: {:?}",
+            rep.asil_decompositions
+        );
+        app.verification.solver_report = Some(rep);
+
+        let fmea = syssur_lang::safety_analysis::generate_fmea(&app.graph);
+        assert!(
+            fmea.rows.len() >= 4,
+            "Expected >= 4 FMECA rows on AutomotiveAebSafety, got {:?}",
+            fmea.rows
+        );
+        assert!(fmea.max_rpn.is_some());
+        assert!(fmea.total_residual_fit.is_some());
+
+        let fta = syssur_lang::safety_analysis::generate_fta(
+            &app.graph,
+            syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS,
+        );
+        assert!(!fta.trees.is_empty());
+        let he01 = fta
+            .trees
+            .iter()
+            .find(|t| t.top_event_name.contains("HE-01"))
+            .expect("HE-01 fault tree");
+        assert_eq!(he01.spf_count, 2, "controller + actuator SPFs: {:?}", he01.minimal_cut_sets);
+        assert_eq!(he01.dpf_count, 1, "radar + camera DPF: {:?}", he01.minimal_cut_sets);
+        assert_eq!(
+            he01.pmhf_meets_target,
+            Some(true),
+            "HE-01 PMHF must meet < 10 FIT ASIL D target, got {:?}",
+            he01.computed_pmhf_fit
+        );
+        assert!(syssur_lang::safety_analysis::format_fta_svg(he01).contains("<svg"));
+        assert!(syssur_lang::safety_analysis::format_fta_open_psa_xml(he01).contains("<opsa-mef>"));
+
         let ctx = egui::Context::default();
         for theme in [
             crate::ui::theme::ThemeMode::Dark,
             crate::ui::theme::ThemeMode::Light,
         ] {
             crate::ui::theme::apply_theme(&ctx, theme);
-            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for sub in [
+                crate::ui::hara::SafetySubView::Hara,
+                crate::ui::hara::SafetySubView::Fmea,
+                crate::ui::hara::SafetySubView::Fta,
+            ] {
+                app.hara_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::hara::show_hara_view(
+                            ui,
+                            &app.graph,
+                            &mut app.hara_state,
+                            app.verification.solver_report.as_ref(),
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+
+            let mut out_v = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    let _ = crate::ui::hara::show_hara_view(
-                        ui,
-                        &app.graph,
-                        &mut app.hara_state,
-                        crate::i18n::Locale::En,
-                    );
+                    crate::ui::verification::show_verification_panel(ui, &mut app);
                 });
             });
-            out.textures_delta.clear();
+            out_v.textures_delta.clear();
         }
     }

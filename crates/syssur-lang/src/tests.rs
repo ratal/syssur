@@ -2193,3 +2193,532 @@ fn iso26262_library_parses_user_hara_model_and_lints_violations() {
     assert!(rules.contains(&"iso26262-invalid-decomposition"), "{rules:?}");
 }
 
+#[test]
+fn smt_verifies_valid_asil_decomposition_and_qualified_downstream_voter() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "aeb_smt.sysml".into(),
+        r#"package AebSmtPass {
+    private import AutomotiveSafety::ISO26262::*;
+
+    port def FramePort;
+    part def RadarChannel {
+        @Asil { level = ASIL::ASIL_B; }
+        port targetOut : FramePort;
+    }
+    part def CameraChannel {
+        @Asil { level = ASIL::ASIL_B; }
+        port targetOut : FramePort;
+    }
+    part def AebController {
+        @Asil { level = ASIL::ASIL_D; }
+        port radarIn : ~FramePort;
+        port cameraIn : ~FramePort;
+    }
+    part def System {
+        part radar : RadarChannel {
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "radar";
+                elementB = "camera";
+                independent = true;
+            }
+        }
+        part camera : CameraChannel;
+        part controller : AebController;
+        connect radar.targetOut to controller.radarIn;
+        connect camera.targetOut to controller.cameraIn;
+    }
+}
+"#
+        .into(),
+    );
+
+    let rep = crate::eval::verify_workspace_with_solver(&files, &BTreeMap::new(), true);
+    assert!(
+        rep.constraints.is_empty(),
+        "synthetic ASIL constraints must not leak into user constraints: {:?}",
+        rep.constraints
+    );
+    assert_eq!(rep.asil_decompositions.len(), 1);
+    let proof = &rep.asil_decompositions[0];
+    assert!(proof.algebraic_valid, "algebraic should pass: {proof:?}");
+    assert!(proof.independence.verified, "FFI should pass: {proof:?}");
+    assert!(proof.overall_valid, "overall proof should pass: {proof:?}");
+    assert!(
+        proof
+            .independence
+            .ffi_justifications
+            .iter()
+            .any(|j| j.contains("controller") && j.contains("qualified")),
+        "expected downstream controller qualification note: {:?}",
+        proof.independence.ffi_justifications
+    );
+}
+
+#[test]
+fn smt_detects_invalid_decomposition_and_synthesizes_underconstrained_witness() {
+    let mut bad_files = BTreeMap::new();
+    bad_files.insert(
+        "invalid_split.sysml".into(),
+        r#"package BadSplit {
+    private import AutomotiveSafety::ISO26262::*;
+    part p {
+        @AsilDecomposition {
+            original = ASIL::ASIL_D;
+            partA = ASIL::ASIL_B;
+            partB = ASIL::ASIL_A;
+            independent = true;
+        }
+    }
+}
+"#
+        .into(),
+    );
+    let bad_rep = crate::eval::verify_workspace_with_solver(&bad_files, &BTreeMap::new(), true);
+    assert_eq!(bad_rep.asil_decompositions.len(), 1);
+    let bad = &bad_rep.asil_decompositions[0];
+    assert!(!bad.algebraic_valid);
+    assert_eq!(bad.algebraic_status, "Violated");
+    assert!(!bad.overall_valid);
+
+    let mut synth_files = BTreeMap::new();
+    synth_files.insert(
+        "synth_split.sysml".into(),
+        r#"package SynthSplit {
+    private import AutomotiveSafety::ISO26262::*;
+    part p {
+        @AsilDecomposition {
+            original = ASIL::ASIL_D;
+            partA = ASIL::ASIL_A;
+            independent = true;
+        }
+    }
+}
+"#
+        .into(),
+    );
+    let synth_rep = crate::eval::verify_workspace_with_solver(&synth_files, &BTreeMap::new(), true);
+    assert_eq!(synth_rep.asil_decompositions.len(), 1);
+    let synth = &synth_rep.asil_decompositions[0];
+    assert!(synth.algebraic_valid, "expected valid synthesis: {synth:?}");
+    assert_eq!(synth.algebraic_status, "Synthesized");
+    assert!(
+        !synth.witnesses.is_empty()
+            && synth
+                .witnesses
+                .iter()
+                .any(|(_, v)| v.contains("3") || v.contains("ASIL C") || v.contains("4")),
+        "expected synthesized witness >= 3 / ASIL C: {:?}",
+        synth.witnesses
+    );
+}
+
+#[test]
+fn smt_verifies_recursive_multilevel_requirement_decomposition() {
+    let make_doc = |tsr_b_asil: &str| {
+        format!(
+            r#"package MultiLevelAsil {{
+    private import AutomotiveSafety::ISO26262::*;
+
+    part def Arch {{
+        part p1a;
+        part p1b;
+        part p2;
+    }}
+
+    #safetyGoal requirement <'SG-1'> sgMain : SafetyGoal {{
+        attribute :>> asil = ASIL::ASIL_D;
+        attribute :>> ftti = 0.05;
+        attribute :>> safeState = "Stop";
+    }}
+
+    #fsr requirement <'FSR-A'> fsrA : FunctionalSafetyRequirement {{
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> decomposedFrom = ASIL::ASIL_D;
+        attribute :>> parentGoal = "SG-1";
+    }}
+
+    #fsr requirement <'FSR-B'> fsrB : FunctionalSafetyRequirement {{
+        attribute :>> asil = ASIL::ASIL_B;
+        attribute :>> decomposedFrom = ASIL::ASIL_D;
+        attribute :>> allocatedElement = "p2";
+        attribute :>> parentGoal = "SG-1";
+    }}
+
+    #tsr requirement <'TSR-1a'> tsr1a : TechnicalSafetyRequirement {{
+        attribute :>> asil = ASIL::ASIL_A;
+        attribute :>> decomposedFrom = ASIL::ASIL_B;
+        attribute :>> allocatedElement = "p1a";
+        attribute :>> parentFsr = "FSR-A";
+    }}
+
+    #tsr requirement <'TSR-1b'> tsr1b : TechnicalSafetyRequirement {{
+        attribute :>> asil = ASIL::{tsr_b_asil};
+        attribute :>> decomposedFrom = ASIL::ASIL_B;
+        attribute :>> allocatedElement = "p1b";
+        attribute :>> parentFsr = "FSR-A";
+    }}
+}}
+"#
+        )
+    };
+
+    let mut ok_files = BTreeMap::new();
+    ok_files.insert("ok.sysml".into(), make_doc("ASIL_A"));
+    let ok_rep = crate::eval::verify_workspace_with_solver(&ok_files, &BTreeMap::new(), true);
+    assert_eq!(ok_rep.asil_decompositions.len(), 2);
+    assert!(
+        ok_rep.asil_decompositions.iter().all(|d| d.overall_valid),
+        "all multi-level decompositions should pass: {:?}",
+        ok_rep.asil_decompositions
+    );
+
+    let mut fail_files = BTreeMap::new();
+    fail_files.insert("fail.sysml".into(), make_doc("QM"));
+    let fail_rep = crate::eval::verify_workspace_with_solver(&fail_files, &BTreeMap::new(), true);
+    assert_eq!(fail_rep.asil_decompositions.len(), 2);
+    assert!(
+        fail_rep.asil_decompositions.iter().all(|d| !d.overall_valid),
+        "QM nested leaf must invalidate both FSR-A and SG-1: {:?}",
+        fail_rep.asil_decompositions
+    );
+}
+
+#[test]
+fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
+    let run = |src: &str| {
+        let mut f = BTreeMap::new();
+        f.insert("ffi.sysml".into(), src.to_string());
+        crate::eval::verify_workspace_with_solver(&f, &BTreeMap::new(), false)
+    };
+
+    // 1. Same element violation
+    let same = run(
+        r#"package SameElem {
+    private import AutomotiveSafety::ISO26262::*;
+    part def Sys {
+        part ch1 {
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "ch1";
+                elementB = "ch1";
+            }
+        }
+    }
+}"#,
+    );
+    assert!(!same.asil_decompositions[0].independence.verified);
+
+    // 2. Nested containment violation
+    let nested = run(
+        r#"package NestedElem {
+    private import AutomotiveSafety::ISO26262::*;
+    part def Sys {
+        part outer {
+            part inner;
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "outer";
+                elementB = "inner";
+            }
+        }
+    }
+}"#,
+    );
+    assert!(!nested.asil_decompositions[0].independence.verified);
+
+    // 3. Unisolated direct connection
+    let direct = run(
+        r#"package DirectConn {
+    private import AutomotiveSafety::ISO26262::*;
+    port def Sig;
+    part def Sys {
+        part a {
+            port p : Sig;
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "a";
+                elementB = "b";
+            }
+        }
+        part b { port p : ~Sig; }
+        connect a.p to b.p;
+    }
+}"#,
+    );
+    assert!(!direct.asil_decompositions[0].independence.verified);
+
+    // 4. Shared upstream CCF -> fails without @FreedomFromInterference, passes with it
+    let ccf_bad = run(
+        r#"package CcfBad {
+    private import AutomotiveSafety::ISO26262::*;
+    port def Pwr;
+    part def Sys {
+        part pwr { port outP : Pwr; }
+        part chA {
+            port inP : ~Pwr;
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "chA";
+                elementB = "chB";
+            }
+        }
+        part chB { port inP : ~Pwr; }
+        connect pwr.outP to chA.inP;
+        connect pwr.outP to chB.inP;
+    }
+}"#,
+    );
+    assert!(!ccf_bad.asil_decompositions[0].independence.verified);
+    assert!(ccf_bad.asil_decompositions[0]
+        .independence
+        .findings
+        .iter()
+        .any(|f| f.contains("CCF")));
+
+    let ccf_good = run(
+        r#"package CcfGood {
+    private import AutomotiveSafety::ISO26262::*;
+    port def Pwr;
+    part def Sys {
+        part pwr {
+            @FreedomFromInterference {
+                mechanism = "Dual isolated regulators with current limiters";
+            }
+            port outP : Pwr;
+        }
+        part chA {
+            port inP : ~Pwr;
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "chA";
+                elementB = "chB";
+            }
+        }
+        part chB { port inP : ~Pwr; }
+        connect pwr.outP to chA.inP;
+        connect pwr.outP to chB.inP;
+    }
+}"#,
+    );
+    assert!(
+        ccf_good.asil_decompositions[0].overall_valid,
+        "CCF justified by @FreedomFromInterference should pass: {:?}",
+        ccf_good.asil_decompositions[0]
+    );
+}
+
+#[test]
+fn safety_analysis_derives_hybrid_fmeca_rpn_ap_and_residual_fit() {
+    use crate::safety_analysis::{
+        compute_action_priority, format_fmea_csv, format_fmea_markdown, generate_fmea,
+        ActionPriority,
+    };
+
+    assert_eq!(compute_action_priority(9, 4, 2), ActionPriority::High);
+    assert_eq!(compute_action_priority(9, 2, 2), ActionPriority::Medium);
+    assert_eq!(compute_action_priority(3, 2, 2), ActionPriority::Low);
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        "hybrid_fmea.sysml".into(),
+        r#"package HybridFmea {
+    private import AutomotiveSafety::ISO26262::*;
+
+    port def DataPort;
+    action def ComputeCmd;
+
+    part def Actuator {
+        @Asil { level = ASIL::ASIL_D; }
+        port cmdIn : ~DataPort;
+        perform action drive : ComputeCmd {
+            @FailureMode {
+                mode = "Spurious valve activation";
+                category = FailureModeCategory::UnintendedActivation;
+                cause = "Driver FET short";
+                localEffect = "Valve opens uncommanded";
+                detection = "Current sense monitor";
+                severity = 10;
+                occurrenceRating = 4;
+                detectionRating = 3;
+                fitRate = 100.0;
+                diagnosticCoverage = 0.98;
+                relatedHazard = "HE-10";
+            }
+        }
+    }
+
+    part def Sensor {
+        @Asil { level = ASIL::ASIL_C; }
+        port dataOut : DataPort;
+    }
+
+    part def System {
+        part sensor : Sensor;
+        part actuator : Actuator;
+        connect sensor.dataOut to actuator.cmdIn;
+    }
+
+    #hazardousEvent occurrence <'HE-10'> heSpurious : HazardousEvent {
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    part sys : System;
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let rep = generate_fmea(&parsed.graph);
+    assert_eq!(rep.rows.len(), 2, "expected 1 explicit + 1 inferred row: {:?}", rep.rows);
+    let explicit = rep.rows.iter().find(|r| !r.inferred).expect("explicit row");
+    assert_eq!(explicit.rpn, Some(120));
+    assert_eq!(explicit.action_priority, Some(ActionPriority::High));
+    let rf = explicit.residual_fit.expect("residual fit");
+    assert!((rf - 2.0).abs() < 1e-6, "100 * (1 - 0.98) = 2.0, got {rf}");
+
+    let inferred = rep.rows.iter().find(|r| r.inferred).expect("inferred row");
+    assert_eq!(inferred.element_name, "sensor");
+    assert!(
+        inferred
+            .local_effect
+            .as_deref()
+            .is_some_and(|e| e.contains("actuator")),
+        "expected downstream effect propagation: {:?}",
+        inferred.local_effect
+    );
+
+    let csv = format_fmea_csv(&rep);
+    assert!(csv.contains("Spurious valve activation"));
+    let md = format_fmea_markdown(&rep);
+    assert!(md.contains("| FMEA-001 |"));
+}
+
+#[test]
+fn safety_analysis_derives_fta_gates_mcs_pmhf_and_exports() {
+    use crate::safety_analysis::{
+        format_fta_mermaid, format_fta_open_psa_xml, format_fta_svg, generate_fta, FtaGateKind,
+        FtaNodeKind, DEFAULT_MISSION_HOURS,
+    };
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        "fta_model.sysml".into(),
+        r#"package FtaModel {
+    private import AutomotiveSafety::ISO26262::*;
+
+    port def Sig;
+
+    part def ChannelA {
+        @Asil { level = ASIL::ASIL_B; }
+        @FailureMode {
+            mode = "ChA erroneous output";
+            fitRate = 100.0;
+            diagnosticCoverage = 0.90;
+            relatedHazard = "HE-01";
+        }
+        port outP : Sig;
+    }
+
+    part def ChannelB {
+        @Asil { level = ASIL::ASIL_B; }
+        @FailureMode {
+            mode = "ChB erroneous output";
+            fitRate = 100.0;
+            diagnosticCoverage = 0.90;
+            relatedHazard = "HE-01";
+        }
+        port outP : Sig;
+    }
+
+    part def Voter {
+        @Asil { level = ASIL::ASIL_D; }
+        @FailureMode {
+            mode = "Voter lockstep fault";
+            fitRate = 200.0;
+            diagnosticCoverage = 0.99;
+            relatedHazard = "HE-01";
+        }
+        port inA : ~Sig;
+        port inB : ~Sig;
+    }
+
+    part def RedundantSys {
+        part chA : ChannelA {
+            @AsilDecomposition {
+                original = ASIL::ASIL_D;
+                partA = ASIL::ASIL_B;
+                partB = ASIL::ASIL_B;
+                elementA = "chA";
+                elementB = "chB";
+                independent = true;
+            }
+        }
+        part chB : ChannelB;
+        part voter : Voter;
+        connect chA.outP to voter.inA;
+        connect chB.outP to voter.inB;
+    }
+
+    #hazardousEvent occurrence <'HE-01'> heTop : HazardousEvent {
+        attribute :>> severity = Severity::S3;
+        attribute :>> exposure = Exposure::E4;
+        attribute :>> controllability = Controllability::C3;
+        attribute :>> asil = ASIL::ASIL_D;
+    }
+
+    part sys : RedundantSys;
+}
+"#
+        .into(),
+    );
+
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let fta = generate_fta(&parsed.graph, DEFAULT_MISSION_HOURS);
+    assert_eq!(fta.trees.len(), 1);
+    let tree = &fta.trees[0];
+    assert_eq!(tree.spf_count, 1, "voter should be 1 SPF: {:?}", tree.minimal_cut_sets);
+    assert_eq!(
+        tree.dpf_count, 1,
+        "(chA AND chB) should be 1 DPF: {:?}",
+        tree.minimal_cut_sets
+    );
+    let pmhf = tree.computed_pmhf_fit.expect("PMHF computed");
+    assert!(
+        pmhf > 1.99 && pmhf < 2.1,
+        "expected ~2.001 FIT (2.0 from voter + ~0.001 from chA*chB), got {pmhf}"
+    );
+    assert_eq!(tree.pmhf_meets_target, Some(true));
+
+    fn has_gate(n: &crate::safety_analysis::FtaNode, gk: FtaGateKind) -> bool {
+        matches!(n.kind, FtaNodeKind::Gate(g) if g == gk)
+            || n.children.iter().any(|c| has_gate(c, gk))
+    }
+    assert!(has_gate(&tree.root, FtaGateKind::And));
+    assert!(has_gate(&tree.root, FtaGateKind::Or));
+
+    let mmd = format_fta_mermaid(tree);
+    assert!(mmd.starts_with("flowchart TD"));
+    let svg = format_fta_svg(tree);
+    assert!(svg.contains("<svg") && svg.contains("</svg>") && svg.contains("AND"));
+    let xml = format_fta_open_psa_xml(tree);
+    assert!(xml.contains("<opsa-mef>") && xml.contains("<define-fault-tree") && xml.contains("<and>"));
+}
+
