@@ -214,3 +214,5 @@ trace-sub-req-quality = 품질 및 용어집
 trace-action-number-missing = 누락된 ID 자동 부여
 trace-action-fix-duplicates = 중복 ID 해결
 trace-action-formalize = 제약 조건 형식화
+preset-autosar-vehicle-ecu = AUTOSAR 차량 ECU (ARXML)
+export-arxml = ARXML 내보내기 (.arxml)

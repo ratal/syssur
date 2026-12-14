@@ -492,6 +492,19 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 }
             }),
             json!({
+                "name": "export_arxml",
+                "description": "Export explicitly annotated AUTOSAR ECUs, SWCs, ports, interfaces, runnables, and connectors (`@Ecu`, `@SwComponent`, `@SenderReceiver`, `@ClientServer`, `@ServiceInterface`, `@Runnable`) to strict XSD-validated AUTOSAR Classic or Adaptive ARXML.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "platform": { "type": "string", "enum": ["classic", "adaptive"], "default": "classic" },
+                        "version": { "type": "string", "enum": ["R22-11", "R23-11", "R24-11"], "default": "R23-11" },
+                        "split_by_ecu": { "type": "boolean", "default": false },
+                        "name": { "type": "string", "default": "syssur_autosar" }
+                    }
+                }
+            }),
+            json!({
                 "name": "apply_command",
                 "description": "Apply a single typed SyssurCommand atomically to the workspace.",
                 "inputSchema": {
@@ -1504,6 +1517,43 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 "matched_glossary_terms": item.matched_glossary_terms,
                 "suggestions": item.suggestions,
             }))
+        }
+        "export_arxml" => {
+            let platform = args
+                .get("platform")
+                .and_then(Value::as_str)
+                .and_then(syssur_autosar::ArxmlPlatform::parse_str)
+                .unwrap_or(syssur_autosar::ArxmlPlatform::Classic);
+            let version = args
+                .get("version")
+                .and_then(Value::as_str)
+                .and_then(syssur_autosar::ArxmlVersion::parse_str)
+                .unwrap_or(syssur_autosar::ArxmlVersion::R23_11);
+            let split_by_ecu = args
+                .get("split_by_ecu")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let name = args
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("syssur_autosar")
+                .to_string();
+            let filtered = crate::analysis::policy_filtered_graph(
+                &session.files,
+                &session.external_libraries,
+                &session.graph,
+                &*state.policy,
+            );
+            let opts = syssur_autosar::ArxmlExportOptions {
+                platform,
+                version,
+                split_by_ecu,
+                root_package_name: name,
+            };
+            match syssur_autosar::export_arxml(filtered.as_ref(), &opts) {
+                Ok(res) => tool_ok(json!(res)),
+                Err(e) => tool_err(e),
+            }
         }
         "apply_command" => {
             let Some(cmd_val) = args.get("command").cloned() else {

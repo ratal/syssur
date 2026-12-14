@@ -1024,6 +1024,7 @@ impl eframe::App for SyssurApp {
                     files: &texts,
                     external_libraries: &self.external_libraries,
                     active_scene: active_scene.as_ref(),
+                    graph: &self.graph,
                     locale: self.settings.locale,
                 },
             ) {

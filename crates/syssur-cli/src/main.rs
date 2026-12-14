@@ -66,6 +66,44 @@ enum ExportFormat {
     Png,
     Plantuml,
     Mermaid,
+    Arxml,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum CliArxmlPlatform {
+    #[default]
+    Classic,
+    Adaptive,
+}
+
+impl From<CliArxmlPlatform> for syssur_autosar::ArxmlPlatform {
+    fn from(value: CliArxmlPlatform) -> Self {
+        match value {
+            CliArxmlPlatform::Classic => Self::Classic,
+            CliArxmlPlatform::Adaptive => Self::Adaptive,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum CliArxmlVersion {
+    #[value(name = "r22-11", alias = "R22-11")]
+    R22_11,
+    #[default]
+    #[value(name = "r23-11", alias = "R23-11")]
+    R23_11,
+    #[value(name = "r24-11", alias = "R24-11")]
+    R24_11,
+}
+
+impl From<CliArxmlVersion> for syssur_autosar::ArxmlVersion {
+    fn from(value: CliArxmlVersion) -> Self {
+        match value {
+            CliArxmlVersion::R22_11 => Self::R22_11,
+            CliArxmlVersion::R23_11 => Self::R23_11,
+            CliArxmlVersion::R24_11 => Self::R24_11,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -170,8 +208,11 @@ enum Command {
         #[arg(long, value_enum, default_value_t = SimpleFormat::Human)]
         format: SimpleFormat,
     },
-    /// Export workspace in SysML v2 interchange (.kpar, JSON, XMI, .sysml) or diagram (SVG, PNG, PlantUML, Mermaid) formats
+    /// Export workspace in SysML v2 interchange (.kpar, JSON, XMI, .sysml), AUTOSAR (.arxml), or diagram (SVG, PNG, PlantUML, Mermaid) formats
     Export {
+        /// Optional positional export format (e.g. `syssur export arxml --out ecu.arxml`)
+        #[arg(value_enum)]
+        format_pos: Option<ExportFormat>,
         #[arg(long, value_enum, default_value_t = ExportFormat::CompactJson)]
         format: ExportFormat,
         #[arg(long)]
@@ -193,6 +234,15 @@ enum Command {
         /// Override diagram layout direction
         #[arg(long, value_enum)]
         direction: Option<CliDirection>,
+        /// AUTOSAR target platform for ARXML export (`classic` or `adaptive`)
+        #[arg(long, value_enum, default_value_t = CliArxmlPlatform::Classic)]
+        platform: CliArxmlPlatform,
+        /// AUTOSAR schema release version for ARXML export (`r22-11`, `r23-11`, or `r24-11`)
+        #[arg(long, value_enum, default_value_t = CliArxmlVersion::R23_11)]
+        autosar_version: CliArxmlVersion,
+        /// Emit multi-file ARXML split (`Interfaces_DataTypes.arxml`, `Components.arxml`, `<Ecu>.arxml`) into `--out <DIR>`
+        #[arg(long)]
+        split_by_ecu: bool,
     },
     /// Format .sysml/.kerml files (or verify formatting in CI with --check)
     Fmt {
@@ -933,6 +983,7 @@ async fn main() -> ExitCode {
             }
         },
         Command::Export {
+            format_pos,
             format,
             out,
             name,
@@ -941,7 +992,11 @@ async fn main() -> ExitCode {
             theme,
             scale,
             direction,
+            platform,
+            autosar_version,
+            split_by_ecu,
         } => {
+            let format = format_pos.unwrap_or(format);
             let result: Result<(), String> = (|| match format {
                 ExportFormat::Kpar
                 | ExportFormat::CompactJson
@@ -1019,6 +1074,57 @@ async fn main() -> ExitCode {
                             direction_override: direction.map(Into::into),
                         },
                     )
+                }
+                ExportFormat::Arxml => {
+                    let filtered_graph = policy_filtered_graph(
+                        &session.files,
+                        &session.external_libraries,
+                        &session.graph,
+                        &*policy,
+                    );
+                    let opts = syssur_autosar::ArxmlExportOptions {
+                        platform: platform.into(),
+                        version: autosar_version.into(),
+                        split_by_ecu,
+                        root_package_name: name.clone(),
+                    };
+                    let res = syssur_autosar::export_arxml(filtered_graph.as_ref(), &opts)?;
+                    for w in &res.report.warnings {
+                        eprintln!("Warning: {w}");
+                    }
+                    if split_by_ecu {
+                        let out_dir = out.ok_or_else(|| {
+                            "--out <DIR> is required when using --split-by-ecu".to_string()
+                        })?;
+                        std::fs::create_dir_all(&out_dir)
+                            .map_err(|e| format!("Create directory error: {e}"))?;
+                        for f in &res.files {
+                            let dest = out_dir.join(&f.filename);
+                            std::fs::write(&dest, &f.content)
+                                .map_err(|e| format!("Write {} failed: {e}", dest.display()))?;
+                        }
+                        println!(
+                            "Exported {} ARXML file(s) ({}, {}) to {} [ECUs: {}, SWCs: {}, Interfaces: {}, Ports: {}, Connectors: {}, Runnables: {}]",
+                            res.files.len(),
+                            res.report.platform.label(),
+                            res.report.version.label(),
+                            out_dir.display(),
+                            res.report.ecu_count,
+                            res.report.swc_count,
+                            res.report.interface_count,
+                            res.report.port_count,
+                            res.report.connector_count,
+                            res.report.runnable_count,
+                        );
+                        Ok(())
+                    } else {
+                        let content = res
+                            .files
+                            .first()
+                            .map(|f| f.content.as_str())
+                            .unwrap_or_default();
+                        write_text_out(out.as_ref(), content)
+                    }
                 }
             })();
             match result {

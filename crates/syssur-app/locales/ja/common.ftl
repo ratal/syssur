@@ -214,3 +214,5 @@ trace-sub-req-quality = 品質と用語集
 trace-action-number-missing = 未設定IDを採番
 trace-action-fix-duplicates = 重複IDを修正
 trace-action-formalize = 制約を形式化
+preset-autosar-vehicle-ecu = AUTOSAR 車両 ECU (ARXML)
+export-arxml = ARXML をエクスポート (.arxml)

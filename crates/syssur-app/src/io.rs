@@ -19,6 +19,7 @@ pub enum ProjectPreset {
     AutomotiveAebSafety,
     ConnectedVehicleTara,
     VehicleProductLine,
+    AutosarVehicleEcu,
     BlankProject,
 }
 
@@ -786,6 +787,132 @@ package ConnectedVehicleSecurityAndSafety {
                     ),
                 ],
             ),
+            Self::AutosarVehicleEcu => (
+                "autosar-vehicle-ecu",
+                vec![
+                    (
+                        "autosar_ecu.sysml",
+                        r#"package VehicleAutosar {
+    private import ScalarValues::*;
+    private import AutomotiveAutosar::AUTOSAR::*;
+
+    // Non-annotated physical chassis part (strictly excluded from ARXML export)
+    part def SteelChassisFrame {
+        attribute massKg : Real = 240.0;
+    }
+
+    attribute def BrakePressureBar {
+        @AutosarDataType {
+            baseType = "uint16";
+            bitLength = 16;
+            signed = false;
+        }
+    }
+
+    port def BrakeCommandPort {
+        @SenderReceiver {
+            interfaceName = "If_BrakeCommand";
+            isService = false;
+        }
+        out item targetDecel : Real;
+        out item emergencyFlag : Boolean;
+    }
+
+    port def TorqueLimitPort {
+        @ClientServer {
+            interfaceName = "If_TorqueLimit";
+            isService = false;
+        }
+        in item requestedNm : Real;
+    }
+
+    port def PerceptionServicePort {
+        @ServiceInterface {
+            interfaceName = "Svc_PerceptionObjects";
+            serviceId = 4096;
+            majorVersion = 2;
+            minorVersion = 1;
+            protocol = "SOME/IP";
+        }
+        out item obstacleDistanceM : Real;
+    }
+
+    part def RadarPerceptionSwc {
+        @SwComponent {
+            componentKind = "SensorActuator";
+            shortName = "Swc_RadarPerception";
+            periodMs = 20.0;
+        }
+        port objectsOut : PerceptionServicePort;
+    }
+
+    part def AebFusionSwc {
+        @SwComponent {
+            componentKind = "Application";
+            shortName = "Swc_AebFusion";
+            periodMs = 10.0;
+        }
+        port perceptionIn : ~PerceptionServicePort;
+        port brakeCmdOut : BrakeCommandPort;
+        port torqueClient : TorqueLimitPort;
+
+        action aebCycleStep {
+            @Runnable {
+                symbol = "AebFusion_Main10ms";
+                periodMs = 10.0;
+                canBeInvokedConcurrently = false;
+            }
+        }
+    }
+
+    part def BrakeActuatorSwc {
+        @SwComponent {
+            componentKind = "SensorActuator";
+            shortName = "Swc_BrakeActuator";
+            periodMs = 10.0;
+        }
+        port brakeCmdIn : ~BrakeCommandPort;
+
+        action applyBrakeStep {
+            @Runnable {
+                symbol = "BrakeActuator_Apply10ms";
+                periodMs = 10.0;
+                canBeInvokedConcurrently = false;
+            }
+        }
+    }
+
+    part def AdasControllerEcu {
+        @Ecu {
+            ecuName = "Ecu_AdasController";
+            platform = "Classic";
+            busType = "CAN-FD";
+            asilLevel = "ASIL D";
+        }
+        part radar : RadarPerceptionSwc;
+        part fusion : AebFusionSwc;
+        part brakeAct : BrakeActuatorSwc;
+
+        connect radar.objectsOut to fusion.perceptionIn;
+        connect fusion.brakeCmdOut to brakeAct.brakeCmdIn;
+    }
+}
+"#,
+                    ),
+                    (
+                        "views.sysml",
+                        r#"package VehicleAutosarViews {
+    private import StandardViewDefinitions::*;
+    private import VehicleAutosar::*;
+
+    view ecuArchitecture : GeneralView {
+        expose VehicleAutosar::**;
+    }
+}
+"#,
+                    ),
+                ],
+            ),
             Self::BlankProject => (
                 "new-project",
                 vec![(
@@ -813,6 +940,8 @@ pub struct IoModalState {
     pub mount_as_library: bool,
     pub diagram_theme: syssur_export::ExportTheme,
     pub png_scale: f32,
+    pub arxml_platform: syssur_autosar::ArxmlPlatform,
+    pub arxml_version: syssur_autosar::ArxmlVersion,
 }
 
 impl Default for IoModalState {
@@ -826,6 +955,8 @@ impl Default for IoModalState {
             mount_as_library: false,
             diagram_theme: syssur_export::ExportTheme::Light,
             png_scale: 2.0,
+            arxml_platform: syssur_autosar::ArxmlPlatform::Classic,
+            arxml_version: syssur_autosar::ArxmlVersion::R23_11,
         }
     }
 }
@@ -898,6 +1029,7 @@ pub struct IoModalContext<'a> {
     pub files: &'a BTreeMap<String, String>,
     pub external_libraries: &'a BTreeMap<String, String>,
     pub active_scene: Option<&'a syssur_export::DiagramScene>,
+    pub graph: &'a syssur_model::DefinitionGraph,
     pub locale: Locale,
 }
 
@@ -912,6 +1044,7 @@ pub fn show_io_modal(
         files,
         external_libraries,
         active_scene,
+        graph,
         locale,
     } = *io_ctx;
     if !state.open {
@@ -1117,6 +1250,66 @@ pub fn show_io_modal(
                                     &ld,
                                 ),
                                 Err(err) => format!("Export JSON-LD failed: {err}"),
+                            };
+                            result = Some(IoAction::Status(status));
+                        }
+                    });
+
+                    ui.separator();
+                    ui.label(RichText::new("AUTOSAR ARXML").strong());
+                    ui.horizontal(|ui| {
+                        ui.label("Platform:");
+                        ui.selectable_value(
+                            &mut state.arxml_platform,
+                            syssur_autosar::ArxmlPlatform::Classic,
+                            "Classic",
+                        );
+                        ui.selectable_value(
+                            &mut state.arxml_platform,
+                            syssur_autosar::ArxmlPlatform::Adaptive,
+                            "Adaptive",
+                        );
+                        ui.separator();
+                        ui.label("Version:");
+                        for ver in [
+                            syssur_autosar::ArxmlVersion::R22_11,
+                            syssur_autosar::ArxmlVersion::R23_11,
+                            syssur_autosar::ArxmlVersion::R24_11,
+                        ] {
+                            ui.selectable_value(&mut state.arxml_version, ver, ver.label());
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr(locale, TextKey::ExportArxml)).clicked() {
+                            let opts = syssur_autosar::ArxmlExportOptions {
+                                platform: state.arxml_platform,
+                                version: state.arxml_version,
+                                split_by_ecu: false,
+                                root_package_name: safe_diagram_stem(project_name),
+                            };
+                            let status = match syssur_autosar::export_arxml(graph, &opts) {
+                                Ok(res) => {
+                                    if let Some(first) = res.files.first() {
+                                        let save_msg = export_text_ext(
+                                            &first.filename,
+                                            "arxml",
+                                            &first.content,
+                                        );
+                                        format!(
+                                            "{save_msg} ({}, {} | ECUs: {}, SWCs: {}, Ifaces: {}, Ports: {}, Conns: {})",
+                                            res.report.platform.label(),
+                                            res.report.version.label(),
+                                            res.report.ecu_count,
+                                            res.report.swc_count,
+                                            res.report.interface_count,
+                                            res.report.port_count,
+                                            res.report.connector_count,
+                                        )
+                                    } else {
+                                        "Export ARXML produced no output files".to_string()
+                                    }
+                                }
+                                Err(err) => format!("Export ARXML failed: {err}"),
                             };
                             result = Some(IoAction::Status(status));
                         }

@@ -422,7 +422,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         .await
         .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
-    assert_eq!(hyb_tools.len(), 29);
+    assert_eq!(hyb_tools.len(), 30);
     assert!(hyb_tools
         .iter()
         .any(|t| t["name"] == "verify_asil_decompositions"));
@@ -440,6 +440,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert!(hyb_tools.iter().any(|t| t["name"] == "check_requirements"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "assign_requirement_ids"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "formalize_requirement"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "export_arxml"));
 
     for (req_id, tool_name, tool_args) in [
         (6, "generate_fmea", json!({ "format": "csv" })),
@@ -456,6 +457,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         (17, "check_requirements", json!({ "format": "markdown" })),
         (18, "assign_requirement_ids", json!({ "fix_duplicates": true, "dry_run": true })),
         (19, "formalize_requirement", json!({ "requirement": "PowerBudgetReq" })),
+        (20, "export_arxml", json!({ "platform": "classic", "version": "R23-11" })),
     ] {
         let resp = handle_jsonrpc(
             &state_hybrid,
@@ -1320,6 +1322,135 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
     let renamed_src = std::fs::read_to_string(root.join("structure_2.sysml")).unwrap();
     assert!(renamed_src.contains("package Structure_2"));
     assert!(renamed_src.contains("part def BatteryPack"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_export_arxml_classic_adaptive_and_split_by_ecu() {
+    let root = temp_workspace_dir("arxml_cli");
+    let sysml = r#"
+package CliAutosarTest {
+    private import ScalarValues::*;
+    private import AutomotiveAutosar::AUTOSAR::*;
+
+    part def MechanicalBracket {
+        attribute weightKg : Real = 1.2;
+    }
+
+    port def SpeedSignalPort {
+        @SenderReceiver {
+            interfaceName = "If_VehicleSpeed";
+        }
+        out item speedKph : Real;
+    }
+
+    part def SpeedSensorSwc {
+        @SwComponent {
+            componentKind = "SensorActuator";
+            shortName = "Swc_SpeedSensor";
+            periodMs = 10.0;
+        }
+        port speedOut : SpeedSignalPort;
+    }
+
+    part def CruiseCtrlSwc {
+        @SwComponent {
+            componentKind = "Application";
+            shortName = "Swc_CruiseCtrl";
+            periodMs = 20.0;
+        }
+        port speedIn : ~SpeedSignalPort;
+    }
+
+    part def AdasEcu {
+        @Ecu {
+            ecuName = "Ecu_Adas";
+            platform = "Classic";
+            busType = "CAN-FD";
+            asilLevel = "ASIL B";
+        }
+        part sensor : SpeedSensorSwc;
+        part ctrl : CruiseCtrlSwc;
+        connect sensor.speedOut to ctrl.speedIn;
+    }
+}
+"#;
+    std::fs::write(root.join("autosar.sysml"), sysml).unwrap();
+
+    let single_out = root.join("system.arxml");
+    let out1 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "export",
+            "arxml",
+            "--platform",
+            "classic",
+            "--autosar-version",
+            "r24-11",
+            "--out",
+            single_out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run syssur export arxml classic");
+    assert!(
+        out1.status.success(),
+        "classic export failed: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    let classic_xml = std::fs::read_to_string(&single_out).unwrap();
+    assert!(classic_xml.contains("ECU-INSTANCE"));
+    assert!(classic_xml.contains("Ecu_Adas"));
+    assert!(classic_xml.contains("ASSEMBLY-SW-CONNECTOR"));
+    assert!(!classic_xml.contains("MechanicalBracket"));
+
+    let split_dir = root.join("split_out");
+    let out2 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "export",
+            "arxml",
+            "--split-by-ecu",
+            "--out",
+            split_dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run syssur export arxml split-by-ecu");
+    assert!(
+        out2.status.success(),
+        "split-by-ecu export failed: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    assert!(split_dir.join("Interfaces_DataTypes.arxml").exists());
+    assert!(split_dir.join("Components.arxml").exists());
+    assert!(split_dir.join("Ecu_Adas.arxml").exists());
+
+    let adaptive_out = root.join("adaptive.arxml");
+    let out3 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "export",
+            "--format",
+            "arxml",
+            "--platform",
+            "adaptive",
+            "--out",
+            adaptive_out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run syssur export --format arxml adaptive");
+    assert!(
+        out3.status.success(),
+        "adaptive export failed: {}",
+        String::from_utf8_lossy(&out3.stderr)
+    );
+    let ap_xml = std::fs::read_to_string(&adaptive_out).unwrap();
+    assert!(ap_xml.contains("ADAPTIVE-APPLICATION-SW-COMPONENT-TYPE"));
+    assert!(ap_xml.contains("MACHINE"));
+    assert!(ap_xml.contains("EXECUTABLE"));
 
     let _ = std::fs::remove_dir_all(&root);
 }

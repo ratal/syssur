@@ -470,6 +470,8 @@ pub enum TextKey {
     TraceActionNumberMissing,
     TraceActionFixDuplicates,
     TraceActionFormalize,
+    PresetAutosarVehicleEcu,
+    ExportArxml,
 }
 
 impl TextKey {
@@ -928,6 +930,8 @@ impl TextKey {
         Self::TraceActionNumberMissing,
         Self::TraceActionFixDuplicates,
         Self::TraceActionFormalize,
+        Self::PresetAutosarVehicleEcu,
+        Self::ExportArxml,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1387,6 +1391,8 @@ impl TextKey {
             Self::TraceActionNumberMissing => "trace-action-number-missing",
             Self::TraceActionFixDuplicates => "trace-action-fix-duplicates",
             Self::TraceActionFormalize => "trace-action-formalize",
+            Self::PresetAutosarVehicleEcu => "preset-autosar-vehicle-ecu",
+            Self::ExportArxml => "export-arxml",
         }
     }
 }

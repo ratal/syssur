@@ -125,6 +125,7 @@ impl SyssurApp {
                     "automotive-aeb-safety" => ProjectPreset::AutomotiveAebSafety,
                     "connected-vehicle-tara" => ProjectPreset::ConnectedVehicleTara,
                     "vehicle-product-line" => ProjectPreset::VehicleProductLine,
+                    "autosar-vehicle-ecu" => ProjectPreset::AutosarVehicleEcu,
                     "blank-project" => ProjectPreset::BlankProject,
                     _ => ProjectPreset::RoverSystem,
                 };

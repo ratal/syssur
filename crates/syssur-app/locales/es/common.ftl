@@ -217,3 +217,5 @@ trace-sub-req-quality = Calidad y Glosario
 trace-action-number-missing = Numerar IDs faltantes
 trace-action-fix-duplicates = Resolver IDs duplicados
 trace-action-formalize = Formalizar
+preset-autosar-vehicle-ecu = ECU vehicular AUTOSAR (ARXML)
+export-arxml = Exportar ARXML (.arxml)

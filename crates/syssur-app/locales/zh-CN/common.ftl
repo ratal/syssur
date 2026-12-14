@@ -214,3 +214,5 @@ trace-sub-req-quality = 质量与术语表
 trace-action-number-missing = 自动编号缺失ID
 trace-action-fix-duplicates = 修复重复ID
 trace-action-formalize = 形式化约束
+preset-autosar-vehicle-ecu = AUTOSAR 车载 ECU (ARXML)
+export-arxml = 导出 ARXML (.arxml)

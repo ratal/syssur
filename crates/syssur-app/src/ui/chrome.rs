@@ -945,6 +945,17 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
+                            if ui.button(tr(locale, TextKey::PresetAutosarVehicleEcu)).clicked() {
+                                self.load_preset(ProjectPreset::AutosarVehicleEcu);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "AUTOSAR Vehicle ECU (ARXML)".to_string(),
+                                        path: "autosar-vehicle-ecu".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
+                                ui.close();
+                            }
                             if ui.button(tr(locale, TextKey::NewBlankProject)).clicked() {
                                 self.load_preset(ProjectPreset::BlankProject);
                                 ui.close();

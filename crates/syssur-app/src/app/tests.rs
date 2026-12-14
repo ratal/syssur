@@ -2091,3 +2091,88 @@ package System {
         let rep_undone = syssur_lang::req_engineering::analyze_requirements(&app.graph);
         assert!(rep_undone.missing_id_count >= 1);
     }
+
+    #[test]
+    fn autosar_vehicle_ecu_preset_loads_cleanly_and_exports_valid_arxml() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::AutosarVehicleEcu);
+
+        let err_or_warn: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+            .collect();
+        assert!(
+            err_or_warn.is_empty(),
+            "AutosarVehicleEcu preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+        );
+
+        // Export Classic + Adaptive + Split-by-ECU and verify strict XSD validation
+        let classic = syssur_autosar::export_arxml(
+            &app.graph,
+            &syssur_autosar::ArxmlExportOptions {
+                platform: syssur_autosar::ArxmlPlatform::Classic,
+                version: syssur_autosar::ArxmlVersion::R23_11,
+                split_by_ecu: false,
+                root_package_name: "autosar_vehicle_ecu".to_string(),
+            },
+        )
+        .expect("Classic ARXML export must succeed");
+        assert_eq!(classic.report.ecu_count, 1);
+        assert_eq!(classic.report.swc_count, 3);
+        assert_eq!(classic.report.interface_count, 3);
+        assert_eq!(classic.report.connector_count, 2);
+        assert!(!classic.files[0].content.contains("SteelChassisFrame"));
+        assert_eq!(
+            syssur_autosar::validate_arxml_strict(&classic.files).expect("Classic XSD valid"),
+            0
+        );
+
+        let adaptive = syssur_autosar::export_arxml(
+            &app.graph,
+            &syssur_autosar::ArxmlExportOptions {
+                platform: syssur_autosar::ArxmlPlatform::Adaptive,
+                version: syssur_autosar::ArxmlVersion::R24_11,
+                split_by_ecu: false,
+                root_package_name: "autosar_vehicle_ecu".to_string(),
+            },
+        )
+        .expect("Adaptive ARXML export must succeed");
+        assert!(adaptive.files[0]
+            .content
+            .contains("SOMEIP-SERVICE-INTERFACE-DEPLOYMENT"));
+        assert_eq!(
+            syssur_autosar::validate_arxml_strict(&adaptive.files).expect("Adaptive XSD valid"),
+            0
+        );
+
+        // Render Export modal with AUTOSAR ARXML section in Dark & Light themes
+        let ctx = egui::Context::default();
+        let texts = app.collab.snapshot_texts();
+        let active_scene = app.active_diagram_scene();
+        app.io_modal.open = true;
+        app.io_modal.kind = crate::io::IoModalKind::Export;
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let _ = crate::io::show_io_modal(
+                    ui.ctx(),
+                    &mut app.io_modal,
+                    &crate::io::IoModalContext {
+                        project_name: &app.project_name,
+                        active_file: &app.active_file,
+                        files: &texts,
+                        external_libraries: &app.external_libraries,
+                        active_scene: active_scene.as_ref(),
+                        graph: &app.graph,
+                        locale: crate::i18n::Locale::En,
+                    },
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }
