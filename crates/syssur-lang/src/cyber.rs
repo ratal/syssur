@@ -8,8 +8,7 @@ use syssur_model::{
 };
 
 use crate::safety::{
-    asil_from_annotations, clean_value_token, extract_hara_rows, req_attr_value, AsilLevel,
-    HaraRow,
+    asil_from_annotations, clean_value_token, extract_hara_rows, req_attr_value, AsilLevel, HaraRow,
 };
 
 /// STRIDE threat classification category.
@@ -92,7 +91,9 @@ impl StrideCategory {
 }
 
 /// ISO/SAE 21434 Clause 15 impact severity scale (S/F/O/P).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum ImpactLevel {
     #[default]
     Negligible,
@@ -181,7 +182,9 @@ impl ImpactRating {
 }
 
 /// ISO/SAE 21434 Annex G Attack Feasibility Rating.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum FeasibilityLevel {
     VeryLow,
     Low,
@@ -382,7 +385,9 @@ pub const fn compute_risk_value(impact: ImpactLevel, feasibility: FeasibilityLev
 }
 
 /// Cybersecurity Assurance Level (ISO/SAE 21434 Annex E).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum CalLevel {
     #[default]
     Qm,
@@ -511,9 +516,7 @@ impl UneceR155Category {
             }
             "updateprocedures_4_3_3" | "4.3.3" | "4_3_3" => Some(Self::UpdateProcedures433),
             "humanactions_4_3_4" | "4.3.4" | "4_3_4" => Some(Self::HumanActions434),
-            "externalconnectivity_4_3_5" | "4.3.5" | "4_3_5" => {
-                Some(Self::ExternalConnectivity435)
-            }
+            "externalconnectivity_4_3_5" | "4.3.5" | "4_3_5" => Some(Self::ExternalConnectivity435),
             "vehicledatacode_4_3_6" | "4.3.6" | "4_3_6" => Some(Self::VehicleDataCode436),
             "potentialvulnerabilities_4_3_7" | "4.3.7" | "4_3_7" => {
                 Some(Self::PotentialVulnerabilities437)
@@ -756,14 +759,22 @@ fn elem_member_kv(elem: &SysmlElement) -> BTreeMap<String, String> {
 }
 
 fn parse_attack_potential_props(props: &BTreeMap<String, String>) -> Option<AttackPotential> {
-    let et = props.get("elapsedtime").and_then(|s| parse_elapsed_time_score(s));
-    let se = props.get("expertise").and_then(|s| parse_expertise_score(s));
-    let ko = props.get("knowledge").and_then(|s| parse_knowledge_score(s));
+    let et = props
+        .get("elapsedtime")
+        .and_then(|s| parse_elapsed_time_score(s));
+    let se = props
+        .get("expertise")
+        .and_then(|s| parse_expertise_score(s));
+    let ko = props
+        .get("knowledge")
+        .and_then(|s| parse_knowledge_score(s));
     let wo = props
         .get("windowofopportunity")
         .or_else(|| props.get("window"))
         .and_then(|s| parse_window_score(s));
-    let eq = props.get("equipment").and_then(|s| parse_equipment_score(s));
+    let eq = props
+        .get("equipment")
+        .and_then(|s| parse_equipment_score(s));
 
     if et.is_none() && se.is_none() && ko.is_none() && wo.is_none() && eq.is_none() {
         return None;
@@ -826,7 +837,9 @@ fn collect_controls(graph: &DefinitionGraph) -> Vec<ControlRecord> {
                 .get("mitigatedcwe")
                 .map(|s| format_cwe(s))
                 .filter(|s| !s.is_empty()),
-            unece: kv.get("unecer155").and_then(|s| UneceR155Category::parse_str(s)),
+            unece: kv
+                .get("unecer155")
+                .and_then(|s| UneceR155Category::parse_str(s)),
             risk_reduction: kv
                 .get("riskreduction")
                 .and_then(|s| s.parse::<u8>().ok())
@@ -858,7 +871,9 @@ fn collect_controls(graph: &DefinitionGraph) -> Vec<ControlRecord> {
             mechanism: mech,
             mitigated_threat: kv.get("mitigatedthreat").cloned(),
             mitigated_cwe: kv.get("mitigatedcwe").map(|s| format_cwe(s)),
-            unece: kv.get("unecer155").and_then(|s| UneceR155Category::parse_str(s)),
+            unece: kv
+                .get("unecer155")
+                .and_then(|s| UneceR155Category::parse_str(s)),
             risk_reduction: kv
                 .get("riskreduction")
                 .and_then(|s| s.parse::<u8>().ok())
@@ -880,7 +895,12 @@ fn collect_controls(graph: &DefinitionGraph) -> Vec<ControlRecord> {
             .attributes
             .iter()
             .filter_map(|a| {
-                let k = a.name.trim().trim_start_matches(":>>").trim().to_ascii_lowercase();
+                let k = a
+                    .name
+                    .trim()
+                    .trim_start_matches(":>>")
+                    .trim()
+                    .to_ascii_lowercase();
                 a.value_expr
                     .as_deref()
                     .map(clean_value_token)
@@ -896,7 +916,9 @@ fn collect_controls(graph: &DefinitionGraph) -> Vec<ControlRecord> {
             mechanism: mech,
             mitigated_threat: kv.get("mitigatedthreat").cloned(),
             mitigated_cwe: kv.get("mitigatedcwe").map(|s| format_cwe(s)),
-            unece: kv.get("unecer155").and_then(|s| UneceR155Category::parse_str(s)),
+            unece: kv
+                .get("unecer155")
+                .and_then(|s| UneceR155Category::parse_str(s)),
             risk_reduction: kv
                 .get("riskreduction")
                 .and_then(|s| s.parse::<u8>().ok())
@@ -1061,7 +1083,11 @@ fn extract_assets(graph: &DefinitionGraph) -> Vec<CyberAssetEntry> {
             return;
         }
         let entry_point = attrs.iter().any(|a| {
-            a.name.trim().trim_start_matches(":>>").trim().eq_ignore_ascii_case("entryPoint")
+            a.name
+                .trim()
+                .trim_start_matches(":>>")
+                .trim()
+                .eq_ignore_ascii_case("entryPoint")
                 && a.value_expr
                     .as_deref()
                     .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
@@ -1109,7 +1135,13 @@ fn extract_assets(graph: &DefinitionGraph) -> Vec<CyberAssetEntry> {
                 .is_some_and(|t| t.short_name().eq_ignore_ascii_case("CyberAsset"))
                 || has_ann(graph, &ch.id, "asset")
                 || has_ann(graph, &ch.id, "Asset");
-            consider_part(&ch.id, &ch.name, ch.type_def.as_ref(), is_exp, &ch.attributes);
+            consider_part(
+                &ch.id,
+                &ch.name,
+                ch.type_def.as_ref(),
+                is_exp,
+                &ch.attributes,
+            );
         }
     }
     for top in graph.top_level_parts.values() {
@@ -1119,7 +1151,13 @@ fn extract_assets(graph: &DefinitionGraph) -> Vec<CyberAssetEntry> {
             .is_some_and(|t| t.short_name().eq_ignore_ascii_case("CyberAsset"))
             || has_ann(graph, &top.id, "asset")
             || has_ann(graph, &top.id, "Asset");
-        consider_part(&top.id, &top.name, top.type_def.as_ref(), is_exp, &top.attributes);
+        consider_part(
+            &top.id,
+            &top.name,
+            top.type_def.as_ref(),
+            is_exp,
+            &top.attributes,
+        );
     }
 
     assets.into_values().collect()
@@ -1221,10 +1259,16 @@ pub fn generate_tara(graph: &DefinitionGraph) -> TaraReport {
         if let Some(a) = safety_asil {
             impact.safety = impact.safety.max(ImpactLevel::from_asil(a));
         }
-        if let Some(s) = kv.get("safetyimpact").and_then(|v| ImpactLevel::parse_str(v)) {
+        if let Some(s) = kv
+            .get("safetyimpact")
+            .and_then(|v| ImpactLevel::parse_str(v))
+        {
             impact.safety = impact.safety.max(s);
         }
-        if let Some(f) = kv.get("financialimpact").and_then(|v| ImpactLevel::parse_str(v)) {
+        if let Some(f) = kv
+            .get("financialimpact")
+            .and_then(|v| ImpactLevel::parse_str(v))
+        {
             impact.financial = impact.financial.max(f);
         }
         if let Some(o) = kv
@@ -1233,7 +1277,10 @@ pub fn generate_tara(graph: &DefinitionGraph) -> TaraReport {
         {
             impact.operational = impact.operational.max(o);
         }
-        if let Some(p) = kv.get("privacyimpact").and_then(|v| ImpactLevel::parse_str(v)) {
+        if let Some(p) = kv
+            .get("privacyimpact")
+            .and_then(|v| ImpactLevel::parse_str(v))
+        {
             impact.privacy = impact.privacy.max(p);
         }
         let overall_impact = impact.overall();
@@ -1241,15 +1288,22 @@ pub fn generate_tara(graph: &DefinitionGraph) -> TaraReport {
         let ap = parse_attack_potential_props(&kv).map(|p| p.total());
         let feasibility = ap
             .map(FeasibilityLevel::from_potential)
-            .or_else(|| kv.get("feasibility").and_then(|s| FeasibilityLevel::parse_str(s)))
+            .or_else(|| {
+                kv.get("feasibility")
+                    .and_then(|s| FeasibilityLevel::parse_str(s))
+            })
             .unwrap_or(FeasibilityLevel::Medium);
         let risk_value = compute_risk_value(overall_impact, feasibility);
         let cal = kv
             .get("cal")
             .and_then(|s| CalLevel::parse_str(s))
             .unwrap_or_else(|| compute_cal(overall_impact, feasibility));
-        let treatment = kv.get("treatment").and_then(|s| RiskTreatment::parse_str(s));
-        let unece_r155 = kv.get("unecer155").and_then(|s| UneceR155Category::parse_str(s));
+        let treatment = kv
+            .get("treatment")
+            .and_then(|s| RiskTreatment::parse_str(s));
+        let unece_r155 = kv
+            .get("unecer155")
+            .and_then(|s| UneceR155Category::parse_str(s));
         let cwe_id = kv
             .get("cweid")
             .map(|s| format_cwe(s))
@@ -1359,12 +1413,19 @@ pub fn generate_tara(graph: &DefinitionGraph) -> TaraReport {
         let ap = parse_attack_potential_props(&kv).map(|p| p.total());
         let feasibility = ap
             .map(FeasibilityLevel::from_potential)
-            .or_else(|| kv.get("feasibility").and_then(|s| FeasibilityLevel::parse_str(s)))
+            .or_else(|| {
+                kv.get("feasibility")
+                    .and_then(|s| FeasibilityLevel::parse_str(s))
+            })
             .unwrap_or(FeasibilityLevel::Medium);
         let risk_value = compute_risk_value(overall_impact, feasibility);
         let cal = compute_cal(overall_impact, feasibility);
-        let treatment = kv.get("treatment").and_then(|s| RiskTreatment::parse_str(s));
-        let unece_r155 = kv.get("unecer155").and_then(|s| UneceR155Category::parse_str(s));
+        let treatment = kv
+            .get("treatment")
+            .and_then(|s| RiskTreatment::parse_str(s));
+        let unece_r155 = kv
+            .get("unecer155")
+            .and_then(|s| UneceR155Category::parse_str(s));
         let cwe_id = kv
             .get("cweid")
             .map(|s| format_cwe(s))
@@ -1482,7 +1543,11 @@ pub fn generate_tara(graph: &DefinitionGraph) -> TaraReport {
     let unmitigated_high_count = threats
         .iter()
         .filter(|t| {
-            t.residual_risk >= 4 && !matches!(t.treatment, Some(RiskTreatment::Retain | RiskTreatment::Share))
+            t.residual_risk >= 4
+                && !matches!(
+                    t.treatment,
+                    Some(RiskTreatment::Retain | RiskTreatment::Share)
+                )
         })
         .count();
     let safety_linked_count = threats.iter().filter(|t| t.safety_asil.is_some()).count();
@@ -1579,7 +1644,10 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
             continue;
         }
         let kv = lower_keys(&ann.properties);
-        let cwe = kv.get("cweid").map(|s| format_cwe(s)).filter(|s| !s.is_empty());
+        let cwe = kv
+            .get("cweid")
+            .map(|s| format_cwe(s))
+            .filter(|s| !s.is_empty());
         let ap = parse_attack_potential_props(&kv).map(|p| p.total());
         let feas = ap.map(FeasibilityLevel::from_potential);
         let mitigated_by = kv
@@ -1613,7 +1681,10 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
             children: Vec::new(),
         };
         let parent_key = ann.target.short_name().to_ascii_lowercase();
-        vectors_by_parent.entry(parent_key).or_default().push(step_node);
+        vectors_by_parent
+            .entry(parent_key)
+            .or_default()
+            .push(step_node);
     }
 
     // 2. Discover multi-hop paths across `ConnectionEdge`s from entry points to critical assets.
@@ -1647,15 +1718,20 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
             if !matches_th {
                 continue;
             }
-            let gate = if kv
-                .get("gate")
-                .is_some_and(|g| g.rsplit("::").next().unwrap_or(g).eq_ignore_ascii_case("AND"))
-            {
+            let gate = if kv.get("gate").is_some_and(|g| {
+                g.rsplit("::")
+                    .next()
+                    .unwrap_or(g)
+                    .eq_ignore_ascii_case("AND")
+            }) {
                 AttackTreeGateKind::And
             } else {
                 AttackTreeGateKind::Or
             };
-            let cwe = kv.get("cweid").map(|s| format_cwe(s)).or_else(|| th.cwe_id.clone());
+            let cwe = kv
+                .get("cweid")
+                .map(|s| format_cwe(s))
+                .or_else(|| th.cwe_id.clone());
             let mit = kv.get("mitigatedby").cloned();
             let mut ap_steps = vectors_by_parent
                 .get(&elem.name.to_ascii_lowercase())
@@ -1727,7 +1803,10 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
                         kind: AttackTreeNodeKind::Step,
                         element_id: Some(ElementId::new(hop)),
                         cwe_id: cwe,
-                        attack_potential: Some(path.estimated_feasibility.default_potential() / (path.hops.len().max(1) as u8)),
+                        attack_potential: Some(
+                            path.estimated_feasibility.default_potential()
+                                / (path.hops.len().max(1) as u8),
+                        ),
                         feasibility: Some(path.estimated_feasibility),
                         mitigated_by: mit,
                         children: Vec::new(),
@@ -1742,8 +1821,7 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
                 cwe_id: path.cwe_hints.first().cloned(),
                 attack_potential: None,
                 feasibility: Some(path.estimated_feasibility),
-                mitigated_by: (!path.mitigated_by.is_empty())
-                    .then(|| path.mitigated_by.join(", ")),
+                mitigated_by: (!path.mitigated_by.is_empty()).then(|| path.mitigated_by.join(", ")),
                 children: hop_nodes,
             });
         }
@@ -1760,7 +1838,10 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
                 label: format!("Exploit {} on {}", th.stride.label(), th.target_asset),
                 kind: AttackTreeNodeKind::Step,
                 element_id: Some(th.element_id.clone()),
-                cwe_id: th.cwe_id.clone().or_else(|| Some(th.stride.default_cwe().to_string())),
+                cwe_id: th
+                    .cwe_id
+                    .clone()
+                    .or_else(|| Some(th.stride.default_cwe().to_string())),
                 attack_potential: th.attack_potential,
                 feasibility: Some(th.feasibility),
                 mitigated_by: th.controls.first().cloned(),
@@ -1769,37 +1850,38 @@ pub fn generate_attack_paths(graph: &DefinitionGraph) -> AttackPathReport {
         }
 
         seq += 1;
-        let top_gate = if children.len() == 1 && matches!(children[0].kind, AttackTreeNodeKind::Gate(_)) {
-            let mut single = children.remove(0);
-            single.kind = AttackTreeNodeKind::Goal;
-            single.label = th.name.clone();
-            single.element_id = Some(th.element_id.clone());
-            single
-        } else {
-            seq += 1;
-            let or_gate = AttackTreeNode {
-                id: format!("AGATE_{seq}"),
-                label: "OR".to_string(),
-                kind: AttackTreeNodeKind::Gate(AttackTreeGateKind::Or),
-                element_id: Some(th.element_id.clone()),
-                cwe_id: th.cwe_id.clone(),
-                attack_potential: None,
-                feasibility: None,
-                mitigated_by: None,
-                children,
+        let top_gate =
+            if children.len() == 1 && matches!(children[0].kind, AttackTreeNodeKind::Gate(_)) {
+                let mut single = children.remove(0);
+                single.kind = AttackTreeNodeKind::Goal;
+                single.label = th.name.clone();
+                single.element_id = Some(th.element_id.clone());
+                single
+            } else {
+                seq += 1;
+                let or_gate = AttackTreeNode {
+                    id: format!("AGATE_{seq}"),
+                    label: "OR".to_string(),
+                    kind: AttackTreeNodeKind::Gate(AttackTreeGateKind::Or),
+                    element_id: Some(th.element_id.clone()),
+                    cwe_id: th.cwe_id.clone(),
+                    attack_potential: None,
+                    feasibility: None,
+                    mitigated_by: None,
+                    children,
+                };
+                AttackTreeNode {
+                    id: format!("GOAL_{seq}"),
+                    label: th.name.clone(),
+                    kind: AttackTreeNodeKind::Goal,
+                    element_id: Some(th.element_id.clone()),
+                    cwe_id: th.cwe_id.clone(),
+                    attack_potential: th.attack_potential,
+                    feasibility: Some(th.feasibility),
+                    mitigated_by: (!th.controls.is_empty()).then(|| th.controls.join(", ")),
+                    children: vec![or_gate],
+                }
             };
-            AttackTreeNode {
-                id: format!("GOAL_{seq}"),
-                label: th.name.clone(),
-                kind: AttackTreeNodeKind::Goal,
-                element_id: Some(th.element_id.clone()),
-                cwe_id: th.cwe_id.clone(),
-                attack_potential: th.attack_potential,
-                feasibility: Some(th.feasibility),
-                mitigated_by: (!th.controls.is_empty()).then(|| th.controls.join(", ")),
-                children: vec![or_gate],
-            }
-        };
 
         let mut root = top_gate;
         let best_ap = propagate_attack_potential(&mut root).or(th.attack_potential);
@@ -1857,8 +1939,12 @@ fn discover_multi_hop_paths(
         }
         let s_low = src.to_ascii_lowercase();
         let d_low = dst.to_ascii_lowercase();
-        display_names.entry(s_low.clone()).or_insert_with(|| src.to_string());
-        display_names.entry(d_low.clone()).or_insert_with(|| dst.to_string());
+        display_names
+            .entry(s_low.clone())
+            .or_insert_with(|| src.to_string());
+        display_names
+            .entry(d_low.clone())
+            .or_insert_with(|| dst.to_string());
         adj.entry(s_low.clone()).or_default().push(d_low.clone());
         adj.entry(d_low).or_default().push(s_low);
     }
@@ -2214,8 +2300,7 @@ pub fn format_tara_csv(report: &TaraReport) -> String {
             t.name.clone(),
             t.target_asset.clone(),
             t.stride.label().to_string(),
-            t.unece_r155
-                .map_or(String::new(), |u| u.code().to_string()),
+            t.unece_r155.map_or(String::new(), |u| u.code().to_string()),
             t.cwe_id.clone().unwrap_or_default(),
             t.impact.safety.label().to_string(),
             t.impact.financial.label().to_string(),
@@ -2458,7 +2543,10 @@ pub fn format_compliance_markdown(rep: &Iso21434ComplianceReport) -> String {
     if !rep.findings.is_empty() {
         out.push_str("\n### Normative Findings\n\n");
         for f in &rep.findings {
-            out.push_str(&format!("- **[{}] `{}`:** {}\n", f.severity, f.rule, f.message));
+            out.push_str(&format!(
+                "- **[{}] `{}`:** {}\n",
+                f.severity, f.rule, f.message
+            ));
         }
     }
     out

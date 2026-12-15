@@ -255,7 +255,12 @@ fn build_adaptive_swc(
             ElementName::AdaptiveApplicationSwComponentType,
             &swc.short_name,
         )
-        .map_err(|e| format!("ADAPTIVE-APPLICATION-SW-COMPONENT-TYPE {} failed: {e}", swc.short_name))?;
+        .map_err(|e| {
+            format!(
+                "ADAPTIVE-APPLICATION-SW-COMPONENT-TYPE {} failed: {e}",
+                swc.short_name
+            )
+        })?;
 
     let mut p_cnt = 0usize;
     if !swc.ports.is_empty() {
@@ -330,10 +335,7 @@ fn build_adaptive_machine(
             )
             .map_err(|e| format!("create EXECUTABLE failed: {e}"))?;
         let root_proto = exe
-            .create_named_sub_element(
-                ElementName::RootSwComponentPrototype,
-                &inst.short_name,
-            )
+            .create_named_sub_element(ElementName::RootSwComponentPrototype, &inst.short_name)
             .map_err(|e| format!("ROOT-SW-COMPONENT-PROTOTYPE failed: {e}"))?;
         root_proto
             .create_sub_element(ElementName::ApplicationTypeTref)

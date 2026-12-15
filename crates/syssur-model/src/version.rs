@@ -52,7 +52,10 @@ pub fn about_clipboard_text(runtime: &str, host_extension_version: Option<&str>)
         format!("Target: {BUILD_TARGET}"),
         format!("Runtime: {runtime}"),
     ];
-    if let Some(ext_ver) = host_extension_version.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(ext_ver) = host_extension_version
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         lines.push(format!("VS Code Extension: v{ext_ver}"));
     }
     lines.join("\n")

@@ -15,7 +15,11 @@ use syssur_lang::units::parse_quantity_to_si_hint;
 use syssur_layout::{LayoutOutput, PortPlacement, PortSide};
 use syssur_model::{DefinitionGraph, ElementId, PortDirection};
 
-fn sync_draft_if_needed(draft: &mut InspectorDraft, info: &ResolvedDetails, graph: &DefinitionGraph) {
+fn sync_draft_if_needed(
+    draft: &mut InspectorDraft,
+    info: &ResolvedDetails,
+    graph: &DefinitionGraph,
+) {
     if draft.synced_key == info.key {
         return;
     }
@@ -25,10 +29,7 @@ fn sync_draft_if_needed(draft: &mut InspectorDraft, info: &ResolvedDetails, grap
     draft.doc = info.doc.clone().unwrap_or_default();
     draft.doc_expanded = !draft.doc.is_empty();
     draft.type_name = info.type_name.clone().unwrap_or_default();
-    draft.multiplicity = info
-        .multiplicity
-        .map(|m| m.to_string())
-        .unwrap_or_default();
+    draft.multiplicity = info.multiplicity.map(|m| m.to_string()).unwrap_or_default();
     draft.value_expr = info.modifiers.value_expr.clone().unwrap_or_default();
     draft.attr_drafts.clear();
     draft.editing_attr = None;
@@ -84,7 +85,10 @@ pub(super) fn render_element_details(
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.set_min_width((panel_w - 30.0).max(160.0));
-                wrapped_label(ui, RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak());
+                wrapped_label(
+                    ui,
+                    RichText::new(tr(locale, TextKey::DetailsSelectHint)).weak(),
+                );
             });
         return None;
     };
@@ -123,11 +127,13 @@ pub(super) fn render_element_details(
                     )
                     .clicked()
                     {
-                        action = Some(InspectorAction::ApplyCommand(SyssurCommand::DeleteElement {
-                            file: info.source_file.clone(),
-                            kind_hint: info.kind_hint.clone(),
-                            name: info.short_name.clone(),
-                        }));
+                        action = Some(InspectorAction::ApplyCommand(
+                            SyssurCommand::DeleteElement {
+                                file: info.source_file.clone(),
+                                kind_hint: info.kind_hint.clone(),
+                                name: info.short_name.clone(),
+                            },
+                        ));
                     }
                     if mini_icon_button(
                         ui,
@@ -169,10 +175,12 @@ pub(super) fn render_element_details(
                         )
                         .clicked()
                     {
-                        action = Some(InspectorAction::ApplyCommand(SyssurCommand::ToggleDefUsage {
-                            file: info.source_file.clone(),
-                            element_name: info.short_name.clone(),
-                        }));
+                        action = Some(InspectorAction::ApplyCommand(
+                            SyssurCommand::ToggleDefUsage {
+                                file: info.source_file.clone(),
+                                element_name: info.short_name.clone(),
+                            },
+                        ));
                     }
                 });
             });
@@ -204,12 +212,7 @@ pub(super) fn render_element_details(
             });
             if let Some(ref origin) = info.origin_label {
                 ui.add_space(3.0);
-                pill_badge(
-                    ui,
-                    origin,
-                    palette.info,
-                    palette.info.gamma_multiply(0.14),
-                );
+                pill_badge(ui, origin, palette.info, palette.info.gamma_multiply(0.14));
             }
         });
     ui.add_space(6.0);
@@ -278,10 +281,7 @@ pub(super) fn render_element_details(
 
                     if info.supports_type {
                         let cur_type = info.type_name.as_deref().unwrap_or("");
-                        let cur_mult = info
-                            .multiplicity
-                            .map(|m| m.to_string())
-                            .unwrap_or_default();
+                        let cur_mult = info.multiplicity.map(|m| m.to_string()).unwrap_or_default();
                         property_row(ui, 82.0, tr(locale, TextKey::FieldType), &palette, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -289,7 +289,8 @@ pub(super) fn render_element_details(
                                     || draft.multiplicity.trim() != cur_mult;
                                 let extra_btns = if dirty { 46.0 } else { 0.0 };
                                 let mult_w = 48.0;
-                                let type_w = (ui.available_width() - mult_w - 8.0 - extra_btns).max(60.0);
+                                let type_w =
+                                    (ui.available_width() - mult_w - 8.0 - extra_btns).max(60.0);
                                 let type_resp = ui.add_sized(
                                     egui::vec2(type_w, 22.0),
                                     TextEdit::singleline(&mut draft.type_name).hint_text("PartDef"),
@@ -592,16 +593,17 @@ pub(super) fn render_element_details(
                             let committed_name = attr.name.clone();
                             let committed_type = attr.type_name.clone().unwrap_or_default();
                             let committed_val = attr.value_expr.clone().unwrap_or_default();
-                            let entry = draft
-                                .attr_drafts
-                                .entry(attr.name.clone())
-                                .or_insert_with(|| {
-                                    (
-                                        committed_name.clone(),
-                                        committed_type.clone(),
-                                        committed_val.clone(),
-                                    )
-                                });
+                            let entry =
+                                draft
+                                    .attr_drafts
+                                    .entry(attr.name.clone())
+                                    .or_insert_with(|| {
+                                        (
+                                            committed_name.clone(),
+                                            committed_type.clone(),
+                                            committed_val.clone(),
+                                        )
+                                    });
 
                             let is_editing =
                                 draft.editing_attr.as_deref() == Some(attr.name.as_str());
@@ -930,8 +932,8 @@ pub(super) fn render_element_details(
                             .as_ref()
                             .and_then(|k| active_layout.and_then(|l| l.nodes.get(k)));
                         for port in &blk.ports {
-                            let positioned =
-                                pnode.and_then(|pn| pn.ports.iter().find(|pp| pp.name == port.name));
+                            let positioned = pnode
+                                .and_then(|pn| pn.ports.iter().find(|pp| pp.name == port.name));
                             let cur_side = positioned.map(|pp| pp.side);
                             let cur_off = positioned.map(|pp| pp.offset).unwrap_or(0.5);
                             let port_col = if port.is_conjugated {
@@ -1087,9 +1089,11 @@ pub(super) fn render_element_details(
                                                     action = Some(InspectorAction::MovePort {
                                                         node_key: nk.clone(),
                                                         port_name: port.name.clone(),
-                                                        placement: chosen.map(|side| PortPlacement {
-                                                            side,
-                                                            offset: cur_off,
+                                                        placement: chosen.map(|side| {
+                                                            PortPlacement {
+                                                                side,
+                                                                offset: cur_off,
+                                                            }
                                                         }),
                                                     });
                                                 }
@@ -1245,12 +1249,7 @@ pub(super) fn render_element_details(
                         |_| {},
                         |ui| {
                             if st.is_parallel {
-                                pill_badge(
-                                    ui,
-                                    "parallel",
-                                    palette.accent,
-                                    palette.accent_soft,
-                                );
+                                pill_badge(ui, "parallel", palette.accent, palette.accent_soft);
                             }
                             if let Some(ref e) = st.entry_action {
                                 property_row(ui, 60.0, "entry", &palette, |ui| {
@@ -1316,7 +1315,10 @@ pub(super) fn render_element_details(
                                 wrapped_label(ui, RichText::new(format!("actor {a}")).small());
                             }
                             for s in &req.stakeholders {
-                                wrapped_label(ui, RichText::new(format!("stakeholder {s}")).small());
+                                wrapped_label(
+                                    ui,
+                                    RichText::new(format!("stakeholder {s}")).small(),
+                                );
                             }
                             for c in &req.assume_constraints {
                                 wrapped_label(ui, RichText::new(c).monospace().small());
@@ -1412,7 +1414,11 @@ pub(super) fn render_element_details(
                             if let Some(ref res) = elem.result_expr {
                                 wrapped_label(
                                     ui,
-                                    tr_args(locale, "insp-result", &[("value", res.as_str().into())]),
+                                    tr_args(
+                                        locale,
+                                        "insp-result",
+                                        &[("value", res.as_str().into())],
+                                    ),
                                 );
                             }
                             if !elem.annotated_elements.is_empty() {
@@ -1424,7 +1430,11 @@ pub(super) fn render_element_details(
                                     .join(", ");
                                 wrapped_label(
                                     ui,
-                                    tr_args(locale, "insp-about", &[("value", joined.as_str().into())]),
+                                    tr_args(
+                                        locale,
+                                        "insp-about",
+                                        &[("value", joined.as_str().into())],
+                                    ),
                                 );
                             }
                         },
@@ -1495,12 +1505,19 @@ pub(super) fn render_element_details(
                     |_| {},
                     |ui| {
                         for g in owned_geoms {
-                            ui.label(RichText::new(format!("{} ({:?})", g.name, g.shape_kind)).small().strong());
+                            ui.label(
+                                RichText::new(format!("{} ({:?})", g.name, g.shape_kind))
+                                    .small()
+                                    .strong(),
+                            );
                             for (dk, dv) in &g.raw_dimensions {
                                 let si = parse_quantity_to_si_hint(dv)
                                     .map(|s| format!(" ({s})"))
                                     .unwrap_or_default();
-                                wrapped_label(ui, RichText::new(format!("  {dk} = {dv}{si}")).small());
+                                wrapped_label(
+                                    ui,
+                                    RichText::new(format!("  {dk} = {dv}{si}")).small(),
+                                );
                             }
                         }
                     },
@@ -1530,7 +1547,11 @@ pub(super) fn render_element_details(
                         if let Some(ref obj) = ts.objective {
                             wrapped_label(
                                 ui,
-                                tr_args(locale, "insp-objective", &[("value", obj.as_str().into())]),
+                                tr_args(
+                                    locale,
+                                    "insp-objective",
+                                    &[("value", obj.as_str().into())],
+                                ),
                             );
                         }
                         for alt in &ts.alternatives {
@@ -1594,7 +1615,9 @@ pub(super) fn render_element_details(
                                     );
                                 }
                                 if !alm.url.is_empty()
-                                    && ui.small_button(tr(locale, TextKey::InspAlmOpenRemote)).clicked()
+                                    && ui
+                                        .small_button(tr(locale, TextKey::InspAlmOpenRemote))
+                                        .clicked()
                                 {
                                     ui.ctx().open_url(egui::OpenUrl::new_tab(&alm.url));
                                 }
@@ -1680,7 +1703,11 @@ pub(super) fn render_element_details(
                             },
                         );
 
-                        if !info.kind_hint.as_deref().is_some_and(|k| k.ends_with(" def")) {
+                        if !info
+                            .kind_hint
+                            .as_deref()
+                            .is_some_and(|k| k.ends_with(" def"))
+                        {
                             let mut dir_sel = info.modifiers.direction;
                             let none_lbl = tr(locale, TextKey::InspNone);
                             property_row(
@@ -1721,20 +1748,48 @@ pub(super) fn render_element_details(
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
                             for (kw, active, tip) in [
-                                ("abstract", info.modifiers.is_abstract, "Cannot be directly instantiated"),
-                                ("variation", info.modifiers.is_variation, "Variability variation point"),
-                                ("variant", info.modifiers.is_variant, "Selectable variant alternative"),
-                                ("individual", info.modifiers.is_individual, "Distinct persisted identity over time"),
-                                ("ref", info.modifiers.is_ref, "Reference feature (non-composite)"),
-                                ("derived", info.modifiers.is_derived, "Computed / derived value feature"),
-                                ("constant", info.modifiers.is_constant, "Immutable feature value"),
-                                ("parallel", info.modifiers.is_parallel, "Concurrent orthogonal state region"),
+                                (
+                                    "abstract",
+                                    info.modifiers.is_abstract,
+                                    "Cannot be directly instantiated",
+                                ),
+                                (
+                                    "variation",
+                                    info.modifiers.is_variation,
+                                    "Variability variation point",
+                                ),
+                                (
+                                    "variant",
+                                    info.modifiers.is_variant,
+                                    "Selectable variant alternative",
+                                ),
+                                (
+                                    "individual",
+                                    info.modifiers.is_individual,
+                                    "Distinct persisted identity over time",
+                                ),
+                                (
+                                    "ref",
+                                    info.modifiers.is_ref,
+                                    "Reference feature (non-composite)",
+                                ),
+                                (
+                                    "derived",
+                                    info.modifiers.is_derived,
+                                    "Computed / derived value feature",
+                                ),
+                                (
+                                    "constant",
+                                    info.modifiers.is_constant,
+                                    "Immutable feature value",
+                                ),
+                                (
+                                    "parallel",
+                                    info.modifiers.is_parallel,
+                                    "Concurrent orthogonal state region",
+                                ),
                             ] {
-                                if ui
-                                    .selectable_label(active, kw)
-                                    .on_hover_text(tip)
-                                    .clicked()
-                                {
+                                if ui.selectable_label(active, kw).on_hover_text(tip).clicked() {
                                     action = Some(InspectorAction::ApplyCommand(
                                         SyssurCommand::ToggleModifier {
                                             file: info.source_file.clone(),

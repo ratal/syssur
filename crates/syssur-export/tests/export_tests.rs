@@ -146,8 +146,7 @@ fn svg_export_supports_light_and_dark_themes_and_all_view_kinds() {
     assert!(svg_dark.contains("Battery"));
 
     for view_name in ["interconnView", "stateView", "actionView", "seqView"] {
-        let (scope, kind, title) =
-            resolve_view_scope(&graph, Some(view_name)).expect(view_name);
+        let (scope, kind, title) = resolve_view_scope(&graph, Some(view_name)).expect(view_name);
         let scene = build_scene_for_scope(
             &graph,
             &scope,
@@ -157,7 +156,10 @@ fn svg_export_supports_light_and_dark_themes_and_all_view_kinds() {
         );
         let svg = export_svg(&scene, &SvgOptions::default());
         assert!(svg.starts_with("<svg "), "{view_name} should produce svg");
-        assert!(svg.contains("<polyline "), "{view_name} should contain routed edges");
+        assert!(
+            svg.contains("<polyline "),
+            "{view_name} should contain routed edges"
+        );
     }
 }
 
@@ -218,14 +220,20 @@ fn mermaid_and_plantuml_adapt_syntax_per_view_kind() {
         puml_g.contains("capacityWh : Real = 450.0"),
         "expected attribute compartment in:\n{puml_g}"
     );
-    assert!(puml_g.contains("-- "), "expected compartment separator in:\n{puml_g}");
+    assert!(
+        puml_g.contains("-- "),
+        "expected compartment separator in:\n{puml_g}"
+    );
 
     // 2. StateTransition -> stateDiagram-v2 / PlantUML state
     let (ss, ks, ts) = resolve_view_scope(&graph, Some("stateView")).unwrap();
     let scene_s = build_scene_for_scope(&graph, &ss, ks, default_direction_for_view(ks), ts);
     let mmd_s = export_mermaid(&scene_s);
     assert!(mmd_s.starts_with("stateDiagram-v2\n"), "got:\n{mmd_s}");
-    assert!(mmd_s.contains("idle") && mmd_s.contains("running"), "got:\n{mmd_s}");
+    assert!(
+        mmd_s.contains("idle") && mmd_s.contains("running"),
+        "got:\n{mmd_s}"
+    );
     let puml_s = export_plantuml(&scene_s);
     assert!(puml_s.contains("state "), "got:\n{puml_s}");
     assert!(puml_s.contains("-->"), "got:\n{puml_s}");
@@ -238,18 +246,30 @@ fn mermaid_and_plantuml_adapt_syntax_per_view_kind() {
         mmd_a.starts_with("flowchart TD\n") || mmd_a.starts_with("flowchart TB\n"),
         "got:\n{mmd_a}"
     );
-    assert!(mmd_a.contains("sense") && mmd_a.contains("drive"), "got:\n{mmd_a}");
+    assert!(
+        mmd_a.contains("sense") && mmd_a.contains("drive"),
+        "got:\n{mmd_a}"
+    );
     let puml_a = export_plantuml(&scene_a);
-    assert!(puml_a.contains("@startuml\n") && puml_a.contains("sense"), "got:\n{puml_a}");
+    assert!(
+        puml_a.contains("@startuml\n") && puml_a.contains("sense"),
+        "got:\n{puml_a}"
+    );
 
     // 4. Sequence -> sequenceDiagram / PlantUML participants
     let (sq, kq, tq) = resolve_view_scope(&graph, Some("seqView")).unwrap();
     let scene_q = build_scene_for_scope(&graph, &sq, kq, default_direction_for_view(kq), tq);
     let mmd_q = export_mermaid(&scene_q);
     assert!(mmd_q.starts_with("sequenceDiagram\n"), "got:\n{mmd_q}");
-    assert!(mmd_q.contains("participant ") && mmd_q.contains("controller"), "got:\n{mmd_q}");
+    assert!(
+        mmd_q.contains("participant ") && mmd_q.contains("controller"),
+        "got:\n{mmd_q}"
+    );
     let puml_q = export_plantuml(&scene_q);
-    assert!(puml_q.contains("participant ") && puml_q.contains("controller"), "got:\n{puml_q}");
+    assert!(
+        puml_q.contains("participant ") && puml_q.contains("controller"),
+        "got:\n{puml_q}"
+    );
 }
 
 #[test]
@@ -259,8 +279,7 @@ fn list_and_resolve_views_handle_table24_25_and_fallbacks() {
     assert!(views.len() >= 5, "expected 5 explicit views, got {views:?}");
 
     // Explicit element lookup by short name works
-    let (scope, kind, title) =
-        resolve_view_scope(&graph, Some("Rover")).expect("resolve part def");
+    let (scope, kind, title) = resolve_view_scope(&graph, Some("Rover")).expect("resolve part def");
     assert_eq!(kind, ViewKind::Interconnection);
     assert_eq!(title, "Rover");
     assert!(matches!(scope, ViewScope::AdHocRoot(_)));
@@ -305,9 +324,9 @@ package SavedPkg {
 
     let edge = &scene.layout.edges[0];
     assert!(
-        edge.waypoints.windows(2).any(|w| {
-            (w[0].y - 260.0).abs() < 0.5 && (w[1].y - 260.0).abs() < 0.5
-        }),
+        edge.waypoints
+            .windows(2)
+            .any(|w| { (w[0].y - 260.0).abs() < 0.5 && (w[1].y - 260.0).abs() < 0.5 }),
         "key={} saved={:?} expected manual bend segment at y=260 in {:?}",
         edge.canonical_key,
         syssur_export::saved_layout_for_scope(&graph, &scope),
@@ -348,20 +367,68 @@ package ColorDemo {
     let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
 
     let (g_scope, g_kind, g_title) = resolve_view_scope(&graph, Some("gView")).expect("gView");
-    let g_scene = build_scene_for_scope(&graph, &g_scope, g_kind, default_direction_for_view(g_kind), g_title);
+    let g_scene = build_scene_for_scope(
+        &graph,
+        &g_scope,
+        g_kind,
+        default_direction_for_view(g_kind),
+        g_title,
+    );
 
     let (i_scope, i_kind, i_title) = resolve_view_scope(&graph, Some("iView")).expect("iView");
-    let i_scene = build_scene_for_scope(&graph, &i_scope, i_kind, default_direction_for_view(i_kind), i_title);
+    let i_scene = build_scene_for_scope(
+        &graph,
+        &i_scope,
+        i_kind,
+        default_direction_for_view(i_kind),
+        i_title,
+    );
 
-    let g_dark = export_svg(&g_scene, &SvgOptions { theme: ExportTheme::Dark, ..SvgOptions::default() });
-    let i_dark = export_svg(&i_scene, &SvgOptions { theme: ExportTheme::Dark, ..SvgOptions::default() });
-    assert!(g_dark.contains(r##"fill="#303338" stroke="#8a9098""##) || g_dark.contains(r##"fill="#2c2f34" stroke="#8a9098""##));
-    assert!(g_dark.contains(r##"fill="#1c304e" stroke="#5898e8""##) || g_dark.contains(r##"fill="#182a44" stroke="#5898e8""##));
+    let g_dark = export_svg(
+        &g_scene,
+        &SvgOptions {
+            theme: ExportTheme::Dark,
+            ..SvgOptions::default()
+        },
+    );
+    let i_dark = export_svg(
+        &i_scene,
+        &SvgOptions {
+            theme: ExportTheme::Dark,
+            ..SvgOptions::default()
+        },
+    );
+    assert!(
+        g_dark.contains(r##"fill="#303338" stroke="#8a9098""##)
+            || g_dark.contains(r##"fill="#2c2f34" stroke="#8a9098""##)
+    );
+    assert!(
+        g_dark.contains(r##"fill="#1c304e" stroke="#5898e8""##)
+            || g_dark.contains(r##"fill="#182a44" stroke="#5898e8""##)
+    );
     assert!(i_dark.contains(r##"fill="#1a382a" stroke="#52ba80""##));
 
-    let g_light = export_svg(&g_scene, &SvgOptions { theme: ExportTheme::Light, ..SvgOptions::default() });
-    let i_light = export_svg(&i_scene, &SvgOptions { theme: ExportTheme::Light, ..SvgOptions::default() });
-    assert!(g_light.contains(r##"fill="#f3f4f6" stroke="#6b7280""##) || g_light.contains(r##"fill="#ebedf0" stroke="#6b7280""##));
-    assert!(g_light.contains(r##"fill="#eff6ff" stroke="#2563eb""##) || g_light.contains(r##"fill="#dbeafe" stroke="#2563eb""##));
+    let g_light = export_svg(
+        &g_scene,
+        &SvgOptions {
+            theme: ExportTheme::Light,
+            ..SvgOptions::default()
+        },
+    );
+    let i_light = export_svg(
+        &i_scene,
+        &SvgOptions {
+            theme: ExportTheme::Light,
+            ..SvgOptions::default()
+        },
+    );
+    assert!(
+        g_light.contains(r##"fill="#f3f4f6" stroke="#6b7280""##)
+            || g_light.contains(r##"fill="#ebedf0" stroke="#6b7280""##)
+    );
+    assert!(
+        g_light.contains(r##"fill="#eff6ff" stroke="#2563eb""##)
+            || g_light.contains(r##"fill="#dbeafe" stroke="#2563eb""##)
+    );
     assert!(i_light.contains(r##"fill="#ecfdf5" stroke="#16a34a""##));
 }

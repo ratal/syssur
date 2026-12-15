@@ -31,10 +31,7 @@ pub(super) fn part_matches_filter(part: &syssur_model::PartUsage, q: &str) -> bo
     }
     let ty = part.type_def.as_ref().map(|t| t.as_str());
     matches_filter_fields(q, &part.name, &part.id, ty, "part")
-        || part
-            .nested_parts
-            .iter()
-            .any(|c| part_matches_filter(c, q))
+        || part.nested_parts.iter().any(|c| part_matches_filter(c, q))
 }
 
 pub(super) fn action_matches_filter(act: &ActionNode, q: &str) -> bool {
@@ -96,9 +93,7 @@ pub(super) fn package_matches_filter(graph: &DefinitionGraph, pkg: &PackageNode,
             .requirements
             .values()
             .filter(|r| is_direct_pkg_child(&pkg.id, &r.id))
-            .any(|r| {
-                matches_filter_fields(q, &r.name, &r.id, r.short_id.as_deref(), "requirement")
-            })
+            .any(|r| matches_filter_fields(q, &r.name, &r.id, r.short_id.as_deref(), "requirement"))
         || graph
             .generic_elements
             .values()

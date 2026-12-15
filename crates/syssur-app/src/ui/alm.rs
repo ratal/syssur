@@ -7,16 +7,16 @@ use egui::{Align2, CornerRadius, Order, RichText, ScrollArea, Stroke, TextEdit, 
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::mpsc;
+#[cfg(not(target_arch = "wasm32"))]
+use syssur_alm::{
+    begin_pkce_loopback_session, build_connector, execute_sync, finish_pkce_loopback_session,
+};
 use syssur_alm::{
     compute_sync_plan, export_reqif_bytes, extract_local_alm_records, parse_reqif_bytes,
     plan_sysml_edits, AlmAuthConfig, AlmConnectionProfile, AlmCredentials, AlmFieldInfo,
     AlmItemKind, AlmProviderKind, AlmSecretStore, AlmTrackerInfo, AlmWorkspaceConfig,
     AppliedItemUpdate, ConflictResolution, SyncActionKind, SyncDirection, SyncExecutionReport,
     SyncPlan, TrackerMapping,
-};
-#[cfg(not(target_arch = "wasm32"))]
-use syssur_alm::{
-    begin_pkce_loopback_session, build_connector, execute_sync, finish_pkce_loopback_session,
 };
 use syssur_cmd::TextEdit as CmdTextEdit;
 use syssur_model::DefinitionGraph;
@@ -186,7 +186,9 @@ fn derive_alm_proxy_url(ws_url: &str, endpoint: &str) -> Result<String, String> 
 impl AlmModalState {
     pub(crate) fn ensure_active_slots(&mut self) {
         if self.config.connections.is_empty() {
-            self.config.connections.push(AlmConnectionProfile::default());
+            self.config
+                .connections
+                .push(AlmConnectionProfile::default());
         }
         if self.selected_conn >= self.config.connections.len() {
             self.selected_conn = 0;
@@ -442,19 +444,18 @@ impl AlmModalState {
         {
             if crate::vscode::is_vscode_host() && profile.provider != AlmProviderKind::ReqIf {
                 wasm_bindgen_futures::spawn_local(async move {
-                    let msg = match wasm_vscode_alm::host_fetch_items(&profile, &creds, &mapping)
-                        .await
-                    {
-                        Ok(remote) => AlmAsyncResult::DiffReady(compute_sync_plan(
-                            &local,
-                            &remote,
-                            direction,
-                            &mapping,
-                            profile.provider,
-                            &profile.name,
-                        )),
-                        Err(e) => AlmAsyncResult::Error(e),
-                    };
+                    let msg =
+                        match wasm_vscode_alm::host_fetch_items(&profile, &creds, &mapping).await {
+                            Ok(remote) => AlmAsyncResult::DiffReady(compute_sync_plan(
+                                &local,
+                                &remote,
+                                direction,
+                                &mapping,
+                                profile.provider,
+                                &profile.name,
+                            )),
+                            Err(e) => AlmAsyncResult::Error(e),
+                        };
                     let _ = tx.send(msg);
                     ctx_c.request_repaint();
                 });
@@ -625,7 +626,8 @@ impl AlmModalState {
             std::thread::spawn(move || {
                 let outcome = (|| -> Result<Vec<AlmFieldInfo>, String> {
                     let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
-                    conn.list_tracker_fields(&tracker_id).map_err(|e| e.to_string())
+                    conn.list_tracker_fields(&tracker_id)
+                        .map_err(|e| e.to_string())
                 })();
                 let _ = tx.send(match outcome {
                     Ok(fields) => AlmAsyncResult::FieldsLoaded(fields),
@@ -826,7 +828,11 @@ fn field_input_with_picker(
 ) {
     let val = field_opt.get_or_insert_with(String::new);
     ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(val).desired_width(115.0).hint_text(hint));
+        ui.add(
+            TextEdit::singleline(val)
+                .desired_width(115.0)
+                .hint_text(hint),
+        );
         if !fetched.is_empty() {
             egui::ComboBox::from_id_salt(id_salt)
                 .width(24.0)
@@ -990,7 +996,10 @@ fn render_connection_tab(
                     match &mut conn.auth {
                         AlmAuthConfig::Basic { username, .. } => {
                             ui.label(tr(locale, TextKey::AlmUsername));
-                            if ui.add(TextEdit::singleline(username).desired_width(220.0)).changed() {
+                            if ui
+                                .add(TextEdit::singleline(username).desired_width(220.0))
+                                .changed()
+                            {
                                 state.credentials.username = Some(username.clone());
                             }
                             ui.end_row();
@@ -1108,13 +1117,19 @@ fn render_connection_tab(
                 tr(locale, TextKey::AlmRememberCreds),
             );
             if ui
-                .add_enabled(!state.busy, egui::Button::new(tr(locale, TextKey::AlmTestConnection)))
+                .add_enabled(
+                    !state.busy,
+                    egui::Button::new(tr(locale, TextKey::AlmTestConnection)),
+                )
                 .clicked()
             {
                 trigger_test = true;
             }
             if ui
-                .add_enabled(!state.busy, egui::Button::new(tr(locale, TextKey::AlmPreviewDiff)))
+                .add_enabled(
+                    !state.busy,
+                    egui::Button::new(tr(locale, TextKey::AlmPreviewDiff)),
+                )
                 .clicked()
             {
                 trigger_diff = true;
@@ -1158,7 +1173,10 @@ fn render_connection_tab(
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(RichText::new(tr(locale, TextKey::AlmTrackersHeading)).strong());
-            if ui.small_button(tr(locale, TextKey::AlmAddTracker)).clicked() {
+            if ui
+                .small_button(tr(locale, TextKey::AlmAddTracker))
+                .clicked()
+            {
                 state.config.connections[c_idx]
                     .trackers
                     .push(TrackerMapping::default());
@@ -1200,7 +1218,9 @@ fn render_connection_tab(
                     .show(ui, |ui| {
                         ui.label("Tracker ID:");
                         ui.horizontal(|ui| {
-                            ui.add(TextEdit::singleline(&mut mapping.tracker_id).desired_width(90.0));
+                            ui.add(
+                                TextEdit::singleline(&mut mapping.tracker_id).desired_width(90.0),
+                            );
                             if conn_provider == AlmProviderKind::Codebeamer
                                 && ui
                                     .add_enabled(
@@ -1233,7 +1253,9 @@ fn render_connection_tab(
                         ui.label("Target .sysml:");
                         ui.add(TextEdit::singleline(&mut mapping.target_file).desired_width(150.0));
                         ui.label("Target Package:");
-                        ui.add(TextEdit::singleline(&mut mapping.target_package).desired_width(150.0));
+                        ui.add(
+                            TextEdit::singleline(&mut mapping.target_package).desired_width(150.0),
+                        );
                         ui.end_row();
 
                         ui.label("SysML ID Field:");
@@ -1318,7 +1340,9 @@ fn render_connection_tab(
                     ".reqif,.reqifz,.xml",
                     move |res| {
                         let msg = match res {
-                            Ok((filename, bytes)) => AlmAsyncResult::ReqIfUploaded { filename, bytes },
+                            Ok((filename, bytes)) => {
+                                AlmAsyncResult::ReqIfUploaded { filename, bytes }
+                            }
                             Err(e) => AlmAsyncResult::Error(e),
                         };
                         let _ = tx.send(msg);
@@ -1348,7 +1372,8 @@ fn render_connection_tab(
                     )
                     .clicked()
                 {
-                    let mapping = state.config.connections[c_idx].trackers[state.selected_tracker].clone();
+                    let mapping =
+                        state.config.connections[c_idx].trackers[state.selected_tracker].clone();
                     match import_reqif_bytes_to_action(
                         state.reqif_paste_buf.as_bytes(),
                         "pasted.reqif",
@@ -1414,15 +1439,19 @@ fn render_preview_tab(
                 }
             });
         if ui
-            .add_enabled(!state.busy, egui::Button::new(tr(locale, TextKey::AlmPreviewDiff)))
+            .add_enabled(
+                !state.busy,
+                egui::Button::new(tr(locale, TextKey::AlmPreviewDiff)),
+            )
             .clicked()
         {
             trigger_diff = true;
         }
-        let has_selected = state
-            .plan
-            .as_ref()
-            .is_some_and(|p| p.items.iter().any(|i| i.selected && i.action != SyncActionKind::Unchanged));
+        let has_selected = state.plan.as_ref().is_some_and(|p| {
+            p.items
+                .iter()
+                .any(|i| i.selected && i.action != SyncActionKind::Unchanged)
+        });
         if ui
             .add_enabled(
                 !state.busy && has_selected,
@@ -1457,32 +1486,37 @@ fn render_preview_tab(
                         );
                         ui.label(&item.summary);
                         if item.action == SyncActionKind::Conflict {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                egui::ComboBox::from_id_salt(("alm_conflict_res", idx))
-                                    .selected_text(item.resolution.display_name())
-                                    .width(170.0)
-                                    .show_ui(ui, |ui| {
-                                        for r in [
-                                            ConflictResolution::Skip,
-                                            ConflictResolution::KeepLocal,
-                                            ConflictResolution::TakeRemote,
-                                        ] {
-                                            ui.selectable_value(
-                                                &mut item.resolution,
-                                                r,
-                                                r.display_name(),
-                                            );
-                                        }
-                                    });
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    egui::ComboBox::from_id_salt(("alm_conflict_res", idx))
+                                        .selected_text(item.resolution.display_name())
+                                        .width(170.0)
+                                        .show_ui(ui, |ui| {
+                                            for r in [
+                                                ConflictResolution::Skip,
+                                                ConflictResolution::KeepLocal,
+                                                ConflictResolution::TakeRemote,
+                                            ] {
+                                                ui.selectable_value(
+                                                    &mut item.resolution,
+                                                    r,
+                                                    r.display_name(),
+                                                );
+                                            }
+                                        });
+                                },
+                            );
                         }
                     });
                 }
             });
     } else {
         ui.label(
-            RichText::new("Run Preview Diff to inspect local vs remote requirements and constraints.")
-                .weak(),
+            RichText::new(
+                "Run Preview Diff to inspect local vs remote requirements and constraints.",
+            )
+            .weak(),
         );
     }
 
@@ -1531,9 +1565,9 @@ fn run_reqif_export_ui(graph: &DefinitionGraph, state: &mut AlmModalState) -> Op
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("reqifz"));
-        match export_reqif_bytes(&records, "Syssur SysML v2 Export", as_reqifz)
-            .and_then(|b| std::fs::write(&path, b).map_err(|e| syssur_alm::AlmError::Io(e.to_string())))
-        {
+        match export_reqif_bytes(&records, "Syssur SysML v2 Export", as_reqifz).and_then(|b| {
+            std::fs::write(&path, b).map_err(|e| syssur_alm::AlmError::Io(e.to_string()))
+        }) {
             Ok(()) => {
                 let msg = format!("Exported {} items to {}", records.len(), path.display());
                 state.status_msg = Some(msg.clone());
@@ -1550,14 +1584,16 @@ fn run_reqif_export_ui(graph: &DefinitionGraph, state: &mut AlmModalState) -> Op
     {
         match export_reqif_bytes(&records, "Syssur SysML v2 Export", true) {
             Ok(bytes) => {
-                if let Err(e) = crate::io::trigger_browser_download_bytes(
-                    "syssur-requirements.reqifz",
-                    &bytes,
-                ) {
+                if let Err(e) =
+                    crate::io::trigger_browser_download_bytes("syssur-requirements.reqifz", &bytes)
+                {
                     state.error_msg = Some(e);
                     None
                 } else {
-                    let msg = format!("Exported {} items to syssur-requirements.reqifz", records.len());
+                    let msg = format!(
+                        "Exported {} items to syssur-requirements.reqifz",
+                        records.len()
+                    );
                     state.status_msg = Some(msg.clone());
                     Some(msg)
                 }
@@ -1590,7 +1626,8 @@ fn run_reqif_import_native(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("import.reqif");
-    let mapping = state.config.connections[state.selected_conn].trackers[state.selected_tracker].clone();
+    let mapping =
+        state.config.connections[state.selected_conn].trackers[state.selected_tracker].clone();
     match import_reqif_bytes_to_action(&bytes, fname, files, graph, &mapping) {
         Ok(act) => {
             state.status_msg = Some(format!("Imported ReqIF from {}", path.display()));
@@ -1669,8 +1706,7 @@ mod wasm_vscode_alm {
         parse_tracker_items_json, parse_trackers_json,
     };
     use syssur_alm::oslc::{
-        encode_oslc_resource_jsonld, parse_oslc_catalog_and_sp, parse_oslc_resources,
-        OslcDiscovery,
+        encode_oslc_resource_jsonld, parse_oslc_catalog_and_sp, parse_oslc_resources, OslcDiscovery,
     };
     use syssur_alm::{
         build_auth_header, parse_tracker_fields_json, plan_sysml_edits, AlmConnectionProfile,
@@ -1927,8 +1963,8 @@ mod wasm_vscode_alm {
                         .await?
                     };
 
-                    let (mut batch, total) =
-                        parse_tracker_items_json(&body, &base, mapping).map_err(|e| e.to_string())?;
+                    let (mut batch, total) = parse_tracker_items_json(&body, &base, mapping)
+                        .map_err(|e| e.to_string())?;
                     let count = batch.len();
                     all.append(&mut batch);
                     let done_by_total = total.is_some_and(|t| all.len() >= t);
@@ -1955,9 +1991,7 @@ mod wasm_vscode_alm {
                 parse_oslc_resources(&body, ctype.as_deref(), &mapping.tracker_id)
                     .map_err(|e| e.to_string())
             }
-            AlmProviderKind::ReqIf => {
-                Err("ReqIF does not support HTTP fetch.".to_string())
-            }
+            AlmProviderKind::ReqIf => Err("ReqIF does not support HTTP fetch.".to_string()),
         }
     }
 
@@ -1995,7 +2029,10 @@ mod wasm_vscode_alm {
                         "OSLC Service Provider exposes no CreationFactory".to_string()
                     })?;
                 let mut headers = vec![
-                    ("Content-Type".to_string(), "application/ld+json".to_string()),
+                    (
+                        "Content-Type".to_string(),
+                        "application/ld+json".to_string(),
+                    ),
                     ("Accept".to_string(), "application/ld+json".to_string()),
                     ("OSLC-Core-Version".to_string(), "2.0".to_string()),
                 ];
@@ -2047,7 +2084,10 @@ mod wasm_vscode_alm {
                     .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
                     .ok_or_else(|| "OSLC update requires resource URL".to_string())?;
                 let mut headers = vec![
-                    ("Content-Type".to_string(), "application/ld+json".to_string()),
+                    (
+                        "Content-Type".to_string(),
+                        "application/ld+json".to_string(),
+                    ),
                     ("Accept".to_string(), "application/ld+json".to_string()),
                     ("OSLC-Core-Version".to_string(), "2.0".to_string()),
                 ];
@@ -2142,8 +2182,7 @@ mod wasm_vscode_alm {
                         let mut to_push = loc.record.clone();
                         to_push.external_id = rem.external_id.clone();
                         to_push.url = rem.url.clone().or(to_push.url);
-                        let updated =
-                            host_update_item(profile, creds, mapping, &to_push).await?;
+                        let updated = host_update_item(profile, creds, mapping, &to_push).await?;
                         report.pushed_updated += 1;
                         local_updates.push(AppliedItemUpdate {
                             element_id: Some(loc.element_id.clone()),

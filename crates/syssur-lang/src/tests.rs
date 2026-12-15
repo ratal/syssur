@@ -34,9 +34,18 @@ fn parses_rover_system_example_cleanly() {
         "unexpected error diagnostics: {:?}",
         errors
     );
-    assert!(parsed.graph.part_defs.contains_key(&ElementId::new("Power::Powertrain")));
-    assert!(parsed.graph.part_defs.contains_key(&ElementId::new("RoverSystem::HeavyDutyRover")));
-    assert!(parsed.graph.views.contains_key(&ElementId::new("RoverViews::StructuralBreakdown")));
+    assert!(parsed
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Power::Powertrain")));
+    assert!(parsed
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("RoverSystem::HeavyDutyRover")));
+    assert!(parsed
+        .graph
+        .views
+        .contains_key(&ElementId::new("RoverViews::StructuralBreakdown")));
     assert_eq!(parsed.graph.trace_links.len(), 2);
     assert!(
         parsed
@@ -48,12 +57,9 @@ fn parses_rover_system_example_cleanly() {
         parsed.graph.verdicts
     );
 
-    let rover_tree = InstanceNode::expand_from_graph(
-        &parsed.graph,
-        &ElementId::new("RoverSystem::Rover"),
-        4,
-    )
-    .expect("rover instance tree");
+    let rover_tree =
+        InstanceNode::expand_from_graph(&parsed.graph, &ElementId::new("RoverSystem::Rover"), 4)
+            .expect("rover instance tree");
     assert_eq!(rover_tree.children.len(), 2);
 }
 
@@ -62,8 +68,7 @@ fn evaluates_violated_requirement_and_reports_semantic_diagnostics() {
     let mut files = BTreeMap::new();
     files.insert(
         "power.sysml".into(),
-        include_str!("../../../examples/rover-system/power.sysml")
-            .replace("12.0", "8.0"),
+        include_str!("../../../examples/rover-system/power.sysml").replace("12.0", "8.0"),
     );
     files.insert(
         "chassis.sysml".into(),
@@ -129,12 +134,30 @@ fn parses_doorbell_system_example_cleanly() {
         .graph
         .resolve_action(&ElementId::new("System Behavior::Visitor Arrival Story"))
         .expect("Visitor Arrival Story action");
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Start));
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Fork));
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Join));
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Decide));
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Merge));
-    assert!(story.children.iter().any(|c| c.kind == ActionNodeKind::Done));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Start));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Fork));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Join));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Decide));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Merge));
+    assert!(story
+        .children
+        .iter()
+        .any(|c| c.kind == ActionNodeKind::Done));
 
     assert!(
         parsed
@@ -152,7 +175,11 @@ fn parses_doorbell_system_example_cleanly() {
         .get(&ElementId::new("Requirements::Chime Cycle"))
         .expect("CH-02 requirement");
     assert_eq!(ch02.short_id.as_deref(), Some("CH-02"));
-    assert!(ch02.doc.as_deref().unwrap_or_default().contains("three chime tones"));
+    assert!(ch02
+        .doc
+        .as_deref()
+        .unwrap_or_default()
+        .contains("three chime tones"));
 
     let arrival_view = parsed
         .graph
@@ -232,7 +259,10 @@ view stateView : StateTransitionView {
         .filter(|d| d.severity == DiagnosticSeverity::Error)
         .collect();
     assert!(errors.is_empty(), "unexpected errors: {:?}", errors);
-    assert!(parsed.graph.resolve_state(&ElementId::new("ControllerStates")).is_some());
+    assert!(parsed
+        .graph
+        .resolve_state(&ElementId::new("ControllerStates"))
+        .is_some());
     assert_eq!(parsed.graph.transitions.len(), 2);
     assert!(parsed
         .graph
@@ -279,7 +309,12 @@ fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
     let mut files = BTreeMap::new();
     files.insert("ptc-25-04-31.sysml".into(), src.into());
     let parsed = SysmlEngine::parse_workspace(&files);
-    let model_diags = parsed.graph.diagnostics.iter().filter(|d| !d.is_lint).count();
+    let model_diags = parsed
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !d.is_lint)
+        .count();
     assert!(
         model_diags <= 30,
         "expected <= 30 genuine model diagnostics after stdlib load (down from 252), got {model_diags}"
@@ -307,8 +342,16 @@ fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
         );
     }
     assert!(!parsed.graph.part_defs.is_empty());
-    assert!(parsed.graph.top_level_parts.keys().any(|id| id.short_name() == "vehicle_b"));
-    assert!(parsed.graph.states.keys().any(|id| id.short_name() == "vehicleStates"));
+    assert!(parsed
+        .graph
+        .top_level_parts
+        .keys()
+        .any(|id| id.short_name() == "vehicle_b"));
+    assert!(parsed
+        .graph
+        .states
+        .keys()
+        .any(|id| id.short_name() == "vehicleStates"));
     assert!(parsed
         .graph
         .views
@@ -516,7 +559,11 @@ action def CompressAir {
 
     let compress = &parsed.graph.actions[&ElementId::new("CompressorBehavior::CompressAir")];
     assert!(compress.is_def);
-    let sense_child = compress.children.iter().find(|c| c.name == "sense").unwrap();
+    let sense_child = compress
+        .children
+        .iter()
+        .find(|c| c.name == "sense")
+        .unwrap();
     assert!(!sense_child.is_def);
     assert_eq!(
         sense_child.type_def.as_ref().map(|t| t.as_str()),
@@ -527,9 +574,7 @@ action def CompressAir {
         .graph
         .connections
         .iter()
-        .filter(|c| {
-            c.owner_scope == compress.id && c.kind == RelationshipKind::Flow
-        })
+        .filter(|c| c.owner_scope == compress.id && c.kind == RelationshipKind::Flow)
         .collect();
     assert_eq!(flows.len(), 1);
     assert_eq!(flows[0].source_path, "sense.reading");
@@ -559,7 +604,8 @@ requirement workshopSpecification {
         .into(),
     );
     let parsed = SysmlEngine::parse_workspace(&files);
-    let safe_p = &parsed.graph.requirements[&ElementId::new("CompressorRequirements::SafePressure")];
+    let safe_p =
+        &parsed.graph.requirements[&ElementId::new("CompressorRequirements::SafePressure")];
     assert!(!safe_p.is_usage);
     assert_eq!(safe_p.short_id.as_deref(), Some("COMP-001"));
     assert_eq!(
@@ -585,16 +631,22 @@ requirement workshopSpecification {
         "CompressorRequirements::workshopSpecification::pressure"
     );
     let nested_p = &parsed.graph.requirements[&spec.children[0]];
-    assert_eq!(nested_p.type_def.as_ref().map(|t| t.as_str()), Some("SafePressure"));
     assert_eq!(
-        nested_p.subject.as_ref().and_then(|s| s.value_expr.as_deref()),
+        nested_p.type_def.as_ref().map(|t| t.as_str()),
+        Some("SafePressure")
+    );
+    assert_eq!(
+        nested_p
+            .subject
+            .as_ref()
+            .and_then(|s| s.value_expr.as_deref()),
         Some("compressor")
     );
 }
 
 fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<String, String>> {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/sysml_view_editor");
+    let base =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sysml_view_editor");
     let mut files = BTreeMap::new();
     for &(virtual_name, rel_path) in entries {
         let full_path = base.join(rel_path);
@@ -759,15 +811,42 @@ view treeV : TreeView;
     assert!(fake_std.is_standard);
     assert_eq!(fake_std.stereotype(), "«standard library»");
 
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v1")].kind, ViewKind::General);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v2")].kind, ViewKind::Interconnection);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v3")].kind, ViewKind::ActionFlow);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v4")].kind, ViewKind::StateTransition);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v5")].kind, ViewKind::Sequence);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v6")].kind, ViewKind::Geometry);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v7")].kind, ViewKind::Grid);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::v8")].kind, ViewKind::Browser);
-    assert_eq!(parsed.views[&ElementId::new("UserViews::treeV")].kind, ViewKind::General);
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v1")].kind,
+        ViewKind::General
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v2")].kind,
+        ViewKind::Interconnection
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v3")].kind,
+        ViewKind::ActionFlow
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v4")].kind,
+        ViewKind::StateTransition
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v5")].kind,
+        ViewKind::Sequence
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v6")].kind,
+        ViewKind::Geometry
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v7")].kind,
+        ViewKind::Grid
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::v8")].kind,
+        ViewKind::Browser
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("UserViews::treeV")].kind,
+        ViewKind::General
+    );
 }
 
 #[test]
@@ -881,7 +960,8 @@ fn stdlib_catalog_external_libs_units_and_interchange_round_trip() {
     assert!(
         catalog
             .iter()
-            .any(|e| e.category == LibraryCategory::SyssurDomain && e.package_name == "AutomotiveSafety"),
+            .any(|e| e.category == LibraryCategory::SyssurDomain
+                && e.package_name == "AutomotiveSafety"),
         "expected AutomotiveSafety in SyssurDomain catalog"
     );
     let risk_src = stdlib_source("RiskMetadata").expect("RiskMetadata stdlib source");
@@ -917,12 +997,24 @@ part def Robot {
         .iter()
         .filter(|d| d.severity == DiagnosticSeverity::Error)
         .collect();
-    assert!(errors.is_empty(), "expected 0 errors with external lib: {errors:?}");
+    assert!(
+        errors.is_empty(),
+        "expected 0 errors with external lib: {errors:?}"
+    );
 
     // §9.8 Unit conversion helpers
-    assert_eq!(units::parse_length_to_micrometers("4800 [mm]"), Some(4_800_000));
-    assert_eq!(units::parse_quantity_to_si_hint("4800 [mm]").as_deref(), Some("4.8 m"));
-    assert_eq!(units::parse_quantity_to_si_hint("100 [degC]").as_deref(), Some("373.15 K"));
+    assert_eq!(
+        units::parse_length_to_micrometers("4800 [mm]"),
+        Some(4_800_000)
+    );
+    assert_eq!(
+        units::parse_quantity_to_si_hint("4800 [mm]").as_deref(),
+        Some("4.8 m")
+    );
+    assert_eq!(
+        units::parse_quantity_to_si_hint("100 [degC]").as_deref(),
+        Some("373.15 K")
+    );
 
     // §9.1 Compact JSON, Full JSON, XMI, and .kpar ZIP round-trip
     let compact = interchange::export_compact_json(&user, &ext).expect("compact json");
@@ -940,7 +1032,10 @@ part def Robot {
     let kpar_back = interchange::import_kpar(&kpar_bytes).expect("kpar import");
     assert_eq!(kpar_back.project_name, "my-robot");
     assert!(kpar_back.files.iter().any(|(n, _)| n == "robot.sysml"));
-    assert!(kpar_back.files.iter().any(|(n, _)| n == "company_lib.sysml"));
+    assert!(kpar_back
+        .files
+        .iter()
+        .any(|(n, _)| n == "company_lib.sysml"));
     assert_eq!(
         kpar_back.metadata_index.get("MyRobot").map(String::as_str),
         Some("robot.sysml")
@@ -977,11 +1072,26 @@ package OnlySafety {
         .find(|(id, _)| id.short_name() == "SafetyGroup")
         .map(|(_, p)| p)
         .expect("SafetyGroup package");
-    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
-    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "seatBelt"));
-    assert!(safety_group.filtered_members.iter().any(|m| m.short_name() == "driverAirBag"));
-    assert!(!safety_group.filtered_members.iter().any(|m| m.short_name() == "keylessEntry"));
-    assert!(!safety_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
+    assert!(safety_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "bumper"));
+    assert!(safety_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "seatBelt"));
+    assert!(safety_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "driverAirBag"));
+    assert!(!safety_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "keylessEntry"));
+    assert!(!safety_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "alarm"));
 
     let sec_group = graph
         .packages
@@ -989,9 +1099,18 @@ package OnlySafety {
         .find(|(id, _)| id.short_name() == "SecurityGroup")
         .map(|(_, p)| p)
         .expect("SecurityGroup package");
-    assert!(sec_group.filtered_members.iter().any(|m| m.short_name() == "keylessEntry"));
-    assert!(sec_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
-    assert!(!sec_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
+    assert!(sec_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "keylessEntry"));
+    assert!(sec_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "alarm"));
+    assert!(!sec_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "bumper"));
 
     let both_group = graph
         .packages
@@ -999,9 +1118,18 @@ package OnlySafety {
         .find(|(id, _)| id.short_name() == "SafetyandSecurityGroup")
         .map(|(_, p)| p)
         .expect("SafetyandSecurityGroup package");
-    for expected in ["bumper", "keylessEntry", "alarm", "seatBelt", "driverAirBag"] {
+    for expected in [
+        "bumper",
+        "keylessEntry",
+        "alarm",
+        "seatBelt",
+        "driverAirBag",
+    ] {
         assert!(
-            both_group.filtered_members.iter().any(|m| m.short_name() == expected),
+            both_group
+                .filtered_members
+                .iter()
+                .any(|m| m.short_name() == expected),
             "expected {expected} in SafetyandSecurityGroup, got {:?}",
             both_group.filtered_members
         );
@@ -1013,17 +1141,35 @@ package OnlySafety {
         .find(|(id, _)| id.short_name() == "MandatorySafetyGroup")
         .map(|(_, p)| p)
         .expect("MandatorySafetyGroup package");
-    assert!(mandatory_group.filtered_members.iter().any(|m| m.short_name() == "bumper"));
-    assert!(mandatory_group.filtered_members.iter().any(|m| m.short_name() == "seatBelt"));
-    assert!(!mandatory_group.filtered_members.iter().any(|m| m.short_name() == "driverAirBag"));
-    assert!(!mandatory_group.filtered_members.iter().any(|m| m.short_name() == "alarm"));
+    assert!(mandatory_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "bumper"));
+    assert!(mandatory_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "seatBelt"));
+    assert!(!mandatory_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "driverAirBag"));
+    assert!(!mandatory_group
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "alarm"));
 
     let only_safety = graph
         .packages
         .get(&ElementId::new("BracketedDemo::OnlySafety"))
         .expect("OnlySafety package");
-    assert!(only_safety.filtered_members.iter().any(|m| m.short_name() == "fender"));
-    assert!(!only_safety.filtered_members.iter().any(|m| m.short_name() == "lock"));
+    assert!(only_safety
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "fender"));
+    assert!(!only_safety
+        .filtered_members
+        .iter()
+        .any(|m| m.short_name() == "lock"));
 
     let safety_view = graph
         .views
@@ -1031,7 +1177,10 @@ package OnlySafety {
         .find(|v| v.name == "vehiclePartsTree_Safety")
         .expect("vehiclePartsTree_Safety view");
     assert!(
-        safety_view.element_filters.iter().any(|f| f.contains("PartUsage")),
+        safety_view
+            .element_filters
+            .iter()
+            .any(|f| f.contains("PartUsage")),
         "expected inherited PartUsage filter: {:?}",
         safety_view.element_filters
     );
@@ -1102,14 +1251,23 @@ view customText {
 
     let ic = &graph.views[&ElementId::new("RenderDemo::customIc")];
     assert_eq!(ic.kind, ViewKind::Interconnection);
-    assert!(ic.rendering.as_deref().is_some_and(|r| r.ends_with("asInterconnectionDiagram")));
+    assert!(ic
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asInterconnectionDiagram")));
 
     let tbl = &graph.views[&ElementId::new("RenderDemo::customTable")];
     assert_eq!(tbl.kind, ViewKind::Grid);
-    assert!(tbl.rendering.as_deref().is_some_and(|r| r.ends_with("asElementTable")));
+    assert!(tbl
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asElementTable")));
 
     let txt = &graph.views[&ElementId::new("RenderDemo::customText")];
-    assert!(txt.rendering.as_deref().is_some_and(|r| r.ends_with("asTextualNotation")));
+    assert!(txt
+        .rendering
+        .as_deref()
+        .is_some_and(|r| r.ends_with("asTextualNotation")));
 }
 
 #[test]
@@ -1135,7 +1293,9 @@ metadata def situation :> SemanticMetadata {
         .get(&ElementId::new("SituationPkg::situation"))
         .expect("SemanticMetadataDef SituationPkg::situation");
     assert!(
-        sm.base_type.as_deref().is_some_and(|b| b.contains("SysML::Usage")),
+        sm.base_type
+            .as_deref()
+            .is_some_and(|b| b.contains("SysML::Usage")),
         "expected base_type to include SysML::Usage, got {:?}",
         sm.base_type
     );
@@ -1202,7 +1362,10 @@ action def Orchestrate {
     assert!(kinds.contains(&ActionNodeKind::Send), "kinds: {kinds:?}");
     assert!(kinds.contains(&ActionNodeKind::Assign), "kinds: {kinds:?}");
     assert!(kinds.contains(&ActionNodeKind::If), "kinds: {kinds:?}");
-    assert!(kinds.contains(&ActionNodeKind::WhileLoop), "kinds: {kinds:?}");
+    assert!(
+        kinds.contains(&ActionNodeKind::WhileLoop),
+        "kinds: {kinds:?}"
+    );
     assert!(kinds.contains(&ActionNodeKind::ForLoop), "kinds: {kinds:?}");
 
     let assign_node = orch
@@ -1270,9 +1433,18 @@ part controller {
         .iter()
         .find(|c| c.name == "idle")
         .expect("idle state");
-    assert!(idle.entry_action.as_deref().is_some_and(|s| s.contains("boot")));
-    assert!(idle.do_action.as_deref().is_some_and(|s| s.contains("monitor")));
-    assert!(idle.exit_action.as_deref().is_some_and(|s| s.contains("shutdown")));
+    assert!(idle
+        .entry_action
+        .as_deref()
+        .is_some_and(|s| s.contains("boot")));
+    assert!(idle
+        .do_action
+        .as_deref()
+        .is_some_and(|s| s.contains("monitor")));
+    assert!(idle
+        .exit_action
+        .as_deref()
+        .is_some_and(|s| s.contains("shutdown")));
 
     let exhibited = graph
         .states
@@ -1349,11 +1521,17 @@ view compositeView {
     let calc = &graph.generic_elements[&ElementId::new("Ch7Full::TotalMass")];
     assert!(calc.members.iter().any(|m| m.contains("in m1")));
     assert!(calc.members.iter().any(|m| m.starts_with("return ")));
-    assert!(calc.result_expr.as_deref().is_some_and(|r| r.contains("m1 + m2")));
+    assert!(calc
+        .result_expr
+        .as_deref()
+        .is_some_and(|r| r.contains("m1 + m2")));
 
     let cstr = &graph.generic_elements[&ElementId::new("Ch7Full::MassLimit")];
     assert!(cstr.members.iter().any(|m| m.contains("in m")));
-    assert!(cstr.result_expr.as_deref().is_some_and(|r| r.contains("1000")));
+    assert!(cstr
+        .result_expr
+        .as_deref()
+        .is_some_and(|r| r.contains("1000")));
 
     let bus = &graph.port_defs[&ElementId::new("Ch7Full::MultiBus")];
     assert!(bus.features.len() >= 3, "port features: {:?}", bus.features);
@@ -1368,13 +1546,19 @@ view compositeView {
     let chassis = &graph.part_defs[&ElementId::new("Ch7Full::Chassis")];
     assert!(chassis.owned_features.iter().any(|f| f.contains("driver")));
     assert!(chassis.owned_features.iter().any(|f| f.contains("payload")));
-    assert!(chassis.owned_features.iter().any(|f| f.contains("assert constraint limit")));
+    assert!(chassis
+        .owned_features
+        .iter()
+        .any(|f| f.contains("assert constraint limit")));
     let conn_edges: Vec<_> = graph
         .connections
         .iter()
         .filter(|c| c.owner_scope == ElementId::new("Ch7Full::Chassis"))
         .collect();
-    assert!(conn_edges.len() >= 2, "n-ary connector edges: {conn_edges:?}");
+    assert!(
+        conn_edges.len() >= 2,
+        "n-ary connector edges: {conn_edges:?}"
+    );
 
     assert_eq!(
         graph
@@ -1469,13 +1653,18 @@ calc c {
         .get(&base_risk.id)
         .is_some_and(|m| m.is_abstract));
     assert!(
-        base_risk.members.iter().any(|m| m.contains("totalRisk : Integer")),
+        base_risk
+            .members
+            .iter()
+            .any(|m| m.contains("totalRisk : Integer")),
         "BaseRisk members: {:?}",
         base_risk.members
     );
     let risk = &graph.generic_elements[&ElementId::new("Ch8Meta::Risk")];
     assert!(
-        risk.members.iter().any(|m| m.contains("likelihood : Integer")),
+        risk.members
+            .iter()
+            .any(|m| m.contains("likelihood : Integer")),
         "Risk members: {:?}",
         risk.members
     );
@@ -1535,7 +1724,9 @@ calc c {
         let anns: Vec<_> = graph
             .metadata_annotations
             .iter()
-            .filter(|a| a.target == tid && a.properties.get(key).map(String::as_str) == Some(expected))
+            .filter(|a| {
+                a.target == tid && a.properties.get(key).map(String::as_str) == Some(expected)
+            })
             .collect();
         assert!(
             !anns.is_empty(),
@@ -1682,10 +1873,7 @@ fn extracts_view_doc_viewpoints_filters_rendering_and_satisfy_links() {
         Some("Base view definition for structural parts")
     );
     assert_eq!(vdef.viewpoints, vec!["secVp".to_string()]);
-    assert_eq!(
-        vdef.rendering.as_deref(),
-        Some("asElementDiagram")
-    );
+    assert_eq!(vdef.rendering.as_deref(), Some("asElementDiagram"));
     assert!(
         !vdef.filter_expressions_raw.is_empty(),
         "expected raw filter expression on view def, got: {:?}",
@@ -1734,7 +1922,12 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
     assert!(errors.is_empty(), "unexpected errors/warnings: {errors:?}");
 
@@ -1850,10 +2043,18 @@ fn evaluates_expressions_units_and_interval_solver() {
         qty
     );
 
-    let scoped =
-        crate::eval::evaluate_expression(&files, &BTreeMap::new(), Some("CalcDemo"), "lengthM * 4.0");
+    let scoped = crate::eval::evaluate_expression(
+        &files,
+        &BTreeMap::new(),
+        Some("CalcDemo"),
+        "lengthM * 4.0",
+    );
     assert!(scoped.error.is_none(), "scoped eval failed: {:?}", scoped);
-    assert!(scoped.value.contains("10"), "unexpected scoped value: {:?}", scoped);
+    assert!(
+        scoped.value.contains("10"),
+        "unexpected scoped value: {:?}",
+        scoped
+    );
 
     let converted = crate::units::convert_unit_quantity(100.0, "degC", "K").unwrap();
     assert!((converted - 373.15).abs() < 1e-6);
@@ -1861,7 +2062,10 @@ fn evaluates_expressions_units_and_interval_solver() {
 
     let verified = crate::eval::verify_workspace_with_solver(&files, &BTreeMap::new(), false);
     assert_eq!(verified.constraints.len(), 1);
-    assert!(!verified.narrowed_ranges.is_empty() || verified.undecided + verified.satisfied + verified.violated == 1);
+    assert!(
+        !verified.narrowed_ranges.is_empty()
+            || verified.undecided + verified.satisfied + verified.violated == 1
+    );
 }
 
 #[test]
@@ -1886,7 +2090,12 @@ fn ambient_git_dependency_metadata_parses_without_warnings() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
     assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
 }
@@ -1942,9 +2151,17 @@ fn ambient_alm_item_metadata_and_oslc_rdf_query_work_end_to_end() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
-    assert!(diags.is_empty(), "unexpected diagnostics for @AlmItem: {diags:?}");
+    assert!(
+        diags.is_empty(),
+        "unexpected diagnostics for @AlmItem: {diags:?}"
+    );
 
     let req_uuid = parsed
         .graph
@@ -1971,7 +2188,9 @@ fn ambient_alm_item_metadata_and_oslc_rdf_query_work_end_to_end() {
     let queried = crate::rdf::query_oslc_resources(
         &parsed.graph,
         Some("https://syssur.local/oslc/res"),
-        Some("rdf:type=<http://open-services.net/ns/rm#Requirement> and syssur:almTracker=\"1001\""),
+        Some(
+            "rdf:type=<http://open-services.net/ns/rm#Requirement> and syssur:almTracker=\"1001\"",
+        ),
         None,
         crate::rdf::RdfFormat::Turtle,
     )
@@ -2005,7 +2224,12 @@ fn ambient_migration_source_metadata_parses_without_warnings() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
     assert!(
         diags.is_empty(),
@@ -2038,18 +2262,50 @@ fn iso26262_asil_matrix_and_decomposition_rules_match_standard() {
                         _ => AsilLevel::Qm,
                     }
                 };
-                assert_eq!(compute_asil(s, e, c), expected, "mismatch for {s:?} {e:?} {c:?}");
+                assert_eq!(
+                    compute_asil(s, e, c),
+                    expected,
+                    "mismatch for {s:?} {e:?} {c:?}"
+                );
             }
         }
     }
 
-    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::B, AsilLevel::B));
-    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::C, AsilLevel::A));
-    assert!(is_valid_asil_decomposition(AsilLevel::D, AsilLevel::A, AsilLevel::C));
-    assert!(is_valid_asil_decomposition(AsilLevel::C, AsilLevel::B, AsilLevel::A));
-    assert!(is_valid_asil_decomposition(AsilLevel::B, AsilLevel::A, AsilLevel::A));
-    assert!(!is_valid_asil_decomposition(AsilLevel::D, AsilLevel::B, AsilLevel::A));
-    assert!(!is_valid_asil_decomposition(AsilLevel::C, AsilLevel::A, AsilLevel::A));
+    assert!(is_valid_asil_decomposition(
+        AsilLevel::D,
+        AsilLevel::B,
+        AsilLevel::B
+    ));
+    assert!(is_valid_asil_decomposition(
+        AsilLevel::D,
+        AsilLevel::C,
+        AsilLevel::A
+    ));
+    assert!(is_valid_asil_decomposition(
+        AsilLevel::D,
+        AsilLevel::A,
+        AsilLevel::C
+    ));
+    assert!(is_valid_asil_decomposition(
+        AsilLevel::C,
+        AsilLevel::B,
+        AsilLevel::A
+    ));
+    assert!(is_valid_asil_decomposition(
+        AsilLevel::B,
+        AsilLevel::A,
+        AsilLevel::A
+    ));
+    assert!(!is_valid_asil_decomposition(
+        AsilLevel::D,
+        AsilLevel::B,
+        AsilLevel::A
+    ));
+    assert!(!is_valid_asil_decomposition(
+        AsilLevel::C,
+        AsilLevel::A,
+        AsilLevel::A
+    ));
 }
 
 #[test]
@@ -2126,7 +2382,12 @@ fn iso26262_library_parses_user_hara_model_and_lints_violations() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
     assert!(
         err_or_warn.is_empty(),
@@ -2148,7 +2409,10 @@ fn iso26262_library_parses_user_hara_model_and_lints_violations() {
         row.safe_state.as_deref(),
         Some("Inhibit AEB torque request and alert driver")
     );
-    assert_eq!(row.derived_fsrs, vec!["[FSR-01] redundantPlausibilityCheck"]);
+    assert_eq!(
+        row.derived_fsrs,
+        vec!["[FSR-01] redundantPlausibilityCheck"]
+    );
     assert_eq!(row.derived_tsrs, vec!["[TSR-01a] radarChannelPlausibility"]);
 
     // Faulty model exercises all 4 ISO 26262 lint rules
@@ -2189,8 +2453,14 @@ fn iso26262_library_parses_user_hara_model_and_lints_violations() {
         .collect();
     assert!(rules.contains(&"iso26262-asil-mismatch"), "{rules:?}");
     assert!(rules.contains(&"iso26262-missing-safety-goal"), "{rules:?}");
-    assert!(rules.contains(&"iso26262-safety-goal-incomplete"), "{rules:?}");
-    assert!(rules.contains(&"iso26262-invalid-decomposition"), "{rules:?}");
+    assert!(
+        rules.contains(&"iso26262-safety-goal-incomplete"),
+        "{rules:?}"
+    );
+    assert!(
+        rules.contains(&"iso26262-invalid-decomposition"),
+        "{rules:?}"
+    );
 }
 
 #[test]
@@ -2381,7 +2651,10 @@ fn smt_verifies_recursive_multilevel_requirement_decomposition() {
     let fail_rep = crate::eval::verify_workspace_with_solver(&fail_files, &BTreeMap::new(), true);
     assert_eq!(fail_rep.asil_decompositions.len(), 2);
     assert!(
-        fail_rep.asil_decompositions.iter().all(|d| !d.overall_valid),
+        fail_rep
+            .asil_decompositions
+            .iter()
+            .all(|d| !d.overall_valid),
         "QM nested leaf must invalidate both FSR-A and SG-1: {:?}",
         fail_rep.asil_decompositions
     );
@@ -2396,8 +2669,7 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
     };
 
     // 1. Same element violation
-    let same = run(
-        r#"package SameElem {
+    let same = run(r#"package SameElem {
     private import AutomotiveSafety::ISO26262::*;
     part def Sys {
         part ch1 {
@@ -2410,13 +2682,11 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
             }
         }
     }
-}"#,
-    );
+}"#);
     assert!(!same.asil_decompositions[0].independence.verified);
 
     // 2. Nested containment violation
-    let nested = run(
-        r#"package NestedElem {
+    let nested = run(r#"package NestedElem {
     private import AutomotiveSafety::ISO26262::*;
     part def Sys {
         part outer {
@@ -2430,13 +2700,11 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
             }
         }
     }
-}"#,
-    );
+}"#);
     assert!(!nested.asil_decompositions[0].independence.verified);
 
     // 3. Unisolated direct connection
-    let direct = run(
-        r#"package DirectConn {
+    let direct = run(r#"package DirectConn {
     private import AutomotiveSafety::ISO26262::*;
     port def Sig;
     part def Sys {
@@ -2453,13 +2721,11 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
         part b { port p : ~Sig; }
         connect a.p to b.p;
     }
-}"#,
-    );
+}"#);
     assert!(!direct.asil_decompositions[0].independence.verified);
 
     // 4. Shared upstream CCF -> fails without @FreedomFromInterference, passes with it
-    let ccf_bad = run(
-        r#"package CcfBad {
+    let ccf_bad = run(r#"package CcfBad {
     private import AutomotiveSafety::ISO26262::*;
     port def Pwr;
     part def Sys {
@@ -2478,8 +2744,7 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
         connect pwr.outP to chA.inP;
         connect pwr.outP to chB.inP;
     }
-}"#,
-    );
+}"#);
     assert!(!ccf_bad.asil_decompositions[0].independence.verified);
     assert!(ccf_bad.asil_decompositions[0]
         .independence
@@ -2487,8 +2752,7 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
         .iter()
         .any(|f| f.contains("CCF")));
 
-    let ccf_good = run(
-        r#"package CcfGood {
+    let ccf_good = run(r#"package CcfGood {
     private import AutomotiveSafety::ISO26262::*;
     port def Pwr;
     part def Sys {
@@ -2512,8 +2776,7 @@ fn smt_ffi_catches_structural_violations_and_honors_ffi_annotation() {
         connect pwr.outP to chA.inP;
         connect pwr.outP to chB.inP;
     }
-}"#,
-    );
+}"#);
     assert!(
         ccf_good.asil_decompositions[0].overall_valid,
         "CCF justified by @FreedomFromInterference should pass: {:?}",
@@ -2587,7 +2850,12 @@ fn safety_analysis_derives_hybrid_fmeca_rpn_ap_and_residual_fit() {
 
     let parsed = SysmlEngine::parse_workspace(&files);
     let rep = generate_fmea(&parsed.graph);
-    assert_eq!(rep.rows.len(), 2, "expected 1 explicit + 1 inferred row: {:?}", rep.rows);
+    assert_eq!(
+        rep.rows.len(),
+        2,
+        "expected 1 explicit + 1 inferred row: {:?}",
+        rep.rows
+    );
     let explicit = rep.rows.iter().find(|r| !r.inferred).expect("explicit row");
     assert_eq!(explicit.rpn, Some(120));
     assert_eq!(explicit.action_priority, Some(ActionPriority::High));
@@ -2694,7 +2962,11 @@ fn safety_analysis_derives_fta_gates_mcs_pmhf_and_exports() {
     let fta = generate_fta(&parsed.graph, DEFAULT_MISSION_HOURS);
     assert_eq!(fta.trees.len(), 1);
     let tree = &fta.trees[0];
-    assert_eq!(tree.spf_count, 1, "voter should be 1 SPF: {:?}", tree.minimal_cut_sets);
+    assert_eq!(
+        tree.spf_count, 1,
+        "voter should be 1 SPF: {:?}",
+        tree.minimal_cut_sets
+    );
     assert_eq!(
         tree.dpf_count, 1,
         "(chA AND chB) should be 1 DPF: {:?}",
@@ -2719,7 +2991,9 @@ fn safety_analysis_derives_fta_gates_mcs_pmhf_and_exports() {
     let svg = format_fta_svg(tree);
     assert!(svg.contains("<svg") && svg.contains("</svg>") && svg.contains("AND"));
     let xml = format_fta_open_psa_xml(tree);
-    assert!(xml.contains("<opsa-mef>") && xml.contains("<define-fault-tree") && xml.contains("<and>"));
+    assert!(
+        xml.contains("<opsa-mef>") && xml.contains("<define-fault-tree") && xml.contains("<and>")
+    );
 }
 
 #[test]
@@ -2748,15 +3022,39 @@ fn iso21434_risk_matrix_attack_potential_and_cal_match_standard() {
     assert_eq!(vlow_ap.total(), 51);
     assert_eq!(vlow_ap.feasibility(), FeasibilityLevel::VeryLow);
 
-    assert_eq!(compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::High), 5);
-    assert_eq!(compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::Medium), 4);
-    assert_eq!(compute_risk_value(ImpactLevel::Major, FeasibilityLevel::High), 4);
-    assert_eq!(compute_risk_value(ImpactLevel::Negligible, FeasibilityLevel::High), 1);
+    assert_eq!(
+        compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::High),
+        5
+    );
+    assert_eq!(
+        compute_risk_value(ImpactLevel::Severe, FeasibilityLevel::Medium),
+        4
+    );
+    assert_eq!(
+        compute_risk_value(ImpactLevel::Major, FeasibilityLevel::High),
+        4
+    );
+    assert_eq!(
+        compute_risk_value(ImpactLevel::Negligible, FeasibilityLevel::High),
+        1
+    );
 
-    assert_eq!(compute_cal(ImpactLevel::Severe, FeasibilityLevel::High), CalLevel::Cal4);
-    assert_eq!(compute_cal(ImpactLevel::Major, FeasibilityLevel::High), CalLevel::Cal3);
-    assert_eq!(compute_cal(ImpactLevel::Major, FeasibilityLevel::Medium), CalLevel::Cal2);
-    assert_eq!(compute_cal(ImpactLevel::Negligible, FeasibilityLevel::Low), CalLevel::Qm);
+    assert_eq!(
+        compute_cal(ImpactLevel::Severe, FeasibilityLevel::High),
+        CalLevel::Cal4
+    );
+    assert_eq!(
+        compute_cal(ImpactLevel::Major, FeasibilityLevel::High),
+        CalLevel::Cal3
+    );
+    assert_eq!(
+        compute_cal(ImpactLevel::Major, FeasibilityLevel::Medium),
+        CalLevel::Cal2
+    );
+    assert_eq!(
+        compute_cal(ImpactLevel::Negligible, FeasibilityLevel::Low),
+        CalLevel::Qm
+    );
 }
 
 #[test]
@@ -2853,9 +3151,17 @@ fn iso21434_tara_attack_paths_safety_bridge_and_lint_rules_work() {
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
-    assert!(errs.is_empty(), "expected 0 errors/warnings on ConnectedTaraDemo: {errs:?}");
+    assert!(
+        errs.is_empty(),
+        "expected 0 errors/warnings on ConnectedTaraDemo: {errs:?}"
+    );
 
     let tara = generate_tara(&parsed.graph);
     assert!(tara.assets.len() >= 3);
@@ -2868,11 +3174,17 @@ fn iso21434_tara_attack_paths_safety_bridge_and_lint_rules_work() {
     assert_eq!(ts99.safety_asil, Some(crate::safety::AsilLevel::D));
     assert_eq!(ts99.risk_value, 5);
     assert_eq!(ts99.cal, CalLevel::Cal4);
-    assert!(ts99.residual_risk < ts99.risk_value, "expected SecOC Firewall to reduce risk");
+    assert!(
+        ts99.residual_risk < ts99.risk_value,
+        "expected SecOC Firewall to reduce risk"
+    );
 
     let paths = generate_attack_paths(&parsed.graph);
     assert!(
-        paths.multi_hop_paths.iter().any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
+        paths
+            .multi_hop_paths
+            .iter()
+            .any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
         "expected multi-hop path tcu -> gateway -> brakeEcu: {:?}",
         paths.multi_hop_paths
     );
@@ -2907,9 +3219,18 @@ fn iso21434_tara_attack_paths_safety_bridge_and_lint_rules_work() {
         .into_iter()
         .filter_map(|d| d.rule)
         .collect();
-    assert!(rules.contains(&"iso21434-unmitigated-high-risk".to_string()), "{rules:?}");
-    assert!(rules.contains(&"iso21434-missing-treatment".to_string()), "{rules:?}");
-    assert!(rules.contains(&"iso21434-missing-cwe-or-r155".to_string()), "{rules:?}");
+    assert!(
+        rules.contains(&"iso21434-unmitigated-high-risk".to_string()),
+        "{rules:?}"
+    );
+    assert!(
+        rules.contains(&"iso21434-missing-treatment".to_string()),
+        "{rules:?}"
+    );
+    assert!(
+        rules.contains(&"iso21434-missing-cwe-or-r155".to_string()),
+        "{rules:?}"
+    );
 }
 
 #[test]
@@ -3020,12 +3341,18 @@ package VehicleLine {
 
     let model = extract_variability_model(&parsed.graph);
     assert!(
-        model.points.iter().any(|p| p.name == "powertrain" && p.variants.len() == 3),
+        model
+            .points
+            .iter()
+            .any(|p| p.name == "powertrain" && p.variants.len() == 3),
         "points: {:?}",
         model.points
     );
     assert!(
-        model.points.iter().any(|p| p.name == "energyStorage" && p.variants.len() == 3),
+        model
+            .points
+            .iter()
+            .any(|p| p.name == "energyStorage" && p.variants.len() == 3),
         "points: {:?}",
         model.points
     );
@@ -3044,7 +3371,10 @@ package VehicleLine {
     );
     assert_eq!(model.configurations.len(), 1);
     assert_eq!(
-        model.configurations[0].selections.get("powertrain").map(String::as_str),
+        model.configurations[0]
+            .selections
+            .get("powertrain")
+            .map(String::as_str),
         Some("electricDrive")
     );
 
@@ -3076,7 +3406,10 @@ package VehicleLine {
     partial_hybrid.insert("powertrain".to_string(), "hybridDrive".to_string());
     let completed = autocomplete_configuration(&model, &partial_hybrid)
         .expect("hybridDrive partial config must auto-complete");
-    assert_eq!(completed.get("energyStorage").map(String::as_str), Some("hybridPack"));
+    assert_eq!(
+        completed.get("energyStorage").map(String::as_str),
+        Some("hybridPack")
+    );
 
     // Verify valid configuration with Z3 / interval bridge -> SAT
     let sat_rep = verify_configuration_with_z3(&model, &completed);
@@ -3180,10 +3513,14 @@ package TraceChain {
         .iter()
         .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
         .collect();
-    assert!(err_or_warn.is_empty(), "initial workspace errs: {err_or_warn:?}");
+    assert!(
+        err_or_warn.is_empty(),
+        "initial workspace errs: {err_or_warn:?}"
+    );
 
     // 1. Formatting invariance check
-    let reformatted_src = initial_src.replace("    attribute maxTimeS", "        attribute maxTimeS");
+    let reformatted_src =
+        initial_src.replace("    attribute maxTimeS", "        attribute maxTimeS");
     let mut fmt_files = BTreeMap::new();
     fmt_files.insert("chain.sysml".to_string(), reformatted_src);
     let fmt_parsed = SysmlEngine::parse_workspace(&fmt_files);
@@ -3195,12 +3532,18 @@ package TraceChain {
 
     // 2. Unbaselined workspace -> Unbaselined statuses and 0 suspect lint warnings
     let rep_unbaselined = analyze_suspect_links(&parsed.graph);
-    assert_eq!(rep_unbaselined.links.len(), 4, "expected Derive, Refine, Satisfy, Verify: {:?}", rep_unbaselined.links);
+    assert_eq!(
+        rep_unbaselined.links.len(),
+        4,
+        "expected Derive, Refine, Satisfy, Verify: {:?}",
+        rep_unbaselined.links
+    );
     assert_eq!(rep_unbaselined.unbaselined_count, 4);
     assert!(run_suspect_lint(&parsed.graph).is_empty());
 
     // 3. Initialize baseline -> clean SysML v2 edits, 0 errors/warnings, all Clean
-    let baseline_edits = plan_baseline_edits(&files, &parsed.graph, "alice", "2026-12-13T10:00:00Z");
+    let baseline_edits =
+        plan_baseline_edits(&files, &parsed.graph, "alice", "2026-12-13T10:00:00Z");
     assert!(!baseline_edits.is_empty());
     for (f, content) in baseline_edits {
         files.insert(f, content);
@@ -3218,7 +3561,10 @@ package TraceChain {
         files["chain.sysml"]
     );
     let rep_clean = analyze_suspect_links(&baselined.graph);
-    assert_eq!(rep_clean.clean_count, 4, "expected 4 clean links: {rep_clean:?}");
+    assert_eq!(
+        rep_clean.clean_count, 4,
+        "expected 4 clean links: {rep_clean:?}"
+    );
     assert_eq!(rep_clean.total_suspect_count(), 0);
 
     // 4. Modify upstream reqSystem -> DirectSuspect on Derive, TransitiveSuspect on Satisfy & Verify
@@ -3229,8 +3575,14 @@ package TraceChain {
     files.insert("chain.sysml".to_string(), modified_src);
     let drifted = SysmlEngine::parse_workspace(&files);
     let rep_drift = analyze_suspect_links(&drifted.graph);
-    assert_eq!(rep_drift.direct_suspect_count, 1, "drift rep: {rep_drift:?}");
-    assert_eq!(rep_drift.transitive_suspect_count, 2, "expected Satisfy & Verify transitive: {rep_drift:?}");
+    assert_eq!(
+        rep_drift.direct_suspect_count, 1,
+        "drift rep: {rep_drift:?}"
+    );
+    assert_eq!(
+        rep_drift.transitive_suspect_count, 2,
+        "expected Satisfy & Verify transitive: {rep_drift:?}"
+    );
 
     let derive_link = rep_drift
         .links
@@ -3268,7 +3620,9 @@ package TraceChain {
 
     let lint_diags = run_suspect_lint(&drifted.graph);
     assert_eq!(lint_diags.len(), 3);
-    assert!(lint_diags.iter().all(|d| d.rule.as_deref() == Some("suspect-link")));
+    assert!(lint_diags
+        .iter()
+        .all(|d| d.rule.as_deref() == Some("suspect-link")));
 
     let csv = format_suspect_csv(&rep_drift);
     assert!(csv.contains("Direct Suspect") && csv.contains("Transitive Suspect"));
@@ -3306,11 +3660,16 @@ package TraceChain {
         files["chain.sysml"]
     );
     let rep_acked = analyze_suspect_links(&acked.graph);
-    assert_eq!(rep_acked.total_suspect_count(), 0, "after ack: {rep_acked:?}");
+    assert_eq!(
+        rep_acked.total_suspect_count(),
+        0,
+        "after ack: {rep_acked:?}"
+    );
     assert!(acked.graph.suspect_elements.is_empty());
 
     // 6. Re-flag direct link restores DirectSuspect + downstream TransitiveSuspect
-    let reflag_edits = plan_reflag_edits(&files, &acked.graph, std::slice::from_ref(&derive_link.id));
+    let reflag_edits =
+        plan_reflag_edits(&files, &acked.graph, std::slice::from_ref(&derive_link.id));
     for (f, content) in reflag_edits {
         files.insert(f, content);
     }
@@ -3384,7 +3743,10 @@ package ReqEngDemo {
         .find(|d| d.rule.as_deref() == Some("req-duplicate-id"))
         .expect("duplicate short_id must trigger req-duplicate-id error");
     assert_eq!(dup_diag.severity, syssur_model::DiagnosticSeverity::Error);
-    assert!(!dup_diag.fixes.is_empty(), "req-duplicate-id must provide a Quick-Fix");
+    assert!(
+        !dup_diag.fixes.is_empty(),
+        "req-duplicate-id must provide a Quick-Fix"
+    );
 
     let rep = analyze_requirements(&parsed.graph);
     assert_eq!(rep.duplicate_id_count, 1);
@@ -3419,7 +3781,9 @@ package ReqEngDemo {
         .clone();
     assert_eq!(power_sug.lhs, "pt.maxPowerKW");
     assert_eq!(power_sug.operator, ">=");
-    assert!(power_sug.sysml_snippet.contains("require constraint { pt.maxPowerKW >= 12.0 }"));
+    assert!(power_sug
+        .sysml_snippet
+        .contains("require constraint { pt.maxPowerKW >= 12.0 }"));
 
     // Check INCOSE ambiguity findings on DuplicateIdReq
     let amb_item = rep
@@ -3460,8 +3824,14 @@ package ReqEngDemo {
     }
     let after_dups = SysmlEngine::parse_workspace(&files);
     let rep_unique = analyze_requirements(&after_dups.graph);
-    assert_eq!(rep_unique.duplicate_id_count, 0, "duplicates fixed: {rep_unique:?}");
-    assert_eq!(rep_unique.missing_id_count, 0, "missing IDs assigned: {rep_unique:?}");
+    assert_eq!(
+        rep_unique.duplicate_id_count, 0,
+        "duplicates fixed: {rep_unique:?}"
+    );
+    assert_eq!(
+        rep_unique.missing_id_count, 0,
+        "missing IDs assigned: {rep_unique:?}"
+    );
     assert!(rep_unique
         .items
         .iter()
@@ -3485,12 +3855,9 @@ package ReqEngDemo {
     );
 
     // Insert formalized constraint on MotorPowerReq and add new @GlossaryTerm
-    for (f, c) in plan_insert_formalized_constraint(
-        &files,
-        &after_dups.graph,
-        &parent_id,
-        &power_sug,
-    ) {
+    for (f, c) in
+        plan_insert_formalized_constraint(&files, &after_dups.graph, &parent_id, &power_sug)
+    {
         files.insert(f, c);
     }
     let after_formal = SysmlEngine::parse_workspace(&files);
@@ -3527,4 +3894,3 @@ package ReqEngDemo {
     assert!(format_req_analysis_csv(&final_rep).contains("SYS-001"));
     assert!(format_req_analysis_markdown(&final_rep).contains("Requirements Engineering"));
 }
-

@@ -8,12 +8,14 @@ use crate::extract::metadata::{
     insert_metadata_element_if_anchored, meta_short,
 };
 use std::collections::BTreeMap;
+use sysmlv2_syntax::ast::{
+    FeatureSpecialization, Member, MemberKind, Usage, UsageDetail, UsageKind,
+};
 use syssur_model::{
     AttributeUsage, ConnectionEdge, DefinitionGraph, ElementId, FeatureOrigin, GeometryItem,
-    PortDirection, PortUsage, RelationshipKind, ShapeKind, Span, TradeStudyAlternative,
-    TradeStudyNode, PartUsage,
+    PartUsage, PortDirection, PortUsage, RelationshipKind, ShapeKind, Span, TradeStudyAlternative,
+    TradeStudyNode,
 };
-use sysmlv2_syntax::ast::{FeatureSpecialization, Member, MemberKind, Usage, UsageDetail, UsageKind};
 
 pub(crate) fn build_part_usage(
     file: &str,
@@ -121,17 +123,19 @@ pub(crate) fn build_attribute_usage(
         FeatureOrigin::Subsetted(target) => Some(target.short_name().to_string()),
         _ => None,
     })?;
-    let type_name = first_type_ref(usage)
-        .map(|(id, _)| id.0)
-        .or_else(|| {
-            usage.declaration.specializations.iter().find_map(|s| match s {
+    let type_name = first_type_ref(usage).map(|(id, _)| id.0).or_else(|| {
+        usage
+            .declaration
+            .specializations
+            .iter()
+            .find_map(|s| match s {
                 FeatureSpecialization::Subsets(targets) => targets
                     .first()
                     .and_then(target_ref_to_element_id)
                     .map(|id| format!(":> {}", id.0)),
                 _ => None,
             })
-        });
+    });
     let value_expr = usage.value.as_ref().map(|v| format_expr(&v.expr));
     Some(AttributeUsage {
         id: parent_id.child(&name),
@@ -179,11 +183,16 @@ pub(crate) fn build_port_usage(
     })
 }
 
-
-pub(crate) fn connection_kind_for_usage(usage: &Usage, interface_def: Option<&ElementId>) -> RelationshipKind {
+pub(crate) fn connection_kind_for_usage(
+    usage: &Usage,
+    interface_def: Option<&ElementId>,
+) -> RelationshipKind {
     if has_prefix_keyword(usage, "derivation")
-        || interface_def
-            .is_some_and(|id| meta_short(id.as_str()).to_ascii_lowercase().contains("derivation"))
+        || interface_def.is_some_and(|id| {
+            meta_short(id.as_str())
+                .to_ascii_lowercase()
+                .contains("derivation")
+        })
     {
         return RelationshipKind::Derivation;
     }
@@ -202,7 +211,6 @@ pub(crate) fn connection_kind_for_usage(usage: &Usage, interface_def: Option<&El
         _ => RelationshipKind::Connection,
     }
 }
-
 
 pub(crate) fn infer_shape_kind(usage: &Usage) -> Option<ShapeKind> {
     let mut candidates = Vec::new();
@@ -336,7 +344,11 @@ pub(crate) fn extract_geometry_from_usage(
     );
 }
 
-pub(crate) fn collect_part_attrs_flat(body: &[Member], prefix: &str, out: &mut BTreeMap<String, String>) {
+pub(crate) fn collect_part_attrs_flat(
+    body: &[Member],
+    prefix: &str,
+    out: &mut BTreeMap<String, String>,
+) {
     for m in body {
         let MemberKind::Usage(u) = &m.kind else {
             continue;
@@ -407,9 +419,8 @@ pub(crate) fn extract_trade_study(
         match &m.kind {
             MemberKind::Subject(u) => {
                 if subject.is_none() {
-                    subject = usage_name(u).or_else(|| {
-                        first_type_ref(u).map(|(t, _)| t.short_name().to_string())
-                    });
+                    subject = usage_name(u)
+                        .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()));
                 }
             }
             MemberKind::Objective(o) => {
@@ -419,9 +430,8 @@ pub(crate) fn extract_trade_study(
                     .or_else(|| extract_doc_from_members(o.body.as_deref()));
             }
             MemberKind::Return(r) => {
-                selected_alternative = usage_name(r).or_else(|| {
-                    first_type_ref(r).map(|(t, _)| t.short_name().to_string())
-                });
+                selected_alternative = usage_name(r)
+                    .or_else(|| first_type_ref(r).map(|(t, _)| t.short_name().to_string()));
             }
             MemberKind::Usage(u) if u.kind == UsageKind::Part => {
                 if let Some(alt_name) = usage_name(u) {
@@ -455,7 +465,6 @@ pub(crate) fn extract_trade_study(
         },
     );
 }
-
 
 pub(crate) fn build_connection_edges(
     owner_scope: &ElementId,
@@ -593,5 +602,3 @@ pub(crate) fn build_connection_edges(
         }
     }
 }
-
-

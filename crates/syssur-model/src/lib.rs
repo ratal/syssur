@@ -2,7 +2,6 @@
 //! from the dynamic Contextual Instance Tree (`InstancePath`), view filters,
 //! and cross-model traceability graph.
 
-
 mod elements;
 mod filter;
 mod graph;
@@ -22,10 +21,22 @@ mod tests {
 
     #[test]
     fn conjugated_port_flips_direction() {
-        assert_eq!(PortDirection::Out.effective_direction(false), PortDirection::Out);
-        assert_eq!(PortDirection::Out.effective_direction(true), PortDirection::In);
-        assert_eq!(PortDirection::In.effective_direction(true), PortDirection::Out);
-        assert_eq!(PortDirection::InOut.effective_direction(true), PortDirection::InOut);
+        assert_eq!(
+            PortDirection::Out.effective_direction(false),
+            PortDirection::Out
+        );
+        assert_eq!(
+            PortDirection::Out.effective_direction(true),
+            PortDirection::In
+        );
+        assert_eq!(
+            PortDirection::In.effective_direction(true),
+            PortDirection::Out
+        );
+        assert_eq!(
+            PortDirection::InOut.effective_direction(true),
+            PortDirection::InOut
+        );
     }
 
     #[test]

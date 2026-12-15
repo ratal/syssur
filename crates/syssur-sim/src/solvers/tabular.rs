@@ -123,8 +123,8 @@ pub fn parse_xlsx(source_name: &str, bytes: &[u8]) -> Result<TabularDataset, Str
                 .map(|(_, v)| v)
         })
         .ok_or_else(|| "XLSX archive missing xl/worksheets/sheet1.xml".to_string())?;
-    let sheet_xml = std::str::from_utf8(sheet_bytes)
-        .map_err(|e| format!("worksheet XML UTF-8 error: {e}"))?;
+    let sheet_xml =
+        std::str::from_utf8(sheet_bytes).map_err(|e| format!("worksheet XML UTF-8 error: {e}"))?;
     let doc = roxmltree::Document::parse(sheet_xml)
         .map_err(|e| format!("worksheet XML parse error: {e}"))?;
 

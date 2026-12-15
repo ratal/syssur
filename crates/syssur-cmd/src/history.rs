@@ -92,7 +92,11 @@ impl HistoryEntry {
     /// Returns all modified `(file, before, after)` triples covered by this entry.
     pub fn all_files(&self) -> Vec<(&str, &str, &str)> {
         let mut out = Vec::with_capacity(1 + self.additional_files.len());
-        out.push((self.file.as_str(), self.before.as_str(), self.after.as_str()));
+        out.push((
+            self.file.as_str(),
+            self.before.as_str(),
+            self.after.as_str(),
+        ));
         for extra in &self.additional_files {
             out.push((
                 extra.file.as_str(),

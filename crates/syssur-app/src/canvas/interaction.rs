@@ -9,7 +9,9 @@ use crate::catalog::SysmlCatalogItem;
 use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2};
 use rstar::AABB;
 use std::collections::BTreeMap;
-use syssur_layout::{simplify_orthogonal_waypoints, LayoutOutput, NodeShape, Point2, PositionedNode};
+use syssur_layout::{
+    simplify_orthogonal_waypoints, LayoutOutput, NodeShape, Point2, PositionedNode,
+};
 use syssur_model::{ElementId, InstancePath, PortCompatibility, RelationshipKind, ViewKind};
 
 pub(super) struct InteractionCtx<'a> {
@@ -138,7 +140,8 @@ impl DiagramCanvas {
                         corner,
                         orig_rect: rnode.rect,
                     });
-                } else if let Some(src_port) = self.hit_test_port(visible_nodes, press_pos, origin) {
+                } else if let Some(src_port) = self.hit_test_port(visible_nodes, press_pos, origin)
+                {
                     if self.wire_armed_port.is_some() || self.rel_pick.is_some() {
                         // Let primary click release complete 2-click port/relationship wiring.
                     } else if shift_held || rel_tool_kw.is_some() {
@@ -153,7 +156,8 @@ impl DiagramCanvas {
                         let node_key = src_port.node_path.canonical_key();
                         if let Some(pnode) = layout.nodes.get(&node_key) {
                             self.clear_selection();
-                            self.selected_port = Some((node_key.clone(), src_port.port_name.clone()));
+                            self.selected_port =
+                                Some((node_key.clone(), src_port.port_name.clone()));
                             self.mode = InteractionMode::PortDrag(PortDragState {
                                 node_key,
                                 port_name: src_port.port_name.clone(),
@@ -248,8 +252,12 @@ impl DiagramCanvas {
         match &self.mode {
             InteractionMode::NodeResize(rstate) => {
                 let icon = match rstate.corner {
-                    ResizeCorner::TopLeft | ResizeCorner::BottomRight => egui::CursorIcon::ResizeNwSe,
-                    ResizeCorner::TopRight | ResizeCorner::BottomLeft => egui::CursorIcon::ResizeNeSw,
+                    ResizeCorner::TopLeft | ResizeCorner::BottomRight => {
+                        egui::CursorIcon::ResizeNwSe
+                    }
+                    ResizeCorner::TopRight | ResizeCorner::BottomLeft => {
+                        egui::CursorIcon::ResizeNeSw
+                    }
                 };
                 ui.ctx().set_cursor_icon(icon);
             }
@@ -278,7 +286,9 @@ impl DiagramCanvas {
                             }
                         };
                         ui.ctx().set_cursor_icon(icon);
-                    } else if Self::hit_test_port_static(pan, zoom, visible_nodes, ptr, origin).is_some() {
+                    } else if Self::hit_test_port_static(pan, zoom, visible_nodes, ptr, origin)
+                        .is_some()
+                    {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     } else if let Some((_, _, is_horiz, _)) =
                         self.hit_test_selected_edge_segment(layout, ptr, origin)
@@ -308,12 +318,22 @@ impl DiagramCanvas {
                             ResizeCorner::BottomRight => {
                                 (world_ptr.x - o.x, world_ptr.y - o.y, o.x, o.y, false, false)
                             }
-                            ResizeCorner::BottomLeft => {
-                                (right - world_ptr.x, world_ptr.y - o.y, right, o.y, true, false)
-                            }
-                            ResizeCorner::TopRight => {
-                                (world_ptr.x - o.x, bottom - world_ptr.y, o.x, bottom, false, true)
-                            }
+                            ResizeCorner::BottomLeft => (
+                                right - world_ptr.x,
+                                world_ptr.y - o.y,
+                                right,
+                                o.y,
+                                true,
+                                false,
+                            ),
+                            ResizeCorner::TopRight => (
+                                world_ptr.x - o.x,
+                                bottom - world_ptr.y,
+                                o.x,
+                                bottom,
+                                false,
+                                true,
+                            ),
                             ResizeCorner::TopLeft => (
                                 right - world_ptr.x,
                                 bottom - world_ptr.y,
@@ -341,7 +361,9 @@ impl DiagramCanvas {
             }
             InteractionMode::PortDrag(mut pdrag) => {
                 if let Some(screen_ptr) = pointer_interact {
-                    if !pdrag.activated && screen_ptr.distance(pdrag.press_screen) >= DRAG_DEADZONE_PX {
+                    if !pdrag.activated
+                        && screen_ptr.distance(pdrag.press_screen) >= DRAG_DEADZONE_PX
+                    {
                         pdrag.activated = true;
                     }
                     if pdrag.activated {
@@ -549,7 +571,8 @@ impl DiagramCanvas {
             }
             InteractionMode::BoxSelect(mut bsel) => {
                 if let Some(screen_ptr) = pointer_interact {
-                    if !bsel.activated && screen_ptr.distance(bsel.press_screen) >= DRAG_DEADZONE_PX {
+                    if !bsel.activated && screen_ptr.distance(bsel.press_screen) >= DRAG_DEADZONE_PX
+                    {
                         bsel.activated = true;
                     }
                 }
@@ -990,10 +1013,22 @@ fn shift_edge_segment_interior(
         let last = wps[n - 1];
         if is_horizontal {
             wps[n - 2].y = coord;
-            wps.insert(n - 1, Point2 { x: last.x, y: coord });
+            wps.insert(
+                n - 1,
+                Point2 {
+                    x: last.x,
+                    y: coord,
+                },
+            );
         } else {
             wps[n - 2].x = coord;
-            wps.insert(n - 1, Point2 { x: coord, y: last.y });
+            wps.insert(
+                n - 1,
+                Point2 {
+                    x: coord,
+                    y: last.y,
+                },
+            );
         }
     } else if is_horizontal {
         wps[seg_idx].y = coord;

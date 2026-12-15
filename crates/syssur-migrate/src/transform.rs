@@ -1,6 +1,4 @@
-use crate::report::{
-    MigrationEntry, MigrationReport, MigrationVerdict, ReportDiagnostic,
-};
+use crate::report::{MigrationEntry, MigrationReport, MigrationVerdict, ReportDiagnostic};
 use crate::v1_ir::{AggregationKind, V1ConnectorEnd, V1Element, V1Kind, V1Model, V1SlotValue};
 use crate::{MigrateOptions, MigrationResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -9,21 +7,131 @@ use syssur_lang::SysmlEngine;
 use syssur_model::DiagnosticSeverity;
 
 const RESERVED_KEYWORDS: &[&str] = &[
-    "about", "abstract", "accept", "action", "actor", "after", "alias", "all", "allocate",
-    "allocation", "analysis", "and", "as", "assert", "assign", "assoc", "assume", "at",
-    "attribute", "bind", "binding", "by", "calc", "case", "comment", "concern", "connect",
-    "connection", "constraint", "decide", "def", "default", "defined", "dependency", "derived",
-    "do", "doc", "else", "end", "entry", "enum", "event", "exhibit", "exit", "expose", "false",
-    "first", "flow", "for", "fork", "frame", "from", "hastype", "if", "implies", "import", "in",
-    "include", "individual", "inout", "interface", "istype", "item", "join", "language",
-    "library", "locale", "loop", "merge", "message", "meta", "metadata", "nonunique", "not",
-    "null", "objective", "occurrence", "of", "or", "ordered", "out", "package", "parallel",
-    "part", "perform", "port", "private", "protected", "public", "redefines", "ref",
-    "references", "render", "rendering", "rep", "require", "requirement", "return", "satisfy",
-    "send", "snapshot", "specializes", "stakeholder", "standard", "state", "subject",
-    "subsets", "succession", "then", "timeslice", "to", "transition", "true", "type", "until",
-    "use", "variant", "variation", "verification", "verify", "view", "viewpoint", "when",
-    "while", "xor",
+    "about",
+    "abstract",
+    "accept",
+    "action",
+    "actor",
+    "after",
+    "alias",
+    "all",
+    "allocate",
+    "allocation",
+    "analysis",
+    "and",
+    "as",
+    "assert",
+    "assign",
+    "assoc",
+    "assume",
+    "at",
+    "attribute",
+    "bind",
+    "binding",
+    "by",
+    "calc",
+    "case",
+    "comment",
+    "concern",
+    "connect",
+    "connection",
+    "constraint",
+    "decide",
+    "def",
+    "default",
+    "defined",
+    "dependency",
+    "derived",
+    "do",
+    "doc",
+    "else",
+    "end",
+    "entry",
+    "enum",
+    "event",
+    "exhibit",
+    "exit",
+    "expose",
+    "false",
+    "first",
+    "flow",
+    "for",
+    "fork",
+    "frame",
+    "from",
+    "hastype",
+    "if",
+    "implies",
+    "import",
+    "in",
+    "include",
+    "individual",
+    "inout",
+    "interface",
+    "istype",
+    "item",
+    "join",
+    "language",
+    "library",
+    "locale",
+    "loop",
+    "merge",
+    "message",
+    "meta",
+    "metadata",
+    "nonunique",
+    "not",
+    "null",
+    "objective",
+    "occurrence",
+    "of",
+    "or",
+    "ordered",
+    "out",
+    "package",
+    "parallel",
+    "part",
+    "perform",
+    "port",
+    "private",
+    "protected",
+    "public",
+    "redefines",
+    "ref",
+    "references",
+    "render",
+    "rendering",
+    "rep",
+    "require",
+    "requirement",
+    "return",
+    "satisfy",
+    "send",
+    "snapshot",
+    "specializes",
+    "stakeholder",
+    "standard",
+    "state",
+    "subject",
+    "subsets",
+    "succession",
+    "then",
+    "timeslice",
+    "to",
+    "transition",
+    "true",
+    "type",
+    "until",
+    "use",
+    "variant",
+    "variation",
+    "verification",
+    "verify",
+    "view",
+    "viewpoint",
+    "when",
+    "while",
+    "xor",
 ];
 
 fn is_valid_ident(s: &str) -> bool {
@@ -225,8 +333,12 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
         };
         table.local_raw.insert(id.to_string(), base);
         table.qname.insert(id.to_string(), qn.clone());
-        table.target_file.insert(id.to_string(), file_name.to_string());
-        table.top_package.insert(id.to_string(), top_pkg.to_string());
+        table
+            .target_file
+            .insert(id.to_string(), file_name.to_string());
+        table
+            .top_package
+            .insert(id.to_string(), top_pkg.to_string());
 
         let mut child_used = HashSet::new();
         for cid in &el.children_ids {
@@ -269,7 +381,9 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
             // top-level package, and put root-level non-package items in `<root>.sysml`.
             let root_file = format!("{}.sysml", sanitize_filename_stem(&root_raw));
             table.local_raw.insert(root_id.clone(), root_raw.clone());
-            table.qname.insert(root_id.clone(), format_v2_name(&root_raw));
+            table
+                .qname
+                .insert(root_id.clone(), format_v2_name(&root_raw));
             table.target_file.insert(root_id.clone(), root_file.clone());
             table.top_package.insert(root_id.clone(), root_raw.clone());
 
@@ -435,7 +549,9 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
     // `objective { verify <Req>; }` natively inside `verification def`.
     for el in v1.elements.values() {
         if el.has_stereotype("verify") {
-            if let (Some(client_id), Some(supp_id)) = (el.client_ids.first(), el.supplier_ids.first()) {
+            if let (Some(client_id), Some(supp_id)) =
+                (el.client_ids.first(), el.supplier_ids.first())
+            {
                 if ctx.v1.get(client_id).is_some_and(is_testcase_el) {
                     if let (Some(req_qn), Some(client_file)) = (
                         ctx.names.qname.get(supp_id).cloned(),
@@ -560,10 +676,7 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
                         Some(pkg_file.clone()),
                         "Package mapped to top-level SysML v2 package file",
                     );
-                    file_bodies
-                        .entry(pkg_file)
-                        .or_default()
-                        .push((pkg_v2, buf));
+                    file_bodies.entry(pkg_file).or_default().push((pkg_v2, buf));
                 }
             }
         } else {
@@ -781,10 +894,18 @@ fn emit_member(
                 ctx.emit_migration_source(out, &next_indent, &el);
                 if let Some(st) = el.stereotype("valuetype") {
                     if let Some(u) = st.tags.get("unit") {
-                        let _ = writeln!(out, "{next_indent}doc /* v1 unit: {} */", escape_block_comment(u));
+                        let _ = writeln!(
+                            out,
+                            "{next_indent}doc /* v1 unit: {} */",
+                            escape_block_comment(u)
+                        );
                     }
                     if let Some(q) = st.tags.get("quantityKind") {
-                        let _ = writeln!(out, "{next_indent}doc /* v1 quantityKind: {} */", escape_block_comment(q));
+                        let _ = writeln!(
+                            out,
+                            "{next_indent}doc /* v1 quantityKind: {} */",
+                            escape_block_comment(q)
+                        );
                     }
                 }
                 for cid in &el.children_ids {
@@ -951,7 +1072,10 @@ fn emit_member(
             let _ = writeln!(out, "{indent}state def {local_v2} {{");
             let next_indent = format!("{indent}    ");
             ctx.emit_migration_source(out, &next_indent, &el);
-            let _ = writeln!(out, "{next_indent}doc /* Migrated stub; StateMachine internals deferred to Phase 5B */");
+            let _ = writeln!(
+                out,
+                "{next_indent}doc /* Migrated stub; StateMachine internals deferred to Phase 5B */"
+            );
             let _ = writeln!(out, "{indent}}}");
             ctx.push_entry(
                 &el,
@@ -966,7 +1090,10 @@ fn emit_member(
             let _ = writeln!(out, "{indent}action def {local_v2} {{");
             let next_indent = format!("{indent}    ");
             ctx.emit_migration_source(out, &next_indent, &el);
-            let _ = writeln!(out, "{next_indent}doc /* Migrated stub; Activity nodes/flows deferred to Phase 5B */");
+            let _ = writeln!(
+                out,
+                "{next_indent}doc /* Migrated stub; Activity nodes/flows deferred to Phase 5B */"
+            );
             let _ = writeln!(out, "{indent}}}");
             ctx.push_entry(
                 &el,
@@ -1278,7 +1405,10 @@ fn emit_property(
     };
 
     let (decl_kw, note) = if type_is_constraint {
-        ("constraint", "ConstraintProperty mapped to `constraint` usage")
+        (
+            "constraint",
+            "ConstraintProperty mapped to `constraint` usage",
+        )
     } else if el.has_stereotype("partproperty")
         || (type_is_block && el.aggregation == AggregationKind::Composite)
     {
@@ -1286,7 +1416,10 @@ fn emit_property(
     } else if el.has_stereotype("referenceproperty")
         || (type_is_block && el.aggregation != AggregationKind::Composite)
     {
-        ("ref part", "Reference block Property mapped to `ref part` usage")
+        (
+            "ref part",
+            "Reference block Property mapped to `ref part` usage",
+        )
     } else if type_is_signal {
         if el.aggregation == AggregationKind::Composite || !dir_prefix.is_empty() {
             ("item", "Signal/FlowProperty mapped to `item` usage")

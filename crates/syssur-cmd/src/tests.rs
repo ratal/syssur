@@ -250,7 +250,8 @@ fn delete_span_removes_connection_line_cleanly() {
 
 #[test]
 fn create_relationship_preserves_dotted_port_paths() {
-    let initial = "package P {\n    part def Sys {\n        part battery;\n        part motor;\n    }\n}\n";
+    let initial =
+        "package P {\n    part def Sys {\n        part battery;\n        part motor;\n    }\n}\n";
     let cmd = SyssurCommand::CreateRelationship {
         file: "p.sysml".into(),
         owner_scope: "Sys".into(),
@@ -547,7 +548,8 @@ fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
     assert_eq!(deltas.len(), 1);
     let moved_up = &deltas[0].after;
     assert!(!moved_up[..moved_up.find("    part def Battery").unwrap()].contains("part def Motor"));
-    assert!(moved_up.contains("\n    part def Motor {\n        attribute mass : Real = 2.0;\n    }\n}\n"));
+    assert!(moved_up
+        .contains("\n    part def Motor {\n        attribute mass : Real = 2.0;\n    }\n}\n"));
 
     // 2. Move sub-package (Sub) from PkgA to PkgB
     let sub_span = pkg_span(same, "Sub");
@@ -580,7 +582,9 @@ fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
         pkg_span(single_line, "Empty"),
     )
     .unwrap();
-    assert!(to_semi[0].after.contains("package Empty {\n    part def Radar;\n}"));
+    assert!(to_semi[0]
+        .after
+        .contains("package Empty {\n    part def Radar;\n}"));
 
     let copy_oneline = plan_transfer_span_to_package(
         TransferMode::Copy,
@@ -592,10 +596,14 @@ fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
         pkg_span(single_line, "OneLine"),
     )
     .unwrap();
-    assert!(copy_oneline[0].after.contains("package OneLine {\n    part def Radar;\n}"));
+    assert!(copy_oneline[0]
+        .after
+        .contains("package OneLine {\n    part def Radar;\n}"));
     // Original preserved on Copy
-    assert!(copy_oneline[0].after[..copy_oneline[0].after.find("package Empty").unwrap()]
-        .contains("part def Radar;"));
+    assert!(
+        copy_oneline[0].after[..copy_oneline[0].after.find("package Empty").unwrap()]
+            .contains("part def Radar;")
+    );
 
     // 4. Reject moving a package into itself or a descendant sub-package
     let self_err = plan_transfer_span_to_package(
@@ -611,7 +619,8 @@ fn transfer_moves_and_copies_elements_and_subpackages_same_and_cross_file() {
     assert!(matches!(self_err, CommandError::InvalidOperation(_)));
 
     // 5. Cross-file move & single-entry multi-file undo/redo
-    let file_a = "package Power {\n    part def Cell {\n        attribute volts : Real = 3.7;\n    }\n}\n";
+    let file_a =
+        "package Power {\n    part def Cell {\n        attribute volts : Real = 3.7;\n    }\n}\n";
     let file_b = "package Chassis {\n}\n";
     let cell_start = file_a.find("part def Cell").unwrap();
     let cell_end = match find_body_span(file_a, cell_start) {
@@ -690,13 +699,17 @@ package System {
     assert!(created.after.starts_with("package Propulsion {\n"));
     assert!(created.after.contains("import ScalarValues::*;"));
     assert!(created.after.contains("private import SI::*;"));
-    assert!(created.after.contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
+    assert!(created
+        .after
+        .contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
 
     let updated_src = &deltas[1];
     assert_eq!(updated_src.file, "model.sysml");
     assert!(updated_src.existed_before && updated_src.exists_after);
     assert!(!updated_src.after.contains("package Propulsion"));
-    assert!(updated_src.after.contains("    private import Propulsion::*;"));
+    assert!(updated_src
+        .after
+        .contains("    private import Propulsion::*;"));
 
     let hist = HistoryEntry::from_deltas("extract Propulsion", deltas).unwrap();
     let all_deltas = hist.all_deltas();

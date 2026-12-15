@@ -17,18 +17,29 @@ impl CodebeamerConnector {
     pub fn new(profile: AlmConnectionProfile, creds: AlmCredentials) -> Result<Self, AlmError> {
         let base = profile.base_url.trim();
         if base.is_empty() {
-            return Err(AlmError::Config("Codebeamer base URL cannot be empty".into()));
+            return Err(AlmError::Config(
+                "Codebeamer base URL cannot be empty".into(),
+            ));
         }
         Ok(Self { profile, creds })
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn base_url(&self) -> String {
-        self.profile.base_url.trim().trim_end_matches('/').to_string()
+        self.profile
+            .base_url
+            .trim()
+            .trim_end_matches('/')
+            .to_string()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn make_request(&self, method: ehttp::Method, path: &str, body: Option<Value>) -> Result<ehttp::Request, AlmError> {
+    fn make_request(
+        &self,
+        method: ehttp::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<ehttp::Request, AlmError> {
         let url = if path.starts_with("http://") || path.starts_with("https://") {
             path.to_string()
         } else {
@@ -51,7 +62,12 @@ impl CodebeamerConnector {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn send_json(&self, method: ehttp::Method, path: &str, body: Option<Value>) -> Result<String, AlmError> {
+    fn send_json(
+        &self,
+        method: ehttp::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<String, AlmError> {
         let req = self.make_request(method, path, body)?;
         let (_, resp_body, _) = crate::connector::send_ehttp_blocking(req)?;
         Ok(resp_body)
@@ -182,10 +198,7 @@ pub fn parse_tracker_items_json(
 ) -> Result<(Vec<AlmRecord>, Option<usize>), AlmError> {
     let val: Value = serde_json::from_str(body)
         .map_err(|e| AlmError::Parse(format!("Invalid Codebeamer items JSON: {e}")))?;
-    let total = val
-        .get("total")
-        .and_then(Value::as_u64)
-        .map(|n| n as usize);
+    let total = val.get("total").and_then(Value::as_u64).map(|n| n as usize);
     let arr = val
         .as_array()
         .or_else(|| val.get("items").and_then(Value::as_array))
@@ -293,9 +306,7 @@ fn parse_item_value(
     let parent_external_id = item
         .get("parent")
         .and_then(|p| value_id_string(p.get("id")));
-    let version = item
-        .get("version")
-        .and_then(|v| value_id_string(Some(v)));
+    let version = item.get("version").and_then(|v| value_id_string(Some(v)));
     let modified_at = item
         .get("modifiedAt")
         .and_then(Value::as_str)
@@ -313,8 +324,8 @@ fn parse_item_value(
         for key_name in ["downstreamReferences", "upstreamReferences"] {
             if let Some(arr) = item.get(key_name).and_then(Value::as_array) {
                 for r in arr {
-                    let target_ext = value_id_string(r.get("id"))
-                        .or_else(|| value_id_string(r.get("itemId")));
+                    let target_ext =
+                        value_id_string(r.get("id")).or_else(|| value_id_string(r.get("itemId")));
                     let target_name = r
                         .get("name")
                         .and_then(Value::as_str)
@@ -587,7 +598,10 @@ impl AlmConnector for CodebeamerConnector {
         if let Some(name) = val.get("name").and_then(Value::as_str) {
             Ok(format!("Connected to Codebeamer project '{name}'"))
         } else if let Some(arr) = val.as_array() {
-            Ok(format!("Connected to Codebeamer ({} projects visible)", arr.len()))
+            Ok(format!(
+                "Connected to Codebeamer ({} projects visible)",
+                arr.len()
+            ))
         } else {
             Ok("Connected to Codebeamer REST API v3".to_string())
         }
@@ -651,7 +665,9 @@ impl AlmConnector for CodebeamerConnector {
                 });
                 match self.send_json(ehttp::Method::POST, "/v3/items/query", Some(payload)) {
                     Ok(b) => b,
-                    Err(AlmError::HttpStatus { status: 404 | 405, .. }) => {
+                    Err(AlmError::HttpStatus {
+                        status: 404 | 405, ..
+                    }) => {
                         use_rest_fallback = true;
                         self.send_json(
                             ehttp::Method::GET,
@@ -709,7 +725,9 @@ impl AlmConnector for CodebeamerConnector {
     ) -> Result<AlmRecord, AlmError> {
         let iid = record.external_id.trim();
         if iid.is_empty() {
-            return Err(AlmError::Config("Item external_id cannot be empty for update".into()));
+            return Err(AlmError::Config(
+                "Item external_id cannot be empty for update".into(),
+            ));
         }
         let payload = encode_update_item_body(record, mapping);
         let resp = self.send_json(

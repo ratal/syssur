@@ -129,8 +129,11 @@ impl TabViewer for CenterTabViewer<'_> {
                             });
 
                         ui.separator();
-                        ui.toggle_value(&mut vtab.render_as_textual, tr(locale, TextKey::ViewTextual))
-                            .on_hover_text(tr(locale, TextKey::ViewTextualTip));
+                        ui.toggle_value(
+                            &mut vtab.render_as_textual,
+                            tr(locale, TextKey::ViewTextual),
+                        )
+                        .on_hover_text(tr(locale, TextKey::ViewTextualTip));
 
                         let is_diagram_canvas = !vtab.render_as_textual
                             && !matches!(
@@ -166,8 +169,12 @@ impl TabViewer for CenterTabViewer<'_> {
                                 tr(locale, TextKey::SaveLayout).to_string()
                             };
                             let save_hint = match &vtab.scope {
-                                ViewScope::SysmlView(_) => tr(locale, TextKey::ViewSaveLayoutViewTip),
-                                ViewScope::AdHocRoot(_) => tr(locale, TextKey::ViewSaveLayoutRootTip),
+                                ViewScope::SysmlView(_) => {
+                                    tr(locale, TextKey::ViewSaveLayoutViewTip)
+                                }
+                                ViewScope::AdHocRoot(_) => {
+                                    tr(locale, TextKey::ViewSaveLayoutRootTip)
+                                }
                             };
                             if ui.button(save_lbl).on_hover_text(save_hint).clicked() {
                                 save_layout_clicked = true;
@@ -334,14 +341,14 @@ impl TabViewer for CenterTabViewer<'_> {
                     return;
                 }
 
-                let non_canvas_kind = self
-                    .app
-                    .view_tabs
-                    .get(&tab_id)
-                    .map(|t| t.view_kind)
-                    .filter(|k| {
-                        matches!(k, ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser)
-                    });
+                let non_canvas_kind =
+                    self.app
+                        .view_tabs
+                        .get(&tab_id)
+                        .map(|t| t.view_kind)
+                        .filter(|k| {
+                            matches!(k, ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser)
+                        });
                 if let Some(special_kind) = non_canvas_kind {
                     let graph = &self.app.graph;
                     let mut picked_id = None;
@@ -353,12 +360,9 @@ impl TabViewer for CenterTabViewer<'_> {
                             ViewKind::Grid => {
                                 show_grid_view(ui, graph, &vtab.scope, &mut vtab.grid_state)
                             }
-                            ViewKind::Geometry => show_geometry_view(
-                                ui,
-                                graph,
-                                &vtab.scope,
-                                &mut vtab.geometry_state,
-                            ),
+                            ViewKind::Geometry => {
+                                show_geometry_view(ui, graph, &vtab.scope, &mut vtab.geometry_state)
+                            }
                             _ => None,
                         };
                     }
@@ -678,8 +682,9 @@ impl TabViewer for CenterTabViewer<'_> {
                             self.app.inspector_open = true;
                         }
                         crate::ui::variability::VariabilityAction::VerifyZ3 => {
-                            let model =
-                                syssur_lang::variability::extract_variability_model(&self.app.graph);
+                            let model = syssur_lang::variability::extract_variability_model(
+                                &self.app.graph,
+                            );
                             #[cfg(not(target_arch = "wasm32"))]
                             {
                                 let res = syssur_lang::variability::verify_configuration_with_z3(
@@ -696,11 +701,12 @@ impl TabViewer for CenterTabViewer<'_> {
                                     &model,
                                     &self.app.variability_state.active_selections,
                                 );
-                                self.app.variability_state.status_msg = Some(if eval.is_consistent {
-                                    "CSP/SAT Consistent (Browser)".to_string()
-                                } else {
-                                    "UNSAT Conflict (Browser)".to_string()
-                                });
+                                self.app.variability_state.status_msg =
+                                    Some(if eval.is_consistent {
+                                        "CSP/SAT Consistent (Browser)".to_string()
+                                    } else {
+                                        "UNSAT Conflict (Browser)".to_string()
+                                    });
                             }
                         }
                         crate::ui::variability::VariabilityAction::MaterializeConfig {
@@ -708,15 +714,15 @@ impl TabViewer for CenterTabViewer<'_> {
                             base_def,
                             selections,
                         } => {
-                            let model =
-                                syssur_lang::variability::extract_variability_model(&self.app.graph);
-                            let snippet =
-                                syssur_lang::variability::materialize_configuration_sysml(
-                                    &model,
-                                    &name,
-                                    &base_def,
-                                    &selections,
-                                );
+                            let model = syssur_lang::variability::extract_variability_model(
+                                &self.app.graph,
+                            );
+                            let snippet = syssur_lang::variability::materialize_configuration_sysml(
+                                &model,
+                                &name,
+                                &base_def,
+                                &selections,
+                            );
                             let target_file = model
                                 .points
                                 .first()

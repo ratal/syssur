@@ -179,7 +179,12 @@ impl<'a> RdfProjector<'a> {
         }
     }
 
-    fn ensure_resource(&mut self, id: &ElementId, label: &str, primary_type: &str) -> &mut RdfResource {
+    fn ensure_resource(
+        &mut self,
+        id: &ElementId,
+        label: &str,
+        primary_type: &str,
+    ) -> &mut RdfResource {
         let uuid = self.uuid_for_id(id);
         let iri = self.iri_for_id(id);
         let res = self
@@ -447,7 +452,9 @@ impl<'a> RdfProjector<'a> {
                 .unwrap_or_else(|| format!("{} -> {}", conn.source_path, conn.target_path));
             let cls = match conn.kind {
                 RelationshipKind::Interface => "sysml:InterfaceUsage",
-                RelationshipKind::Flow | RelationshipKind::SuccessionFlow => "sysml:FlowConnectionUsage",
+                RelationshipKind::Flow | RelationshipKind::SuccessionFlow => {
+                    "sysml:FlowConnectionUsage"
+                }
                 _ => "sysml:ConnectionUsage",
             };
             let src_obj = self.resolve_iri_or_literal(&conn.source_path);
@@ -542,7 +549,10 @@ impl<'a> RdfProjector<'a> {
                 res.add_obj("syssur:almStatus", RdfObject::Literal(status));
             }
             if let Some(url) = get_prop("url") {
-                if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("urn:") {
+                if url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("urn:")
+                {
                     res.add_obj("owl:sameAs", RdfObject::Iri(url.clone()));
                     res.add_obj("oslc:trackedResource", RdfObject::Iri(url));
                 }
@@ -555,8 +565,12 @@ impl<'a> RdfProjector<'a> {
 
 fn strip_outer_quotes(s: &str) -> String {
     let t = s.trim();
-    if t.len() >= 2 && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\''))) {
-        t[1..t.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\")
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
+        t[1..t.len() - 1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
     } else {
         t.to_string()
     }
@@ -693,10 +707,7 @@ fn format_jsonld_doc(resources: &[RdfResource]) -> String {
             map.insert("rdfs:label".to_string(), Value::String(lbl.clone()));
         }
         if let Some(ref qn) = res.qualified_name {
-            map.insert(
-                "sysml:qualifiedName".to_string(),
-                Value::String(qn.clone()),
-            );
+            map.insert("sysml:qualifiedName".to_string(), Value::String(qn.clone()));
         }
         for (pred, objs) in &res.predicates {
             if objs.is_empty() {
@@ -817,10 +828,7 @@ fn format_rdf_xml_doc(resources: &[RdfResource]) -> String {
                         ));
                     }
                     RdfObject::Literal(val) => {
-                        xml.push_str(&format!(
-                            "    <{pred}>{}</{pred}>\n",
-                            escape_xml(val)
-                        ));
+                        xml.push_str(&format!("    <{pred}>{}</{pred}>\n", escape_xml(val)));
                     }
                     RdfObject::Bool(b) => {
                         xml.push_str(&format!(
@@ -978,10 +986,17 @@ fn resource_matches_clause(res: &RdfResource, clause: &str) -> bool {
 }
 
 fn project_selected_fields(mut res: RdfResource, oslc_select: Option<&str>) -> RdfResource {
-    let Some(sel) = oslc_select.map(str::trim).filter(|s| !s.is_empty() && *s != "*") else {
+    let Some(sel) = oslc_select
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "*")
+    else {
         return res;
     };
-    let wanted: BTreeSet<&str> = sel.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let wanted: BTreeSet<&str> = sel
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
     if !wanted.contains("rdfs:label") {
         res.label = None;
     }

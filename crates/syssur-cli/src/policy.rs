@@ -5,7 +5,9 @@ use std::path::Path;
 use syssur_cmd::SyssurCommand;
 use syssur_model::DefinitionGraph;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ValueEnum)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ValueEnum,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Role {
     Viewer,
@@ -242,9 +244,7 @@ pub fn infer_target_package_for_command(
         | SyssurCommand::ExtractDefinition { package: name, .. } => {
             package_for_element_id(graph, name).or_else(|| Some(name.clone()))
         }
-        SyssurCommand::MoveElementToPackage { target_package, .. } => {
-            Some(target_package.clone())
-        }
+        SyssurCommand::MoveElementToPackage { target_package, .. } => Some(target_package.clone()),
         _ => {
             let file = cmd.target_file();
             packages_in_file(graph, file).into_iter().next()

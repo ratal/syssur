@@ -104,7 +104,10 @@ fn rhai_err(msg: impl Into<String>) -> Box<EvalAltResult> {
 
 /// Registers all Syssur SIL primitives (`fmu_*`, `sim_*`, `run_monte_carlo`, `run_trade_study`,
 /// `solver_eval`, `load_csv`, `record`, `log`) onto any `rhai::Engine`.
-pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Arc<Mutex<SilCapture>> {
+pub fn register_sil_functions(
+    engine: &mut Engine,
+    graph: DefinitionGraph,
+) -> Arc<Mutex<SilCapture>> {
     let rt = Arc::new(Mutex::new(SilRuntime {
         graph,
         fmus: BTreeMap::new(),
@@ -150,7 +153,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
                 spec.name = name.to_string();
                 spec.mode = FmiMode::parse_str(mode_str).unwrap_or(FmiMode::ModelExchange);
                 spec.ode_method = OdeMethod::parse_str(ode_str).unwrap_or(OdeMethod::Rk4);
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 st.fmus
                     .insert(name.to_string(), SendFmu(Box::new(VirtualFmu::new(spec))));
                 Ok(())
@@ -162,7 +167,11 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         let rt_c = rt.clone();
         engine.register_fn(
             "fmu_register_virtual",
-            move |name: &str, init_vars: Map, derivs: Map, outputs: Map| -> Result<(), Box<EvalAltResult>> {
+            move |name: &str,
+                  init_vars: Map,
+                  derivs: Map,
+                  outputs: Map|
+                  -> Result<(), Box<EvalAltResult>> {
                 let mut initial_vars = BTreeMap::new();
                 for (k, v) in init_vars {
                     if let Ok(f) = v.as_float() {
@@ -193,7 +202,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
                     event_indicators: Vec::new(),
                     bus_tx_arb_id: None,
                 };
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 st.fmus
                     .insert(name.to_string(), SendFmu(Box::new(VirtualFmu::new(spec))));
                 Ok(())
@@ -210,14 +221,12 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
                 let bytes = std::fs::read(path)
                     .map_err(|e| rhai_err(format!("Failed to read FMU '{path}': {e}")))?;
                 let mode = FmiMode::parse_str(mode_str).unwrap_or(FmiMode::CoSimulation);
-                let inst = crate::fmi::native::NativeFmu::from_bytes(
-                    &bytes,
-                    mode,
-                    OdeMethod::Rk4,
-                    None,
-                )
-                .map_err(rhai_err)?;
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let inst =
+                    crate::fmi::native::NativeFmu::from_bytes(&bytes, mode, OdeMethod::Rk4, None)
+                        .map_err(rhai_err)?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 st.fmus.insert(name.to_string(), SendFmu(Box::new(inst)));
                 Ok(())
             },
@@ -229,7 +238,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "fmu_set",
             move |name: &str, var: &str, val: f64| -> Result<(), Box<EvalAltResult>> {
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let fmu = st
                     .fmus
                     .get_mut(name)
@@ -244,7 +255,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "fmu_get",
             move |name: &str, var: &str| -> Result<f64, Box<EvalAltResult>> {
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let fmu = st
                     .fmus
                     .get_mut(name)
@@ -259,7 +272,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "fmu_step",
             move |name: &str, dt: f64| -> Result<(), Box<EvalAltResult>> {
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let fmu = st
                     .fmus
                     .get_mut(name)
@@ -279,7 +294,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
                     .into_iter()
                     .map(|d| d.as_int().unwrap_or(0).clamp(0, 255) as u8)
                     .collect();
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let fmu = st
                     .fmus
                     .get_mut(name)
@@ -310,7 +327,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "fmu_bus_recv",
             move |name: &str| -> Result<Dynamic, Box<EvalAltResult>> {
-                let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let fmu = st
                     .fmus
                     .get_mut(name)
@@ -329,92 +348,126 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
     // Native SysML v2 Behavioral Execution hooks
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_start", move |target_name: &str| -> Result<String, Box<EvalAltResult>> {
-            let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let targets = list_executable_behaviors(&st.graph);
-            let chosen = targets
-                .into_iter()
-                .find(|t| {
-                    t.element_id().short_name().eq_ignore_ascii_case(target_name)
-                        || t.element_id().as_str().eq_ignore_ascii_case(target_name)
-                })
-                .ok_or_else(|| rhai_err(format!("Executable behavior '{target_name}' not found")))?;
-            let lbl = chosen.display_label();
-            let beh = SysmlBehaviorEngine::new(&st.graph, chosen);
-            st.behavior = Some(beh);
-            Ok(lbl)
-        });
+        engine.register_fn(
+            "sim_start",
+            move |target_name: &str| -> Result<String, Box<EvalAltResult>> {
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let targets = list_executable_behaviors(&st.graph);
+                let chosen = targets
+                    .into_iter()
+                    .find(|t| {
+                        t.element_id()
+                            .short_name()
+                            .eq_ignore_ascii_case(target_name)
+                            || t.element_id().as_str().eq_ignore_ascii_case(target_name)
+                    })
+                    .ok_or_else(|| {
+                        rhai_err(format!("Executable behavior '{target_name}' not found"))
+                    })?;
+                let lbl = chosen.display_label();
+                let beh = SysmlBehaviorEngine::new(&st.graph, chosen);
+                st.behavior = Some(beh);
+                Ok(lbl)
+            },
+        );
     }
 
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_step", move |dt: f64| -> Result<bool, Box<EvalAltResult>> {
-            let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let graph = st.graph.clone();
-            let beh = st
-                .behavior
-                .as_mut()
-                .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
-            Ok(beh.step_forward(&graph, dt))
-        });
+        engine.register_fn(
+            "sim_step",
+            move |dt: f64| -> Result<bool, Box<EvalAltResult>> {
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let graph = st.graph.clone();
+                let beh = st
+                    .behavior
+                    .as_mut()
+                    .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
+                Ok(beh.step_forward(&graph, dt))
+            },
+        );
     }
 
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_trigger", move |sig: &str| -> Result<(), Box<EvalAltResult>> {
-            let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let beh = st
-                .behavior
-                .as_mut()
-                .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
-            beh.inject_signal(sig);
-            Ok(())
-        });
+        engine.register_fn(
+            "sim_trigger",
+            move |sig: &str| -> Result<(), Box<EvalAltResult>> {
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let beh = st
+                    .behavior
+                    .as_mut()
+                    .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
+                beh.inject_signal(sig);
+                Ok(())
+            },
+        );
     }
 
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_set", move |var: &str, val: f64| -> Result<(), Box<EvalAltResult>> {
-            let mut st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let beh = st
-                .behavior
-                .as_mut()
-                .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
-            beh.set_variable(var, SimValue::Real(val));
-            Ok(())
-        });
+        engine.register_fn(
+            "sim_set",
+            move |var: &str, val: f64| -> Result<(), Box<EvalAltResult>> {
+                let mut st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let beh = st
+                    .behavior
+                    .as_mut()
+                    .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
+                beh.set_variable(var, SimValue::Real(val));
+                Ok(())
+            },
+        );
     }
 
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_get", move |var: &str| -> Result<f64, Box<EvalAltResult>> {
-            let st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let beh = st
-                .behavior
-                .as_ref()
-                .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
-            Ok(beh
-                .variables
-                .get(var)
-                .and_then(SimValue::as_f64)
-                .unwrap_or(0.0))
-        });
+        engine.register_fn(
+            "sim_get",
+            move |var: &str| -> Result<f64, Box<EvalAltResult>> {
+                let st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let beh = st
+                    .behavior
+                    .as_ref()
+                    .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
+                Ok(beh
+                    .variables
+                    .get(var)
+                    .and_then(SimValue::as_f64)
+                    .unwrap_or(0.0))
+            },
+        );
     }
 
     {
         let rt_c = rt.clone();
-        engine.register_fn("sim_active_nodes", move || -> Result<Array, Box<EvalAltResult>> {
-            let st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
-            let beh = st
-                .behavior
-                .as_ref()
-                .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
-            Ok(beh
-                .active_nodes
-                .iter()
-                .map(|id| Dynamic::from(id.short_name().to_string()))
-                .collect())
-        });
+        engine.register_fn(
+            "sim_active_nodes",
+            move || -> Result<Array, Box<EvalAltResult>> {
+                let st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let beh = st
+                    .behavior
+                    .as_ref()
+                    .ok_or_else(|| rhai_err("No behavior started; call sim_start(name) first"))?;
+                Ok(beh
+                    .active_nodes
+                    .iter()
+                    .map(|id| Dynamic::from(id.short_name().to_string()))
+                    .collect())
+            },
+        );
     }
 
     // Trade Study & Monte-Carlo Rhai functions
@@ -423,7 +476,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "run_trade_study",
             move |study_name: &str| -> Result<Dynamic, Box<EvalAltResult>> {
-                let st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let filter = if study_name.trim().is_empty() {
                     None
                 } else {
@@ -440,7 +495,9 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
         engine.register_fn(
             "run_monte_carlo",
             move |samples: i64, seed: i64| -> Result<Dynamic, Box<EvalAltResult>> {
-                let st = rt_c.lock().map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
                 let mut cfg: MonteCarloConfig = default_monte_carlo_from_graph(&st.graph);
                 cfg.samples = samples.max(10) as usize;
                 cfg.seed = seed.max(1) as u64;
@@ -490,10 +547,13 @@ pub fn register_sil_functions(engine: &mut Engine, graph: DefinitionGraph) -> Ar
     }
 
     {
-        engine.register_fn("load_csv", |csv_text: &str| -> Result<Dynamic, Box<EvalAltResult>> {
-            let ds = parse_csv("inline.csv", csv_text);
-            to_dynamic(ds.to_time_series(0.1)).map_err(|e| rhai_err(e.to_string()))
-        });
+        engine.register_fn(
+            "load_csv",
+            |csv_text: &str| -> Result<Dynamic, Box<EvalAltResult>> {
+                let ds = parse_csv("inline.csv", csv_text);
+                to_dynamic(ds.to_time_series(0.1)).map_err(|e| rhai_err(e.to_string()))
+            },
+        );
     }
 
     capture
@@ -531,8 +591,8 @@ pub fn run_rhai_sil_script(graph: &DefinitionGraph, script: &str) -> SilRunResul
 
     match eval_res {
         Ok(val) => {
-            let json_val =
-                rhai::serde::from_dynamic::<serde_json::Value>(&val).unwrap_or(serde_json::Value::Null);
+            let json_val = rhai::serde::from_dynamic::<serde_json::Value>(&val)
+                .unwrap_or(serde_json::Value::Null);
             SilRunResult {
                 success: true,
                 series,

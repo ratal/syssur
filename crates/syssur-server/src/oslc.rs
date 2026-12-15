@@ -242,7 +242,10 @@ pub(crate) async fn get_oslc_catalog(
                 .iter()
                 .map(|pid| format!("<{origin}/oslc/projects/{pid}/sp>"))
                 .collect();
-            ttl.push_str(&format!("    oslc:serviceProvider {} .\n", links.join(", ")));
+            ttl.push_str(&format!(
+                "    oslc:serviceProvider {} .\n",
+                links.join(", ")
+            ));
             oslc_response(StatusCode::OK, "text/turtle; charset=utf-8", ttl, &user)
         }
     }
@@ -444,8 +447,13 @@ pub(crate) async fn get_oslc_resource(
 
     if fmt == OslcContentFormat::CompactXml {
         return match export_oslc_compact_preview(&graph, Some(&base), &uuid) {
-            Some(xml) => oslc_response(StatusCode::OK, "application/x-oslc-compact+xml", xml, &user),
-            None => with_cors_and_identity((StatusCode::NOT_FOUND, "Resource not found").into_response(), &user),
+            Some(xml) => {
+                oslc_response(StatusCode::OK, "application/x-oslc-compact+xml", xml, &user)
+            }
+            None => with_cors_and_identity(
+                (StatusCode::NOT_FOUND, "Resource not found").into_response(),
+                &user,
+            ),
         };
     }
 
@@ -458,7 +466,10 @@ pub(crate) async fn get_oslc_resource(
             };
             oslc_response(StatusCode::OK, ctype, body, &user)
         }
-        None => with_cors_and_identity((StatusCode::NOT_FOUND, "Resource not found").into_response(), &user),
+        None => with_cors_and_identity(
+            (StatusCode::NOT_FOUND, "Resource not found").into_response(),
+            &user,
+        ),
     }
 }
 
@@ -553,10 +564,7 @@ pub(crate) async fn get_oslc_trs_base(
         .and_then(|s| s.events.last().map(|e| e.id.clone()))
         .unwrap_or_else(|| "http://www.w3.org/1999/02/22-rdf-syntax-ns#nil".to_string());
 
-    let members: Vec<_> = pairs
-        .iter()
-        .map(|(_, iri)| json!({ "@id": iri }))
-        .collect();
+    let members: Vec<_> = pairs.iter().map(|(_, iri)| json!({ "@id": iri })).collect();
     let doc = json!({
         "@context": {
             "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
@@ -959,7 +967,12 @@ pub(crate) async fn post_oslc_creation_dialog(
         req.file.trim().to_string()
     };
 
-    let header_name = match req.short_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let header_name = match req
+        .short_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(sid) => format!("<'{sid}'> {ident}"),
         None => ident.clone(),
     };
@@ -1057,7 +1070,11 @@ pub(crate) async fn post_oslc_creation_dialog(
     .await
     {
         return with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": err }))).into_response(),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": err })),
+            )
+                .into_response(),
             &user,
         );
     }

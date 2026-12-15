@@ -1,6 +1,4 @@
-use super::widgets::{
-    property_row, removable_chip, section_card, singleline_commit_field,
-};
+use super::widgets::{property_row, removable_chip, section_card, singleline_commit_field};
 use super::{wrapped_label, InspectorAction, InspectorDraft};
 use crate::i18n::{tr, tr_args, Locale, TextKey};
 use crate::ui::icons::{mini_icon_button, UiIcon};
@@ -46,7 +44,11 @@ pub(super) fn render_view_editor(
             property_row(ui, 82.0, rel_label, palette, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    let right_reserve = if !committed_base.is_empty() { 48.0 } else { 26.0 };
+                    let right_reserve = if !committed_base.is_empty() {
+                        48.0
+                    } else {
+                        26.0
+                    };
                     let field_w = (ui.available_width() - right_reserve).max(60.0);
                     ui.allocate_ui(egui::vec2(field_w, 22.0), |ui| {
                         if let Some(val) = singleline_commit_field(
@@ -56,12 +58,13 @@ pub(super) fn render_view_editor(
                             "GeneralView",
                             palette,
                         ) {
-                            action = Some(InspectorAction::ApplyCommand(SyssurCommand::SetViewType {
-                                file: file.clone(),
-                                view_name: vname.clone(),
-                                is_def: !view.is_usage,
-                                base_view: (!val.is_empty()).then_some(val),
-                            }));
+                            action =
+                                Some(InspectorAction::ApplyCommand(SyssurCommand::SetViewType {
+                                    file: file.clone(),
+                                    view_name: vname.clone(),
+                                    is_def: !view.is_usage,
+                                    base_view: (!val.is_empty()).then_some(val),
+                                }));
                         }
                     });
                     egui::ComboBox::from_id_salt("view_base_preset")
@@ -78,7 +81,10 @@ pub(super) fn render_view_editor(
                                 "GridView",
                                 "GeometryView",
                             ] {
-                                if ui.selectable_label(draft.view_base == std_v, std_v).clicked() {
+                                if ui
+                                    .selectable_label(draft.view_base == std_v, std_v)
+                                    .clicked()
+                                {
                                     draft.view_base = std_v.to_string();
                                     action = Some(InspectorAction::ApplyCommand(
                                         SyssurCommand::SetViewType {
@@ -93,9 +99,7 @@ pub(super) fn render_view_editor(
                             for cand in graph.views.values() {
                                 if !cand.is_usage && cand.id != view.id {
                                     let cstr = cand.name.as_str();
-                                    if ui
-                                        .selectable_label(draft.view_base == cstr, cstr)
-                                        .clicked()
+                                    if ui.selectable_label(draft.view_base == cstr, cstr).clicked()
                                     {
                                         draft.view_base = cstr.to_string();
                                         action = Some(InspectorAction::ApplyCommand(
@@ -185,20 +189,24 @@ pub(super) fn render_view_editor(
                                     }
                                 }
                                 for g in graph.generic_elements.values() {
-                                    if g.kind == syssur_model::SysmlElementKind::Rendering && !g.is_def
+                                    if g.kind == syssur_model::SysmlElementKind::Rendering
+                                        && !g.is_def
                                         && ui
-                                            .selectable_label(draft.view_rendering == g.name, &g.name)
+                                            .selectable_label(
+                                                draft.view_rendering == g.name,
+                                                &g.name,
+                                            )
                                             .clicked()
-                                        {
-                                            draft.view_rendering = g.name.clone();
-                                            action = Some(InspectorAction::ApplyCommand(
-                                                SyssurCommand::SetViewRendering {
-                                                    file: file.clone(),
-                                                    view_name: vname.clone(),
-                                                    rendering: Some(g.name.clone()),
-                                                },
-                                            ));
-                                        }
+                                    {
+                                        draft.view_rendering = g.name.clone();
+                                        action = Some(InspectorAction::ApplyCommand(
+                                            SyssurCommand::SetViewRendering {
+                                                file: file.clone(),
+                                                view_name: vname.clone(),
+                                                rendering: Some(g.name.clone()),
+                                            },
+                                        ));
+                                    }
                                 }
                             });
                         if view.rendering.is_some()
@@ -393,11 +401,13 @@ pub(super) fn render_view_editor(
                 if enter_add || icon_add {
                     let flt = draft.new_filter.trim().to_string();
                     draft.new_filter.clear();
-                    action = Some(InspectorAction::ApplyCommand(SyssurCommand::AddViewFilter {
-                        file: file.clone(),
-                        view_name: vname.clone(),
-                        filter_expr: flt,
-                    }));
+                    action = Some(InspectorAction::ApplyCommand(
+                        SyssurCommand::AddViewFilter {
+                            file: file.clone(),
+                            view_name: vname.clone(),
+                            filter_expr: flt,
+                        },
+                    ));
                 }
             });
 
@@ -445,16 +455,18 @@ pub(super) fn render_view_editor(
                     .width(24.0)
                     .show_ui(ui, |ui| {
                         for g in graph.generic_elements.values() {
-                            if g.kind == syssur_model::SysmlElementKind::Viewpoint && !g.is_def
-                                && ui.selectable_label(false, &g.name).clicked() {
-                                    action = Some(InspectorAction::ApplyCommand(
-                                        SyssurCommand::AddViewSatisfyViewpoint {
-                                            file: file.clone(),
-                                            view_name: vname.clone(),
-                                            viewpoint: g.name.clone(),
-                                        },
-                                    ));
-                                }
+                            if g.kind == syssur_model::SysmlElementKind::Viewpoint
+                                && !g.is_def
+                                && ui.selectable_label(false, &g.name).clicked()
+                            {
+                                action = Some(InspectorAction::ApplyCommand(
+                                    SyssurCommand::AddViewSatisfyViewpoint {
+                                        file: file.clone(),
+                                        view_name: vname.clone(),
+                                        viewpoint: g.name.clone(),
+                                    },
+                                ));
+                            }
                         }
                     });
                 let icon_add = mini_icon_button(

@@ -90,7 +90,12 @@ impl InstanceNode {
             }
             if depth_left > 0 {
                 let def_usages = graph.effective_parts_for_def(td);
-                children.extend(Self::expand_usages(graph, path, &def_usages, depth_left - 1));
+                children.extend(Self::expand_usages(
+                    graph,
+                    path,
+                    &def_usages,
+                    depth_left - 1,
+                ));
             }
         }
         for local in &usage.attributes {
@@ -152,7 +157,8 @@ impl InstanceNode {
                     for idx in 1..=count {
                         let indexed_id = ElementId::new(format!("{}#{}", usage.id, idx));
                         let child_path = parent_path.push(indexed_id);
-                        let mut node = Self::build_from_usage(graph, &child_path, usage, depth_left);
+                        let mut node =
+                            Self::build_from_usage(graph, &child_path, usage, depth_left);
                         node.label = format!("{}[{}]", usage.name, idx);
                         out.push(node);
                     }
@@ -161,7 +167,12 @@ impl InstanceNode {
             }
 
             let child_path = parent_path.push(usage.id.clone());
-            out.push(Self::build_from_usage(graph, &child_path, usage, depth_left));
+            out.push(Self::build_from_usage(
+                graph,
+                &child_path,
+                usage,
+                depth_left,
+            ));
         }
         out
     }

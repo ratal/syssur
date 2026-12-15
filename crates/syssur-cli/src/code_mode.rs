@@ -160,9 +160,7 @@ impl SyssurApiHandle {
                 }
                 Ok(combined)
             }
-            PackageVisibility::Deny => Err(rhai_err(format!(
-                "Permission denied reading '{file}'"
-            ))),
+            PackageVisibility::Deny => Err(rhai_err(format!("Permission denied reading '{file}'"))),
         }
     }
 
@@ -328,7 +326,10 @@ impl SyssurApiHandle {
         to_dynamic(&rep).map_err(|e| rhai_err(e.to_string()))
     }
 
-    fn query_traceability(&mut self, filter_kind: Option<&str>) -> Result<Dynamic, Box<EvalAltResult>> {
+    fn query_traceability(
+        &mut self,
+        filter_kind: Option<&str>,
+    ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
         st.ensure_graph();
         let rep = traceability_report(&st.graph, &*st.policy, filter_kind, None, None);
@@ -342,7 +343,11 @@ impl SyssurApiHandle {
         to_dynamic(&rep).map_err(|e| rhai_err(e.to_string()))
     }
 
-    fn impact_analysis(&mut self, target: &str, max_depth: i64) -> Result<Dynamic, Box<EvalAltResult>> {
+    fn impact_analysis(
+        &mut self,
+        target: &str,
+        max_depth: i64,
+    ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
         st.ensure_graph();
         let depth = usize::try_from(max_depth.clamp(1, 32)).unwrap_or(4);
@@ -386,23 +391,17 @@ impl SyssurApiHandle {
     ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
         st.ensure_graph();
-        let filtered_graph = policy_filtered_graph(
-            &st.files,
-            &st.external_libraries,
-            &st.graph,
-            &*st.policy,
-        );
+        let filtered_graph =
+            policy_filtered_graph(&st.files, &st.external_libraries, &st.graph, &*st.policy);
 
         let opts = opts.unwrap_or_default();
-        let view_query = opts
-            .get("view")
-            .and_then(|v| {
-                if v.is_unit() {
-                    None
-                } else {
-                    v.clone().into_string().ok()
-                }
-            });
+        let view_query = opts.get("view").and_then(|v| {
+            if v.is_unit() {
+                None
+            } else {
+                v.clone().into_string().ok()
+            }
+        });
         let theme = match opts
             .get("theme")
             .and_then(|v| v.clone().into_string().ok())
@@ -439,12 +438,8 @@ impl SyssurApiHandle {
                     .into_string()
                     .map_err(|_| rhai_err("Invalid 'direction' option (expected string)"))?;
                 match s.trim().to_ascii_lowercase().as_str() {
-                    "tb" | "top-to-bottom" | "top_to_bottom" => {
-                        Some(LayoutDirection::TopToBottom)
-                    }
-                    "lr" | "left-to-right" | "left_to_right" => {
-                        Some(LayoutDirection::LeftToRight)
-                    }
+                    "tb" | "top-to-bottom" | "top_to_bottom" => Some(LayoutDirection::TopToBottom),
+                    "lr" | "left-to-right" | "left_to_right" => Some(LayoutDirection::LeftToRight),
                     other => {
                         return Err(rhai_err(format!(
                             "Unsupported direction '{other}' (expected 'tb' or 'lr')"
@@ -457,8 +452,7 @@ impl SyssurApiHandle {
         };
 
         let (scope, view_kind, title) =
-            resolve_view_scope(filtered_graph.as_ref(), view_query.as_deref())
-                .map_err(rhai_err)?;
+            resolve_view_scope(filtered_graph.as_ref(), view_query.as_deref()).map_err(rhai_err)?;
         let scene = build_scene_for_scope_with_direction(
             filtered_graph.as_ref(),
             &scope,
@@ -528,7 +522,11 @@ impl SyssurApiHandle {
         .map_err(|e| rhai_err(e.to_string()))
     }
 
-    fn propose_edit(&mut self, file: &str, new_content: &str) -> Result<Dynamic, Box<EvalAltResult>> {
+    fn propose_edit(
+        &mut self,
+        file: &str,
+        new_content: &str,
+    ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
         st.ensure_graph();
         if !st.files.contains_key(file) {
@@ -724,9 +722,7 @@ fn build_sandboxed_rhai_engine(
         )
         .register_fn(
             "propose_edit",
-            |api: &mut SyssurApiHandle, file: &str, content: &str| {
-                api.propose_edit(file, content)
-            },
+            |api: &mut SyssurApiHandle, file: &str, content: &str| api.propose_edit(file, content),
         )
         .register_fn(
             "create_file",
@@ -788,7 +784,8 @@ pub async fn execute_script(
         }
     };
 
-    let json_val: Value = from_dynamic(&dyn_val).unwrap_or_else(|_| Value::String(dyn_val.to_string()));
+    let json_val: Value =
+        from_dynamic(&dyn_val).unwrap_or_else(|_| Value::String(dyn_val.to_string()));
 
     let (staged_files, modified_list, final_graph) = {
         let mut st = tx_state.lock().expect("tx lock");
@@ -828,16 +825,14 @@ pub async fn execute_script(
         .diagnostics
         .iter()
         .filter(|d| {
-            matches!(d.severity, DiagnosticSeverity::Error)
-                && modified_set.contains(&d.span.file)
+            matches!(d.severity, DiagnosticSeverity::Error) && modified_set.contains(&d.span.file)
         })
         .count();
     let before_errs_in_modified = before_graph
         .diagnostics
         .iter()
         .filter(|d| {
-            matches!(d.severity, DiagnosticSeverity::Error)
-                && modified_set.contains(&d.span.file)
+            matches!(d.severity, DiagnosticSeverity::Error) && modified_set.contains(&d.span.file)
         })
         .count();
 

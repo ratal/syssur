@@ -3,9 +3,7 @@ use egui::Pos2;
 use syssur_cmd::SyssurCommand;
 pub use syssur_export::NodeMeta;
 use syssur_layout::{NodeShape, Point2, PortPlacement, Rect2};
-use syssur_model::{
-    ElementId, InstancePath, PortCompatibility, PortDirection, RelationshipKind,
-};
+use syssur_model::{ElementId, InstancePath, PortCompatibility, PortDirection, RelationshipKind};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortEndpoint {
@@ -215,7 +213,6 @@ pub enum CanvasAction {
     AutoLayout,
     FitView,
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderLod {

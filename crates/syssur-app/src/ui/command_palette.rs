@@ -127,7 +127,11 @@ pub(crate) fn build_palette_entries(
     let mut out = Vec::new();
 
     if looks_like_quick_cli(trimmed) {
-        let cli_cmd = trimmed.strip_prefix('>').unwrap_or(trimmed).trim().to_string();
+        let cli_cmd = trimmed
+            .strip_prefix('>')
+            .unwrap_or(trimmed)
+            .trim()
+            .to_string();
         if !cli_cmd.is_empty() {
             out.push(PaletteEntry {
                 badge: tr(locale, TextKey::CmdPalKindCli).to_string(),
@@ -150,13 +154,41 @@ pub(crate) fn build_palette_entries(
         (PaletteCommand::Save, TextKey::Save, "Ctrl+S"),
         (PaletteCommand::AutoLayout, TextKey::AutoLayout, ""),
         (PaletteCommand::FitView, TextKey::Fit, ""),
-        (PaletteCommand::ToggleTheme, TextKey::CmdPalActToggleTheme, ""),
-        (PaletteCommand::ToggleFocusMode, TextKey::CmdPalActToggleFocus, ""),
-        (PaletteCommand::TogglePortLabels, TextKey::CmdPalActTogglePorts, ""),
-        (PaletteCommand::ToggleExplorer, TextKey::CmdPalActToggleExplorer, ""),
-        (PaletteCommand::ToggleInspector, TextKey::CmdPalActToggleInspector, ""),
-        (PaletteCommand::OpenVerification, TextKey::CmdPalActOpenVerification, ""),
-        (PaletteCommand::OpenTraceability, TextKey::CmdPalActOpenTraceability, ""),
+        (
+            PaletteCommand::ToggleTheme,
+            TextKey::CmdPalActToggleTheme,
+            "",
+        ),
+        (
+            PaletteCommand::ToggleFocusMode,
+            TextKey::CmdPalActToggleFocus,
+            "",
+        ),
+        (
+            PaletteCommand::TogglePortLabels,
+            TextKey::CmdPalActTogglePorts,
+            "",
+        ),
+        (
+            PaletteCommand::ToggleExplorer,
+            TextKey::CmdPalActToggleExplorer,
+            "",
+        ),
+        (
+            PaletteCommand::ToggleInspector,
+            TextKey::CmdPalActToggleInspector,
+            "",
+        ),
+        (
+            PaletteCommand::OpenVerification,
+            TextKey::CmdPalActOpenVerification,
+            "",
+        ),
+        (
+            PaletteCommand::OpenTraceability,
+            TextKey::CmdPalActOpenTraceability,
+            "",
+        ),
         (PaletteCommand::OpenHara, TextKey::CmdPalActOpenHara, ""),
         (PaletteCommand::OpenTara, TextKey::CmdPalActOpenTara, ""),
         (
@@ -175,7 +207,11 @@ pub(crate) fn build_palette_entries(
             "",
         ),
         (PaletteCommand::OpenAi, TextKey::CmdPalActOpenAi, ""),
-        (PaletteCommand::OpenSettings, TextKey::CmdPalActOpenSettings, ""),
+        (
+            PaletteCommand::OpenSettings,
+            TextKey::CmdPalActOpenSettings,
+            "",
+        ),
         (PaletteCommand::OpenAlm, TextKey::CmdPalActOpenAlm, ""),
         (PaletteCommand::ImportSysmlV1, TextKey::ImportSysmlV1, ""),
     ];
@@ -225,7 +261,11 @@ pub(crate) fn build_palette_entries(
         }
     };
 
-    for pkg in graph.packages.values().filter(|p| !p.is_standard && !p.is_library) {
+    for pkg in graph
+        .packages
+        .values()
+        .filter(|p| !p.is_standard && !p.is_library)
+    {
         push_elem("pkg", palette.text_muted, &pkg.name, &pkg.id);
     }
     for pd in graph.part_defs.values() {
@@ -312,8 +352,14 @@ pub(crate) fn show_command_palette(
                 .show(ui, |ui| {
                     ui.set_width(width);
                     ui.horizontal(|ui| {
-                        let (irec, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                        paint_icon(ui.painter(), irec.shrink(1.0), UiIcon::Search, palette.accent);
+                        let (irec, _) =
+                            ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                        paint_icon(
+                            ui.painter(),
+                            irec.shrink(1.0),
+                            UiIcon::Search,
+                            palette.accent,
+                        );
                         let resp = ui.add(
                             TextEdit::singleline(&mut state.query)
                                 .id(egui::Id::unique("syssur_cmd_pal_input"))
@@ -333,7 +379,10 @@ pub(crate) fn show_command_palette(
 
                     if entries.is_empty() {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(tr(locale, TextKey::CmdPalEmpty)).color(palette.text_muted));
+                        ui.label(
+                            RichText::new(tr(locale, TextKey::CmdPalEmpty))
+                                .color(palette.text_muted),
+                        );
                         ui.add_space(6.0);
                     } else {
                         ScrollArea::vertical()
@@ -347,11 +396,20 @@ pub(crate) fn show_command_palette(
                                         egui::Sense::click(),
                                     );
                                     if is_sel {
-                                        ui.painter().rect_filled(row_rect, 5.0, palette.accent_soft);
+                                        ui.painter().rect_filled(
+                                            row_rect,
+                                            5.0,
+                                            palette.accent_soft,
+                                        );
                                     } else if row_resp.hovered() {
-                                        ui.painter().rect_filled(row_rect, 5.0, palette.elevated_bg);
+                                        ui.painter().rect_filled(
+                                            row_rect,
+                                            5.0,
+                                            palette.elevated_bg,
+                                        );
                                     }
-                                    let badge_pos = egui::pos2(row_rect.left() + 8.0, row_rect.center().y);
+                                    let badge_pos =
+                                        egui::pos2(row_rect.left() + 8.0, row_rect.center().y);
                                     ui.painter().text(
                                         badge_pos,
                                         Align2::LEFT_CENTER,

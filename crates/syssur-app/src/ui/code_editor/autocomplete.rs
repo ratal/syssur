@@ -186,9 +186,7 @@ pub fn show_autocomplete_popup(
                                                     ),
                                                     |ui| {
                                                         ui.label(
-                                                            RichText::new(detail)
-                                                                .weak()
-                                                                .small(),
+                                                            RichText::new(detail).weak().small(),
                                                         );
                                                     },
                                                 );

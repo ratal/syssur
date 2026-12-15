@@ -1,12 +1,12 @@
 use super::sizing::fit_action_box_size;
 use super::structural::split_port_ref;
-use super::ViewScope;
 use super::NodeMeta;
+use super::ViewScope;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
-    ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstancePath,
-    PortUsage, RelationshipKind, ViewFilter,
+    ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstancePath, PortUsage,
+    RelationshipKind, ViewFilter,
 };
 
 pub(super) fn build_action_flow_layout(

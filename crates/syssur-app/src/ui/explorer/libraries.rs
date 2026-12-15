@@ -61,9 +61,7 @@ pub(super) fn render_libraries_tab(
                     .desired_width(175.0)
                     .hint_text(tr(locale, TextKey::ExplorerSearchStdlibHint)),
             );
-            if !lib_browser_search.is_empty()
-                && ui.small_button("×").clicked()
-            {
+            if !lib_browser_search.is_empty() && ui.small_button("×").clicked() {
                 lib_browser_search.clear();
             }
         });
@@ -93,21 +91,17 @@ pub(super) fn render_libraries_tab(
             if entries.is_empty() {
                 continue;
             }
-            egui::CollapsingHeader::new(format!(
-                "{} ({})",
-                cat.label(),
-                entries.len()
-            ))
-            .id_salt(("stdlib_cat", cat))
-            .default_open(!lib_q.is_empty())
-            .show(ui, |ui| {
-                for entry in entries {
-                    let is_pkg_sel = matches!(
-                        &selected_target,
-                        SelectedTarget::LibraryItem { rel_path, symbol_name: None, .. }
-                        if rel_path == &entry.rel_path
-                    );
-                    let resp = egui::CollapsingHeader::new(
+            egui::CollapsingHeader::new(format!("{} ({})", cat.label(), entries.len()))
+                .id_salt(("stdlib_cat", cat))
+                .default_open(!lib_q.is_empty())
+                .show(ui, |ui| {
+                    for entry in entries {
+                        let is_pkg_sel = matches!(
+                            &selected_target,
+                            SelectedTarget::LibraryItem { rel_path, symbol_name: None, .. }
+                            if rel_path == &entry.rel_path
+                        );
+                        let resp = egui::CollapsingHeader::new(
                         RichText::new(&entry.package_name)
                             .strong()
                             .color(palette.info),
@@ -194,8 +188,9 @@ pub(super) fn render_libraries_tab(
                             }
                         }
                     });
-                    if (is_pkg_sel || resp.header_response.clicked())
-                        && resp.header_response.clicked() {
+                        if (is_pkg_sel || resp.header_response.clicked())
+                            && resp.header_response.clicked()
+                        {
                             out.select_target = Some(SelectedTarget::LibraryItem {
                                 rel_path: entry.rel_path.clone(),
                                 package_name: entry.package_name.clone(),
@@ -204,8 +199,8 @@ pub(super) fn render_libraries_tab(
                             });
                             out.select_target_tab = Some(InspectorTab::Details);
                         }
-                }
-            });
+                    }
+                });
         }
     });
 
@@ -261,11 +256,7 @@ pub(super) fn render_libraries_tab(
             let symbols: &Vec<LibrarySymbol> = cached_lib_symbols
                 .entry(lib_name.clone())
                 .or_insert_with(|| {
-                    parse_library_symbols(
-                        lib_name,
-                        lib_src,
-                        LibraryCategory::External,
-                    )
+                    parse_library_symbols(lib_name, lib_src, LibraryCategory::External)
                 });
             for sym in symbols.iter().take(12) {
                 ui.label(

@@ -8,14 +8,31 @@ use syssur_model::ViewKind;
 fn sanitize_mermaid_id(raw: &str, idx: usize, used: &mut BTreeSet<String>) -> String {
     let mut base: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if base.is_empty()
         || !base.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
         || matches!(
             base.to_ascii_lowercase().as_str(),
-            "end" | "subgraph" | "graph" | "flowchart" | "direction" | "style" | "class"
-                | "click" | "call" | "state" | "note" | "participant" | "actor"
+            "end"
+                | "subgraph"
+                | "graph"
+                | "flowchart"
+                | "direction"
+                | "style"
+                | "class"
+                | "click"
+                | "call"
+                | "state"
+                | "note"
+                | "participant"
+                | "actor"
         )
     {
         base = format!("n_{idx}_{base}");
@@ -110,7 +127,11 @@ fn export_sequence(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<String
     for (key, node) in &participants {
         if let Some(id) = ids.get(*key) {
             let title = format_node_title(node, scene.meta.get(*key));
-            let _ = writeln!(out, "    participant {id} as {}", escape_mermaid_label(&title));
+            let _ = writeln!(
+                out,
+                "    participant {id} as {}",
+                escape_mermaid_label(&title)
+            );
         }
     }
 
@@ -406,11 +427,7 @@ fn export_structural(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<Stri
     emit_flowchart_edges(out, scene, ids);
 }
 
-fn emit_flowchart_edges(
-    out: &mut String,
-    scene: &DiagramScene,
-    ids: &BTreeMap<String, String>,
-) {
+fn emit_flowchart_edges(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<String, String>) {
     let container_keys: BTreeSet<String> = scene
         .input
         .nodes

@@ -73,383 +73,374 @@ pub(super) fn render_explorer_package(
             cut_tag: cut_tag_for(locale, clipboard, &pkg.id),
         },
         |ui| {
-        let child_depth = depth + 1;
-        // Direct child sub-packages first
-        let mut child_pkgs: Vec<_> = graph
-            .packages
-            .values()
-            .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
-            .filter(|p| child_filter.is_empty() || package_matches_filter(graph, p, child_filter))
-            .collect();
-        child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
-        let child_view = ExplorerTreeView {
-            graph,
-            selected_target,
-            filter_q: child_filter,
-        };
-        for child_pkg in child_pkgs {
-            render_explorer_package(
-                ui,
-                &child_view,
-                child_pkg,
-                child_depth,
-                explorer_search,
-                actions,
-            );
-        }
-
-        // Views
-        let mut pkg_views: Vec<&syssur_model::ViewDef> = graph
-            .views
-            .values()
-            .filter(|v| is_direct_pkg_child(&pkg.id, &v.id))
-            .filter(|v| matches_filter_fields(child_filter, &v.name, &v.id, None, "view"))
-            .collect();
-        pkg_views.sort_by_key(|v| (!v.is_usage, v.name.clone()));
-        for v in pkg_views {
-            let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &v.id);
-            let view_label = if v.is_usage {
-                format!("view {}", v.name)
-            } else {
-                format!("view def {}", v.name)
+            let child_depth = depth + 1;
+            // Direct child sub-packages first
+            let mut child_pkgs: Vec<_> = graph
+                .packages
+                .values()
+                .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+                .filter(|p| {
+                    child_filter.is_empty() || package_matches_filter(graph, p, child_filter)
+                })
+                .collect();
+            child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
+            let child_view = ExplorerTreeView {
+                graph,
+                selected_target,
+                filter_q: child_filter,
             };
-            let resp = explorer_icon_row(
-                ui,
-                child_depth,
-                ExplorerRowSpec {
-                    selected,
-                    category: CatalogCategory::ViewsAndMetadata,
-                    keyword: "view",
-                    is_def: !v.is_usage,
-                    label: view_label,
-                    payload: Some(v.id.clone()),
-                    cut_tag: cut_tag_for(locale, clipboard, &v.id),
-                },
-            );
-            if resp.clicked() {
-                actions.open_view_id = Some(v.id.clone());
-                actions.select_elem = Some(v.id.clone());
+            for child_pkg in child_pkgs {
+                render_explorer_package(
+                    ui,
+                    &child_view,
+                    child_pkg,
+                    child_depth,
+                    explorer_search,
+                    actions,
+                );
             }
-            resp.context_menu(|ui| {
-                if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
-                    actions.pending_clipboard = Some((v.id.clone(), ExplorerClipboardMode::Cut));
-                    ui.close();
-                }
-                if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
-                    actions.pending_clipboard = Some((v.id.clone(), ExplorerClipboardMode::Copy));
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
-                    actions.rename_req = Some((v.id.clone(), v.span.file.clone()));
-                    ui.close();
-                }
-                if ui
-                    .button(
-                        RichText::new(tr(locale, TextKey::DeleteElement))
-                            .color(Color32::from_rgb(245, 115, 115)),
-                    )
-                    .clicked()
-                {
-                    actions.pending_cmd = Some(SyssurCommand::DeleteElement {
-                        file: v.span.file.clone(),
-                        kind_hint: Some(if v.is_usage { "view" } else { "view def" }.into()),
-                        name: v.name.clone(),
-                    });
-                    ui.close();
-                }
-            });
-        }
 
-        // Part definitions
-        for pd in graph
-            .part_defs
-            .values()
-            .filter(|d| is_direct_pkg_child(&pkg.id, &d.id))
-            .filter(|d| matches_filter_fields(child_filter, &d.name, &d.id, None, "part def"))
-        {
-            let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pd.id);
-            let resp = explorer_icon_row(
-                ui,
-                child_depth,
-                ExplorerRowSpec {
-                    selected,
-                    category: CatalogCategory::Structure,
-                    keyword: "part",
-                    is_def: true,
-                    label: format!("part def {}", pd.name),
-                    payload: Some(pd.id.clone()),
-                    cut_tag: cut_tag_for(locale, clipboard, &pd.id),
-                },
-            );
-            if resp.clicked() {
-                actions.select_elem = Some(pd.id.clone());
-                actions.open_root_id = Some((pd.id.clone(), ViewKind::General));
-            }
-            explorer_element_context_menu(
-                &resp,
-                &pd.id,
-                &pd.name,
-                "part def",
-                &pd.span.file,
-                Some(ViewKind::General),
-                actions,
-            );
-        }
-
-        // Top-level part usages
-        for pu in graph
-            .top_level_parts
-            .values()
-            .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
-            .filter(|p| part_matches_filter(p, child_filter))
-        {
-            render_explorer_part(
-                ui,
-                pu,
-                child_depth,
-                true,
-                selected_target,
-                actions,
-            );
-        }
-
-        // Port definitions
-        for pdef in graph
-            .port_defs
-            .values()
-            .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
-            .filter(|p| matches_filter_fields(child_filter, &p.name, &p.id, None, "port def"))
-        {
-            let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &pdef.id);
-            let resp = explorer_icon_row(
-                ui,
-                child_depth,
-                ExplorerRowSpec {
-                    selected,
-                    category: CatalogCategory::PortsAndInterfaces,
-                    keyword: "port",
-                    is_def: true,
-                    label: format!("port def {}", pdef.name),
-                    payload: Some(pdef.id.clone()),
-                    cut_tag: cut_tag_for(locale, clipboard, &pdef.id),
-                },
-            );
-            if resp.clicked() {
-                actions.select_elem = Some(pdef.id.clone());
-            }
-            explorer_element_context_menu(
-                &resp,
-                &pdef.id,
-                &pdef.name,
-                "port def",
-                &pdef.span.file,
-                None,
-                actions,
-            );
-        }
-
-        // Actions
-        for act in graph
-            .actions
-            .values()
-            .filter(|a| is_direct_pkg_child(&pkg.id, &a.id))
-            .filter(|a| action_matches_filter(a, child_filter))
-        {
-            render_explorer_action(
-                ui,
-                act,
-                child_depth,
-                selected_target,
-                actions,
-            );
-        }
-
-        // States
-        for st in graph
-            .states
-            .values()
-            .filter(|s| is_direct_pkg_child(&pkg.id, &s.id))
-            .filter(|s| state_matches_filter(s, child_filter))
-        {
-            render_explorer_state(
-                ui,
-                st,
-                child_depth,
-                selected_target,
-                actions,
-            );
-        }
-
-        // Requirements
-        for req in graph
-            .requirements
-            .values()
-            .filter(|r| is_direct_pkg_child(&pkg.id, &r.id))
-            .filter(|r| {
-                matches_filter_fields(
-                    child_filter,
-                    &r.name,
-                    &r.id,
-                    r.short_id.as_deref(),
-                    "requirement",
-                )
-            })
-        {
-            let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &req.id);
-            let badge = req
-                .short_id
-                .as_deref()
-                .map(|s| format!("[{s}] "))
-                .unwrap_or_default();
-            let resp = explorer_icon_row(
-                ui,
-                child_depth,
-                ExplorerRowSpec {
-                    selected,
-                    category: CatalogCategory::CalcConstraintsRequirements,
-                    keyword: "requirement",
-                    is_def: !req.is_usage,
-                    label: format!("req {badge}{}", req.name),
-                    payload: Some(req.id.clone()),
-                    cut_tag: cut_tag_for(locale, clipboard, &req.id),
-                },
-            );
-            if resp.clicked() {
-                actions.select_elem = Some(req.id.clone());
-            }
-            explorer_element_context_menu(
-                &resp,
-                &req.id,
-                &req.name,
-                if req.is_usage {
-                    "requirement"
+            // Views
+            let mut pkg_views: Vec<&syssur_model::ViewDef> = graph
+                .views
+                .values()
+                .filter(|v| is_direct_pkg_child(&pkg.id, &v.id))
+                .filter(|v| matches_filter_fields(child_filter, &v.name, &v.id, None, "view"))
+                .collect();
+            pkg_views.sort_by_key(|v| (!v.is_usage, v.name.clone()));
+            for v in pkg_views {
+                let selected =
+                    matches!(selected_target, SelectedTarget::Element(id) if id == &v.id);
+                let view_label = if v.is_usage {
+                    format!("view {}", v.name)
                 } else {
-                    "requirement def"
-                },
-                &req.span.file,
-                None,
-                actions,
-            );
-        }
-
-        // Generic SysML v2 Clause 7 elements
-        for elem in graph
-            .generic_elements
-            .values()
-            .filter(|g| is_direct_pkg_child(&pkg.id, &g.id))
-            .filter(|g| {
-                matches_filter_fields(
-                    child_filter,
-                    &g.name,
-                    &g.id,
-                    g.type_ref.as_ref().map(|t| t.as_str()),
-                    short_kind_tag(g.kind, g.is_def),
-                )
-            })
-        {
-            let selected = matches!(selected_target, SelectedTarget::Element(id) if id == &elem.id);
-            let tag = short_kind_tag(elem.kind, elem.is_def);
-            let (cat, kw) = generic_element_icon_spec(elem.kind);
-            let display_label = if elem.kind == SysmlElementKind::Comment && elem.is_anonymous {
-                let preview = elem
-                    .doc
-                    .as_deref()
-                    .map(|d| d.lines().next().unwrap_or("").trim())
-                    .filter(|s| !s.is_empty())
-                    .map(|s| {
-                        let short: String = s.chars().take(28).collect();
-                        if s.chars().count() > 28 {
-                            format!("{tag} \"{short}…\"")
-                        } else {
-                            format!("{tag} \"{short}\"")
-                        }
-                    });
-                preview.unwrap_or_else(|| format!("{tag} {}", elem.name))
-            } else {
-                format!("{tag} {}", elem.name)
-            };
-            let resp = explorer_icon_row(
-                ui,
-                child_depth,
-                ExplorerRowSpec {
-                    selected,
-                    category: cat,
-                    keyword: kw,
-                    is_def: elem.is_def,
-                    label: display_label,
-                    payload: Some(elem.id.clone()),
-                    cut_tag: cut_tag_for(locale, clipboard, &elem.id),
-                },
-            );
-            let inspect_kind = if graph.sequences.contains_key(&elem.id) {
-                Some(ViewKind::Sequence)
-            } else if matches!(
-                elem.kind,
-                SysmlElementKind::Viewpoint
-                    | SysmlElementKind::UseCase
-                    | SysmlElementKind::Case
-                    | SysmlElementKind::AnalysisCase
-                    | SysmlElementKind::VerificationCase
-            ) {
-                Some(ViewKind::General)
-            } else {
-                None
-            };
-            if resp.clicked() {
-                actions.select_elem = Some(elem.id.clone());
-                if let Some(kind) = inspect_kind {
-                    actions.open_root_id = Some((elem.id.clone(), kind));
+                    format!("view def {}", v.name)
+                };
+                let resp = explorer_icon_row(
+                    ui,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected,
+                        category: CatalogCategory::ViewsAndMetadata,
+                        keyword: "view",
+                        is_def: !v.is_usage,
+                        label: view_label,
+                        payload: Some(v.id.clone()),
+                        cut_tag: cut_tag_for(locale, clipboard, &v.id),
+                    },
+                );
+                if resp.clicked() {
+                    actions.open_view_id = Some(v.id.clone());
+                    actions.select_elem = Some(v.id.clone());
                 }
+                resp.context_menu(|ui| {
+                    if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
+                        actions.pending_clipboard =
+                            Some((v.id.clone(), ExplorerClipboardMode::Cut));
+                        ui.close();
+                    }
+                    if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
+                        actions.pending_clipboard =
+                            Some((v.id.clone(), ExplorerClipboardMode::Copy));
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
+                        actions.rename_req = Some((v.id.clone(), v.span.file.clone()));
+                        ui.close();
+                    }
+                    if ui
+                        .button(
+                            RichText::new(tr(locale, TextKey::DeleteElement))
+                                .color(Color32::from_rgb(245, 115, 115)),
+                        )
+                        .clicked()
+                    {
+                        actions.pending_cmd = Some(SyssurCommand::DeleteElement {
+                            file: v.span.file.clone(),
+                            kind_hint: Some(if v.is_usage { "view" } else { "view def" }.into()),
+                            name: v.name.clone(),
+                        });
+                        ui.close();
+                    }
+                });
             }
-            explorer_element_context_menu(
-                &resp,
-                &elem.id,
-                &elem.name,
-                tag,
-                &elem.span.file,
-                inspect_kind,
-                actions,
-            );
-        }
 
-        if !pkg.filtered_members.is_empty() {
-            let filtered_lbl = tr_args(
-                locale,
-                "explorer-filtered-imports",
-                &[("count", FluentValue::from(pkg.filtered_members.len()))],
-            );
-            explorer_collapsing_with_icon(
-                ui,
-                ("pkg_filtered", &pkg.id.0),
-                true,
-                child_depth,
-                ExplorerRowSpec {
-                    selected: false,
-                    category: CatalogCategory::NamespacesAndAnnotations,
-                    keyword: "filter",
-                    is_def: false,
-                    label: filtered_lbl,
-                    payload: None,
-                    cut_tag: None,
-                },
-                |ui| {
-                    let row_h = explorer_row_height(ui);
-                    for mid in &pkg.filtered_members {
-                        let selected =
-                            matches!(selected_target, SelectedTarget::Element(id) if id == mid);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            paint_tree_indent(ui, child_depth + 1, row_h, false);
-                            if ui.selectable_label(selected, mid.short_name()).clicked() {
-                                actions.select_elem = Some(mid.clone());
+            // Part definitions
+            for pd in graph
+                .part_defs
+                .values()
+                .filter(|d| is_direct_pkg_child(&pkg.id, &d.id))
+                .filter(|d| matches_filter_fields(child_filter, &d.name, &d.id, None, "part def"))
+            {
+                let selected =
+                    matches!(selected_target, SelectedTarget::Element(id) if id == &pd.id);
+                let resp = explorer_icon_row(
+                    ui,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected,
+                        category: CatalogCategory::Structure,
+                        keyword: "part",
+                        is_def: true,
+                        label: format!("part def {}", pd.name),
+                        payload: Some(pd.id.clone()),
+                        cut_tag: cut_tag_for(locale, clipboard, &pd.id),
+                    },
+                );
+                if resp.clicked() {
+                    actions.select_elem = Some(pd.id.clone());
+                    actions.open_root_id = Some((pd.id.clone(), ViewKind::General));
+                }
+                explorer_element_context_menu(
+                    &resp,
+                    &pd.id,
+                    &pd.name,
+                    "part def",
+                    &pd.span.file,
+                    Some(ViewKind::General),
+                    actions,
+                );
+            }
+
+            // Top-level part usages
+            for pu in graph
+                .top_level_parts
+                .values()
+                .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+                .filter(|p| part_matches_filter(p, child_filter))
+            {
+                render_explorer_part(ui, pu, child_depth, true, selected_target, actions);
+            }
+
+            // Port definitions
+            for pdef in graph
+                .port_defs
+                .values()
+                .filter(|p| is_direct_pkg_child(&pkg.id, &p.id))
+                .filter(|p| matches_filter_fields(child_filter, &p.name, &p.id, None, "port def"))
+            {
+                let selected =
+                    matches!(selected_target, SelectedTarget::Element(id) if id == &pdef.id);
+                let resp = explorer_icon_row(
+                    ui,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected,
+                        category: CatalogCategory::PortsAndInterfaces,
+                        keyword: "port",
+                        is_def: true,
+                        label: format!("port def {}", pdef.name),
+                        payload: Some(pdef.id.clone()),
+                        cut_tag: cut_tag_for(locale, clipboard, &pdef.id),
+                    },
+                );
+                if resp.clicked() {
+                    actions.select_elem = Some(pdef.id.clone());
+                }
+                explorer_element_context_menu(
+                    &resp,
+                    &pdef.id,
+                    &pdef.name,
+                    "port def",
+                    &pdef.span.file,
+                    None,
+                    actions,
+                );
+            }
+
+            // Actions
+            for act in graph
+                .actions
+                .values()
+                .filter(|a| is_direct_pkg_child(&pkg.id, &a.id))
+                .filter(|a| action_matches_filter(a, child_filter))
+            {
+                render_explorer_action(ui, act, child_depth, selected_target, actions);
+            }
+
+            // States
+            for st in graph
+                .states
+                .values()
+                .filter(|s| is_direct_pkg_child(&pkg.id, &s.id))
+                .filter(|s| state_matches_filter(s, child_filter))
+            {
+                render_explorer_state(ui, st, child_depth, selected_target, actions);
+            }
+
+            // Requirements
+            for req in graph
+                .requirements
+                .values()
+                .filter(|r| is_direct_pkg_child(&pkg.id, &r.id))
+                .filter(|r| {
+                    matches_filter_fields(
+                        child_filter,
+                        &r.name,
+                        &r.id,
+                        r.short_id.as_deref(),
+                        "requirement",
+                    )
+                })
+            {
+                let selected =
+                    matches!(selected_target, SelectedTarget::Element(id) if id == &req.id);
+                let badge = req
+                    .short_id
+                    .as_deref()
+                    .map(|s| format!("[{s}] "))
+                    .unwrap_or_default();
+                let resp = explorer_icon_row(
+                    ui,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected,
+                        category: CatalogCategory::CalcConstraintsRequirements,
+                        keyword: "requirement",
+                        is_def: !req.is_usage,
+                        label: format!("req {badge}{}", req.name),
+                        payload: Some(req.id.clone()),
+                        cut_tag: cut_tag_for(locale, clipboard, &req.id),
+                    },
+                );
+                if resp.clicked() {
+                    actions.select_elem = Some(req.id.clone());
+                }
+                explorer_element_context_menu(
+                    &resp,
+                    &req.id,
+                    &req.name,
+                    if req.is_usage {
+                        "requirement"
+                    } else {
+                        "requirement def"
+                    },
+                    &req.span.file,
+                    None,
+                    actions,
+                );
+            }
+
+            // Generic SysML v2 Clause 7 elements
+            for elem in graph
+                .generic_elements
+                .values()
+                .filter(|g| is_direct_pkg_child(&pkg.id, &g.id))
+                .filter(|g| {
+                    matches_filter_fields(
+                        child_filter,
+                        &g.name,
+                        &g.id,
+                        g.type_ref.as_ref().map(|t| t.as_str()),
+                        short_kind_tag(g.kind, g.is_def),
+                    )
+                })
+            {
+                let selected =
+                    matches!(selected_target, SelectedTarget::Element(id) if id == &elem.id);
+                let tag = short_kind_tag(elem.kind, elem.is_def);
+                let (cat, kw) = generic_element_icon_spec(elem.kind);
+                let display_label = if elem.kind == SysmlElementKind::Comment && elem.is_anonymous {
+                    let preview = elem
+                        .doc
+                        .as_deref()
+                        .map(|d| d.lines().next().unwrap_or("").trim())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| {
+                            let short: String = s.chars().take(28).collect();
+                            if s.chars().count() > 28 {
+                                format!("{tag} \"{short}…\"")
+                            } else {
+                                format!("{tag} \"{short}\"")
                             }
                         });
+                    preview.unwrap_or_else(|| format!("{tag} {}", elem.name))
+                } else {
+                    format!("{tag} {}", elem.name)
+                };
+                let resp = explorer_icon_row(
+                    ui,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected,
+                        category: cat,
+                        keyword: kw,
+                        is_def: elem.is_def,
+                        label: display_label,
+                        payload: Some(elem.id.clone()),
+                        cut_tag: cut_tag_for(locale, clipboard, &elem.id),
+                    },
+                );
+                let inspect_kind = if graph.sequences.contains_key(&elem.id) {
+                    Some(ViewKind::Sequence)
+                } else if matches!(
+                    elem.kind,
+                    SysmlElementKind::Viewpoint
+                        | SysmlElementKind::UseCase
+                        | SysmlElementKind::Case
+                        | SysmlElementKind::AnalysisCase
+                        | SysmlElementKind::VerificationCase
+                ) {
+                    Some(ViewKind::General)
+                } else {
+                    None
+                };
+                if resp.clicked() {
+                    actions.select_elem = Some(elem.id.clone());
+                    if let Some(kind) = inspect_kind {
+                        actions.open_root_id = Some((elem.id.clone(), kind));
                     }
-                },
-            );
-        }
-    });
+                }
+                explorer_element_context_menu(
+                    &resp,
+                    &elem.id,
+                    &elem.name,
+                    tag,
+                    &elem.span.file,
+                    inspect_kind,
+                    actions,
+                );
+            }
+
+            if !pkg.filtered_members.is_empty() {
+                let filtered_lbl = tr_args(
+                    locale,
+                    "explorer-filtered-imports",
+                    &[("count", FluentValue::from(pkg.filtered_members.len()))],
+                );
+                explorer_collapsing_with_icon(
+                    ui,
+                    ("pkg_filtered", &pkg.id.0),
+                    true,
+                    child_depth,
+                    ExplorerRowSpec {
+                        selected: false,
+                        category: CatalogCategory::NamespacesAndAnnotations,
+                        keyword: "filter",
+                        is_def: false,
+                        label: filtered_lbl,
+                        payload: None,
+                        cut_tag: None,
+                    },
+                    |ui| {
+                        let row_h = explorer_row_height(ui);
+                        for mid in &pkg.filtered_members {
+                            let selected =
+                                matches!(selected_target, SelectedTarget::Element(id) if id == mid);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                paint_tree_indent(ui, child_depth + 1, row_h, false);
+                                if ui.selectable_label(selected, mid.short_name()).clicked() {
+                                    actions.select_elem = Some(mid.clone());
+                                }
+                            });
+                        }
+                    },
+                );
+            }
+        },
+    );
 
     if let Some(dragged) = header_resp.dnd_hover_payload::<ElementId>() {
         let check = can_transfer_in_explorer(graph, &dragged, &pkg.id, TransferMode::Move);
@@ -513,107 +504,121 @@ pub(super) fn render_explorer_package(
     egui::Popup::context_menu(&header_resp)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-        ui.set_min_width(240.0);
-        if ui.button(tr(locale, TextKey::ExplorerOpenPkgDiagram)).clicked() {
-            actions.open_root_id = Some((pkg.id.clone(), ViewKind::General));
-            ui.close();
-        }
-        ui.separator();
-        ui.add(
-            TextEdit::singleline(explorer_search)
-                .hint_text(tr(locale, TextKey::ExplorerSearchCreateHint)),
-        );
-        let q = explorer_search.trim().to_string();
-        ui.separator();
-
-        if !q.is_empty() {
-            if let Some(item) = show_create_submenus(ui, &q, CreateContext::PackageExplorer) {
-                actions.pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
-                ui.close();
-            }
-        } else {
-            ui.menu_button(tr(locale, TextKey::ExplorerCreateInPkg), |ui| {
-                if let Some(item) = show_create_submenus(ui, "", CreateContext::PackageExplorer) {
-                    actions.pending_catalog = Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
-                    ui.close();
-                }
-            });
-            ui.menu_button(tr(locale, TextKey::ExplorerTransformPkg), |ui| {
-                if ui.button(tr(locale, TextKey::ExplorerToggleLibPkg)).clicked() {
-                    actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
-                        file: pkg.span.file.clone(),
-                        element_name: pkg.name.clone(),
-                        modifier: "library".to_string(),
-                    });
-                    ui.close();
-                }
-                if ui.button(tr(locale, TextKey::ExplorerToggleStdlibPkg)).clicked() {
-                    actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
-                        file: pkg.span.file.clone(),
-                        element_name: pkg.name.clone(),
-                        modifier: "standard".to_string(),
-                    });
-                    ui.close();
-                }
-            });
-        }
-
-        ui.separator();
-        if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
-            actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Cut));
-            ui.close();
-        }
-        if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
-            actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Copy));
-            ui.close();
-        }
-        if let Some(cb) = clipboard {
-            let mode = match cb.mode {
-                ExplorerClipboardMode::Cut => TransferMode::Move,
-                ExplorerClipboardMode::Copy => TransferMode::Copy,
-            };
-            let can_paste =
-                can_transfer_in_explorer(graph, &cb.element_id, &pkg.id, mode).is_ok();
-            let paste_lbl = format!(
-                "{} '{}'",
-                tr(locale, TextKey::CtxPaste),
-                cb.element_id.short_name()
-            );
+            ui.set_min_width(240.0);
             if ui
-                .add_enabled(can_paste, egui::Button::new(paste_lbl))
+                .button(tr(locale, TextKey::ExplorerOpenPkgDiagram))
                 .clicked()
             {
-                actions.pending_transfer = Some((cb.element_id.clone(), pkg.id.clone(), mode));
+                actions.open_root_id = Some((pkg.id.clone(), ViewKind::General));
                 ui.close();
             }
-        }
+            ui.separator();
+            ui.add(
+                TextEdit::singleline(explorer_search)
+                    .hint_text(tr(locale, TextKey::ExplorerSearchCreateHint)),
+            );
+            let q = explorer_search.trim().to_string();
+            ui.separator();
 
-        ui.separator();
-        if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
-            actions.rename_req = Some((pkg.id.clone(), pkg.span.file.clone()));
-            ui.close();
-        }
-        if !(pkg.is_library && pkg.is_standard)
-            && ui.button(tr(locale, TextKey::CtxMovePackageToFile)).clicked()
-        {
-            actions.split_pkg_req = Some(pkg.id.clone());
-            ui.close();
-        }
-        if ui
-            .button(
-                RichText::new(tr(locale, TextKey::DeletePackage))
-                    .color(Color32::from_rgb(245, 115, 115)),
-            )
-            .clicked()
-        {
-            actions.pending_cmd = Some(SyssurCommand::DeleteElement {
-                file: pkg.span.file.clone(),
-                kind_hint: Some("package".to_string()),
-                name: pkg.name.clone(),
-            });
-            ui.close();
-        }
-    });
+            if !q.is_empty() {
+                if let Some(item) = show_create_submenus(ui, &q, CreateContext::PackageExplorer) {
+                    actions.pending_catalog =
+                        Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
+                    ui.close();
+                }
+            } else {
+                ui.menu_button(tr(locale, TextKey::ExplorerCreateInPkg), |ui| {
+                    if let Some(item) = show_create_submenus(ui, "", CreateContext::PackageExplorer)
+                    {
+                        actions.pending_catalog =
+                            Some((item, Some(pkg.name.clone()), pkg.span.file.clone()));
+                        ui.close();
+                    }
+                });
+                ui.menu_button(tr(locale, TextKey::ExplorerTransformPkg), |ui| {
+                    if ui
+                        .button(tr(locale, TextKey::ExplorerToggleLibPkg))
+                        .clicked()
+                    {
+                        actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
+                            file: pkg.span.file.clone(),
+                            element_name: pkg.name.clone(),
+                            modifier: "library".to_string(),
+                        });
+                        ui.close();
+                    }
+                    if ui
+                        .button(tr(locale, TextKey::ExplorerToggleStdlibPkg))
+                        .clicked()
+                    {
+                        actions.pending_cmd = Some(SyssurCommand::ToggleModifier {
+                            file: pkg.span.file.clone(),
+                            element_name: pkg.name.clone(),
+                            modifier: "standard".to_string(),
+                        });
+                        ui.close();
+                    }
+                });
+            }
+
+            ui.separator();
+            if ui.button(tr(locale, TextKey::CtxCut)).clicked() {
+                actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Cut));
+                ui.close();
+            }
+            if ui.button(tr(locale, TextKey::CtxCopy)).clicked() {
+                actions.pending_clipboard = Some((pkg.id.clone(), ExplorerClipboardMode::Copy));
+                ui.close();
+            }
+            if let Some(cb) = clipboard {
+                let mode = match cb.mode {
+                    ExplorerClipboardMode::Cut => TransferMode::Move,
+                    ExplorerClipboardMode::Copy => TransferMode::Copy,
+                };
+                let can_paste =
+                    can_transfer_in_explorer(graph, &cb.element_id, &pkg.id, mode).is_ok();
+                let paste_lbl = format!(
+                    "{} '{}'",
+                    tr(locale, TextKey::CtxPaste),
+                    cb.element_id.short_name()
+                );
+                if ui
+                    .add_enabled(can_paste, egui::Button::new(paste_lbl))
+                    .clicked()
+                {
+                    actions.pending_transfer = Some((cb.element_id.clone(), pkg.id.clone(), mode));
+                    ui.close();
+                }
+            }
+
+            ui.separator();
+            if ui.button(tr(locale, TextKey::CtxRenameElement)).clicked() {
+                actions.rename_req = Some((pkg.id.clone(), pkg.span.file.clone()));
+                ui.close();
+            }
+            if !(pkg.is_library && pkg.is_standard)
+                && ui
+                    .button(tr(locale, TextKey::CtxMovePackageToFile))
+                    .clicked()
+            {
+                actions.split_pkg_req = Some(pkg.id.clone());
+                ui.close();
+            }
+            if ui
+                .button(
+                    RichText::new(tr(locale, TextKey::DeletePackage))
+                        .color(Color32::from_rgb(245, 115, 115)),
+                )
+                .clicked()
+            {
+                actions.pending_cmd = Some(SyssurCommand::DeleteElement {
+                    file: pkg.span.file.clone(),
+                    kind_hint: Some("package".to_string()),
+                    name: pkg.name.clone(),
+                });
+                ui.close();
+            }
+        });
 }
 
 fn explorer_element_context_menu(
@@ -631,7 +636,10 @@ fn explorer_element_context_menu(
             syssur_model::SuspectImpact::Transitive => Color32::from_rgb(230, 185, 65),
         };
         let rect = resp.rect;
-        let badge_pos = egui::pos2((rect.right() - 10.0).max(rect.left() + 6.0), rect.center().y);
+        let badge_pos = egui::pos2(
+            (rect.right() - 10.0).max(rect.left() + 6.0),
+            rect.center().y,
+        );
         let painter = egui::Painter::new(resp.ctx.clone(), resp.layer_id, rect);
         painter.text(
             badge_pos,
@@ -978,7 +986,12 @@ fn explorer_collapsing_with_icon(
             if toggle_resp.clicked() {
                 state.toggle(ui);
             }
-            paint_tree_chevron(ui, toggle_rect, state.openness(ui.ctx()), toggle_resp.hovered());
+            paint_tree_chevron(
+                ui,
+                toggle_rect,
+                state.openness(ui.ctx()),
+                toggle_resp.hovered(),
+            );
             explorer_icon_row_inner(ui, spec)
         })
         .inner;
@@ -1048,14 +1061,7 @@ fn render_explorer_part(
             },
             |ui| {
                 for child in &part.nested_parts {
-                    render_explorer_part(
-                        ui,
-                        child,
-                        depth + 1,
-                        false,
-                        selected_target,
-                        actions,
-                    );
+                    render_explorer_part(ui, child, depth + 1, false, selected_target, actions);
                 }
             },
         );
@@ -1148,13 +1154,7 @@ fn render_explorer_action(
             },
             |ui| {
                 for child in &act.children {
-                    render_explorer_action(
-                        ui,
-                        child,
-                        depth + 1,
-                        selected_target,
-                        actions,
-                    );
+                    render_explorer_action(ui, child, depth + 1, selected_target, actions);
                 }
             },
         );
@@ -1229,13 +1229,7 @@ fn render_explorer_state(
             },
             |ui| {
                 for child in &st.children {
-                    render_explorer_state(
-                        ui,
-                        child,
-                        depth + 1,
-                        selected_target,
-                        actions,
-                    );
+                    render_explorer_state(ui, child, depth + 1, selected_target, actions);
                 }
             },
         );

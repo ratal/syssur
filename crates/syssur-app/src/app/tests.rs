@@ -7,901 +7,920 @@ use syssur_model::{ElementId, ViewKind};
 
 #[test]
 fn doorbell_and_rover_presets_build_non_empty_layouts() {
-        let app_rover = SyssurApp::default();
-        assert!(!app_rover.view_tabs.is_empty());
-        assert!(app_rover
-            .view_tabs
-            .values()
-            .any(|t| !t.layout.nodes.is_empty()));
+    let app_rover = SyssurApp::default();
+    assert!(!app_rover.view_tabs.is_empty());
+    assert!(app_rover
+        .view_tabs
+        .values()
+        .any(|t| !t.layout.nodes.is_empty()));
 
-        let mut app_doorbell = SyssurApp::default();
-        app_doorbell.load_preset(ProjectPreset::DoorbellSystem);
-        let arrival = app_doorbell
-            .view_tabs
-            .values()
-            .find(|t| t.title == "Visitor Arrival")
-            .expect("Visitor Arrival tab");
-        assert_eq!(arrival.view_kind, ViewKind::ActionFlow);
-        assert_eq!(arrival.direction, LayoutDirection::TopToBottom);
-        assert!(!arrival.layout.nodes.is_empty());
-        assert!(!arrival.layout.edges.is_empty());
-    }
+    let mut app_doorbell = SyssurApp::default();
+    app_doorbell.load_preset(ProjectPreset::DoorbellSystem);
+    let arrival = app_doorbell
+        .view_tabs
+        .values()
+        .find(|t| t.title == "Visitor Arrival")
+        .expect("Visitor Arrival tab");
+    assert_eq!(arrival.view_kind, ViewKind::ActionFlow);
+    assert_eq!(arrival.direction, LayoutDirection::TopToBottom);
+    assert!(!arrival.layout.nodes.is_empty());
+    assert!(!arrival.layout.edges.is_empty());
+}
 
-    #[test]
-    fn opening_ptc_25_04_31_displays_non_empty_diagram() {
-        let mut app = SyssurApp::default();
-        app.open_imported_files(
-            vec![(
-                "ptc-25-04-31.sysml".into(),
-                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-            )],
-            true,
-        );
-        let active_tid = app.active_view_tab.expect("active view tab after import");
-        let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
-        assert!(
-            active_tab.layout.nodes.len() >= 5,
-            "expected >= 5 diagram nodes in initial tab, got {}",
-            active_tab.layout.nodes.len()
-        );
-        assert!(
-            !active_tab.layout.edges.is_empty(),
-            "expected non-empty diagram edges in initial tab"
-        );
+#[test]
+fn opening_ptc_25_04_31_displays_non_empty_diagram() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+        )],
+        true,
+    );
+    let active_tid = app.active_view_tab.expect("active view tab after import");
+    let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
+    assert!(
+        active_tab.layout.nodes.len() >= 5,
+        "expected >= 5 diagram nodes in initial tab, got {}",
+        active_tab.layout.nodes.len()
+    );
+    assert!(
+        !active_tab.layout.edges.is_empty(),
+        "expected non-empty diagram edges in initial tab"
+    );
 
-        let safety_vid = app
+    let safety_vid = app
+        .graph
+        .views
+        .keys()
+        .find(|id| id.short_name() == "vehiclePartsTree_Safety")
+        .cloned()
+        .expect("vehiclePartsTree_Safety view");
+    app.open_or_focus_view(&safety_vid);
+    let safety_tid = app.active_view_tab.expect("safety view tab");
+    let safety_tab = app.view_tabs.get(&safety_tid).expect("safety tab state");
+    assert!(
+        !safety_tab.layout.nodes.is_empty(),
+        "expected vehiclePartsTree_Safety view to display non-empty diagram nodes"
+    );
+}
+
+#[test]
+fn ptc_25_04_31_all_views_and_viewpoints_switch_and_render() {
+    use crate::ui::dock::CenterTab;
+    use crate::views::ViewScope;
+
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+        )],
+        true,
+    );
+
+    let expected_views = [
+        ("TreeView", ViewKind::General),
+        ("NestedView", ViewKind::Interconnection),
+        ("RelationshipView", ViewKind::General),
+        ("TableView", ViewKind::General),
+        ("PartsTreeView", ViewKind::General),
+        ("PartsInterconnection", ViewKind::Interconnection),
+        ("vehiclePartsTree_Safety", ViewKind::General),
+    ];
+
+    for (view_name, expected_kind) in expected_views {
+        let vid = app
             .graph
             .views
             .keys()
-            .find(|id| id.short_name() == "vehiclePartsTree_Safety")
+            .find(|id| id.short_name() == view_name)
             .cloned()
-            .expect("vehiclePartsTree_Safety view");
-        app.open_or_focus_view(&safety_vid);
-        let safety_tid = app.active_view_tab.expect("safety view tab");
-        let safety_tab = app.view_tabs.get(&safety_tid).expect("safety tab state");
-        assert!(
-            !safety_tab.layout.nodes.is_empty(),
-            "expected vehiclePartsTree_Safety view to display non-empty diagram nodes"
-        );
-    }
-
-    #[test]
-    fn ptc_25_04_31_all_views_and_viewpoints_switch_and_render() {
-        use crate::ui::dock::CenterTab;
-        use crate::views::ViewScope;
-
-        let mut app = SyssurApp::default();
-        app.open_imported_files(
-            vec![(
-                "ptc-25-04-31.sysml".into(),
-                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-            )],
-            true,
-        );
-
-        let expected_views = [
-            ("TreeView", ViewKind::General),
-            ("NestedView", ViewKind::Interconnection),
-            ("RelationshipView", ViewKind::General),
-            ("TableView", ViewKind::General),
-            ("PartsTreeView", ViewKind::General),
-            ("PartsInterconnection", ViewKind::Interconnection),
-            ("vehiclePartsTree_Safety", ViewKind::General),
-        ];
-
-        for (view_name, expected_kind) in expected_views {
-            let vid = app
-                .graph
-                .views
-                .keys()
-                .find(|id| id.short_name() == view_name)
-                .cloned()
-                .unwrap_or_else(|| panic!("missing view {view_name}"));
-            app.open_or_focus_view(&vid);
-            let active_tid = app
-                .active_view_tab
-                .unwrap_or_else(|| panic!("expected active_view_tab after opening {view_name}"));
-            let focused = app.center_dock.find_active_focused();
-            assert!(
-                matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
-                "expected center_dock active tab to match {active_tid} for {view_name}"
-            );
-            let tab = app.view_tabs.get(&active_tid).expect("active view tab state");
-            assert_eq!(tab.scope, ViewScope::SysmlView(vid));
-            assert_eq!(
-                tab.view_kind, expected_kind,
-                "unexpected ViewKind for {view_name}"
-            );
-            assert!(
-                !tab.layout.nodes.is_empty(),
-                "expected non-empty layout nodes for view {view_name}"
-            );
-        }
-
-        for vp_name in ["BehaviorViewpoint", "SafetyViewpoint"] {
-            let vp_id = app
-                .graph
-                .generic_elements
-                .keys()
-                .find(|id| id.short_name() == vp_name)
-                .cloned()
-                .unwrap_or_else(|| panic!("missing viewpoint {vp_name}"));
-            app.open_or_focus_root(&vp_id, ViewKind::General);
-            let active_tid = app
-                .active_view_tab
-                .unwrap_or_else(|| panic!("expected active_view_tab after opening {vp_name}"));
-            let focused = app.center_dock.find_active_focused();
-            assert!(
-                matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
-                "expected center_dock active tab to match {active_tid} for {vp_name}"
-            );
-            let tab = app.view_tabs.get(&active_tid).expect("active viewpoint tab state");
-            assert_eq!(tab.scope, ViewScope::AdHocRoot(vp_id));
-            assert!(
-                !tab.layout.nodes.is_empty(),
-                "expected at least 1 layout node for viewpoint {vp_name}"
-            );
-        }
-
-        // Simulate closing TreeView tab from dock and reopening via open_or_focus_view
-        let tree_vid = app
-            .graph
-            .views
-            .keys()
-            .find(|id| id.short_name() == "TreeView")
-            .cloned()
-            .expect("TreeView id");
-        let tree_tid = app
-            .view_tabs
-            .iter()
-            .find_map(|(&tid, t)| (t.scope == ViewScope::SysmlView(tree_vid.clone())).then_some(tid))
-            .expect("TreeView tab id");
-        let path = app
-            .center_dock
-            .find_tab(&CenterTab::View(tree_tid))
-            .expect("TreeView tab in dock");
-        app.center_dock.remove_tab(path);
-        assert!(app.center_dock.find_tab(&CenterTab::View(tree_tid)).is_none());
-
-        app.open_or_focus_view(&tree_vid);
-        assert_eq!(app.active_view_tab, Some(tree_tid));
+            .unwrap_or_else(|| panic!("missing view {view_name}"));
+        app.open_or_focus_view(&vid);
+        let active_tid = app
+            .active_view_tab
+            .unwrap_or_else(|| panic!("expected active_view_tab after opening {view_name}"));
         let focused = app.center_dock.find_active_focused();
         assert!(
-            matches!(focused, Some((_, CenterTab::View(tid))) if *tid == tree_tid),
-            "expected closed TreeView tab to be restored and activated in dock"
+            matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
+            "expected center_dock active tab to match {active_tid} for {view_name}"
         );
-    }
-
-    #[test]
-    fn creating_part_def_displays_new_block_in_rover_diagram() {
-        let mut app = SyssurApp::default();
-        let part_def_item = crate::catalog::SYSML_V2_CATALOG
-            .iter()
-            .find(|item| item.id == "part_def")
-            .expect("part_def catalog item");
-        app.place_catalog_item(part_def_item, None, app.active_file.clone());
-
-        let active_tid = app.active_view_tab.expect("active view tab");
-        let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
-        assert!(
-            active_tab
-                .layout
-                .nodes
-                .values()
-                .any(|n| n.label.starts_with("NewPartDef")),
-            "expected newly created part def block to appear in active diagram"
-        );
-    }
-
-    #[test]
-    fn creating_part_def_at_world_pos_places_block_at_drop_point() {
-        let mut app = SyssurApp::default();
-        let tab_id = app.active_view_tab.expect("active view tab");
-        let part_def_item = crate::catalog::SYSML_V2_CATALOG
-            .iter()
-            .find(|item| item.id == "part_def")
-            .expect("part_def catalog item");
-        let drop_world = Point2 { x: 650.0, y: 420.0 };
-        let ctx = egui::Context::default();
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::PlaceCatalogItem {
-                item: part_def_item,
-                container: None,
-                file: app.active_file.clone(),
-                world_pos: Some(drop_world),
-            },
-            &ctx,
-        );
-
-        let active_tab = app.view_tabs.get(&tab_id).expect("active tab state");
-        let new_node = active_tab
-            .layout
-            .nodes
-            .values()
-            .find(|n| n.label.starts_with("NewPartDef"))
-            .expect("newly placed part def node");
-        let cx = new_node.rect.x + new_node.rect.w * 0.5;
-        let cy = new_node.rect.y + new_node.rect.h * 0.5;
-        assert!(
-            (cx - drop_world.x).abs() < 1.0 && (cy - drop_world.y).abs() < 1.0,
-            "expected node centered at ({}, {}), got ({cx}, {cy})",
-            drop_world.x,
-            drop_world.y
-        );
-    }
-
-
-    #[test]
-    fn selecting_connection_edge_populates_relationship_type_and_endpoints() {
-        let mut app = SyssurApp::default();
-        let (tab_id, edge_idx) = app
+        let tab = app
             .view_tabs
-            .iter()
-            .find_map(|(&tid, tab)| {
-                tab.layout
-                    .edges
-                    .iter()
-                    .enumerate()
-                    .find(|(_, e)| !e.id.starts_with("spec#"))
-                    .map(|(i, _)| (tid, i))
-            })
-            .expect("RoverSystem view with a routed relationship edge");
-
-        let ctx = egui::Context::default();
-        app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
-
-        match &app.selected_target {
-            SelectedTarget::Edge {
-                source,
-                target,
-                kind,
-                owner_scope,
-                file,
-                ..
-            } => {
-                assert!(!source.is_empty(), "expected non-empty source");
-                assert!(!target.is_empty(), "expected non-empty target");
-                assert!(!source.contains('#'), "source should be endpoint path, got {source}");
-                assert!(owner_scope.is_some(), "expected owner scope on connection edge");
-                assert!(!file.is_empty(), "expected source file");
-                let (disp, kw, _) = crate::ui::inspector::relationship_kind_info(*kind);
-                assert!(!disp.is_empty() && !kw.is_empty());
-            }
-            other => panic!("expected SelectedTarget::Edge, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn resizing_block_updates_dimensions_and_pins_anchor_corner() {
-        let mut app = SyssurApp::default();
-        let tab_id = app.active_view_tab.expect("active view tab");
-        let (node_key, orig_rect) = {
-            let tab = app.view_tabs.get(&tab_id).expect("active tab");
-            let (k, n) = tab.layout.nodes.iter().next().expect("at least one node");
-            (k.clone(), n.rect)
-        };
-        let target_w = orig_rect.w + 90.0;
-        let target_h = orig_rect.h + 55.0;
-        let anchor_x = orig_rect.x + orig_rect.w;
-        let anchor_y = orig_rect.y + orig_rect.h;
-        let ctx = egui::Context::default();
-
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::ResizeNode {
-                node_key: node_key.clone(),
-                width: target_w,
-                height: target_h,
-                anchor_x,
-                anchor_y,
-                anchor_right: true,
-                anchor_bottom: true,
-            },
-            &ctx,
-        );
-
-        let resized_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
-        assert!(
-            (resized_rect.w - target_w).abs() < 1.0 && (resized_rect.h - target_h).abs() < 1.0,
-            "expected resized ({target_w}, {target_h}), got ({}, {})",
-            resized_rect.w,
-            resized_rect.h
-        );
-        assert!(
-            ((resized_rect.x + resized_rect.w) - anchor_x).abs() < 1.0
-                && ((resized_rect.y + resized_rect.h) - anchor_y).abs() < 1.0,
-            "expected bottom-right anchor ({anchor_x}, {anchor_y}) pinned, got ({}, {})",
-            resized_rect.x + resized_rect.w,
-            resized_rect.y + resized_rect.h
-        );
-
-        app.handle_canvas_action(tab_id, CanvasAction::AutoLayout, &ctx);
-        assert!(app.view_tabs[&tab_id].node_size_overrides.is_empty());
-    }
-
-    #[test]
-    fn deleting_selected_edge_removes_connection_from_model() {
-        let mut app = SyssurApp::default();
-        let initial_conns = app.graph.connections.len();
-        assert!(initial_conns > 0, "default Rover preset has connections");
-
-        let (tab_id, edge_idx) = app
-            .view_tabs
-            .iter()
-            .find_map(|(&tid, tab)| {
-                tab.layout
-                    .edges
-                    .iter()
-                    .enumerate()
-                    .find(|(_, e)| !e.id.starts_with("spec#"))
-                    .map(|(i, _)| (tid, i))
-            })
-            .expect("routed non-spec connection edge");
-
-        let ctx = egui::Context::default();
-        app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
-        assert!(
-            matches!(
-                &app.selected_target,
-                SelectedTarget::Edge { span: Some(_), .. }
-            ),
-            "selected edge should carry source span for deletion"
-        );
-
-        app.delete_selected();
+            .get(&active_tid)
+            .expect("active view tab state");
+        assert_eq!(tab.scope, ViewScope::SysmlView(vid));
         assert_eq!(
-            app.graph.connections.len(),
-            initial_conns - 1,
-            "deleting selected edge must remove one connection from model"
-        );
-        assert!(matches!(app.selected_target, SelectedTarget::None));
-    }
-
-    #[test]
-    fn connecting_ports_creates_connection_in_model() {
-        let mut app = SyssurApp::default();
-        let initial_conns = app.graph.connections.len();
-
-        let (src_ep, dst_ep) = app
-            .view_tabs
-            .values()
-            .find_map(|tab| {
-                let mut endpoints: Vec<PortEndpoint> = Vec::new();
-                for node in tab.layout.nodes.values() {
-                    if let Some(p) = node.ports.first() {
-                        endpoints.push(PortEndpoint {
-                            node_path: node.path.clone(),
-                            node_label: node.label.clone(),
-                            port_name: p.name.clone(),
-                            port_type: p.type_label.clone(),
-                            direction: p.direction,
-                            is_conjugated: p.is_conjugated,
-                            world_pos: egui::Pos2::new(p.anchor.x, p.anchor.y),
-                        });
-                    }
-                }
-                if endpoints.len() >= 2 {
-                    Some((endpoints[0].clone(), endpoints[1].clone()))
-                } else {
-                    None
-                }
-            })
-            .expect("at least two ported nodes in Rover preset");
-
-        app.connect_ports(src_ep, dst_ep, Some("connection".to_string()));
-        assert_eq!(
-            app.graph.connections.len(),
-            initial_conns + 1,
-            "connecting two ports must add a connection to the parsed model"
-        );
-    }
-
-    #[test]
-    fn lazy_tab_relayout_defers_inactive_tab_until_activated() {
-        let mut app = SyssurApp::default();
-        assert!(app.view_tabs.len() >= 2, "expected multiple tabs in Rover preset");
-
-        let active_id = app.active_view_tab.expect("active view tab");
-        let inactive_id = app
-            .view_tabs
-            .iter()
-            .find(|(&id, tab)| id != active_id && !tab.layout.nodes.is_empty())
-            .map(|(&id, _)| id)
-            .expect("at least one inactive non-empty view tab");
-
-        app.reparse_and_relayout();
-
-        assert!(
-            !app.view_tabs[&active_id].layout_dirty,
-            "active tab must be rebuilt immediately on reparse_and_relayout"
+            tab.view_kind, expected_kind,
+            "unexpected ViewKind for {view_name}"
         );
         assert!(
-            app.view_tabs[&inactive_id].layout_dirty,
-            "inactive non-empty tab must defer layout until activated"
+            !tab.layout.nodes.is_empty(),
+            "expected non-empty layout nodes for view {view_name}"
         );
-
-        app.ensure_tab_layout(inactive_id);
-
-        assert!(
-            !app.view_tabs[&inactive_id].layout_dirty,
-            "ensure_tab_layout must clear layout_dirty when activated"
-        );
-        assert!(!app.view_tabs[&inactive_id].layout.nodes.is_empty());
     }
 
-    #[test]
-    fn fast_node_move_updates_rect_and_finish_reroutes_orthogonally() {
-        let mut app = SyssurApp::default();
-        let tab_id = app
-            .view_tabs
-            .iter()
-            .find(|(_, tab)| !tab.layout.nodes.is_empty() && !tab.layout.edges.is_empty())
-            .map(|(&id, _)| id)
-            .expect("tab with nodes and edges");
-        let node_key = app.view_tabs[&tab_id]
-            .layout
-            .nodes
-            .keys()
-            .next()
-            .cloned()
-            .expect("node key");
-        let init_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
-        let dx = 40.0;
-        let dy = 25.0;
-        let ctx = egui::Context::default();
-
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::MoveNodes {
-                deltas: vec![(node_key.clone(), dx, dy)],
-            },
-            &ctx,
-        );
-
-        let moved_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
-        assert!((moved_rect.x - (init_rect.x + dx)).abs() < 1e-3);
-        assert!((moved_rect.y - (init_rect.y + dy)).abs() < 1e-3);
-        assert!((moved_rect.w - init_rect.w).abs() < 1e-3);
-        assert!((moved_rect.h - init_rect.h).abs() < 1e-3);
-
-        let offset = app.view_tabs[&tab_id].node_offsets[&node_key];
-        assert!((offset.x - dx).abs() < 1e-3);
-        assert!((offset.y - dy).abs() < 1e-3);
-
-        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
-
-        let final_offset = app.view_tabs[&tab_id].node_offsets[&node_key];
-        assert!((final_offset.x - dx).abs() < 1e-3);
-        assert!((final_offset.y - dy).abs() < 1e-3);
-        assert!(app.view_tabs[&tab_id].layout.nodes.contains_key(&node_key));
-        assert!(app.view_tabs[&tab_id]
-            .layout
-            .edges
-            .iter()
-            .all(|e| e.waypoints.len() >= 2));
-    }
-
-    #[test]
-    fn nested_children_clear_parent_attributes_in_simple_vehicle_model() {
-        let mut app = SyssurApp::default();
-        app.open_imported_files(
-            vec![(
-                "ptc-25-04-31.sysml".into(),
-                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-            )],
-            true,
-        );
-        let vehicle_id = app
+    for vp_name in ["BehaviorViewpoint", "SafetyViewpoint"] {
+        let vp_id = app
             .graph
-            .top_level_parts
+            .generic_elements
             .keys()
-            .find(|id| id.short_name() == "vehicle_a")
+            .find(|id| id.short_name() == vp_name)
             .cloned()
-            .expect("vehicle_a in ptc-25-04-31 top_level_parts");
-        app.open_or_focus_root(&vehicle_id, ViewKind::Interconnection);
+            .unwrap_or_else(|| panic!("missing viewpoint {vp_name}"));
+        app.open_or_focus_root(&vp_id, ViewKind::General);
+        let active_tid = app
+            .active_view_tab
+            .unwrap_or_else(|| panic!("expected active_view_tab after opening {vp_name}"));
+        let focused = app.center_dock.find_active_focused();
+        assert!(
+            matches!(focused, Some((_, CenterTab::View(tid))) if *tid == active_tid),
+            "expected center_dock active tab to match {active_tid} for {vp_name}"
+        );
+        let tab = app
+            .view_tabs
+            .get(&active_tid)
+            .expect("active viewpoint tab state");
+        assert_eq!(tab.scope, ViewScope::AdHocRoot(vp_id));
+        assert!(
+            !tab.layout.nodes.is_empty(),
+            "expected at least 1 layout node for viewpoint {vp_name}"
+        );
+    }
 
-        let tab_id = app.active_view_tab.expect("active view tab");
-        app.ensure_tab_layout(tab_id);
-        let tab = app.view_tabs.get(&tab_id).expect("vehicle_a tab");
+    // Simulate closing TreeView tab from dock and reopening via open_or_focus_view
+    let tree_vid = app
+        .graph
+        .views
+        .keys()
+        .find(|id| id.short_name() == "TreeView")
+        .cloned()
+        .expect("TreeView id");
+    let tree_tid = app
+        .view_tabs
+        .iter()
+        .find_map(|(&tid, t)| (t.scope == ViewScope::SysmlView(tree_vid.clone())).then_some(tid))
+        .expect("TreeView tab id");
+    let path = app
+        .center_dock
+        .find_tab(&CenterTab::View(tree_tid))
+        .expect("TreeView tab in dock");
+    app.center_dock.remove_tab(path);
+    assert!(app
+        .center_dock
+        .find_tab(&CenterTab::View(tree_tid))
+        .is_none());
 
-        let parent_spec = tab
-            .base_input
+    app.open_or_focus_view(&tree_vid);
+    assert_eq!(app.active_view_tab, Some(tree_tid));
+    let focused = app.center_dock.find_active_focused();
+    assert!(
+        matches!(focused, Some((_, CenterTab::View(tid))) if *tid == tree_tid),
+        "expected closed TreeView tab to be restored and activated in dock"
+    );
+}
+
+#[test]
+fn creating_part_def_displays_new_block_in_rover_diagram() {
+    let mut app = SyssurApp::default();
+    let part_def_item = crate::catalog::SYSML_V2_CATALOG
+        .iter()
+        .find(|item| item.id == "part_def")
+        .expect("part_def catalog item");
+    app.place_catalog_item(part_def_item, None, app.active_file.clone());
+
+    let active_tid = app.active_view_tab.expect("active view tab");
+    let active_tab = app.view_tabs.get(&active_tid).expect("active tab state");
+    assert!(
+        active_tab
+            .layout
             .nodes
-            .iter()
-            .find(|n| n.label == "vehicle_a")
-            .expect("vehicle_a LayoutNodeSpec");
-        let parent_key = parent_spec.path.canonical_key();
-        let parent_meta = tab.node_meta.get(&parent_key).expect("vehicle_a NodeMeta");
-        assert!(
-            !parent_meta.attributes.is_empty(),
-            "expected vehicle_a to display attributes"
-        );
-        assert!(
-            parent_spec.header_height > 150.0,
-            "expected vehicle_a header_height > 150.0 for attributes compartment, got {}",
-            parent_spec.header_height
-        );
+            .values()
+            .any(|n| n.label.starts_with("NewPartDef")),
+        "expected newly created part def block to appear in active diagram"
+    );
+}
 
-        let parent_rect = tab.layout.nodes[&parent_key].rect;
-        let child_keys: Vec<String> = tab
-            .base_input
-            .nodes
-            .iter()
-            .filter(|n| n.parent.as_ref().map(|p| p.canonical_key()).as_deref() == Some(&parent_key))
-            .map(|n| n.path.canonical_key())
-            .collect();
-        assert!(
-            !child_keys.is_empty(),
-            "expected vehicle_a to have nested children in Interconnection view"
-        );
+#[test]
+fn creating_part_def_at_world_pos_places_block_at_drop_point() {
+    let mut app = SyssurApp::default();
+    let tab_id = app.active_view_tab.expect("active view tab");
+    let part_def_item = crate::catalog::SYSML_V2_CATALOG
+        .iter()
+        .find(|item| item.id == "part_def")
+        .expect("part_def catalog item");
+    let drop_world = Point2 { x: 650.0, y: 420.0 };
+    let ctx = egui::Context::default();
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::PlaceCatalogItem {
+            item: part_def_item,
+            container: None,
+            file: app.active_file.clone(),
+            world_pos: Some(drop_world),
+        },
+        &ctx,
+    );
 
-        for ckey in &child_keys {
-            let crect = tab.layout.nodes[ckey].rect;
+    let active_tab = app.view_tabs.get(&tab_id).expect("active tab state");
+    let new_node = active_tab
+        .layout
+        .nodes
+        .values()
+        .find(|n| n.label.starts_with("NewPartDef"))
+        .expect("newly placed part def node");
+    let cx = new_node.rect.x + new_node.rect.w * 0.5;
+    let cy = new_node.rect.y + new_node.rect.h * 0.5;
+    assert!(
+        (cx - drop_world.x).abs() < 1.0 && (cy - drop_world.y).abs() < 1.0,
+        "expected node centered at ({}, {}), got ({cx}, {cy})",
+        drop_world.x,
+        drop_world.y
+    );
+}
+
+#[test]
+fn selecting_connection_edge_populates_relationship_type_and_endpoints() {
+    let mut app = SyssurApp::default();
+    let (tab_id, edge_idx) = app
+        .view_tabs
+        .iter()
+        .find_map(|(&tid, tab)| {
+            tab.layout
+                .edges
+                .iter()
+                .enumerate()
+                .find(|(_, e)| !e.id.starts_with("spec#"))
+                .map(|(i, _)| (tid, i))
+        })
+        .expect("RoverSystem view with a routed relationship edge");
+
+    let ctx = egui::Context::default();
+    app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
+
+    match &app.selected_target {
+        SelectedTarget::Edge {
+            source,
+            target,
+            kind,
+            owner_scope,
+            file,
+            ..
+        } => {
+            assert!(!source.is_empty(), "expected non-empty source");
+            assert!(!target.is_empty(), "expected non-empty target");
             assert!(
+                !source.contains('#'),
+                "source should be endpoint path, got {source}"
+            );
+            assert!(
+                owner_scope.is_some(),
+                "expected owner scope on connection edge"
+            );
+            assert!(!file.is_empty(), "expected source file");
+            let (disp, kw, _) = crate::ui::inspector::relationship_kind_info(*kind);
+            assert!(!disp.is_empty() && !kw.is_empty());
+        }
+        other => panic!("expected SelectedTarget::Edge, got {other:?}"),
+    }
+}
+
+#[test]
+fn resizing_block_updates_dimensions_and_pins_anchor_corner() {
+    let mut app = SyssurApp::default();
+    let tab_id = app.active_view_tab.expect("active view tab");
+    let (node_key, orig_rect) = {
+        let tab = app.view_tabs.get(&tab_id).expect("active tab");
+        let (k, n) = tab.layout.nodes.iter().next().expect("at least one node");
+        (k.clone(), n.rect)
+    };
+    let target_w = orig_rect.w + 90.0;
+    let target_h = orig_rect.h + 55.0;
+    let anchor_x = orig_rect.x + orig_rect.w;
+    let anchor_y = orig_rect.y + orig_rect.h;
+    let ctx = egui::Context::default();
+
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::ResizeNode {
+            node_key: node_key.clone(),
+            width: target_w,
+            height: target_h,
+            anchor_x,
+            anchor_y,
+            anchor_right: true,
+            anchor_bottom: true,
+        },
+        &ctx,
+    );
+
+    let resized_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+    assert!(
+        (resized_rect.w - target_w).abs() < 1.0 && (resized_rect.h - target_h).abs() < 1.0,
+        "expected resized ({target_w}, {target_h}), got ({}, {})",
+        resized_rect.w,
+        resized_rect.h
+    );
+    assert!(
+        ((resized_rect.x + resized_rect.w) - anchor_x).abs() < 1.0
+            && ((resized_rect.y + resized_rect.h) - anchor_y).abs() < 1.0,
+        "expected bottom-right anchor ({anchor_x}, {anchor_y}) pinned, got ({}, {})",
+        resized_rect.x + resized_rect.w,
+        resized_rect.y + resized_rect.h
+    );
+
+    app.handle_canvas_action(tab_id, CanvasAction::AutoLayout, &ctx);
+    assert!(app.view_tabs[&tab_id].node_size_overrides.is_empty());
+}
+
+#[test]
+fn deleting_selected_edge_removes_connection_from_model() {
+    let mut app = SyssurApp::default();
+    let initial_conns = app.graph.connections.len();
+    assert!(initial_conns > 0, "default Rover preset has connections");
+
+    let (tab_id, edge_idx) = app
+        .view_tabs
+        .iter()
+        .find_map(|(&tid, tab)| {
+            tab.layout
+                .edges
+                .iter()
+                .enumerate()
+                .find(|(_, e)| !e.id.starts_with("spec#"))
+                .map(|(i, _)| (tid, i))
+        })
+        .expect("routed non-spec connection edge");
+
+    let ctx = egui::Context::default();
+    app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
+    assert!(
+        matches!(
+            &app.selected_target,
+            SelectedTarget::Edge { span: Some(_), .. }
+        ),
+        "selected edge should carry source span for deletion"
+    );
+
+    app.delete_selected();
+    assert_eq!(
+        app.graph.connections.len(),
+        initial_conns - 1,
+        "deleting selected edge must remove one connection from model"
+    );
+    assert!(matches!(app.selected_target, SelectedTarget::None));
+}
+
+#[test]
+fn connecting_ports_creates_connection_in_model() {
+    let mut app = SyssurApp::default();
+    let initial_conns = app.graph.connections.len();
+
+    let (src_ep, dst_ep) = app
+        .view_tabs
+        .values()
+        .find_map(|tab| {
+            let mut endpoints: Vec<PortEndpoint> = Vec::new();
+            for node in tab.layout.nodes.values() {
+                if let Some(p) = node.ports.first() {
+                    endpoints.push(PortEndpoint {
+                        node_path: node.path.clone(),
+                        node_label: node.label.clone(),
+                        port_name: p.name.clone(),
+                        port_type: p.type_label.clone(),
+                        direction: p.direction,
+                        is_conjugated: p.is_conjugated,
+                        world_pos: egui::Pos2::new(p.anchor.x, p.anchor.y),
+                    });
+                }
+            }
+            if endpoints.len() >= 2 {
+                Some((endpoints[0].clone(), endpoints[1].clone()))
+            } else {
+                None
+            }
+        })
+        .expect("at least two ported nodes in Rover preset");
+
+    app.connect_ports(src_ep, dst_ep, Some("connection".to_string()));
+    assert_eq!(
+        app.graph.connections.len(),
+        initial_conns + 1,
+        "connecting two ports must add a connection to the parsed model"
+    );
+}
+
+#[test]
+fn lazy_tab_relayout_defers_inactive_tab_until_activated() {
+    let mut app = SyssurApp::default();
+    assert!(
+        app.view_tabs.len() >= 2,
+        "expected multiple tabs in Rover preset"
+    );
+
+    let active_id = app.active_view_tab.expect("active view tab");
+    let inactive_id = app
+        .view_tabs
+        .iter()
+        .find(|(&id, tab)| id != active_id && !tab.layout.nodes.is_empty())
+        .map(|(&id, _)| id)
+        .expect("at least one inactive non-empty view tab");
+
+    app.reparse_and_relayout();
+
+    assert!(
+        !app.view_tabs[&active_id].layout_dirty,
+        "active tab must be rebuilt immediately on reparse_and_relayout"
+    );
+    assert!(
+        app.view_tabs[&inactive_id].layout_dirty,
+        "inactive non-empty tab must defer layout until activated"
+    );
+
+    app.ensure_tab_layout(inactive_id);
+
+    assert!(
+        !app.view_tabs[&inactive_id].layout_dirty,
+        "ensure_tab_layout must clear layout_dirty when activated"
+    );
+    assert!(!app.view_tabs[&inactive_id].layout.nodes.is_empty());
+}
+
+#[test]
+fn fast_node_move_updates_rect_and_finish_reroutes_orthogonally() {
+    let mut app = SyssurApp::default();
+    let tab_id = app
+        .view_tabs
+        .iter()
+        .find(|(_, tab)| !tab.layout.nodes.is_empty() && !tab.layout.edges.is_empty())
+        .map(|(&id, _)| id)
+        .expect("tab with nodes and edges");
+    let node_key = app.view_tabs[&tab_id]
+        .layout
+        .nodes
+        .keys()
+        .next()
+        .cloned()
+        .expect("node key");
+    let init_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+    let dx = 40.0;
+    let dy = 25.0;
+    let ctx = egui::Context::default();
+
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::MoveNodes {
+            deltas: vec![(node_key.clone(), dx, dy)],
+        },
+        &ctx,
+    );
+
+    let moved_rect = app.view_tabs[&tab_id].layout.nodes[&node_key].rect;
+    assert!((moved_rect.x - (init_rect.x + dx)).abs() < 1e-3);
+    assert!((moved_rect.y - (init_rect.y + dy)).abs() < 1e-3);
+    assert!((moved_rect.w - init_rect.w).abs() < 1e-3);
+    assert!((moved_rect.h - init_rect.h).abs() < 1e-3);
+
+    let offset = app.view_tabs[&tab_id].node_offsets[&node_key];
+    assert!((offset.x - dx).abs() < 1e-3);
+    assert!((offset.y - dy).abs() < 1e-3);
+
+    app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+
+    let final_offset = app.view_tabs[&tab_id].node_offsets[&node_key];
+    assert!((final_offset.x - dx).abs() < 1e-3);
+    assert!((final_offset.y - dy).abs() < 1e-3);
+    assert!(app.view_tabs[&tab_id].layout.nodes.contains_key(&node_key));
+    assert!(app.view_tabs[&tab_id]
+        .layout
+        .edges
+        .iter()
+        .all(|e| e.waypoints.len() >= 2));
+}
+
+#[test]
+fn nested_children_clear_parent_attributes_in_simple_vehicle_model() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+        )],
+        true,
+    );
+    let vehicle_id = app
+        .graph
+        .top_level_parts
+        .keys()
+        .find(|id| id.short_name() == "vehicle_a")
+        .cloned()
+        .expect("vehicle_a in ptc-25-04-31 top_level_parts");
+    app.open_or_focus_root(&vehicle_id, ViewKind::Interconnection);
+
+    let tab_id = app.active_view_tab.expect("active view tab");
+    app.ensure_tab_layout(tab_id);
+    let tab = app.view_tabs.get(&tab_id).expect("vehicle_a tab");
+
+    let parent_spec = tab
+        .base_input
+        .nodes
+        .iter()
+        .find(|n| n.label == "vehicle_a")
+        .expect("vehicle_a LayoutNodeSpec");
+    let parent_key = parent_spec.path.canonical_key();
+    let parent_meta = tab.node_meta.get(&parent_key).expect("vehicle_a NodeMeta");
+    assert!(
+        !parent_meta.attributes.is_empty(),
+        "expected vehicle_a to display attributes"
+    );
+    assert!(
+        parent_spec.header_height > 150.0,
+        "expected vehicle_a header_height > 150.0 for attributes compartment, got {}",
+        parent_spec.header_height
+    );
+
+    let parent_rect = tab.layout.nodes[&parent_key].rect;
+    let child_keys: Vec<String> = tab
+        .base_input
+        .nodes
+        .iter()
+        .filter(|n| n.parent.as_ref().map(|p| p.canonical_key()).as_deref() == Some(&parent_key))
+        .map(|n| n.path.canonical_key())
+        .collect();
+    assert!(
+        !child_keys.is_empty(),
+        "expected vehicle_a to have nested children in Interconnection view"
+    );
+
+    for ckey in &child_keys {
+        let crect = tab.layout.nodes[ckey].rect;
+        assert!(
                 crect.y >= parent_rect.y + parent_spec.header_height - 0.5,
                 "nested child {ckey} ({crect:?}) overlaps parent header/attributes (parent={parent_rect:?}, header_height={})",
                 parent_spec.header_height
             );
-        }
-
-        for i in 0..child_keys.len() {
-            for j in (i + 1)..child_keys.len() {
-                let a = tab.layout.nodes[&child_keys[i]].rect;
-                let b = tab.layout.nodes[&child_keys[j]].rect;
-                assert!(
-                    a.x + a.w <= b.x + 0.5
-                        || b.x + b.w <= a.x + 0.5
-                        || a.y + a.h <= b.y + 0.5
-                        || b.y + b.h <= a.y + 0.5,
-                    "direct children {} ({a:?}) and {} ({b:?}) overlap",
-                    child_keys[i],
-                    child_keys[j]
-                );
-            }
-        }
     }
 
-    #[test]
-    fn fast_node_move_keeps_container_edges_rigid_and_single_node_edges_orthogonal() {
-        let mut app = SyssurApp::default();
-        let tab_id = app
-            .view_tabs
-            .iter()
-            .find(|(_, tab)| {
-                let has_container = tab.base_input.nodes.iter().any(|n| n.parent.is_some());
-                has_container && !tab.layout.edges.is_empty()
-            })
-            .map(|(&id, _)| id)
-            .expect("Rover tab with compound containers and edges");
-        app.ensure_tab_layout(tab_id);
-
-        // Part A: moving a container and all descendants translates every internal edge waypoint rigidly.
-        let (pkey, desc_keys, internal_edge_ids) = {
-            let tab = &app.view_tabs[&tab_id];
-            let mut found = None;
-            for node in &tab.base_input.nodes {
-                let candidate_key = node.path.canonical_key();
-                let prefix = format!("{candidate_key}/");
-                let descs: Vec<String> = tab
-                    .base_input
-                    .nodes
-                    .iter()
-                    .map(|n| n.path.canonical_key())
-                    .filter(|k| k.starts_with(&prefix))
-                    .collect();
-                if descs.is_empty() {
-                    continue;
-                }
-                let internal_ids: Vec<String> = tab
-                    .base_input
-                    .edges
-                    .iter()
-                    .filter(|e| {
-                        let sk = e.source_node.canonical_key();
-                        let dk = e.target_node.canonical_key();
-                        let s_in = sk == candidate_key || sk.starts_with(&prefix);
-                        let d_in = dk == candidate_key || dk.starts_with(&prefix);
-                        s_in && d_in
-                    })
-                    .map(|e| e.id.clone())
-                    .collect();
-                if !internal_ids.is_empty() {
-                    found = Some((candidate_key, descs, internal_ids));
-                    break;
-                }
-            }
-            found.expect("compound container with internal edges")
-        };
-
-        let init_internal_wps: Vec<(String, Vec<Point2>)> = internal_edge_ids
-            .iter()
-            .map(|eid| {
-                let e = app.view_tabs[&tab_id]
-                    .layout
-                    .edges
-                    .iter()
-                    .find(|re| &re.id == eid)
-                    .expect("routed internal edge");
-                (eid.clone(), e.waypoints.clone())
-            })
-            .collect();
-
-        let dx_a = 45.0;
-        let dy_a = 30.0;
-        let mut container_deltas = vec![(pkey.clone(), dx_a, dy_a)];
-        for dk in &desc_keys {
-            container_deltas.push((dk.clone(), dx_a, dy_a));
+    for i in 0..child_keys.len() {
+        for j in (i + 1)..child_keys.len() {
+            let a = tab.layout.nodes[&child_keys[i]].rect;
+            let b = tab.layout.nodes[&child_keys[j]].rect;
+            assert!(
+                a.x + a.w <= b.x + 0.5
+                    || b.x + b.w <= a.x + 0.5
+                    || a.y + a.h <= b.y + 0.5
+                    || b.y + b.h <= a.y + 0.5,
+                "direct children {} ({a:?}) and {} ({b:?}) overlap",
+                child_keys[i],
+                child_keys[j]
+            );
         }
-        let ctx = egui::Context::default();
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::MoveNodes {
-                deltas: container_deltas,
-            },
-            &ctx,
-        );
+    }
+}
 
-        for (eid, before_wps) in &init_internal_wps {
-            let after = app.view_tabs[&tab_id]
+#[test]
+fn fast_node_move_keeps_container_edges_rigid_and_single_node_edges_orthogonal() {
+    let mut app = SyssurApp::default();
+    let tab_id = app
+        .view_tabs
+        .iter()
+        .find(|(_, tab)| {
+            let has_container = tab.base_input.nodes.iter().any(|n| n.parent.is_some());
+            has_container && !tab.layout.edges.is_empty()
+        })
+        .map(|(&id, _)| id)
+        .expect("Rover tab with compound containers and edges");
+    app.ensure_tab_layout(tab_id);
+
+    // Part A: moving a container and all descendants translates every internal edge waypoint rigidly.
+    let (pkey, desc_keys, internal_edge_ids) = {
+        let tab = &app.view_tabs[&tab_id];
+        let mut found = None;
+        for node in &tab.base_input.nodes {
+            let candidate_key = node.path.canonical_key();
+            let prefix = format!("{candidate_key}/");
+            let descs: Vec<String> = tab
+                .base_input
+                .nodes
+                .iter()
+                .map(|n| n.path.canonical_key())
+                .filter(|k| k.starts_with(&prefix))
+                .collect();
+            if descs.is_empty() {
+                continue;
+            }
+            let internal_ids: Vec<String> = tab
+                .base_input
+                .edges
+                .iter()
+                .filter(|e| {
+                    let sk = e.source_node.canonical_key();
+                    let dk = e.target_node.canonical_key();
+                    let s_in = sk == candidate_key || sk.starts_with(&prefix);
+                    let d_in = dk == candidate_key || dk.starts_with(&prefix);
+                    s_in && d_in
+                })
+                .map(|e| e.id.clone())
+                .collect();
+            if !internal_ids.is_empty() {
+                found = Some((candidate_key, descs, internal_ids));
+                break;
+            }
+        }
+        found.expect("compound container with internal edges")
+    };
+
+    let init_internal_wps: Vec<(String, Vec<Point2>)> = internal_edge_ids
+        .iter()
+        .map(|eid| {
+            let e = app.view_tabs[&tab_id]
                 .layout
                 .edges
                 .iter()
                 .find(|re| &re.id == eid)
-                .expect("internal edge after move");
-            assert_eq!(after.waypoints.len(), before_wps.len());
-            for (b, a) in before_wps.iter().zip(after.waypoints.iter()) {
-                assert!(
-                    (a.x - (b.x + dx_a)).abs() < 1e-3 && (a.y - (b.y + dy_a)).abs() < 1e-3,
-                    "internal edge {eid} waypoint did not translate rigidly: {b:?} -> {a:?}"
-                );
-            }
-        }
+                .expect("routed internal edge");
+            (eid.clone(), e.waypoints.clone())
+        })
+        .collect();
 
-        // Part B: moving a single connected node keeps all incident edges strictly orthogonal across consecutive deltas.
-        let (single_key, incident_edges_init) = {
-            let tab = &app.view_tabs[&tab_id];
-            tab.base_input
-                .edges
-                .iter()
-                .find_map(|e| {
-                    let sk = e.source_node.canonical_key();
-                    let dk = e.target_node.canonical_key();
-                    if sk == dk {
-                        return None;
-                    }
-                    let incident: Vec<(String, bool, Vec<Point2>)> = tab
-                        .base_input
-                        .edges
-                        .iter()
-                        .filter_map(|oe| {
-                            let osk = oe.source_node.canonical_key();
-                            let odk = oe.target_node.canonical_key();
-                            if osk == sk && odk != sk {
-                                let wps = tab
-                                    .layout
-                                    .edges
-                                    .iter()
-                                    .find(|re| re.id == oe.id)?
-                                    .waypoints
-                                    .clone();
-                                Some((oe.id.clone(), true, wps))
-                            } else if odk == sk && osk != sk {
-                                let wps = tab
-                                    .layout
-                                    .edges
-                                    .iter()
-                                    .find(|re| re.id == oe.id)?
-                                    .waypoints
-                                    .clone();
-                                Some((oe.id.clone(), false, wps))
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
-                    if incident.is_empty() {
-                        None
-                    } else {
-                        Some((sk, incident))
-                    }
-                })
-                .expect("connected node with incident edge")
-        };
+    let dx_a = 45.0;
+    let dy_a = 30.0;
+    let mut container_deltas = vec![(pkey.clone(), dx_a, dy_a)];
+    for dk in &desc_keys {
+        container_deltas.push((dk.clone(), dx_a, dy_a));
+    }
+    let ctx = egui::Context::default();
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::MoveNodes {
+            deltas: container_deltas,
+        },
+        &ctx,
+    );
 
-        let mut total_dx = 0.0f32;
-        let mut total_dy = 0.0f32;
-        for (step_dx, step_dy) in [(35.0f32, 20.0f32), (15.0f32, -40.0f32)] {
-            total_dx += step_dx;
-            total_dy += step_dy;
-            app.handle_canvas_action(
-                tab_id,
-                CanvasAction::MoveNodes {
-                    deltas: vec![(single_key.clone(), step_dx, step_dy)],
-                },
-                &ctx,
+    for (eid, before_wps) in &init_internal_wps {
+        let after = app.view_tabs[&tab_id]
+            .layout
+            .edges
+            .iter()
+            .find(|re| &re.id == eid)
+            .expect("internal edge after move");
+        assert_eq!(after.waypoints.len(), before_wps.len());
+        for (b, a) in before_wps.iter().zip(after.waypoints.iter()) {
+            assert!(
+                (a.x - (b.x + dx_a)).abs() < 1e-3 && (a.y - (b.y + dy_a)).abs() < 1e-3,
+                "internal edge {eid} waypoint did not translate rigidly: {b:?} -> {a:?}"
             );
-            for (eid, moved_is_start, init_wps) in &incident_edges_init {
-                let re = app.view_tabs[&tab_id]
-                    .layout
+        }
+    }
+
+    // Part B: moving a single connected node keeps all incident edges strictly orthogonal across consecutive deltas.
+    let (single_key, incident_edges_init) = {
+        let tab = &app.view_tabs[&tab_id];
+        tab.base_input
+            .edges
+            .iter()
+            .find_map(|e| {
+                let sk = e.source_node.canonical_key();
+                let dk = e.target_node.canonical_key();
+                if sk == dk {
+                    return None;
+                }
+                let incident: Vec<(String, bool, Vec<Point2>)> = tab
+                    .base_input
                     .edges
                     .iter()
-                    .find(|e| &e.id == eid)
-                    .expect("incident edge");
-                assert!(re.waypoints.len() >= 2);
-                for seg in re.waypoints.windows(2) {
-                    let sdx = (seg[0].x - seg[1].x).abs();
-                    let sdy = (seg[0].y - seg[1].y).abs();
-                    assert!(
-                        sdx < 0.2 || sdy < 0.2,
-                        "edge {eid} became non-orthogonal after move: {:?} -> {:?}",
-                        seg[0],
-                        seg[1]
-                    );
+                    .filter_map(|oe| {
+                        let osk = oe.source_node.canonical_key();
+                        let odk = oe.target_node.canonical_key();
+                        if osk == sk && odk != sk {
+                            let wps = tab
+                                .layout
+                                .edges
+                                .iter()
+                                .find(|re| re.id == oe.id)?
+                                .waypoints
+                                .clone();
+                            Some((oe.id.clone(), true, wps))
+                        } else if odk == sk && osk != sk {
+                            let wps = tab
+                                .layout
+                                .edges
+                                .iter()
+                                .find(|re| re.id == oe.id)?
+                                .waypoints
+                                .clone();
+                            Some((oe.id.clone(), false, wps))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                if incident.is_empty() {
+                    None
+                } else {
+                    Some((sk, incident))
                 }
-                let init_moved = if *moved_is_start {
-                    init_wps.first().unwrap()
-                } else {
-                    init_wps.last().unwrap()
-                };
-                let init_fixed = if *moved_is_start {
-                    init_wps.last().unwrap()
-                } else {
-                    init_wps.first().unwrap()
-                };
-                let cur_moved = if *moved_is_start {
-                    re.waypoints.first().unwrap()
-                } else {
-                    re.waypoints.last().unwrap()
-                };
-                let cur_fixed = if *moved_is_start {
-                    re.waypoints.last().unwrap()
-                } else {
-                    re.waypoints.first().unwrap()
-                };
-                assert!(
-                    (cur_moved.x - (init_moved.x + total_dx)).abs() < 1e-2
-                        && (cur_moved.y - (init_moved.y + total_dy)).abs() < 1e-2
-                );
-                assert!(
-                    (cur_fixed.x - init_fixed.x).abs() < 1e-2
-                        && (cur_fixed.y - init_fixed.y).abs() < 1e-2
-                );
-            }
-        }
+            })
+            .expect("connected node with incident edge")
+    };
 
-        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
-        for e in &app.view_tabs[&tab_id].layout.edges {
-            assert!(e.waypoints.len() >= 2);
-            for seg in e.waypoints.windows(2) {
+    let mut total_dx = 0.0f32;
+    let mut total_dy = 0.0f32;
+    for (step_dx, step_dy) in [(35.0f32, 20.0f32), (15.0f32, -40.0f32)] {
+        total_dx += step_dx;
+        total_dy += step_dy;
+        app.handle_canvas_action(
+            tab_id,
+            CanvasAction::MoveNodes {
+                deltas: vec![(single_key.clone(), step_dx, step_dy)],
+            },
+            &ctx,
+        );
+        for (eid, moved_is_start, init_wps) in &incident_edges_init {
+            let re = app.view_tabs[&tab_id]
+                .layout
+                .edges
+                .iter()
+                .find(|e| &e.id == eid)
+                .expect("incident edge");
+            assert!(re.waypoints.len() >= 2);
+            for seg in re.waypoints.windows(2) {
                 let sdx = (seg[0].x - seg[1].x).abs();
                 let sdy = (seg[0].y - seg[1].y).abs();
                 assert!(
                     sdx < 0.2 || sdy < 0.2,
-                    "edge {} non-orthogonal after FinishNodeMove: {:?} -> {:?}",
-                    e.id,
+                    "edge {eid} became non-orthogonal after move: {:?} -> {:?}",
                     seg[0],
                     seg[1]
                 );
             }
+            let init_moved = if *moved_is_start {
+                init_wps.first().unwrap()
+            } else {
+                init_wps.last().unwrap()
+            };
+            let init_fixed = if *moved_is_start {
+                init_wps.last().unwrap()
+            } else {
+                init_wps.first().unwrap()
+            };
+            let cur_moved = if *moved_is_start {
+                re.waypoints.first().unwrap()
+            } else {
+                re.waypoints.last().unwrap()
+            };
+            let cur_fixed = if *moved_is_start {
+                re.waypoints.last().unwrap()
+            } else {
+                re.waypoints.first().unwrap()
+            };
+            assert!(
+                (cur_moved.x - (init_moved.x + total_dx)).abs() < 1e-2
+                    && (cur_moved.y - (init_moved.y + total_dy)).abs() < 1e-2
+            );
+            assert!(
+                (cur_fixed.x - init_fixed.x).abs() < 1e-2
+                    && (cur_fixed.y - init_fixed.y).abs() < 1e-2
+            );
         }
     }
 
-    #[test]
-    fn ptc_25_04_31_layout_optimizes_aspect_ratio_for_screen() {
-        let mut app = SyssurApp::default();
-        app.open_imported_files(
-            vec![(
-                "ptc-25-04-31.sysml".into(),
-                include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-            )],
-            true,
-        );
-        let tab_id = app.active_view_tab.expect("active view tab after import");
-        let viewport = egui::Vec2::new(1400.0, 800.0);
-        {
-            let tab = app.view_tabs.get_mut(&tab_id).expect("active tab");
-            tab.last_fit_viewport = viewport;
-            tab.recompute_layout_only();
-            tab.canvas.fit_to_bounds(&tab.layout, viewport);
+    app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+    for e in &app.view_tabs[&tab_id].layout.edges {
+        assert!(e.waypoints.len() >= 2);
+        for seg in e.waypoints.windows(2) {
+            let sdx = (seg[0].x - seg[1].x).abs();
+            let sdy = (seg[0].y - seg[1].y).abs();
+            assert!(
+                sdx < 0.2 || sdy < 0.2,
+                "edge {} non-orthogonal after FinishNodeMove: {:?} -> {:?}",
+                e.id,
+                seg[0],
+                seg[1]
+            );
         }
-        let tab = &app.view_tabs[&tab_id];
-        let b = tab.layout.bounds;
-        let ar = b.w / b.h.max(1.0);
-        assert!(
+    }
+}
+
+#[test]
+fn ptc_25_04_31_layout_optimizes_aspect_ratio_for_screen() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "ptc-25-04-31.sysml".into(),
+            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+        )],
+        true,
+    );
+    let tab_id = app.active_view_tab.expect("active view tab after import");
+    let viewport = egui::Vec2::new(1400.0, 800.0);
+    {
+        let tab = app.view_tabs.get_mut(&tab_id).expect("active tab");
+        tab.last_fit_viewport = viewport;
+        tab.recompute_layout_only();
+        tab.canvas.fit_to_bounds(&tab.layout, viewport);
+    }
+    let tab = &app.view_tabs[&tab_id];
+    let b = tab.layout.bounds;
+    let ar = b.w / b.h.max(1.0);
+    assert!(
             (0.7..=3.2).contains(&ar),
             "ptc-25-04-31 bounds aspect ratio should be balanced for 1400x800 screen: w={}, h={}, ar={ar}",
             b.w,
             b.h
         );
-        assert!(
-            tab.canvas.zoom >= 0.30,
-            "ptc-25-04-31 fitted zoom on 1400x800 should be >= 0.30, got {} (bounds {b:?})",
-            tab.canvas.zoom
-        );
-    }
+    assert!(
+        tab.canvas.zoom >= 0.30,
+        "ptc-25-04-31 fitted zoom on 1400x800 should be >= 0.30, got {} (bounds {b:?})",
+        tab.canvas.zoom
+    );
+}
 
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn open_edit_and_save_model_file_and_folder_round_trip() {
-        let base_dir = std::env::temp_dir().join(format!(
-            "syssur_save_test_{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&base_dir);
-        std::fs::create_dir_all(&base_dir).expect("create temp test dir");
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn open_edit_and_save_model_file_and_folder_round_trip() {
+    let base_dir = std::env::temp_dir().join(format!("syssur_save_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base_dir);
+    std::fs::create_dir_all(&base_dir).expect("create temp test dir");
 
-        // 1. Single-file open -> edit -> save
-        let single_file = base_dir.join("single.sysml");
-        std::fs::write(&single_file, "package SinglePkg {\n    part def Frame;\n}\n")
-            .expect("write initial single file");
+    // 1. Single-file open -> edit -> save
+    let single_file = base_dir.join("single.sysml");
+    std::fs::write(
+        &single_file,
+        "package SinglePkg {\n    part def Frame;\n}\n",
+    )
+    .expect("write initial single file");
 
-        let mut app = SyssurApp::default();
-        app.open_from_path(&single_file)
-            .expect("open single sysml file");
-        assert!(!app.has_unsaved_changes);
-        assert!(matches!(
-            app.save_target,
-            Some(crate::io::SaveTarget::SingleFile { ref path, .. }) if path == &single_file
-        ));
+    let mut app = SyssurApp::default();
+    app.open_from_path(&single_file)
+        .expect("open single sysml file");
+    assert!(!app.has_unsaved_changes);
+    assert!(matches!(
+        app.save_target,
+        Some(crate::io::SaveTarget::SingleFile { ref path, .. }) if path == &single_file
+    ));
 
-        app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
-            file: "single.sysml".into(),
-            package: "SinglePkg".into(),
-            name: "SensorMount".into(),
-            specializes: None,
-        });
-        assert!(app.has_unsaved_changes);
+    app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
+        file: "single.sysml".into(),
+        package: "SinglePkg".into(),
+        name: "SensorMount".into(),
+        specializes: None,
+    });
+    assert!(app.has_unsaved_changes);
 
-        app.save_model();
-        assert!(!app.has_unsaved_changes);
-        let saved_single =
-            std::fs::read_to_string(&single_file).expect("read saved single file");
-        assert!(
-            saved_single.contains("part def SensorMount"),
-            "saved file should contain edited part def:\n{saved_single}"
-        );
+    app.save_model();
+    assert!(!app.has_unsaved_changes);
+    let saved_single = std::fs::read_to_string(&single_file).expect("read saved single file");
+    assert!(
+        saved_single.contains("part def SensorMount"),
+        "saved file should contain edited part def:\n{saved_single}"
+    );
 
-        // 2. Folder open -> edit -> save
-        let folder = base_dir.join("folder_model");
-        let sub = folder.join("sub");
-        std::fs::create_dir_all(&sub).expect("create subfolder");
-        let root_sysml = folder.join("main.sysml");
-        let sub_sysml = sub.join("parts.sysml");
-        std::fs::write(&root_sysml, "package MainPkg {\n    part def Root;\n}\n")
-            .expect("write main.sysml");
-        std::fs::write(&sub_sysml, "package PartsPkg {\n    part def Wheel;\n}\n")
-            .expect("write sub/parts.sysml");
+    // 2. Folder open -> edit -> save
+    let folder = base_dir.join("folder_model");
+    let sub = folder.join("sub");
+    std::fs::create_dir_all(&sub).expect("create subfolder");
+    let root_sysml = folder.join("main.sysml");
+    let sub_sysml = sub.join("parts.sysml");
+    std::fs::write(&root_sysml, "package MainPkg {\n    part def Root;\n}\n")
+        .expect("write main.sysml");
+    std::fs::write(&sub_sysml, "package PartsPkg {\n    part def Wheel;\n}\n")
+        .expect("write sub/parts.sysml");
 
-        app.open_from_path(&folder).expect("open model folder");
-        assert!(!app.has_unsaved_changes);
-        assert_eq!(app.save_target, Some(crate::io::SaveTarget::Folder(folder.clone())));
+    app.open_from_path(&folder).expect("open model folder");
+    assert!(!app.has_unsaved_changes);
+    assert_eq!(
+        app.save_target,
+        Some(crate::io::SaveTarget::Folder(folder.clone()))
+    );
 
-        app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
-            file: "sub/parts.sysml".into(),
-            package: "PartsPkg".into(),
-            name: "Brake".into(),
-            specializes: None,
-        });
-        assert!(app.has_unsaved_changes);
+    app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
+        file: "sub/parts.sysml".into(),
+        package: "PartsPkg".into(),
+        name: "Brake".into(),
+        specializes: None,
+    });
+    assert!(app.has_unsaved_changes);
 
-        app.save_model();
-        assert!(!app.has_unsaved_changes);
-        let saved_sub = std::fs::read_to_string(&sub_sysml).expect("read saved sub/parts.sysml");
-        assert!(
-            saved_sub.contains("part def Brake"),
-            "saved sub/parts.sysml should contain Brake:\n{saved_sub}"
-        );
-        assert!(root_sysml.exists());
+    app.save_model();
+    assert!(!app.has_unsaved_changes);
+    let saved_sub = std::fs::read_to_string(&sub_sysml).expect("read saved sub/parts.sysml");
+    assert!(
+        saved_sub.contains("part def Brake"),
+        "saved sub/parts.sysml should contain Brake:\n{saved_sub}"
+    );
+    assert!(root_sysml.exists());
 
-        let _ = std::fs::remove_dir_all(&base_dir);
-    }
+    let _ = std::fs::remove_dir_all(&base_dir);
+}
 
-    #[test]
-    fn save_layout_persists_overrides_rehydrates_resets_and_handles_adhoc_views() {
-        let mut app = SyssurApp::default();
-        let ctx = egui::Context::default();
-        let src = r#"package RoverLayoutPkg {
+#[test]
+fn save_layout_persists_overrides_rehydrates_resets_and_handles_adhoc_views() {
+    let mut app = SyssurApp::default();
+    let ctx = egui::Context::default();
+    let src = r#"package RoverLayoutPkg {
     port def PwrPort;
     part def Source {
         out port pOut : PwrPort;
@@ -919,246 +938,245 @@ fn doorbell_and_rover_presets_build_non_empty_layouts() {
     }
 }
 "#;
-        app.open_imported_files(vec![("rover.sysml".into(), src.to_string())], true);
-        let rig_view_id = syssur_model::ElementId::new("RoverLayoutPkg::RigView");
-        app.open_or_focus_view(&rig_view_id);
-        let tab_id = app.active_view_tab.expect("active view tab");
-        app.ensure_tab_layout(tab_id);
+    app.open_imported_files(vec![("rover.sysml".into(), src.to_string())], true);
+    let rig_view_id = syssur_model::ElementId::new("RoverLayoutPkg::RigView");
+    app.open_or_focus_view(&rig_view_id);
+    let tab_id = app.active_view_tab.expect("active view tab");
+    app.ensure_tab_layout(tab_id);
 
-        let src_key = "RoverLayoutPkg::Rig/RoverLayoutPkg::Rig::src".to_string();
-        let edge_key = app.view_tabs[&tab_id].layout.edges[0].canonical_key.clone();
-        assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
+    let src_key = "RoverLayoutPkg::Rig/RoverLayoutPkg::Rig::src".to_string();
+    let edge_key = app.view_tabs[&tab_id].layout.edges[0].canonical_key.clone();
+    assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
 
-        // Move node, resize, pin port, and adjust manual wire bends
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::MoveNodes {
-                deltas: vec![(src_key.clone(), 48.0, 24.0)],
-            },
-            &ctx,
-        );
-        app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
-        let moved_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::ResizeNode {
-                node_key: src_key.clone(),
-                width: 220.0,
-                height: 112.0,
-                anchor_x: moved_rect.x,
-                anchor_y: moved_rect.y,
-                anchor_right: false,
-                anchor_bottom: false,
-            },
-            &ctx,
-        );
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::MovePort {
-                node_key: src_key.clone(),
-                port_name: "pOut".into(),
-                placement: Some(syssur_layout::PortPlacement {
-                    side: syssur_layout::PortSide::Bottom,
-                    offset: 0.45,
-                }),
-            },
-            &ctx,
-        );
-        app.handle_canvas_action(
-            tab_id,
-            CanvasAction::SetEdgeWaypoints {
-                canonical_key: edge_key.clone(),
-                waypoints: vec![Point2 { x: 180.0, y: 312.0 }, Point2 { x: 340.0, y: 312.0 }],
-            },
-            &ctx,
-        );
+    // Move node, resize, pin port, and adjust manual wire bends
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::MoveNodes {
+            deltas: vec![(src_key.clone(), 48.0, 24.0)],
+        },
+        &ctx,
+    );
+    app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
+    let moved_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::ResizeNode {
+            node_key: src_key.clone(),
+            width: 220.0,
+            height: 112.0,
+            anchor_x: moved_rect.x,
+            anchor_y: moved_rect.y,
+            anchor_right: false,
+            anchor_bottom: false,
+        },
+        &ctx,
+    );
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::MovePort {
+            node_key: src_key.clone(),
+            port_name: "pOut".into(),
+            placement: Some(syssur_layout::PortPlacement {
+                side: syssur_layout::PortSide::Bottom,
+                offset: 0.45,
+            }),
+        },
+        &ctx,
+    );
+    app.handle_canvas_action(
+        tab_id,
+        CanvasAction::SetEdgeWaypoints {
+            canonical_key: edge_key.clone(),
+            waypoints: vec![Point2 { x: 180.0, y: 312.0 }, Point2 { x: 340.0, y: 312.0 }],
+        },
+        &ctx,
+    );
 
-        assert!(app.view_tabs[&tab_id].has_unsaved_layout_changes());
-        let saved_src_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
-        let text_before_save = app.collab.snapshot_texts()["rover.sysml"].clone();
-        assert!(
-            !text_before_save.contains("@DiagramLayout"),
-            "exploratory drags must not write .sysml before Save Layout"
-        );
+    assert!(app.view_tabs[&tab_id].has_unsaved_layout_changes());
+    let saved_src_rect = app.view_tabs[&tab_id].layout.nodes[&src_key].rect;
+    let text_before_save = app.collab.snapshot_texts()["rover.sysml"].clone();
+    assert!(
+        !text_before_save.contains("@DiagramLayout"),
+        "exploratory drags must not write .sysml before Save Layout"
+    );
 
-        // Save Layout writes compact single-line @DiagramLayout into RigView
-        app.save_tab_layout(tab_id);
-        assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
-        let persisted_text = app.collab.snapshot_texts()["rover.sysml"].clone();
-        assert!(
-            persisted_text.contains("@DiagramLayout { data = \"v1;"),
-            "expected compact @DiagramLayout line:\n{persisted_text}"
-        );
+    // Save Layout writes compact single-line @DiagramLayout into RigView
+    app.save_tab_layout(tab_id);
+    assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
+    let persisted_text = app.collab.snapshot_texts()["rover.sysml"].clone();
+    assert!(
+        persisted_text.contains("@DiagramLayout { data = \"v1;"),
+        "expected compact @DiagramLayout line:\n{persisted_text}"
+    );
 
-        // Re-opening from the saved .sysml text hydrates exact layout without startup wipe
-        let mut reopened = SyssurApp::default();
-        reopened.open_imported_files(vec![("rover.sysml".into(), persisted_text.clone())], true);
-        reopened.open_or_focus_view(&rig_view_id);
-        let rt_id = reopened.active_view_tab.expect("reopened tab");
-        reopened.ensure_tab_layout(rt_id);
-        assert!(!reopened.view_tabs[&rt_id].startup_autolayout_pending);
-        assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
-        let rt_rect = reopened.view_tabs[&rt_id].layout.nodes[&src_key].rect;
-        assert_eq!(rt_rect.w, 220.0);
-        assert_eq!(rt_rect.h, 112.0);
-        assert!(
-            (rt_rect.x - saved_src_rect.x).abs() <= 1.0
-                && (rt_rect.y - saved_src_rect.y).abs() <= 1.0,
-            "reopened rect {rt_rect:?} should match saved {saved_src_rect:?}"
-        );
-        assert!(
-            reopened.view_tabs[&rt_id].layout.edges[0]
-                .waypoints
-                .windows(2)
-                .any(|w| (w[0].y - 312.0).abs() < 0.5 && (w[1].y - 312.0).abs() < 0.5),
-            "reopened wire must keep saved y=312 segment"
-        );
+    // Re-opening from the saved .sysml text hydrates exact layout without startup wipe
+    let mut reopened = SyssurApp::default();
+    reopened.open_imported_files(vec![("rover.sysml".into(), persisted_text.clone())], true);
+    reopened.open_or_focus_view(&rig_view_id);
+    let rt_id = reopened.active_view_tab.expect("reopened tab");
+    reopened.ensure_tab_layout(rt_id);
+    assert!(!reopened.view_tabs[&rt_id].startup_autolayout_pending);
+    assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+    let rt_rect = reopened.view_tabs[&rt_id].layout.nodes[&src_key].rect;
+    assert_eq!(rt_rect.w, 220.0);
+    assert_eq!(rt_rect.h, 112.0);
+    assert!(
+        (rt_rect.x - saved_src_rect.x).abs() <= 1.0 && (rt_rect.y - saved_src_rect.y).abs() <= 1.0,
+        "reopened rect {rt_rect:?} should match saved {saved_src_rect:?}"
+    );
+    assert!(
+        reopened.view_tabs[&rt_id].layout.edges[0]
+            .waypoints
+            .windows(2)
+            .any(|w| (w[0].y - 312.0).abs() < 0.5 && (w[1].y - 312.0).abs() < 0.5),
+        "reopened wire must keep saved y=312 segment"
+    );
 
-        // Auto-Layout clears overrides in-memory only; Save Layout afterwards removes @DiagramLayout
-        reopened.handle_canvas_action(rt_id, CanvasAction::AutoLayout, &ctx);
-        assert!(reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
-        assert!(
-            reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
-            "Auto-Layout alone must not mutate .sysml"
-        );
-        reopened.save_tab_layout(rt_id);
-        assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
-        assert!(
-            !reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
-            "Save Layout after Auto-Layout must remove @DiagramLayout:\n{}",
-            reopened.collab.snapshot_texts()["rover.sysml"]
-        );
+    // Auto-Layout clears overrides in-memory only; Save Layout afterwards removes @DiagramLayout
+    reopened.handle_canvas_action(rt_id, CanvasAction::AutoLayout, &ctx);
+    assert!(reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+    assert!(
+        reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
+        "Auto-Layout alone must not mutate .sysml"
+    );
+    reopened.save_tab_layout(rt_id);
+    assert!(!reopened.view_tabs[&rt_id].has_unsaved_layout_changes());
+    assert!(
+        !reopened.collab.snapshot_texts()["rover.sysml"].contains("@DiagramLayout"),
+        "Save Layout after Auto-Layout must remove @DiagramLayout:\n{}",
+        reopened.collab.snapshot_texts()["rover.sysml"]
+    );
 
-        // Ad-hoc tab Save Layout auto-creates a matching view block and switches tab scope
-        let rig_id = syssur_model::ElementId::new("RoverLayoutPkg::Rig");
-        reopened.open_or_focus_root(&rig_id, ViewKind::Interconnection);
-        let adhoc_tid = reopened.active_view_tab.expect("adhoc tab");
-        reopened.ensure_tab_layout(adhoc_tid);
-        reopened.handle_canvas_action(
-            adhoc_tid,
-            CanvasAction::MoveNodes {
-                deltas: vec![(src_key.clone(), 20.0, 12.0)],
-            },
-            &ctx,
-        );
-        reopened.handle_canvas_action(adhoc_tid, CanvasAction::FinishNodeMove, &ctx);
-        reopened.save_tab_layout(adhoc_tid);
-        assert!(matches!(
-            reopened.view_tabs[&adhoc_tid].scope,
-            crate::views::ViewScope::SysmlView(_)
-        ));
-        let after_adhoc = &reopened.collab.snapshot_texts()["rover.sysml"];
-        assert!(
-            after_adhoc.contains("view RigView2 : InterconnectionView")
-                && after_adhoc.contains("expose RoverLayoutPkg::Rig;")
-                && after_adhoc.contains("@DiagramLayout"),
-            "expected auto-created view with expose + @DiagramLayout:\n{after_adhoc}"
-        );
-    }
+    // Ad-hoc tab Save Layout auto-creates a matching view block and switches tab scope
+    let rig_id = syssur_model::ElementId::new("RoverLayoutPkg::Rig");
+    reopened.open_or_focus_root(&rig_id, ViewKind::Interconnection);
+    let adhoc_tid = reopened.active_view_tab.expect("adhoc tab");
+    reopened.ensure_tab_layout(adhoc_tid);
+    reopened.handle_canvas_action(
+        adhoc_tid,
+        CanvasAction::MoveNodes {
+            deltas: vec![(src_key.clone(), 20.0, 12.0)],
+        },
+        &ctx,
+    );
+    reopened.handle_canvas_action(adhoc_tid, CanvasAction::FinishNodeMove, &ctx);
+    reopened.save_tab_layout(adhoc_tid);
+    assert!(matches!(
+        reopened.view_tabs[&adhoc_tid].scope,
+        crate::views::ViewScope::SysmlView(_)
+    ));
+    let after_adhoc = &reopened.collab.snapshot_texts()["rover.sysml"];
+    assert!(
+        after_adhoc.contains("view RigView2 : InterconnectionView")
+            && after_adhoc.contains("expose RoverLayoutPkg::Rig;")
+            && after_adhoc.contains("@DiagramLayout"),
+        "expected auto-created view with expose + @DiagramLayout:\n{after_adhoc}"
+    );
+}
 
-    #[test]
-    fn editor_linter_toggle_and_quick_fix_are_undoable() {
-        let mut app = SyssurApp::default();
-        app.open_imported_files(
-            vec![(
-                "lint_demo.sysml".to_string(),
-                "package demoPkg {\n    import ScalarValues::*;\n    part def bad_part;\n}\n"
-                    .to_string(),
-            )],
-            true,
-        );
+#[test]
+fn editor_linter_toggle_and_quick_fix_are_undoable() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "lint_demo.sysml".to_string(),
+            "package demoPkg {\n    import ScalarValues::*;\n    part def bad_part;\n}\n"
+                .to_string(),
+        )],
+        true,
+    );
 
-        assert!(
-            app.graph.diagnostics.iter().any(|d| d.is_lint),
-            "expected lint diagnostics by default"
-        );
-        let fix = app
-            .graph
-            .diagnostics
-            .iter()
-            .find(|d| d.is_lint && !d.fixes.is_empty())
-            .and_then(|d| d.fixes.first().cloned())
-            .expect("expected a lint Quick Fix");
+    assert!(
+        app.graph.diagnostics.iter().any(|d| d.is_lint),
+        "expected lint diagnostics by default"
+    );
+    let fix = app
+        .graph
+        .diagnostics
+        .iter()
+        .find(|d| d.is_lint && !d.fixes.is_empty())
+        .and_then(|d| d.fixes.first().cloned())
+        .expect("expected a lint Quick Fix");
 
-        let before = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
-        app.apply_diagnostic_fix(fix);
-        let after = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
-        assert_ne!(before, after, "Quick Fix must update file buffer");
-        assert!(app.history.can_undo(), "Quick Fix must record undo step");
+    let before = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
+    app.apply_diagnostic_fix(fix);
+    let after = app.collab.snapshot_texts()["lint_demo.sysml"].clone();
+    assert_ne!(before, after, "Quick Fix must update file buffer");
+    assert!(app.history.can_undo(), "Quick Fix must record undo step");
 
-        app.undo();
-        assert_eq!(
-            app.collab.snapshot_texts()["lint_demo.sysml"],
-            before,
-            "Undo must restore pre-fix text"
-        );
+    app.undo();
+    assert_eq!(
+        app.collab.snapshot_texts()["lint_demo.sysml"],
+        before,
+        "Undo must restore pre-fix text"
+    );
 
-        app.settings.editor.linter_enabled = false;
-        app.reparse_and_relayout();
-        assert!(
-            app.graph.diagnostics.iter().all(|d| !d.is_lint),
-            "disabling linter must clear lint diagnostics"
-        );
-    }
+    app.settings.editor.linter_enabled = false;
+    app.reparse_and_relayout();
+    assert!(
+        app.graph.diagnostics.iter().all(|d| !d.is_lint),
+        "disabling linter must clear lint diagnostics"
+    );
+}
 
-    #[test]
-    fn presence_tracks_remote_peers_ignores_self_expires_stale_and_clears_on_disconnect() {
-        let mut app = SyssurApp::default();
-        let own_id = app.local_user_id.clone();
+#[test]
+fn presence_tracks_remote_peers_ignores_self_expires_stale_and_clears_on_disconnect() {
+    let mut app = SyssurApp::default();
+    let own_id = app.local_user_id.clone();
 
-        // Own presence messages must be ignored.
-        let own_msg = syssur_collab::UserPresence {
-            user_id: own_id,
-            display_name: "Self".to_string(),
-            active_file: Some("vehicle.sysml".to_string()),
-            selected_instance: None,
-            color_rgb: [0, 0, 0],
-            active_view: None,
-            cursor_world: None,
-        };
-        app.handle_incoming_presence(own_msg, 10.0);
-        assert!(app.collab.presences.is_empty());
+    // Own presence messages must be ignored.
+    let own_msg = syssur_collab::UserPresence {
+        user_id: own_id,
+        display_name: "Self".to_string(),
+        active_file: Some("vehicle.sysml".to_string()),
+        selected_instance: None,
+        color_rgb: [0, 0, 0],
+        active_view: None,
+        cursor_world: None,
+    };
+    app.handle_incoming_presence(own_msg, 10.0);
+    assert!(app.collab.presences.is_empty());
 
-        // Remote peer is tracked with fallback color when [0, 0, 0].
-        let alice = syssur_collab::UserPresence {
-            user_id: "alice-remote".to_string(),
-            display_name: "Alice".to_string(),
-            active_file: Some("vehicle.sysml".to_string()),
-            selected_instance: Some("RoverSystem::Rover/powertrain".to_string()),
-            color_rgb: [0, 0, 0],
-            active_view: Some("overview".to_string()),
-            cursor_world: Some([40, 80]),
-        };
-        app.handle_incoming_presence(alice, 10.0);
-        assert_eq!(app.collab.presences.len(), 1);
-        assert_ne!(app.collab.presences["alice-remote"].color_rgb, [0, 0, 0]);
+    // Remote peer is tracked with fallback color when [0, 0, 0].
+    let alice = syssur_collab::UserPresence {
+        user_id: "alice-remote".to_string(),
+        display_name: "Alice".to_string(),
+        active_file: Some("vehicle.sysml".to_string()),
+        selected_instance: Some("RoverSystem::Rover/powertrain".to_string()),
+        color_rgb: [0, 0, 0],
+        active_view: Some("overview".to_string()),
+        cursor_world: Some([40, 80]),
+    };
+    app.handle_incoming_presence(alice, 10.0);
+    assert_eq!(app.collab.presences.len(), 1);
+    assert_ne!(app.collab.presences["alice-remote"].color_rgb, [0, 0, 0]);
 
-        // Active peer remains before 15s, expires after 15s.
-        app.prune_stale_presences(20.0);
-        assert_eq!(app.collab.presences.len(), 1);
-        app.prune_stale_presences(26.0);
-        assert!(app.collab.presences.is_empty());
+    // Active peer remains before 15s, expires after 15s.
+    app.prune_stale_presences(20.0);
+    assert_eq!(app.collab.presences.len(), 1);
+    app.prune_stale_presences(26.0);
+    assert!(app.collab.presences.is_empty());
 
-        // Disconnect clears all active presences immediately.
-        let bob = syssur_collab::UserPresence {
-            user_id: "bob-remote".to_string(),
-            display_name: "Bob".to_string(),
-            active_file: None,
-            selected_instance: None,
-            color_rgb: [94, 185, 255],
-            active_view: None,
-            cursor_world: None,
-        };
-        app.handle_incoming_presence(bob, 30.0);
-        assert_eq!(app.collab.presences.len(), 1);
-        app.disconnect_ws();
-        assert!(app.collab.presences.is_empty());
-    }
+    // Disconnect clears all active presences immediately.
+    let bob = syssur_collab::UserPresence {
+        user_id: "bob-remote".to_string(),
+        display_name: "Bob".to_string(),
+        active_file: None,
+        selected_instance: None,
+        color_rgb: [94, 185, 255],
+        active_view: None,
+        cursor_world: None,
+    };
+    app.handle_incoming_presence(bob, 30.0);
+    assert_eq!(app.collab.presences.len(), 1);
+    app.disconnect_ws();
+    assert!(app.collab.presences.is_empty());
+}
 
-    #[test]
-    fn explorer_same_file_move_copy_and_subpackage_transfer_with_undo_redo() {
-        let mut app = SyssurApp::default();
-        let initial = "\
+#[test]
+fn explorer_same_file_move_copy_and_subpackage_transfer_with_undo_redo() {
+    let mut app = SyssurApp::default();
+    let initial = "\
 package PkgA {
     package SubPkg {
         part def Sensor {
@@ -1171,103 +1189,139 @@ package PkgA {
 package PkgB {
 }
 ";
-        app.open_imported_files(vec![("model.sysml".to_string(), initial.to_string())], true);
+    app.open_imported_files(vec![("model.sysml".to_string(), initial.to_string())], true);
 
-        // 1. Move element Sensor from PkgA::SubPkg -> PkgB (simulates Explorer drag/drop)
-        assert!(app.transfer_element_to_package(
-            &ElementId::new("PkgA::SubPkg::Sensor"),
-            &ElementId::new("PkgB"),
-            syssur_cmd::TransferMode::Move,
-        ));
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgB::Sensor")));
-        assert!(!app.graph.part_defs.contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
-        let after_elem_move = app.collab.files["model.sysml"].text();
-        let pkg_b_pos = after_elem_move.find("package PkgB").unwrap();
-        assert!(!after_elem_move[..pkg_b_pos].contains("part def Sensor"));
-        assert!(after_elem_move[pkg_b_pos..].contains("    part def Sensor {"));
+    // 1. Move element Sensor from PkgA::SubPkg -> PkgB (simulates Explorer drag/drop)
+    assert!(app.transfer_element_to_package(
+        &ElementId::new("PkgA::SubPkg::Sensor"),
+        &ElementId::new("PkgB"),
+        syssur_cmd::TransferMode::Move,
+    ));
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("PkgB::Sensor")));
+    assert!(!app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
+    let after_elem_move = app.collab.files["model.sysml"].text();
+    let pkg_b_pos = after_elem_move.find("package PkgB").unwrap();
+    assert!(!after_elem_move[..pkg_b_pos].contains("part def Sensor"));
+    assert!(after_elem_move[pkg_b_pos..].contains("    part def Sensor {"));
 
-        // Undo / Redo restores exact initial text and re-applies cleanly
-        app.undo();
-        assert_eq!(app.collab.files["model.sysml"].text(), initial);
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
-        app.redo();
-        assert_eq!(app.collab.files["model.sysml"].text(), after_elem_move);
+    // Undo / Redo restores exact initial text and re-applies cleanly
+    app.undo();
+    assert_eq!(app.collab.files["model.sysml"].text(), initial);
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("PkgA::SubPkg::Sensor")));
+    app.redo();
+    assert_eq!(app.collab.files["model.sysml"].text(), after_elem_move);
 
-        // 2. Cut + Paste sub-package PkgA::SubPkg into PkgB
-        app.cut_explorer_element(ElementId::new("PkgA::SubPkg"));
-        assert!(app.explorer_clipboard.is_some());
-        assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
-        assert!(
-            app.explorer_clipboard.is_none(),
-            "Cut+Paste should clear explorer clipboard after move"
-        );
-        assert!(app.graph.packages.contains_key(&ElementId::new("PkgB::SubPkg")));
-        assert!(!app.graph.packages.contains_key(&ElementId::new("PkgA::SubPkg")));
-        let after_subpkg_move = app.collab.files["model.sysml"].text();
-        let b_pos2 = after_subpkg_move.find("package PkgB").unwrap();
-        assert!(!after_subpkg_move[..b_pos2].contains("package SubPkg"));
-        assert!(after_subpkg_move[b_pos2..].contains("    package SubPkg {"));
+    // 2. Cut + Paste sub-package PkgA::SubPkg into PkgB
+    app.cut_explorer_element(ElementId::new("PkgA::SubPkg"));
+    assert!(app.explorer_clipboard.is_some());
+    assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
+    assert!(
+        app.explorer_clipboard.is_none(),
+        "Cut+Paste should clear explorer clipboard after move"
+    );
+    assert!(app
+        .graph
+        .packages
+        .contains_key(&ElementId::new("PkgB::SubPkg")));
+    assert!(!app
+        .graph
+        .packages
+        .contains_key(&ElementId::new("PkgA::SubPkg")));
+    let after_subpkg_move = app.collab.files["model.sysml"].text();
+    let b_pos2 = after_subpkg_move.find("package PkgB").unwrap();
+    assert!(!after_subpkg_move[..b_pos2].contains("package SubPkg"));
+    assert!(after_subpkg_move[b_pos2..].contains("    package SubPkg {"));
 
-        // 3. Reject moving a package into itself or a descendant sub-package
-        assert!(!app.transfer_element_to_package(
-            &ElementId::new("PkgB"),
-            &ElementId::new("PkgB::SubPkg"),
-            syssur_cmd::TransferMode::Move,
-        ));
-        assert!(!app.transfer_element_to_package(
-            &ElementId::new("PkgB"),
-            &ElementId::new("PkgB"),
-            syssur_cmd::TransferMode::Move,
-        ));
+    // 3. Reject moving a package into itself or a descendant sub-package
+    assert!(!app.transfer_element_to_package(
+        &ElementId::new("PkgB"),
+        &ElementId::new("PkgB::SubPkg"),
+        syssur_cmd::TransferMode::Move,
+    ));
+    assert!(!app.transfer_element_to_package(
+        &ElementId::new("PkgB"),
+        &ElementId::new("PkgB"),
+        syssur_cmd::TransferMode::Move,
+    ));
 
-        // 4. Copy + Paste keeps clipboard and duplicates element in target package
-        app.copy_explorer_element(ElementId::new("PkgA::Controller"));
-        assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
-        assert!(
-            app.explorer_clipboard.is_some(),
-            "Copy+Paste should keep explorer clipboard for repeated pastes"
-        );
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgA::Controller")));
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("PkgB::Controller")));
-    }
+    // 4. Copy + Paste keeps clipboard and duplicates element in target package
+    app.copy_explorer_element(ElementId::new("PkgA::Controller"));
+    assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
+    assert!(
+        app.explorer_clipboard.is_some(),
+        "Copy+Paste should keep explorer clipboard for repeated pastes"
+    );
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("PkgA::Controller")));
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("PkgB::Controller")));
+}
 
-    #[test]
-    fn explorer_cross_file_move_updates_both_files_with_atomic_undo_redo() {
-        let mut app = SyssurApp::default();
-        let orig_power = app.collab.files["power.sysml"].text();
-        let orig_chassis = app.collab.files["chassis.sysml"].text();
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
+#[test]
+fn explorer_cross_file_move_updates_both_files_with_atomic_undo_redo() {
+    let mut app = SyssurApp::default();
+    let orig_power = app.collab.files["power.sysml"].text();
+    let orig_chassis = app.collab.files["chassis.sysml"].text();
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Power::ElectricMotor")));
 
-        assert!(app.transfer_element_to_package(
-            &ElementId::new("Power::ElectricMotor"),
-            &ElementId::new("ChassisPkg"),
-            syssur_cmd::TransferMode::Move,
-        ));
+    assert!(app.transfer_element_to_package(
+        &ElementId::new("Power::ElectricMotor"),
+        &ElementId::new("ChassisPkg"),
+        syssur_cmd::TransferMode::Move,
+    ));
 
-        let moved_power = app.collab.files["power.sysml"].text();
-        let moved_chassis = app.collab.files["chassis.sysml"].text();
-        assert!(!moved_power.contains("part def ElectricMotor"));
-        assert!(moved_chassis.contains("    part def ElectricMotor {"));
-        assert!(!app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
+    let moved_power = app.collab.files["power.sysml"].text();
+    let moved_chassis = app.collab.files["chassis.sysml"].text();
+    assert!(!moved_power.contains("part def ElectricMotor"));
+    assert!(moved_chassis.contains("    part def ElectricMotor {"));
+    assert!(!app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Power::ElectricMotor")));
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
 
-        // A single Undo atomically restores BOTH source and target files
-        app.undo();
-        assert_eq!(app.collab.files["power.sysml"].text(), orig_power);
-        assert_eq!(app.collab.files["chassis.sysml"].text(), orig_chassis);
-        assert!(app.graph.part_defs.contains_key(&ElementId::new("Power::ElectricMotor")));
-        assert!(!app.graph.part_defs.contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
+    // A single Undo atomically restores BOTH source and target files
+    app.undo();
+    assert_eq!(app.collab.files["power.sysml"].text(), orig_power);
+    assert_eq!(app.collab.files["chassis.sysml"].text(), orig_chassis);
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Power::ElectricMotor")));
+    assert!(!app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("ChassisPkg::ElectricMotor")));
 
-        // And Redo re-applies BOTH
-        app.redo();
-        assert_eq!(app.collab.files["power.sysml"].text(), moved_power);
-        assert_eq!(app.collab.files["chassis.sysml"].text(), moved_chassis);
-    }
+    // And Redo re-applies BOTH
+    app.redo();
+    assert_eq!(app.collab.files["power.sysml"].text(), moved_power);
+    assert_eq!(app.collab.files["chassis.sysml"].text(), moved_chassis);
+}
 
-    #[test]
-    fn explorer_extract_package_to_new_file_with_imports_and_atomic_undo_redo() {
-        let mut app = SyssurApp::default();
-        let initial = "\
+#[test]
+fn explorer_extract_package_to_new_file_with_imports_and_atomic_undo_redo() {
+    let mut app = SyssurApp::default();
+    let initial = "\
 import ScalarValues::*;
 
 package System {
@@ -1279,799 +1333,716 @@ package System {
     part thruster : Propulsion::Thruster;
 }
 ";
-        let temp_dir =
-            std::env::temp_dir().join(format!("syssur_split_pkg_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&temp_dir);
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        std::fs::write(temp_dir.join("model.sysml"), initial).unwrap();
+    let temp_dir =
+        std::env::temp_dir().join(format!("syssur_split_pkg_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    std::fs::write(temp_dir.join("model.sysml"), initial).unwrap();
 
-        app.open_imported_files_with_target(
-            vec![("model.sysml".to_string(), initial.to_string())],
-            true,
-            Some(crate::io::SaveTarget::Folder(temp_dir.clone())),
-        );
-        assert!(app
-            .graph
-            .part_defs
-            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+    app.open_imported_files_with_target(
+        vec![("model.sysml".to_string(), initial.to_string())],
+        true,
+        Some(crate::io::SaveTarget::Folder(temp_dir.clone())),
+    );
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("System::Propulsion::Thruster")));
 
-        app.open_split_package_dialog(ElementId::new("System::Propulsion"));
-        let dlg = app
-            .split_package_dialog
-            .as_ref()
-            .expect("split dialog opened");
-        assert_eq!(dlg.new_filename, "propulsion.sysml");
-        assert!(dlg.is_subpackage);
-        app.split_package_dialog = None;
+    app.open_split_package_dialog(ElementId::new("System::Propulsion"));
+    let dlg = app
+        .split_package_dialog
+        .as_ref()
+        .expect("split dialog opened");
+    assert_eq!(dlg.new_filename, "propulsion.sysml");
+    assert!(dlg.is_subpackage);
+    app.split_package_dialog = None;
 
-        app.extract_package_to_new_file(
-            &ElementId::new("System::Propulsion"),
-            "propulsion.sysml",
-            syssur_cmd::SplitPackageOptions {
-                add_import_in_parent: true,
-                preserve_parent_imports: true,
+    app.extract_package_to_new_file(
+        &ElementId::new("System::Propulsion"),
+        "propulsion.sysml",
+        syssur_cmd::SplitPackageOptions {
+            add_import_in_parent: true,
+            preserve_parent_imports: true,
+        },
+        true,
+        true,
+        None,
+    )
+    .expect("extract package to new file");
+
+    assert!(app.collab.files.contains_key("propulsion.sysml"));
+    let new_src = app.collab.files["propulsion.sysml"].text();
+    let old_src = app.collab.files["model.sysml"].text();
+    assert!(new_src.starts_with("package Propulsion {\n"));
+    assert!(new_src.contains("import ScalarValues::*;"));
+    assert!(new_src
+        .contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
+    assert!(!old_src.contains("package Propulsion"));
+    assert!(old_src.contains("    private import Propulsion::*;"));
+    assert_eq!(app.active_file, "propulsion.sysml");
+
+    // Reparsed workspace keeps all references valid across both files
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Propulsion::Thruster")));
+    assert!(!app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+    let errors: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == syssur_model::DiagnosticSeverity::Error)
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "unexpected errors after split: {errors:?}"
+    );
+
+    // Folder target saved both files on disk automatically
+    assert!(temp_dir.join("propulsion.sysml").exists());
+    assert_eq!(
+        std::fs::read_to_string(temp_dir.join("propulsion.sysml")).unwrap(),
+        new_src
+    );
+
+    // Single Undo removes the created file and restores model.sysml atomically
+    app.undo();
+    assert!(!app.collab.files.contains_key("propulsion.sysml"));
+    assert_eq!(app.collab.files["model.sysml"].text(), initial);
+    assert_eq!(app.active_file, "model.sysml");
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+
+    // Single Redo recreates propulsion.sysml cleanly
+    app.redo();
+    assert!(app.collab.files.contains_key("propulsion.sysml"));
+    assert_eq!(app.collab.files["propulsion.sysml"].text(), new_src);
+    assert_eq!(app.collab.files["model.sysml"].text(), old_src);
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn alm_modal_renders_and_applies_text_edits_with_single_step_undo() {
+    let mut app = SyssurApp::default();
+    let initial_src = "package Sys {\n    requirement def ReqA;\n}\n";
+    app.open_imported_files(vec![("model.sysml".into(), initial_src.into())], true);
+
+    app.alm_modal.open = true;
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let texts = app.collab.snapshot_texts();
+        let _ = crate::ui::alm::show_alm_modal(
+            ui.ctx(),
+            &mut app.alm_modal,
+            &crate::ui::alm::AlmModalContext {
+                files: &texts,
+                graph: &app.graph,
+                ws_url: &app.ws_url,
+                workspace_dir: None,
+                locale: app.settings.locale,
+                theme: app.settings.theme,
             },
-            true,
-            true,
-            None,
-        )
-        .expect("extract package to new file");
-
-        assert!(app.collab.files.contains_key("propulsion.sysml"));
-        let new_src = app.collab.files["propulsion.sysml"].text();
-        let old_src = app.collab.files["model.sysml"].text();
-        assert!(new_src.starts_with("package Propulsion {\n"));
-        assert!(new_src.contains("import ScalarValues::*;"));
-        assert!(new_src.contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
-        assert!(!old_src.contains("package Propulsion"));
-        assert!(old_src.contains("    private import Propulsion::*;"));
-        assert_eq!(app.active_file, "propulsion.sysml");
-
-        // Reparsed workspace keeps all references valid across both files
-        assert!(app
-            .graph
-            .part_defs
-            .contains_key(&ElementId::new("Propulsion::Thruster")));
-        assert!(!app
-            .graph
-            .part_defs
-            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
-        let errors: Vec<_> = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| d.severity == syssur_model::DiagnosticSeverity::Error)
-            .collect();
-        assert!(errors.is_empty(), "unexpected errors after split: {errors:?}");
-
-        // Folder target saved both files on disk automatically
-        assert!(temp_dir.join("propulsion.sysml").exists());
-        assert_eq!(
-            std::fs::read_to_string(temp_dir.join("propulsion.sysml")).unwrap(),
-            new_src
         );
+    });
+    out.textures_delta.clear();
 
-        // Single Undo removes the created file and restores model.sysml atomically
-        app.undo();
-        assert!(!app.collab.files.contains_key("propulsion.sysml"));
-        assert_eq!(app.collab.files["model.sysml"].text(), initial);
-        assert_eq!(app.active_file, "model.sysml");
-        assert!(app
-            .graph
-            .part_defs
-            .contains_key(&ElementId::new("System::Propulsion::Thruster")));
+    let imported_src = concat!(
+        "package AlmImported {\n",
+        "    requirement req9001 {\n",
+        "        doc /* Remote requirement from Codebeamer */\n",
+        "        @AlmItem {\n",
+        "            provider = \"codebeamer\";\n",
+        "            tracker = \"101\";\n",
+        "            id = \"9001\";\n",
+        "            version = \"1\";\n",
+        "            url = \"https://cb.example/item/9001\";\n",
+        "            status = \"New\";\n",
+        "            syncHash = \"abc\";\n",
+        "        }\n",
+        "    }\n",
+        "}\n",
+    );
+    let updated_model =
+        "package Sys {\n    requirement def ReqA {\n        doc /* synced */\n    }\n}\n";
+    app.apply_alm_ui_action(crate::ui::alm::AlmUiAction::ApplyTextEdits {
+        edits: vec![
+            syssur_cmd::TextEdit {
+                file: "model.sysml".into(),
+                start: 0,
+                end: initial_src.len(),
+                replacement: updated_model.into(),
+            },
+            syssur_cmd::TextEdit {
+                file: "alm_imported.sysml".into(),
+                start: 0,
+                end: 0,
+                replacement: imported_src.into(),
+            },
+        ],
+        summary: "ALM sync applied 2 file(s)".into(),
+    });
 
-        // Single Redo recreates propulsion.sysml cleanly
-        app.redo();
-        assert!(app.collab.files.contains_key("propulsion.sysml"));
-        assert_eq!(app.collab.files["propulsion.sysml"].text(), new_src);
-        assert_eq!(app.collab.files["model.sysml"].text(), old_src);
+    assert_eq!(app.collab.files["model.sysml"].text(), updated_model);
+    assert_eq!(app.collab.files["alm_imported.sysml"].text(), imported_src);
+    let alm_metas: Vec<_> = app
+        .graph
+        .metadata_annotations
+        .iter()
+        .filter_map(syssur_alm::AlmItemMeta::from_annotation)
+        .collect();
+    assert_eq!(alm_metas.len(), 1);
+    assert_eq!(alm_metas[0].provider, "codebeamer");
+    assert_eq!(alm_metas[0].id, "9001");
 
-        let _ = std::fs::remove_dir_all(&temp_dir);
-    }
+    // Single Undo reverts both the in-place update and newly created file atomically
+    app.undo();
+    assert_eq!(app.collab.files["model.sysml"].text(), initial_src);
+    assert!(!app.collab.files.contains_key("alm_imported.sysml"));
+}
 
-    #[test]
-    fn alm_modal_renders_and_applies_text_edits_with_single_step_undo() {
-        let mut app = SyssurApp::default();
-        let initial_src = "package Sys {\n    requirement def ReqA;\n}\n";
-        app.open_imported_files(vec![("model.sysml".into(), initial_src.into())], true);
+#[test]
+fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces() {
+    use crate::app::settings_store::{
+        load_app_settings_from_path, record_recent_entry, save_app_settings_to_path,
+        PersistedAppSettings, RecentWorkspaceEntry, RecentWorkspaceKind, MAX_RECENT_WORKSPACES,
+    };
+    use crate::i18n::{Locale, LocalePreference};
+    use crate::ui::theme::ThemeMode;
 
-        app.alm_modal.open = true;
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let texts = app.collab.snapshot_texts();
-            let _ = crate::ui::alm::show_alm_modal(
-                ui.ctx(),
-                &mut app.alm_modal,
-                &crate::ui::alm::AlmModalContext {
-                    files: &texts,
-                    graph: &app.graph,
-                    ws_url: &app.ws_url,
-                    workspace_dir: None,
-                    locale: app.settings.locale,
-                    theme: app.settings.theme,
-                },
-            );
-        });
-        out.textures_delta.clear();
+    let dir = std::env::temp_dir().join(format!("syssur_settings_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let settings_path = dir.join("settings.json");
 
-        let imported_src = concat!(
-            "package AlmImported {\n",
-            "    requirement req9001 {\n",
-            "        doc /* Remote requirement from Codebeamer */\n",
-            "        @AlmItem {\n",
-            "            provider = \"codebeamer\";\n",
-            "            tracker = \"101\";\n",
-            "            id = \"9001\";\n",
-            "            version = \"1\";\n",
-            "            url = \"https://cb.example/item/9001\";\n",
-            "            status = \"New\";\n",
-            "            syncHash = \"abc\";\n",
-            "        }\n",
-            "    }\n",
-            "}\n",
-        );
-        let updated_model = "package Sys {\n    requirement def ReqA {\n        doc /* synced */\n    }\n}\n";
-        app.apply_alm_ui_action(crate::ui::alm::AlmUiAction::ApplyTextEdits {
-            edits: vec![
-                syssur_cmd::TextEdit {
-                    file: "model.sysml".into(),
-                    start: 0,
-                    end: initial_src.len(),
-                    replacement: updated_model.into(),
-                },
-                syssur_cmd::TextEdit {
-                    file: "alm_imported.sysml".into(),
-                    start: 0,
-                    end: 0,
-                    replacement: imported_src.into(),
-                },
-            ],
-            summary: "ALM sync applied 2 file(s)".into(),
-        });
-
-        assert_eq!(app.collab.files["model.sysml"].text(), updated_model);
-        assert_eq!(app.collab.files["alm_imported.sysml"].text(), imported_src);
-        let alm_metas: Vec<_> = app
-            .graph
-            .metadata_annotations
-            .iter()
-            .filter_map(syssur_alm::AlmItemMeta::from_annotation)
-            .collect();
-        assert_eq!(alm_metas.len(), 1);
-        assert_eq!(alm_metas[0].provider, "codebeamer");
-        assert_eq!(alm_metas[0].id, "9001");
-
-        // Single Undo reverts both the in-place update and newly created file atomically
-        app.undo();
-        assert_eq!(app.collab.files["model.sysml"].text(), initial_src);
-        assert!(!app.collab.files.contains_key("alm_imported.sysml"));
-    }
-
-    #[test]
-    fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces() {
-        use crate::app::settings_store::{
-            load_app_settings_from_path, record_recent_entry, save_app_settings_to_path,
-            PersistedAppSettings, RecentWorkspaceEntry, RecentWorkspaceKind, MAX_RECENT_WORKSPACES,
-        };
-        use crate::i18n::{Locale, LocalePreference};
-        use crate::ui::theme::ThemeMode;
-
-        let dir = std::env::temp_dir().join(format!("syssur_settings_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let settings_path = dir.join("settings.json");
-
-        let mut recents = Vec::new();
-        for i in 0..12 {
-            record_recent_entry(
-                &mut recents,
-                RecentWorkspaceEntry {
-                    label: format!("Proj {i}"),
-                    path: format!("/tmp/proj-{i}"),
-                    kind: RecentWorkspaceKind::Folder,
-                },
-            );
-        }
-        // Re-recording an existing entry promotes it to MRU index 0 without duplicating
+    let mut recents = Vec::new();
+    for i in 0..12 {
         record_recent_entry(
             &mut recents,
             RecentWorkspaceEntry {
-                label: "Proj 5".into(),
-                path: "/tmp/proj-5".into(),
+                label: format!("Proj {i}"),
+                path: format!("/tmp/proj-{i}"),
                 kind: RecentWorkspaceKind::Folder,
             },
         );
-        assert_eq!(recents.len(), MAX_RECENT_WORKSPACES);
-        assert_eq!(recents[0].path, "/tmp/proj-5");
+    }
+    // Re-recording an existing entry promotes it to MRU index 0 without duplicating
+    record_recent_entry(
+        &mut recents,
+        RecentWorkspaceEntry {
+            label: "Proj 5".into(),
+            path: "/tmp/proj-5".into(),
+            kind: RecentWorkspaceKind::Folder,
+        },
+    );
+    assert_eq!(recents.len(), MAX_RECENT_WORKSPACES);
+    assert_eq!(recents[0].path, "/tmp/proj-5");
 
-        let input = PersistedAppSettings {
-            schema_version: 1,
-            ui_scale: 9.9,
-            base_font_size: 3.0,
-            auto_hidpi: false,
-            theme: ThemeMode::Light,
-            locale_pref: LocalePreference::Explicit(Locale::Fr),
-            editor: crate::app::EditorSettings {
-                syntax_highlighting: false,
-                linter_enabled: false,
-                show_line_numbers: false,
-                auto_indent: false,
-                autocomplete_enabled: false,
-                autocomplete_auto_trigger: false,
-                autocomplete_include_stdlib: false,
+    let input = PersistedAppSettings {
+        schema_version: 1,
+        ui_scale: 9.9,
+        base_font_size: 3.0,
+        auto_hidpi: false,
+        theme: ThemeMode::Light,
+        locale_pref: LocalePreference::Explicit(Locale::Fr),
+        editor: crate::app::EditorSettings {
+            syntax_highlighting: false,
+            linter_enabled: false,
+            show_line_numbers: false,
+            auto_indent: false,
+            autocomplete_enabled: false,
+            autocomplete_auto_trigger: false,
+            autocomplete_include_stdlib: false,
+        },
+        recent_workspaces: recents,
+    };
+    save_app_settings_to_path(&settings_path, &input).unwrap();
+    let loaded = load_app_settings_from_path(&settings_path).unwrap();
+
+    assert!((loaded.ui_scale - 2.5).abs() < 1e-6);
+    assert!((loaded.base_font_size - 11.0).abs() < 1e-6);
+    assert!(!loaded.auto_hidpi);
+    assert_eq!(loaded.theme, ThemeMode::Light);
+    assert_eq!(loaded.locale_pref, LocalePreference::Explicit(Locale::Fr));
+    assert!(!loaded.editor.syntax_highlighting);
+    assert!(!loaded.editor.linter_enabled);
+    assert!(!loaded.editor.autocomplete_enabled);
+    assert_eq!(loaded.recent_workspaces.len(), MAX_RECENT_WORKSPACES);
+    assert_eq!(loaded.recent_workspaces[0].path, "/tmp/proj-5");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
+    let mut app = SyssurApp::default();
+    app.alm_modal.open = true;
+    app.alm_modal.config.connections[0].auth = syssur_alm::AlmAuthConfig::OAuth2 {
+        auth_url: "https://cb.example/oauth/authorize".into(),
+        token_url: "https://cb.example/oauth/token".into(),
+        client_id: "syssur".into(),
+        client_secret_env: None,
+        scopes: vec!["openid".into(), "cb:read".into()],
+        use_pkce: true,
+        redirect_port: None,
+    };
+    app.alm_modal.fetched_fields = vec![syssur_alm::AlmFieldInfo {
+        id: "10001".into(),
+        name: "SysML Require".into(),
+        legacy_rest_name: Some("customField[0]".into()),
+        field_type: "WikiTextField".into(),
+        custom: true,
+        mandatory: false,
+        description: None,
+    }];
+
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let texts = app.collab.snapshot_texts();
+        let _ = crate::ui::alm::show_alm_modal(
+            ui.ctx(),
+            &mut app.alm_modal,
+            &crate::ui::alm::AlmModalContext {
+                files: &texts,
+                graph: &app.graph,
+                ws_url: &app.ws_url,
+                workspace_dir: None,
+                locale: app.settings.locale,
+                theme: app.settings.theme,
             },
-            recent_workspaces: recents,
-        };
-        save_app_settings_to_path(&settings_path, &input).unwrap();
-        let loaded = load_app_settings_from_path(&settings_path).unwrap();
-
-        assert!((loaded.ui_scale - 2.5).abs() < 1e-6);
-        assert!((loaded.base_font_size - 11.0).abs() < 1e-6);
-        assert!(!loaded.auto_hidpi);
-        assert_eq!(loaded.theme, ThemeMode::Light);
-        assert_eq!(loaded.locale_pref, LocalePreference::Explicit(Locale::Fr));
-        assert!(!loaded.editor.syntax_highlighting);
-        assert!(!loaded.editor.linter_enabled);
-        assert!(!loaded.editor.autocomplete_enabled);
-        assert_eq!(loaded.recent_workspaces.len(), MAX_RECENT_WORKSPACES);
-        assert_eq!(loaded.recent_workspaces[0].path, "/tmp/proj-5");
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
-        let mut app = SyssurApp::default();
-        app.alm_modal.open = true;
-        app.alm_modal.config.connections[0].auth = syssur_alm::AlmAuthConfig::OAuth2 {
-            auth_url: "https://cb.example/oauth/authorize".into(),
-            token_url: "https://cb.example/oauth/token".into(),
-            client_id: "syssur".into(),
-            client_secret_env: None,
-            scopes: vec!["openid".into(), "cb:read".into()],
-            use_pkce: true,
-            redirect_port: None,
-        };
-        app.alm_modal.fetched_fields = vec![
-            syssur_alm::AlmFieldInfo {
-                id: "10001".into(),
-                name: "SysML Require".into(),
-                legacy_rest_name: Some("customField[0]".into()),
-                field_type: "WikiTextField".into(),
-                custom: true,
-                mandatory: false,
-                description: None,
-            },
-        ];
-
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let texts = app.collab.snapshot_texts();
-            let _ = crate::ui::alm::show_alm_modal(
-                ui.ctx(),
-                &mut app.alm_modal,
-                &crate::ui::alm::AlmModalContext {
-                    files: &texts,
-                    graph: &app.graph,
-                    ws_url: &app.ws_url,
-                    workspace_dir: None,
-                    locale: app.settings.locale,
-                    theme: app.settings.theme,
-                },
-            );
-        });
-        out.textures_delta.clear();
-    }
-
-    #[test]
-    fn migrate_ui_supports_new_workspace_extend_and_single_step_undo() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::BlankProject);
-        assert!(app.collab.files.contains_key("model.sysml"));
-
-        // 0. Headless render of migrate modal should not panic
-        app.migrate_modal.open = true;
-        let ctx = egui::Context::default();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let texts = app.collab.snapshot_texts();
-            let _ = crate::ui::migrate::show_migrate_modal(
-                ui.ctx(),
-                &mut app.migrate_modal,
-                &texts,
-                app.settings.locale,
-                app.settings.theme,
-            );
-        });
-        out.textures_delta.clear();
-
-        // 1. Extend current workspace atomically + undo restores previous state cleanly
-        let mut extend_files = std::collections::BTreeMap::new();
-        extend_files.insert(
-            "imported_pkg.sysml".to_string(),
-            "package ImportedPkg {\n    part def Sensor;\n}\n".to_string(),
         );
-        app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyExtendWorkspace {
-            files: extend_files,
-            summary: "Extend with Sensor".to_string(),
-        });
-        assert!(app.collab.files.contains_key("imported_pkg.sysml"));
-        assert!(app.graph.part_defs.values().any(|d| d.name == "Sensor"));
+    });
+    out.textures_delta.clear();
+}
 
-        app.undo();
-        assert!(!app.collab.files.contains_key("imported_pkg.sysml"));
+#[test]
+fn migrate_ui_supports_new_workspace_extend_and_single_step_undo() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::BlankProject);
+    assert!(app.collab.files.contains_key("model.sysml"));
 
-        // 2. Replace with new workspace
-        app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
-            files: vec![(
-                "drone.sysml".to_string(),
-                "package Drone {\n    part def Rotor;\n}\n".to_string(),
-            )],
-            project_name: "drone".to_string(),
-            summary: "Imported Drone".to_string(),
-        });
-        assert_eq!(app.project_name, "drone");
-        assert!(app.collab.files.contains_key("drone.sysml"));
-        assert!(!app.collab.files.contains_key("model.sysml"));
-    }
-
-    #[test]
-    fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::AutomotiveAebSafety);
-
-        let err_or_warn: Vec<_> = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| {
-                matches!(
-                    d.severity,
-                    syssur_model::DiagnosticSeverity::Error
-                        | syssur_model::DiagnosticSeverity::Warning
-                )
-            })
-            .collect();
-        assert!(
-            err_or_warn.is_empty(),
-            "AutomotiveAebSafety preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    // 0. Headless render of migrate modal should not panic
+    app.migrate_modal.open = true;
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let texts = app.collab.snapshot_texts();
+        let _ = crate::ui::migrate::show_migrate_modal(
+            ui.ctx(),
+            &mut app.migrate_modal,
+            &texts,
+            app.settings.locale,
+            app.settings.theme,
         );
+    });
+    out.textures_delta.clear();
 
-        let rows = syssur_lang::safety::extract_hara_rows(&app.graph);
-        assert_eq!(rows.len(), 4);
-        assert!(rows.iter().all(|r| !r.has_asil_mismatch()));
-        assert!(app
-            .center_dock
-            .iter_all_tabs()
-            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Hara)));
+    // 1. Extend current workspace atomically + undo restores previous state cleanly
+    let mut extend_files = std::collections::BTreeMap::new();
+    extend_files.insert(
+        "imported_pkg.sysml".to_string(),
+        "package ImportedPkg {\n    part def Sensor;\n}\n".to_string(),
+    );
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyExtendWorkspace {
+        files: extend_files,
+        summary: "Extend with Sensor".to_string(),
+    });
+    assert!(app.collab.files.contains_key("imported_pkg.sysml"));
+    assert!(app.graph.part_defs.values().any(|d| d.name == "Sensor"));
 
-        let rep = syssur_lang::eval::verify_workspace_with_solver(
-            &app.collab.snapshot_texts(),
-            &app.external_libraries,
-            true,
-        );
-        assert!(
-            rep.asil_decompositions.len() >= 2,
-            "Expected >= 2 ASIL decomposition proofs on AutomotiveAebSafety, got {:?}",
-            rep.asil_decompositions
-        );
-        assert!(
-            rep.asil_decompositions.iter().all(|d| d.overall_valid),
-            "All AutomotiveAebSafety ASIL decompositions must verify cleanly: {:?}",
-            rep.asil_decompositions
-        );
-        app.verification.solver_report = Some(rep);
+    app.undo();
+    assert!(!app.collab.files.contains_key("imported_pkg.sysml"));
 
-        let fmea = syssur_lang::safety_analysis::generate_fmea(&app.graph);
-        assert!(
-            fmea.rows.len() >= 4,
-            "Expected >= 4 FMECA rows on AutomotiveAebSafety, got {:?}",
-            fmea.rows
-        );
-        assert!(fmea.max_rpn.is_some());
-        assert!(fmea.total_residual_fit.is_some());
+    // 2. Replace with new workspace
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![(
+            "drone.sysml".to_string(),
+            "package Drone {\n    part def Rotor;\n}\n".to_string(),
+        )],
+        project_name: "drone".to_string(),
+        summary: "Imported Drone".to_string(),
+    });
+    assert_eq!(app.project_name, "drone");
+    assert!(app.collab.files.contains_key("drone.sysml"));
+    assert!(!app.collab.files.contains_key("model.sysml"));
+}
 
-        let fta = syssur_lang::safety_analysis::generate_fta(
-            &app.graph,
-            syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS,
-        );
-        assert!(!fta.trees.is_empty());
-        let he01 = fta
-            .trees
-            .iter()
-            .find(|t| t.top_event_name.contains("HE-01"))
-            .expect("HE-01 fault tree");
-        assert_eq!(he01.spf_count, 2, "controller + actuator SPFs: {:?}", he01.minimal_cut_sets);
-        assert_eq!(he01.dpf_count, 1, "radar + camera DPF: {:?}", he01.minimal_cut_sets);
-        assert_eq!(
-            he01.pmhf_meets_target,
-            Some(true),
-            "HE-01 PMHF must meet < 10 FIT ASIL D target, got {:?}",
-            he01.computed_pmhf_fit
-        );
-        assert!(syssur_lang::safety_analysis::format_fta_svg(he01).contains("<svg"));
-        assert!(syssur_lang::safety_analysis::format_fta_open_psa_xml(he01).contains("<opsa-mef>"));
+#[test]
+fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::AutomotiveAebSafety);
 
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
+    let err_or_warn: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.severity,
+                syssur_model::DiagnosticSeverity::Error | syssur_model::DiagnosticSeverity::Warning
+            )
+        })
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "AutomotiveAebSafety preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    );
+
+    let rows = syssur_lang::safety::extract_hara_rows(&app.graph);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|r| !r.has_asil_mismatch()));
+    assert!(app
+        .center_dock
+        .iter_all_tabs()
+        .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Hara)));
+
+    let rep = syssur_lang::eval::verify_workspace_with_solver(
+        &app.collab.snapshot_texts(),
+        &app.external_libraries,
+        true,
+    );
+    assert!(
+        rep.asil_decompositions.len() >= 2,
+        "Expected >= 2 ASIL decomposition proofs on AutomotiveAebSafety, got {:?}",
+        rep.asil_decompositions
+    );
+    assert!(
+        rep.asil_decompositions.iter().all(|d| d.overall_valid),
+        "All AutomotiveAebSafety ASIL decompositions must verify cleanly: {:?}",
+        rep.asil_decompositions
+    );
+    app.verification.solver_report = Some(rep);
+
+    let fmea = syssur_lang::safety_analysis::generate_fmea(&app.graph);
+    assert!(
+        fmea.rows.len() >= 4,
+        "Expected >= 4 FMECA rows on AutomotiveAebSafety, got {:?}",
+        fmea.rows
+    );
+    assert!(fmea.max_rpn.is_some());
+    assert!(fmea.total_residual_fit.is_some());
+
+    let fta = syssur_lang::safety_analysis::generate_fta(
+        &app.graph,
+        syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS,
+    );
+    assert!(!fta.trees.is_empty());
+    let he01 = fta
+        .trees
+        .iter()
+        .find(|t| t.top_event_name.contains("HE-01"))
+        .expect("HE-01 fault tree");
+    assert_eq!(
+        he01.spf_count, 2,
+        "controller + actuator SPFs: {:?}",
+        he01.minimal_cut_sets
+    );
+    assert_eq!(
+        he01.dpf_count, 1,
+        "radar + camera DPF: {:?}",
+        he01.minimal_cut_sets
+    );
+    assert_eq!(
+        he01.pmhf_meets_target,
+        Some(true),
+        "HE-01 PMHF must meet < 10 FIT ASIL D target, got {:?}",
+        he01.computed_pmhf_fit
+    );
+    assert!(syssur_lang::safety_analysis::format_fta_svg(he01).contains("<svg"));
+    assert!(syssur_lang::safety_analysis::format_fta_open_psa_xml(he01).contains("<opsa-mef>"));
+
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        for sub in [
+            crate::ui::hara::SafetySubView::Hara,
+            crate::ui::hara::SafetySubView::Fmea,
+            crate::ui::hara::SafetySubView::Fta,
         ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            for sub in [
-                crate::ui::hara::SafetySubView::Hara,
-                crate::ui::hara::SafetySubView::Fmea,
-                crate::ui::hara::SafetySubView::Fta,
-            ] {
-                app.hara_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::hara::show_hara_view(
-                            ui,
-                            &app.graph,
-                            &mut app.hara_state,
-                            app.verification.solver_report.as_ref(),
-                            crate::i18n::Locale::En,
-                        );
-                    });
-                });
-                out.textures_delta.clear();
-            }
-
-            let mut out_v = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.hara_state.sub_view = sub;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    crate::ui::verification::show_verification_panel(ui, &mut app);
+                    let _ = crate::ui::hara::show_hara_view(
+                        ui,
+                        &app.graph,
+                        &mut app.hara_state,
+                        app.verification.solver_report.as_ref(),
+                        crate::i18n::Locale::En,
+                    );
                 });
             });
-            out_v.textures_delta.clear();
+            out.textures_delta.clear();
         }
+
+        let mut out_v = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                crate::ui::verification::show_verification_panel(ui, &mut app);
+            });
+        });
+        out_v.textures_delta.clear();
     }
+}
 
-    #[test]
-    fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::ConnectedVehicleTara);
+#[test]
+fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::ConnectedVehicleTara);
 
-        let err_or_warn: Vec<_> = app
-            .graph
-            .diagnostics
+    let err_or_warn: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.severity,
+                syssur_model::DiagnosticSeverity::Error | syssur_model::DiagnosticSeverity::Warning
+            )
+        })
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "ConnectedVehicleTara preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    );
+
+    assert!(app
+        .center_dock
+        .iter_all_tabs()
+        .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Tara)));
+
+    let tara = syssur_lang::cyber::generate_tara(&app.graph);
+    assert!(tara.assets.len() >= 3);
+    assert!(tara.threats.len() >= 4);
+    assert_eq!(
+        tara.unmitigated_high_count, 0,
+        "all high threats mitigated: {:?}",
+        tara.threats
+    );
+    assert!(tara.safety_linked_count >= 1);
+
+    let paths = syssur_lang::cyber::generate_attack_paths(&app.graph);
+    assert!(
+        paths
+            .multi_hop_paths
             .iter()
-            .filter(|d| {
-                matches!(
-                    d.severity,
-                    syssur_model::DiagnosticSeverity::Error
-                        | syssur_model::DiagnosticSeverity::Warning
-                )
-            })
-            .collect();
-        assert!(
-            err_or_warn.is_empty(),
-            "ConnectedVehicleTara preset must load with 0 errors/warnings, got: {err_or_warn:?}"
-        );
+            .any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
+        "expected multi-hop path tcu -> gateway -> brakeEcu: {:?}",
+        paths.multi_hop_paths
+    );
 
-        assert!(app
-            .center_dock
-            .iter_all_tabs()
-            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Tara)));
+    let comp = syssur_lang::cyber::generate_compliance_report(&app.graph);
+    assert!(
+        comp.findings.is_empty(),
+        "expected 0 compliance findings: {:?}",
+        comp.findings
+    );
 
-        let tara = syssur_lang::cyber::generate_tara(&app.graph);
-        assert!(tara.assets.len() >= 3);
-        assert!(tara.threats.len() >= 4);
-        assert_eq!(tara.unmitigated_high_count, 0, "all high threats mitigated: {:?}", tara.threats);
-        assert!(tara.safety_linked_count >= 1);
-
-        let paths = syssur_lang::cyber::generate_attack_paths(&app.graph);
-        assert!(
-            paths
-                .multi_hop_paths
-                .iter()
-                .any(|p| p.hops == vec!["tcu", "gateway", "brakeEcu"]),
-            "expected multi-hop path tcu -> gateway -> brakeEcu: {:?}",
-            paths.multi_hop_paths
-        );
-
-        let comp = syssur_lang::cyber::generate_compliance_report(&app.graph);
-        assert!(comp.findings.is_empty(), "expected 0 compliance findings: {:?}", comp.findings);
-
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        for sub in [
+            crate::ui::tara::TaraSubView::TaraMatrix,
+            crate::ui::tara::TaraSubView::AttackPaths,
+            crate::ui::tara::TaraSubView::Compliance,
         ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            for sub in [
-                crate::ui::tara::TaraSubView::TaraMatrix,
-                crate::ui::tara::TaraSubView::AttackPaths,
-                crate::ui::tara::TaraSubView::Compliance,
-            ] {
-                app.tara_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::tara::show_tara_view(
-                            ui,
-                            &app.graph,
-                            &mut app.tara_state,
-                            crate::i18n::Locale::En,
-                        );
-                    });
+            app.tara_state.sub_view = sub;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::tara::show_tara_view(
+                        ui,
+                        &app.graph,
+                        &mut app.tara_state,
+                        crate::i18n::Locale::En,
+                    );
                 });
-                out.textures_delta.clear();
-            }
+            });
+            out.textures_delta.clear();
         }
     }
+}
 
-    #[test]
-    fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::VehicleProductLine);
-        let err_or_warn: Vec<_> = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
-            .map(|d| format!("{:?}: {}", d.severity, d.message))
-            .collect();
-        assert!(
-            err_or_warn.is_empty(),
-            "VehicleProductLine preset must load with 0 errors/warnings, got: {err_or_warn:?}"
-        );
+#[test]
+fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::VehicleProductLine);
+    let err_or_warn: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .map(|d| format!("{:?}: {}", d.severity, d.message))
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "VehicleProductLine preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    );
 
-        assert!(app
-            .center_dock
-            .iter_all_tabs()
-            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Variability)));
+    assert!(app
+        .center_dock
+        .iter_all_tabs()
+        .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Variability)));
 
-        let model = syssur_lang::variability::extract_variability_model(&app.graph);
-        assert!(
-            model.points.len() >= 4,
-            "expected >=4 variation points in VehicleProductLine preset, got: {:?}",
-            model.points
-        );
-        assert!(model.configurations.len() >= 3);
+    let model = syssur_lang::variability::extract_variability_model(&app.graph);
+    assert!(
+        model.points.len() >= 4,
+        "expected >=4 variation points in VehicleProductLine preset, got: {:?}",
+        model.points
+    );
+    assert!(model.configurations.len() >= 3);
 
-        // Selecting electricDrive blocks fuelTank in real-time CSP evaluation
-        app.variability_state
-            .active_selections
-            .insert("powertrain".to_string(), "electricDrive".to_string());
-        let eval = syssur_lang::variability::evaluate_configuration(
-            &model,
-            &app.variability_state.active_selections,
-        );
-        assert!(eval
-            .blocked_choices
-            .iter()
-            .any(|b| b.point_name == "energyStorage" && b.variant_name == "fuelTank"));
+    // Selecting electricDrive blocks fuelTank in real-time CSP evaluation
+    app.variability_state
+        .active_selections
+        .insert("powertrain".to_string(), "electricDrive".to_string());
+    let eval = syssur_lang::variability::evaluate_configuration(
+        &model,
+        &app.variability_state.active_selections,
+    );
+    assert!(eval
+        .blocked_choices
+        .iter()
+        .any(|b| b.point_name == "energyStorage" && b.variant_name == "fuelTank"));
 
-        // Auto-complete and test Materialization + Undo
-        let completed = syssur_lang::variability::autocomplete_configuration(
-            &model,
-            &app.variability_state.active_selections,
-        )
-        .expect("autocomplete must find valid EV completion");
-        let snippet = syssur_lang::variability::materialize_configuration_sysml(
-            &model,
-            "materializedEv",
-            "VehicleProductLine",
-            &completed,
-        );
-        let before = app.collab.files["product_line.sysml"].text();
-        let last_brace = before.rfind('}').unwrap();
-        let after = format!("{}\n{}\n}}", &before[..last_brace], snippet);
-        app.history.record(syssur_cmd::HistoryEntry::single(
-            "Materialize EV config".to_string(),
-            "product_line.sysml".to_string(),
-            before.clone(),
-            after.clone(),
-        ));
-        app.apply_and_broadcast_text("product_line.sysml", &after);
-        assert!(app.graph.top_level_parts.keys().any(|id| id.short_name() == "materializedEv"));
-        app.undo();
-        assert_eq!(app.collab.files["product_line.sysml"].text(), before);
+    // Auto-complete and test Materialization + Undo
+    let completed = syssur_lang::variability::autocomplete_configuration(
+        &model,
+        &app.variability_state.active_selections,
+    )
+    .expect("autocomplete must find valid EV completion");
+    let snippet = syssur_lang::variability::materialize_configuration_sysml(
+        &model,
+        "materializedEv",
+        "VehicleProductLine",
+        &completed,
+    );
+    let before = app.collab.files["product_line.sysml"].text();
+    let last_brace = before.rfind('}').unwrap();
+    let after = format!("{}\n{}\n}}", &before[..last_brace], snippet);
+    app.history.record(syssur_cmd::HistoryEntry::single(
+        "Materialize EV config".to_string(),
+        "product_line.sysml".to_string(),
+        before.clone(),
+        after.clone(),
+    ));
+    app.apply_and_broadcast_text("product_line.sysml", &after);
+    assert!(app
+        .graph
+        .top_level_parts
+        .keys()
+        .any(|id| id.short_name() == "materializedEv"));
+    app.undo();
+    assert_eq!(app.collab.files["product_line.sysml"].text(), before);
 
-        // Render Matrix and Constraints subviews in both Dark & Light themes
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
+    // Render Matrix and Constraints subviews in both Dark & Light themes
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        for sub in [
+            crate::ui::variability::VariabilitySubView::Matrix,
+            crate::ui::variability::VariabilitySubView::Constraints,
         ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            for sub in [
-                crate::ui::variability::VariabilitySubView::Matrix,
-                crate::ui::variability::VariabilitySubView::Constraints,
-            ] {
-                app.variability_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::variability::show_variability_view(
-                            ui,
-                            &app.graph,
-                            &mut app.variability_state,
-                            crate::i18n::Locale::En,
-                        );
-                    });
+            app.variability_state.sub_view = sub;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::variability::show_variability_view(
+                        ui,
+                        &app.graph,
+                        &mut app.variability_state,
+                        crate::i18n::Locale::En,
+                    );
                 });
-                out.textures_delta.clear();
-            }
+            });
+            out.textures_delta.clear();
         }
     }
+}
 
-    #[test]
-    fn suspect_links_workflow_renders_and_supports_atomic_undo() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::RoverSystem);
+#[test]
+fn suspect_links_workflow_renders_and_supports_atomic_undo() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::RoverSystem);
 
-        let before_baseline = app.collab.snapshot_texts();
-        let edits = syssur_lang::suspect::plan_baseline_edits(
-            &before_baseline,
-            &app.graph,
-            "tester",
-            "2026-12-13T12:00:00Z",
-        );
-        assert!(!edits.is_empty(), "RoverSystem must have traceability links to baseline");
-        let pairs: Vec<(&str, &str)> = edits.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        app.apply_and_broadcast_texts(&pairs);
-        let err_count = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| matches!(d.severity, syssur_model::DiagnosticSeverity::Error))
-            .count();
-        assert_eq!(err_count, 0, "baselined RoverSystem has errors: {:?}", app.graph.diagnostics);
+    let before_baseline = app.collab.snapshot_texts();
+    let edits = syssur_lang::suspect::plan_baseline_edits(
+        &before_baseline,
+        &app.graph,
+        "tester",
+        "2026-12-13T12:00:00Z",
+    );
+    assert!(
+        !edits.is_empty(),
+        "RoverSystem must have traceability links to baseline"
+    );
+    let pairs: Vec<(&str, &str)> = edits
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    app.apply_and_broadcast_texts(&pairs);
+    let err_count = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, syssur_model::DiagnosticSeverity::Error))
+        .count();
+    assert_eq!(
+        err_count, 0,
+        "baselined RoverSystem has errors: {:?}",
+        app.graph.diagnostics
+    );
 
-        let rep_clean = syssur_lang::suspect::analyze_suspect_links(&app.graph);
-        assert_eq!(rep_clean.total_suspect_count(), 0);
+    let rep_clean = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+    assert_eq!(rep_clean.total_suspect_count(), 0);
 
-        // Modify an upstream requirement doc in workspace file -> triggers DirectSuspect
-        let req_file = app
-            .graph
-            .requirements
-            .values()
-            .next()
-            .map(|r| r.span.file.clone())
-            .expect("RoverSystem must have a requirement");
-        let cur_src = app.collab.files[&req_file].text();
-        let mutated_src = cur_src.replace(
-            "/* Rover powertrain must deliver at least 10 kW continuous power. */",
-            "/* Rover powertrain must deliver at least 12 kW continuous power. */",
-        );
-        assert_ne!(cur_src, mutated_src, "expected Rover requirement doc to match");
-        app.apply_and_broadcast_text(&req_file, &mutated_src);
+    // Modify an upstream requirement doc in workspace file -> triggers DirectSuspect
+    let req_file = app
+        .graph
+        .requirements
+        .values()
+        .next()
+        .map(|r| r.span.file.clone())
+        .expect("RoverSystem must have a requirement");
+    let cur_src = app.collab.files[&req_file].text();
+    let mutated_src = cur_src.replace(
+        "/* Rover powertrain must deliver at least 10 kW continuous power. */",
+        "/* Rover powertrain must deliver at least 12 kW continuous power. */",
+    );
+    assert_ne!(
+        cur_src, mutated_src,
+        "expected Rover requirement doc to match"
+    );
+    app.apply_and_broadcast_text(&req_file, &mutated_src);
 
-        let rep_drift = syssur_lang::suspect::analyze_suspect_links(&app.graph);
-        assert!(
-            rep_drift.direct_suspect_count >= 1,
-            "expected DirectSuspect after requirement doc change: {rep_drift:?}"
-        );
-        assert!(!app.graph.suspect_elements.is_empty());
+    let rep_drift = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+    assert!(
+        rep_drift.direct_suspect_count >= 1,
+        "expected DirectSuspect after requirement doc change: {rep_drift:?}"
+    );
+    assert!(!app.graph.suspect_elements.is_empty());
 
-        // Headless UI render for Matrix and SuspectLinks in Dark & Light themes
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
+    // Headless UI render for Matrix and SuspectLinks in Dark & Light themes
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        for sub in [
+            crate::ui::traceability::TraceabilitySubView::Matrix,
+            crate::ui::traceability::TraceabilitySubView::SuspectLinks,
         ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            for sub in [
-                crate::ui::traceability::TraceabilitySubView::Matrix,
-                crate::ui::traceability::TraceabilitySubView::SuspectLinks,
-            ] {
-                app.traceability_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::traceability::show_traceability_view(
-                            ui,
-                            &app.graph,
-                            &mut app.traceability_state,
-                            "tester",
-                            crate::i18n::Locale::En,
-                        );
-                    });
-                });
-                out.textures_delta.clear();
-            }
-        }
-
-        // Acknowledge suspect links with HistoryEntry & test Undo
-        let texts_pre_ack = app.collab.snapshot_texts();
-        let suspect_ids: Vec<String> = rep_drift
-            .links
-            .iter()
-            .filter(|l| l.status.is_suspect())
-            .map(|l| l.id.clone())
-            .collect();
-        let ack_updates = syssur_lang::suspect::plan_acknowledge_edits(
-            &texts_pre_ack,
-            &app.graph,
-            &suspect_ids,
-            "tester",
-            "2026-12-13T12:05:00Z",
-            "Verified updated power draw",
-        );
-        assert!(!ack_updates.is_empty());
-        let deltas: Vec<syssur_cmd::FileTextDelta> = ack_updates
-            .iter()
-            .map(|(file, after)| syssur_cmd::FileTextDelta {
-                file: file.clone(),
-                existed_before: true,
-                exists_after: true,
-                before: texts_pre_ack[file].clone(),
-                after: after.clone(),
-            })
-            .collect();
-        app.history.record(
-            syssur_cmd::HistoryEntry::from_deltas("Ack suspect".to_string(), deltas).unwrap(),
-        );
-        let ack_pairs: Vec<(&str, &str)> = ack_updates
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        app.apply_and_broadcast_texts(&ack_pairs);
-        assert_eq!(
-            syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count(),
-            0
-        );
-
-        app.undo();
-        assert!(
-            syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1
-        );
-    }
-
-    #[test]
-    fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::RoverSystem);
-
-        // Quick-CLI `req extraCheck` auto-assigns a unique short ID without colliding with REQ-01/REQ-02
-        app.run_quick_cli("req extraCheck");
-        let extra = app
-            .graph
-            .requirements
-            .values()
-            .find(|r| r.name == "extraCheck")
-            .expect("extraCheck requirement created");
-        assert!(
-            extra.short_id.as_deref().is_some_and(|s| s.starts_with("REQ-")),
-            "expected auto-assigned REQ-* short_id, got: {:?}",
-            extra.short_id
-        );
-
-        // Assign missing IDs on RoverSystem usages (powerBudgetReq, mobilityReq) with HistoryEntry + Undo
-        let before_num = app.collab.snapshot_texts();
-        let num_updates =
-            syssur_lang::req_engineering::plan_assign_missing_ids(&before_num, &app.graph);
-        assert!(!num_updates.is_empty());
-        let deltas: Vec<syssur_cmd::FileTextDelta> = num_updates
-            .iter()
-            .map(|(file, after)| syssur_cmd::FileTextDelta {
-                file: file.clone(),
-                existed_before: true,
-                exists_after: true,
-                before: before_num[file].clone(),
-                after: after.clone(),
-            })
-            .collect();
-        app.history.record(
-            syssur_cmd::HistoryEntry::from_deltas("Assign missing IDs".to_string(), deltas)
-                .unwrap(),
-        );
-        let pairs: Vec<(&str, &str)> = num_updates
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        app.apply_and_broadcast_texts(&pairs);
-        let rep_after = syssur_lang::req_engineering::analyze_requirements(&app.graph);
-        assert_eq!(rep_after.missing_id_count, 0);
-        assert_eq!(rep_after.duplicate_id_count, 0);
-
-        // Render RequirementsQuality subview in both Dark & Light themes
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
-        ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            app.traceability_state.sub_view =
-                crate::ui::traceability::TraceabilitySubView::RequirementsQuality;
+            app.traceability_state.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::traceability::show_traceability_view(
@@ -2085,189 +2056,308 @@ package System {
             });
             out.textures_delta.clear();
         }
-
-        // Undo restores missing IDs cleanly
-        app.undo();
-        let rep_undone = syssur_lang::req_engineering::analyze_requirements(&app.graph);
-        assert!(rep_undone.missing_id_count >= 1);
     }
 
-    #[test]
-    fn autosar_vehicle_ecu_preset_loads_cleanly_and_exports_valid_arxml() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::AutosarVehicleEcu);
+    // Acknowledge suspect links with HistoryEntry & test Undo
+    let texts_pre_ack = app.collab.snapshot_texts();
+    let suspect_ids: Vec<String> = rep_drift
+        .links
+        .iter()
+        .filter(|l| l.status.is_suspect())
+        .map(|l| l.id.clone())
+        .collect();
+    let ack_updates = syssur_lang::suspect::plan_acknowledge_edits(
+        &texts_pre_ack,
+        &app.graph,
+        &suspect_ids,
+        "tester",
+        "2026-12-13T12:05:00Z",
+        "Verified updated power draw",
+    );
+    assert!(!ack_updates.is_empty());
+    let deltas: Vec<syssur_cmd::FileTextDelta> = ack_updates
+        .iter()
+        .map(|(file, after)| syssur_cmd::FileTextDelta {
+            file: file.clone(),
+            existed_before: true,
+            exists_after: true,
+            before: texts_pre_ack[file].clone(),
+            after: after.clone(),
+        })
+        .collect();
+    app.history
+        .record(syssur_cmd::HistoryEntry::from_deltas("Ack suspect".to_string(), deltas).unwrap());
+    let ack_pairs: Vec<(&str, &str)> = ack_updates
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    app.apply_and_broadcast_texts(&ack_pairs);
+    assert_eq!(
+        syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count(),
+        0
+    );
 
-        let err_or_warn: Vec<_> = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
-            .collect();
-        assert!(
-            err_or_warn.is_empty(),
-            "AutosarVehicleEcu preset must load with 0 errors/warnings, got: {err_or_warn:?}"
-        );
+    app.undo();
+    assert!(syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1);
+}
 
-        // Export Classic + Adaptive + Split-by-ECU and verify strict XSD validation
-        let classic = syssur_autosar::export_arxml(
-            &app.graph,
-            &syssur_autosar::ArxmlExportOptions {
-                platform: syssur_autosar::ArxmlPlatform::Classic,
-                version: syssur_autosar::ArxmlVersion::R23_11,
-                split_by_ecu: false,
-                root_package_name: "autosar_vehicle_ecu".to_string(),
-            },
-        )
-        .expect("Classic ARXML export must succeed");
-        assert_eq!(classic.report.ecu_count, 1);
-        assert_eq!(classic.report.swc_count, 3);
-        assert_eq!(classic.report.interface_count, 3);
-        assert_eq!(classic.report.connector_count, 2);
-        assert!(!classic.files[0].content.contains("SteelChassisFrame"));
-        assert_eq!(
-            syssur_autosar::validate_arxml_strict(&classic.files).expect("Classic XSD valid"),
-            0
-        );
+#[test]
+fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::RoverSystem);
 
-        let adaptive = syssur_autosar::export_arxml(
-            &app.graph,
-            &syssur_autosar::ArxmlExportOptions {
-                platform: syssur_autosar::ArxmlPlatform::Adaptive,
-                version: syssur_autosar::ArxmlVersion::R24_11,
-                split_by_ecu: false,
-                root_package_name: "autosar_vehicle_ecu".to_string(),
-            },
-        )
-        .expect("Adaptive ARXML export must succeed");
-        assert!(adaptive.files[0]
-            .content
-            .contains("SOMEIP-SERVICE-INTERFACE-DEPLOYMENT"));
-        assert_eq!(
-            syssur_autosar::validate_arxml_strict(&adaptive.files).expect("Adaptive XSD valid"),
-            0
-        );
+    // Quick-CLI `req extraCheck` auto-assigns a unique short ID without colliding with REQ-01/REQ-02
+    app.run_quick_cli("req extraCheck");
+    let extra = app
+        .graph
+        .requirements
+        .values()
+        .find(|r| r.name == "extraCheck")
+        .expect("extraCheck requirement created");
+    assert!(
+        extra
+            .short_id
+            .as_deref()
+            .is_some_and(|s| s.starts_with("REQ-")),
+        "expected auto-assigned REQ-* short_id, got: {:?}",
+        extra.short_id
+    );
 
-        // Render Export modal with AUTOSAR ARXML section in Dark & Light themes
-        let ctx = egui::Context::default();
-        let texts = app.collab.snapshot_texts();
-        let active_scene = app.active_diagram_scene();
-        app.io_modal.open = true;
-        app.io_modal.kind = crate::io::IoModalKind::Export;
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
-        ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                let _ = crate::io::show_io_modal(
-                    ui.ctx(),
-                    &mut app.io_modal,
-                    &crate::io::IoModalContext {
-                        project_name: &app.project_name,
-                        active_file: &app.active_file,
-                        files: &texts,
-                        external_libraries: &app.external_libraries,
-                        active_scene: active_scene.as_ref(),
-                        graph: &app.graph,
-                        locale: crate::i18n::Locale::En,
-                    },
+    // Assign missing IDs on RoverSystem usages (powerBudgetReq, mobilityReq) with HistoryEntry + Undo
+    let before_num = app.collab.snapshot_texts();
+    let num_updates =
+        syssur_lang::req_engineering::plan_assign_missing_ids(&before_num, &app.graph);
+    assert!(!num_updates.is_empty());
+    let deltas: Vec<syssur_cmd::FileTextDelta> = num_updates
+        .iter()
+        .map(|(file, after)| syssur_cmd::FileTextDelta {
+            file: file.clone(),
+            existed_before: true,
+            exists_after: true,
+            before: before_num[file].clone(),
+            after: after.clone(),
+        })
+        .collect();
+    app.history.record(
+        syssur_cmd::HistoryEntry::from_deltas("Assign missing IDs".to_string(), deltas).unwrap(),
+    );
+    let pairs: Vec<(&str, &str)> = num_updates
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    app.apply_and_broadcast_texts(&pairs);
+    let rep_after = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+    assert_eq!(rep_after.missing_id_count, 0);
+    assert_eq!(rep_after.duplicate_id_count, 0);
+
+    // Render RequirementsQuality subview in both Dark & Light themes
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        app.traceability_state.sub_view =
+            crate::ui::traceability::TraceabilitySubView::RequirementsQuality;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let _ = crate::ui::traceability::show_traceability_view(
+                    ui,
+                    &app.graph,
+                    &mut app.traceability_state,
+                    "tester",
+                    crate::i18n::Locale::En,
                 );
+            });
+        });
+        out.textures_delta.clear();
+    }
+
+    // Undo restores missing IDs cleanly
+    app.undo();
+    let rep_undone = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+    assert!(rep_undone.missing_id_count >= 1);
+}
+
+#[test]
+fn autosar_vehicle_ecu_preset_loads_cleanly_and_exports_valid_arxml() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::AutosarVehicleEcu);
+
+    let err_or_warn: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "AutosarVehicleEcu preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    );
+
+    // Export Classic + Adaptive + Split-by-ECU and verify strict XSD validation
+    let classic = syssur_autosar::export_arxml(
+        &app.graph,
+        &syssur_autosar::ArxmlExportOptions {
+            platform: syssur_autosar::ArxmlPlatform::Classic,
+            version: syssur_autosar::ArxmlVersion::R23_11,
+            split_by_ecu: false,
+            root_package_name: "autosar_vehicle_ecu".to_string(),
+        },
+    )
+    .expect("Classic ARXML export must succeed");
+    assert_eq!(classic.report.ecu_count, 1);
+    assert_eq!(classic.report.swc_count, 3);
+    assert_eq!(classic.report.interface_count, 3);
+    assert_eq!(classic.report.connector_count, 2);
+    assert!(!classic.files[0].content.contains("SteelChassisFrame"));
+    assert_eq!(
+        syssur_autosar::validate_arxml_strict(&classic.files).expect("Classic XSD valid"),
+        0
+    );
+
+    let adaptive = syssur_autosar::export_arxml(
+        &app.graph,
+        &syssur_autosar::ArxmlExportOptions {
+            platform: syssur_autosar::ArxmlPlatform::Adaptive,
+            version: syssur_autosar::ArxmlVersion::R24_11,
+            split_by_ecu: false,
+            root_package_name: "autosar_vehicle_ecu".to_string(),
+        },
+    )
+    .expect("Adaptive ARXML export must succeed");
+    assert!(adaptive.files[0]
+        .content
+        .contains("SOMEIP-SERVICE-INTERFACE-DEPLOYMENT"));
+    assert_eq!(
+        syssur_autosar::validate_arxml_strict(&adaptive.files).expect("Adaptive XSD valid"),
+        0
+    );
+
+    // Render Export modal with AUTOSAR ARXML section in Dark & Light themes
+    let ctx = egui::Context::default();
+    let texts = app.collab.snapshot_texts();
+    let active_scene = app.active_diagram_scene();
+    app.io_modal.open = true;
+    app.io_modal.kind = crate::io::IoModalKind::Export;
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = crate::io::show_io_modal(
+                ui.ctx(),
+                &mut app.io_modal,
+                &crate::io::IoModalContext {
+                    project_name: &app.project_name,
+                    active_file: &app.active_file,
+                    files: &texts,
+                    external_libraries: &app.external_libraries,
+                    active_scene: active_scene.as_ref(),
+                    graph: &app.graph,
+                    locale: crate::i18n::Locale::En,
+                },
+            );
+        });
+        out.textures_delta.clear();
+    }
+}
+
+#[test]
+fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studies() {
+    let mut app = SyssurApp::default();
+    app.load_preset(ProjectPreset::EvThermalCruiseSil);
+
+    let err_or_warn: Vec<_> = app
+        .graph
+        .diagnostics
+        .iter()
+        .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+        .collect();
+    assert!(
+        err_or_warn.is_empty(),
+        "EvThermalCruiseSil preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+    );
+
+    // Ensure Simulation & TradeStudies tabs are opened on load
+    assert!(app
+        .center_dock
+        .iter_all_tabs()
+        .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Simulation)));
+    assert!(app
+        .center_dock
+        .iter_all_tabs()
+        .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::TradeStudies)));
+
+    // Step native SysML v2 behavior & produce live canvas animation state
+    app.simulation_state.ensure_engine(&app.graph);
+    let eng = app
+        .simulation_state
+        .engine
+        .as_mut()
+        .expect("behavior engine initialized");
+    eng.inject_signal("EngageCruiseSignal");
+    eng.step_forward(&app.graph, 0.5);
+    assert!(eng
+        .active_nodes
+        .iter()
+        .any(|i| i.short_name() == "Cruising"));
+    let anim = app
+        .simulation_state
+        .canvas_animation()
+        .expect("canvas animation active");
+    assert!(anim.active);
+
+    // Run Rhai SIL co-simulation + Monte-Carlo
+    let sil = syssur_sim::rhai_sil::run_rhai_sil_script(
+        &app.graph,
+        syssur_sim::rhai_sil::DEFAULT_EV_SIL_RHAI_SCRIPT,
+    );
+    assert!(sil.success, "Rhai SIL failed: {:?}", sil.error);
+    app.simulation_state.sil_result = Some(sil);
+
+    // Render both Simulation and TradeStudies views (all subviews) in Dark & Light themes
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        for sub in [
+            crate::ui::simulation::SimulationSubView::ExecutionMockup,
+            crate::ui::simulation::SimulationSubView::FmiRhaiSil,
+        ] {
+            app.simulation_state.sub_view = sub;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::simulation::show_simulation_view(
+                        ui,
+                        &app.graph,
+                        &mut app.simulation_state,
+                        crate::i18n::Locale::En,
+                    );
+                });
+            });
+            out.textures_delta.clear();
+        }
+        for sub in [
+            crate::ui::trade_studies::TradeStudiesSubView::TradeAndWhatIf,
+            crate::ui::trade_studies::TradeStudiesSubView::MonteCarlo,
+            crate::ui::trade_studies::TradeStudiesSubView::SolversAndSensors,
+        ] {
+            app.trade_studies_state.sub_view = sub;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let _ = crate::ui::trade_studies::show_trade_studies_view(
+                        ui,
+                        &app.graph,
+                        &mut app.trade_studies_state,
+                        crate::i18n::Locale::En,
+                    );
+                });
             });
             out.textures_delta.clear();
         }
     }
-
-    #[test]
-    fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studies() {
-        let mut app = SyssurApp::default();
-        app.load_preset(ProjectPreset::EvThermalCruiseSil);
-
-        let err_or_warn: Vec<_> = app
-            .graph
-            .diagnostics
-            .iter()
-            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
-            .collect();
-        assert!(
-            err_or_warn.is_empty(),
-            "EvThermalCruiseSil preset must load with 0 errors/warnings, got: {err_or_warn:?}"
-        );
-
-        // Ensure Simulation & TradeStudies tabs are opened on load
-        assert!(app
-            .center_dock
-            .iter_all_tabs()
-            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Simulation)));
-        assert!(app
-            .center_dock
-            .iter_all_tabs()
-            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::TradeStudies)));
-
-        // Step native SysML v2 behavior & produce live canvas animation state
-        app.simulation_state.ensure_engine(&app.graph);
-        let eng = app
-            .simulation_state
-            .engine
-            .as_mut()
-            .expect("behavior engine initialized");
-        eng.inject_signal("EngageCruiseSignal");
-        eng.step_forward(&app.graph, 0.5);
-        assert!(eng.active_nodes.iter().any(|i| i.short_name() == "Cruising"));
-        let anim = app
-            .simulation_state
-            .canvas_animation()
-            .expect("canvas animation active");
-        assert!(anim.active);
-
-        // Run Rhai SIL co-simulation + Monte-Carlo
-        let sil = syssur_sim::rhai_sil::run_rhai_sil_script(
-            &app.graph,
-            syssur_sim::rhai_sil::DEFAULT_EV_SIL_RHAI_SCRIPT,
-        );
-        assert!(sil.success, "Rhai SIL failed: {:?}", sil.error);
-        app.simulation_state.sil_result = Some(sil);
-
-        // Render both Simulation and TradeStudies views (all subviews) in Dark & Light themes
-        let ctx = egui::Context::default();
-        for theme in [
-            crate::ui::theme::ThemeMode::Dark,
-            crate::ui::theme::ThemeMode::Light,
-        ] {
-            crate::ui::theme::apply_theme(&ctx, theme);
-            for sub in [
-                crate::ui::simulation::SimulationSubView::ExecutionMockup,
-                crate::ui::simulation::SimulationSubView::FmiRhaiSil,
-            ] {
-                app.simulation_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::simulation::show_simulation_view(
-                            ui,
-                            &app.graph,
-                            &mut app.simulation_state,
-                            crate::i18n::Locale::En,
-                        );
-                    });
-                });
-                out.textures_delta.clear();
-            }
-            for sub in [
-                crate::ui::trade_studies::TradeStudiesSubView::TradeAndWhatIf,
-                crate::ui::trade_studies::TradeStudiesSubView::MonteCarlo,
-                crate::ui::trade_studies::TradeStudiesSubView::SolversAndSensors,
-            ] {
-                app.trade_studies_state.sub_view = sub;
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        let _ = crate::ui::trade_studies::show_trade_studies_view(
-                            ui,
-                            &app.graph,
-                            &mut app.trade_studies_state,
-                            crate::i18n::Locale::En,
-                        );
-                    });
-                });
-                out.textures_delta.clear();
-            }
-        }
-    }
+}

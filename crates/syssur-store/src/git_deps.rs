@@ -90,11 +90,7 @@ pub fn load_workspace_manifest(
 
 fn normalize_subdir(subdir: Option<&str>) -> Option<String> {
     subdir.and_then(|s| {
-        let norm = s
-            .trim()
-            .replace('\\', "/")
-            .trim_matches('/')
-            .to_string();
+        let norm = s.trim().replace('\\', "/").trim_matches('/').to_string();
         if norm.is_empty() || norm == "." {
             None
         } else {
@@ -241,8 +237,8 @@ fn extract_string_attr(block: &str, attr_name: &str) -> Option<String> {
             continue;
         }
         if block[idx..].starts_with(attr_name) {
-            let prev_ok = idx == 0
-                || !(bytes[idx - 1].is_ascii_alphanumeric() || bytes[idx - 1] == b'_');
+            let prev_ok =
+                idx == 0 || !(bytes[idx - 1].is_ascii_alphanumeric() || bytes[idx - 1] == b'_');
             let after = idx + attr_name.len();
             let next_ok = after >= bytes.len()
                 || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_');
@@ -295,9 +291,8 @@ pub fn extract_inline_git_dependencies(files: &BTreeMap<String, String>) -> Vec<
                         let repo_t = repo.trim().to_string();
                         let rev_t = rev.trim().to_string();
                         if !repo_t.is_empty() && !rev_t.is_empty() {
-                            let subdir = normalize_subdir(
-                                extract_string_attr(&body, "subdir").as_deref(),
-                            );
+                            let subdir =
+                                normalize_subdir(extract_string_attr(&body, "subdir").as_deref());
                             let name = extract_string_attr(&body, "name")
                                 .map(|n| sanitize_name(&n))
                                 .unwrap_or_else(|| derive_dep_name(&repo_t));
@@ -440,12 +435,7 @@ async fn ensure_bare_repo_at_rev(
     let repo_dir = cache_root.join(format!("{}-{hash:016x}.git", sanitize_name(dep_name)));
 
     if !repo_dir.exists() {
-        run_git_checked(
-            None,
-            &[],
-            &["init", "--bare", &repo_dir.to_string_lossy()],
-        )
-        .await?;
+        run_git_checked(None, &[], &["init", "--bare", &repo_dir.to_string_lossy()]).await?;
     }
 
     let (has_remote, current_url, _) =
@@ -482,9 +472,12 @@ async fn ensure_bare_repo_at_rev(
         }
     }
 
-    let (shallow_ok, _, _) =
-        run_git_cmd(Some(&repo_dir), &fetch_configs, &["fetch", "--depth", "1", "origin", rev])
-            .await?;
+    let (shallow_ok, _, _) = run_git_cmd(
+        Some(&repo_dir),
+        &fetch_configs,
+        &["fetch", "--depth", "1", "origin", rev],
+    )
+    .await?;
     if shallow_ok {
         if let Some(sha) = rev_parse_commit(&repo_dir, "FETCH_HEAD").await? {
             cache_pinned_ref(&repo_dir, rev, &sha).await?;
@@ -573,7 +566,8 @@ async fn resolve_single_dependency(
     let mut child_specs = extract_inline_git_dependencies(&raw_dep_files);
     for manifest_git_path in transitive_manifest_paths {
         let obj_spec = format!("{resolved_sha}:{manifest_git_path}");
-        if let Ok(raw_manifest) = run_git_checked(Some(&repo_dir), &[], &["show", &obj_spec]).await {
+        if let Ok(raw_manifest) = run_git_checked(Some(&repo_dir), &[], &["show", &obj_spec]).await
+        {
             if let Ok(manifest) = parse_manifest_str(&raw_manifest) {
                 child_specs.extend(manifest.dependencies);
             }
@@ -619,9 +613,7 @@ pub async fn resolve_dependencies(
         }
         let (resolved, children) = resolve_single_dependency(&spec, cache_root, offline).await?;
         for (path, content) in &resolved.files {
-            report
-                .library_files
-                .insert(path.clone(), content.clone());
+            report.library_files.insert(path.clone(), content.clone());
         }
         report.dependencies.push(resolved);
 
@@ -693,7 +685,8 @@ mod tests {
 
     #[tokio::test]
     async fn resolves_pinned_git_revisions_transitively_with_subdir_cycle_guard_and_lockfile() {
-        let root = std::env::temp_dir().join(format!("syssur_git_deps_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("syssur_git_deps_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let base_repo = root.join("base-lib");
         let mid_repo = root.join("mid-lib");
@@ -711,7 +704,10 @@ mod tests {
         git_in(&base_repo, &["add", "-A"]).await;
         git_in(&base_repo, &["commit", "-m", "v1 motor"]).await;
         git_in(&base_repo, &["tag", "v1.0.0"]).await;
-        let v1_sha = git_in(&base_repo, &["rev-parse", "HEAD"]).await.trim().to_string();
+        let v1_sha = git_in(&base_repo, &["rev-parse", "HEAD"])
+            .await
+            .trim()
+            .to_string();
 
         std::fs::write(
             base_repo.join("models/motor.sysml"),
@@ -755,7 +751,10 @@ mod tests {
         .unwrap();
         git_in(&mid_repo, &["add", "-A"]).await;
         git_in(&mid_repo, &["commit", "-m", "mid drivetrain"]).await;
-        let mid_sha = git_in(&mid_repo, &["rev-parse", "HEAD"]).await.trim().to_string();
+        let mid_sha = git_in(&mid_repo, &["rev-parse", "HEAD"])
+            .await
+            .trim()
+            .to_string();
 
         let inline_specs = extract_inline_git_dependencies(&BTreeMap::from([(
             "app.sysml".to_string(),
@@ -785,8 +784,14 @@ mod tests {
             .files
             .get("deps/base-motor/motor.sysml")
             .expect("motor.sysml under deps/base-motor/");
-        assert!(motor_txt.contains("MotorV1"), "expected pinned v1.0.0:\n{motor_txt}");
-        assert!(!motor_txt.contains("MotorV2"), "must NOT load v2.0.0:\n{motor_txt}");
+        assert!(
+            motor_txt.contains("MotorV1"),
+            "expected pinned v1.0.0:\n{motor_txt}"
+        );
+        assert!(
+            !motor_txt.contains("MotorV2"),
+            "must NOT load v2.0.0:\n{motor_txt}"
+        );
 
         // Lockfile write/read round-trip + offline resolution from cache
         let lock = build_lockfile(&report);
@@ -795,9 +800,10 @@ mod tests {
         let reloaded_lock = read_lockfile(&lock_path).unwrap();
         assert_eq!(reloaded_lock, lock);
 
-        let offline_report = resolve_dependencies(&inline_specs, &cache_dir, true, DEFAULT_MAX_DEPTH)
-            .await
-            .expect("offline resolve from cache");
+        let offline_report =
+            resolve_dependencies(&inline_specs, &cache_dir, true, DEFAULT_MAX_DEPTH)
+                .await
+                .expect("offline resolve from cache");
         assert_eq!(offline_report.library_files, report.library_files);
 
         let _ = std::fs::remove_dir_all(&root);

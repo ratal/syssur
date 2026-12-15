@@ -97,7 +97,10 @@ pub(crate) fn show_traceability_view(
             tr(locale, TextKey::TraceSubMatrix),
         );
         let sus_label = if suspect_cnt > 0 {
-            format!("{} ({suspect_cnt})", tr(locale, TextKey::TraceSubSuspectLinks))
+            format!(
+                "{} ({suspect_cnt})",
+                tr(locale, TextKey::TraceSubSuspectLinks)
+            )
         } else {
             tr(locale, TextKey::TraceSubSuspectLinks).to_string()
         };
@@ -107,7 +110,10 @@ pub(crate) fn show_traceability_view(
             RichText::new(sus_label)
         };
         if ui
-            .selectable_label(state.sub_view == TraceabilitySubView::SuspectLinks, sus_text)
+            .selectable_label(
+                state.sub_view == TraceabilitySubView::SuspectLinks,
+                sus_text,
+            )
             .clicked()
         {
             state.sub_view = TraceabilitySubView::SuspectLinks;
@@ -143,161 +149,172 @@ fn show_matrix_subview(
     palette: &ThemePalette,
 ) -> Option<TraceabilityAction> {
     let mut action: Option<TraceabilityAction> = None;
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.label(
-            RichText::new("Requirements, Satisfy / Verify / Refine / Derive Links, and Verdicts")
+    ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Requirements, Satisfy / Verify / Refine / Derive Links, and Verdicts",
+                )
                 .strong(),
-        );
-        let linked: BTreeSet<&str> = graph
-            .trace_links
-            .iter()
-            .filter(|l| {
-                l.kind == RelationshipKind::Satisfy || l.kind == RelationshipKind::Verify
-            })
-            .map(|l| l.requirement.short_name())
-            .collect();
+            );
+            let linked: BTreeSet<&str> = graph
+                .trace_links
+                .iter()
+                .filter(|l| {
+                    l.kind == RelationshipKind::Satisfy || l.kind == RelationshipKind::Verify
+                })
+                .map(|l| l.requirement.short_name())
+                .collect();
 
-        egui::Grid::new("trace_grid").striped(true).show(ui, |ui| {
-            ui.strong(tr(locale, TextKey::VerifyColId));
-            ui.strong(tr(locale, TextKey::VerifyColRequirement));
-            ui.strong(tr(locale, TextKey::VerifyColLink));
-            ui.strong(tr(locale, TextKey::VerifyColLinkedElements));
-            ui.strong("Suspect");
-            ui.strong(tr(locale, TextKey::VerifyColConstraintVerdict));
-            ui.end_row();
+            egui::Grid::new("trace_grid").striped(true).show(ui, |ui| {
+                ui.strong(tr(locale, TextKey::VerifyColId));
+                ui.strong(tr(locale, TextKey::VerifyColRequirement));
+                ui.strong(tr(locale, TextKey::VerifyColLink));
+                ui.strong(tr(locale, TextKey::VerifyColLinkedElements));
+                ui.strong("Suspect");
+                ui.strong(tr(locale, TextKey::VerifyColConstraintVerdict));
+                ui.end_row();
 
-            for req in graph.requirements.values() {
-                ui.label(req.short_id.as_deref().unwrap_or("-"));
-                if ui.selectable_label(false, &req.name).clicked() {
-                    action = Some(TraceabilityAction::SelectElement(req.id.clone()));
-                }
-                let has_conn = report
-                    .links
-                    .iter()
-                    .any(|l| l.upstream_id == req.id || l.downstream_id == req.id);
-                let is_linked = linked.contains(req.name.as_str()) || has_conn;
-                ui.label(if is_linked {
-                    tr(locale, TextKey::VerifyCovLinked)
-                } else {
-                    tr(locale, TextKey::VerifyCovOpen)
-                });
+                for req in graph.requirements.values() {
+                    ui.label(req.short_id.as_deref().unwrap_or("-"));
+                    if ui.selectable_label(false, &req.name).clicked() {
+                        action = Some(TraceabilityAction::SelectElement(req.id.clone()));
+                    }
+                    let has_conn = report
+                        .links
+                        .iter()
+                        .any(|l| l.upstream_id == req.id || l.downstream_id == req.id);
+                    let is_linked = linked.contains(req.name.as_str()) || has_conn;
+                    ui.label(if is_linked {
+                        tr(locale, TextKey::VerifyCovLinked)
+                    } else {
+                        tr(locale, TextKey::VerifyCovOpen)
+                    });
 
-                let mut targets: Vec<String> = graph
-                    .trace_links
-                    .iter()
-                    .filter(|l| l.requirement.short_name() == req.name)
-                    .map(|l| format!("{:?}: {}", l.kind, l.target))
-                    .collect();
-                for l in &report.links {
-                    if matches!(l.kind, SuspectLinkKind::Derive | SuspectLinkKind::Refine)
-                        && (l.upstream_id == req.id || l.downstream_id == req.id)
-                    {
-                        let txt = format!("{}: {} -> {}", l.kind.label(), l.upstream_name, l.downstream_name);
-                        if !targets.contains(&txt) {
-                            targets.push(txt);
+                    let mut targets: Vec<String> = graph
+                        .trace_links
+                        .iter()
+                        .filter(|l| l.requirement.short_name() == req.name)
+                        .map(|l| format!("{:?}: {}", l.kind, l.target))
+                        .collect();
+                    for l in &report.links {
+                        if matches!(l.kind, SuspectLinkKind::Derive | SuspectLinkKind::Refine)
+                            && (l.upstream_id == req.id || l.downstream_id == req.id)
+                        {
+                            let txt = format!(
+                                "{}: {} -> {}",
+                                l.kind.label(),
+                                l.upstream_name,
+                                l.downstream_name
+                            );
+                            if !targets.contains(&txt) {
+                                targets.push(txt);
+                            }
                         }
                     }
-                }
-                ui.label(if targets.is_empty() {
-                    "-".to_string()
-                } else {
-                    targets.join(", ")
-                });
-
-                let worst_status = report
-                    .links
-                    .iter()
-                    .filter(|l| l.upstream_id == req.id || l.downstream_id == req.id)
-                    .map(|l| l.status)
-                    .max_by_key(|s| match s {
-                        SuspectStatus::DirectSuspect => 3,
-                        SuspectStatus::TransitiveSuspect => 2,
-                        SuspectStatus::Unbaselined => 1,
-                        SuspectStatus::Clean => 0,
+                    ui.label(if targets.is_empty() {
+                        "-".to_string()
+                    } else {
+                        targets.join(", ")
                     });
-                match worst_status {
-                    Some(st) => {
-                        ui.label(RichText::new(st.label()).color(status_color(st, palette)));
-                    }
-                    None => {
-                        ui.label("-");
-                    }
-                }
 
-                let req_verdict = graph.verdicts.iter().find(|v| {
-                    v.context.as_deref().is_some_and(|ctx| {
-                        let ctx_short = ctx.rsplit("::").next().unwrap_or(ctx);
-                        ctx_short.eq_ignore_ascii_case(&req.name)
-                    })
-                });
-                match req_verdict.map(|v| &v.status) {
-                    Some(VerificationStatus::Satisfied) => {
-                        ui.label(
-                            RichText::new(tr(locale, TextKey::VerdictSatisfied))
-                                .color(palette.success),
-                        );
+                    let worst_status = report
+                        .links
+                        .iter()
+                        .filter(|l| l.upstream_id == req.id || l.downstream_id == req.id)
+                        .map(|l| l.status)
+                        .max_by_key(|s| match s {
+                            SuspectStatus::DirectSuspect => 3,
+                            SuspectStatus::TransitiveSuspect => 2,
+                            SuspectStatus::Unbaselined => 1,
+                            SuspectStatus::Clean => 0,
+                        });
+                    match worst_status {
+                        Some(st) => {
+                            ui.label(RichText::new(st.label()).color(status_color(st, palette)));
+                        }
+                        None => {
+                            ui.label("-");
+                        }
                     }
-                    Some(VerificationStatus::Violated) => {
-                        ui.label(
-                            RichText::new(tr(locale, TextKey::VerdictViolated))
-                                .color(palette.danger),
-                        );
-                    }
-                    Some(VerificationStatus::Undecided(reason)) => {
-                        let msg = tr_args(
-                            locale,
-                            "verdict-undecided",
-                            &[("reason", FluentValue::from(reason.as_str()))],
-                        );
-                        ui.label(RichText::new(msg).color(palette.warning));
-                    }
-                    None => {
-                        ui.label("-");
-                    }
-                }
-                ui.end_row();
-            }
-        });
 
-        if !graph.verdicts.is_empty() {
-            ui.separator();
-            ui.label(RichText::new(tr(locale, TextKey::TraceEvaluatedVerdicts)).strong());
-            egui::Grid::new("verdict_grid").striped(true).show(ui, |ui| {
-                ui.strong(tr(locale, TextKey::VerifyColContext));
-                ui.strong(tr(locale, TextKey::VerifyColFile));
-                ui.strong(tr(locale, TextKey::VerifyColVerdict));
-                ui.end_row();
-
-                for v in &graph.verdicts {
-                    ui.label(v.context.as_deref().unwrap_or(&v.name));
-                    ui.label(&v.span.file);
-                    match &v.status {
-                        VerificationStatus::Satisfied => {
+                    let req_verdict = graph.verdicts.iter().find(|v| {
+                        v.context.as_deref().is_some_and(|ctx| {
+                            let ctx_short = ctx.rsplit("::").next().unwrap_or(ctx);
+                            ctx_short.eq_ignore_ascii_case(&req.name)
+                        })
+                    });
+                    match req_verdict.map(|v| &v.status) {
+                        Some(VerificationStatus::Satisfied) => {
                             ui.label(
                                 RichText::new(tr(locale, TextKey::VerdictSatisfied))
                                     .color(palette.success),
                             );
                         }
-                        VerificationStatus::Violated => {
+                        Some(VerificationStatus::Violated) => {
                             ui.label(
                                 RichText::new(tr(locale, TextKey::VerdictViolated))
                                     .color(palette.danger),
                             );
                         }
-                        VerificationStatus::Undecided(r) => {
+                        Some(VerificationStatus::Undecided(reason)) => {
                             let msg = tr_args(
                                 locale,
                                 "verdict-undecided",
-                                &[("reason", FluentValue::from(r.as_str()))],
+                                &[("reason", FluentValue::from(reason.as_str()))],
                             );
                             ui.label(RichText::new(msg).color(palette.warning));
+                        }
+                        None => {
+                            ui.label("-");
                         }
                     }
                     ui.end_row();
                 }
             });
-        }
-    });
+
+            if !graph.verdicts.is_empty() {
+                ui.separator();
+                ui.label(RichText::new(tr(locale, TextKey::TraceEvaluatedVerdicts)).strong());
+                egui::Grid::new("verdict_grid")
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.strong(tr(locale, TextKey::VerifyColContext));
+                        ui.strong(tr(locale, TextKey::VerifyColFile));
+                        ui.strong(tr(locale, TextKey::VerifyColVerdict));
+                        ui.end_row();
+
+                        for v in &graph.verdicts {
+                            ui.label(v.context.as_deref().unwrap_or(&v.name));
+                            ui.label(&v.span.file);
+                            match &v.status {
+                                VerificationStatus::Satisfied => {
+                                    ui.label(
+                                        RichText::new(tr(locale, TextKey::VerdictSatisfied))
+                                            .color(palette.success),
+                                    );
+                                }
+                                VerificationStatus::Violated => {
+                                    ui.label(
+                                        RichText::new(tr(locale, TextKey::VerdictViolated))
+                                            .color(palette.danger),
+                                    );
+                                }
+                                VerificationStatus::Undecided(r) => {
+                                    let msg = tr_args(
+                                        locale,
+                                        "verdict-undecided",
+                                        &[("reason", FluentValue::from(r.as_str()))],
+                                    );
+                                    ui.label(RichText::new(msg).color(palette.warning));
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+            }
+        });
     action
 }
 
@@ -342,7 +359,9 @@ fn show_suspect_subview(
     ui.horizontal_wrapped(|ui| {
         if ui
             .button(tr(locale, TextKey::TraceActionInitBaseline))
-            .on_hover_text("Write or update @SuspectBaseline on all upstream elements (Ctrl+Z undoable)")
+            .on_hover_text(
+                "Write or update @SuspectBaseline on all upstream elements (Ctrl+Z undoable)",
+            )
             .clicked()
         {
             action = Some(TraceabilityAction::InitializeBaseline);
@@ -418,7 +437,10 @@ fn show_suspect_subview(
         if ui
             .add_enabled(
                 !all_suspect_ids.is_empty(),
-                Button::new(format!("Acknowledge All Suspect ({})", all_suspect_ids.len())),
+                Button::new(format!(
+                    "Acknowledge All Suspect ({})",
+                    all_suspect_ids.len()
+                )),
             )
             .clicked()
         {
@@ -686,7 +708,9 @@ fn show_req_quality_subview(
                 report.missing_id_count > 0,
                 Button::new(tr(locale, TextKey::TraceActionNumberMissing)),
             )
-            .on_hover_text("Assign unique IDs to requirements without short IDs (existing IDs preserved)")
+            .on_hover_text(
+                "Assign unique IDs to requirements without short IDs (existing IDs preserved)",
+            )
             .clicked()
         {
             action = Some(TraceabilityAction::AssignMissingIds);
@@ -696,7 +720,9 @@ fn show_req_quality_subview(
                 report.duplicate_id_count > 0,
                 Button::new(tr(locale, TextKey::TraceActionFixDuplicates)),
             )
-            .on_hover_text("Keep first occurrence of each duplicate ID and renumber duplicates uniquely")
+            .on_hover_text(
+                "Keep first occurrence of each duplicate ID and renumber duplicates uniquely",
+            )
             .clicked()
         {
             action = Some(TraceabilityAction::FixDuplicateIds);
@@ -718,235 +744,250 @@ fn show_req_quality_subview(
     ui.separator();
 
     let query = state.req_search.trim().to_ascii_lowercase();
-    ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-        if report.items.is_empty() {
-            ui.label(
-                RichText::new("No requirements declared in the current workspace.")
-                    .color(palette.text_muted),
-            );
-        } else {
-            egui::Grid::new("req_quality_grid")
-                .striped(true)
-                .spacing([10.0, 6.0])
-                .show(ui, |ui| {
-                    ui.strong("ID");
-                    ui.strong("Uniqueness");
-                    ui.strong("Requirement");
-                    ui.strong("Quality");
-                    ui.strong("Glossary Terms");
-                    ui.strong("Findings / Formalization");
-                    ui.end_row();
-
-                    for item in &report.items {
-                        if !query.is_empty()
-                            && !item.name.to_ascii_lowercase().contains(&query)
-                            && !item
-                                .short_id
-                                .as_deref()
-                                .unwrap_or("")
-                                .to_ascii_lowercase()
-                                .contains(&query)
-                            && !item
-                                .doc
-                                .as_deref()
-                                .unwrap_or("")
-                                .to_ascii_lowercase()
-                                .contains(&query)
-                        {
-                            continue;
-                        }
-
-                        ui.label(item.short_id.as_deref().unwrap_or("—"));
-                        let (st_col, st_lbl) = match item.id_status {
-                            IdUniquenessStatus::Unique => (palette.success, "OK"),
-                            IdUniquenessStatus::Duplicate => (palette.danger, "DUPLICATE"),
-                            IdUniquenessStatus::Missing => (palette.warning, "MISSING"),
-                        };
-                        ui.label(RichText::new(st_lbl).strong().color(st_col));
-                        if ui.link(&item.name).clicked() {
-                            action = Some(TraceabilityAction::SelectElement(item.id.clone()));
-                        }
-                        let q_col = if item.quality_score >= 85 {
-                            palette.success
-                        } else if item.quality_score >= 65 {
-                            palette.warning
-                        } else {
-                            palette.danger
-                        };
-                        ui.label(
-                            RichText::new(format!("{}/100", item.quality_score))
-                                .strong()
-                                .color(q_col),
-                        );
-                        ui.label(if item.matched_glossary_terms.is_empty() {
-                            "—".to_string()
-                        } else {
-                            item.matched_glossary_terms.join(", ")
-                        });
-
-                        ui.horizontal(|ui| {
-                            if !item.suggestions.is_empty()
-                                && ui
-                                    .small_button(tr(locale, TextKey::TraceActionFormalize))
-                                    .clicked()
-                            {
-                                if state.expanded_formalize_req.as_ref() == Some(&item.id) {
-                                    state.expanded_formalize_req = None;
-                                } else {
-                                    state.expanded_formalize_req = Some(item.id.clone());
-                                }
-                            }
-                            if item.findings.is_empty() {
-                                ui.label(RichText::new("Clean").small().color(palette.success));
-                            } else {
-                                ui.label(
-                                    RichText::new(format!("{} finding(s)", item.findings.len()))
-                                        .small()
-                                        .color(palette.warning),
-                                )
-                                .on_hover_text(
-                                    item.findings
-                                        .iter()
-                                        .map(|f| format!("- {}: {}", f.kind.label(), f.message))
-                                        .collect::<Vec<_>>()
-                                        .join("\n"),
-                                );
-                            }
-                        });
-                        ui.end_row();
-                    }
-                });
-        }
-
-        if let Some(ref exp_req) = state.expanded_formalize_req.clone() {
-            if let Some(item) = report.items.iter().find(|i| &i.id == exp_req) {
-                ui.add_space(6.0);
-                egui::Frame::group(ui.style())
-                    .fill(palette.elevated_bg)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("Formalize `{}` into Constraint", item.name))
-                                    .strong(),
-                            );
-                            if ui.small_button("Close").clicked() {
-                                state.expanded_formalize_req = None;
-                            }
-                        });
-                        if let Some(ref d) = item.doc {
-                            ui.label(RichText::new(d).small().color(palette.text_muted));
-                        }
-                        for sug in &item.suggestions {
-                            ui.separator();
-                            ui.horizontal_wrapped(|ui| {
-                                ui.code(&sug.sysml_snippet);
-                                ui.label(
-                                    RichText::new(format!("({}%)", sug.confidence_pct))
-                                        .small()
-                                        .color(palette.text_muted),
-                                );
-                                if ui.button("Insert Constraint").clicked() {
-                                    action = Some(TraceabilityAction::InsertFormalizedConstraint {
-                                        req_id: item.id.clone(),
-                                        suggestion: sug.clone(),
-                                    });
-                                }
-                            });
-                        }
-                    });
-            }
-        }
-
-        ui.add_space(10.0);
-        egui::CollapsingHeader::new(format!(
-            "Domain Glossary & Model Index ({} term(s))",
-            report.glossary.len()
-        ))
-        .default_open(true)
+    ScrollArea::both()
+        .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Term:");
-                ui.add(TextEdit::singleline(&mut state.glossary_term_draft).desired_width(110.0));
-                ui.label("Aliases:");
-                ui.add(
-                    TextEdit::singleline(&mut state.glossary_aliases_draft)
-                        .hint_text("syn1, syn2")
-                        .desired_width(110.0),
+            if report.items.is_empty() {
+                ui.label(
+                    RichText::new("No requirements declared in the current workspace.")
+                        .color(palette.text_muted),
                 );
-                ui.label("BindsTo:");
-                ui.add(
-                    TextEdit::singleline(&mut state.glossary_binds_draft)
-                        .hint_text("pt.motor.maxPowerKW")
-                        .desired_width(140.0),
-                );
-                ui.label("Unit:");
-                ui.add(
-                    TextEdit::singleline(&mut state.glossary_unit_draft)
-                        .hint_text("kW")
-                        .desired_width(50.0),
-                );
-                let can_add = !state.glossary_term_draft.trim().is_empty()
-                    && !graph.packages.is_empty();
-                if ui
-                    .add_enabled(can_add, Button::new("+ Add @GlossaryTerm"))
-                    .clicked()
-                {
-                    if let Some(pkg_id) = graph.packages.keys().next().cloned() {
-                        let aliases: Vec<String> = state
-                            .glossary_aliases_draft
-                            .split([',', ';'])
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty())
-                            .collect();
-                        action = Some(TraceabilityAction::AddGlossaryTerm {
-                            pkg_id,
-                            entry: GlossaryEntry {
-                                term: state.glossary_term_draft.trim().to_string(),
-                                aliases,
-                                definition: state.glossary_def_draft.trim().to_string(),
-                                binds_to: state.glossary_binds_draft.trim().to_string(),
-                                unit: state.glossary_unit_draft.trim().to_string(),
-                                category: "Domain".to_string(),
-                                source: GlossarySource::Metadata,
-                                element_id: None,
-                            },
-                        });
-                        state.glossary_term_draft.clear();
-                        state.glossary_aliases_draft.clear();
-                        state.glossary_binds_draft.clear();
-                        state.glossary_unit_draft.clear();
-                        state.glossary_def_draft.clear();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            if !report.glossary.is_empty() {
-                egui::Grid::new("req_glossary_grid")
+            } else {
+                egui::Grid::new("req_quality_grid")
                     .striped(true)
-                    .spacing([10.0, 4.0])
+                    .spacing([10.0, 6.0])
                     .show(ui, |ui| {
-                        ui.strong("Term");
-                        ui.strong("Aliases");
-                        ui.strong("BindsTo");
-                        ui.strong("Unit");
-                        ui.strong("Source");
+                        ui.strong("ID");
+                        ui.strong("Uniqueness");
+                        ui.strong("Requirement");
+                        ui.strong("Quality");
+                        ui.strong("Glossary Terms");
+                        ui.strong("Findings / Formalization");
                         ui.end_row();
-                        for g in &report.glossary {
-                            ui.label(RichText::new(&g.term).strong());
-                            ui.label(if g.aliases.is_empty() {
+
+                        for item in &report.items {
+                            if !query.is_empty()
+                                && !item.name.to_ascii_lowercase().contains(&query)
+                                && !item
+                                    .short_id
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .contains(&query)
+                                && !item
+                                    .doc
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .contains(&query)
+                            {
+                                continue;
+                            }
+
+                            ui.label(item.short_id.as_deref().unwrap_or("—"));
+                            let (st_col, st_lbl) = match item.id_status {
+                                IdUniquenessStatus::Unique => (palette.success, "OK"),
+                                IdUniquenessStatus::Duplicate => (palette.danger, "DUPLICATE"),
+                                IdUniquenessStatus::Missing => (palette.warning, "MISSING"),
+                            };
+                            ui.label(RichText::new(st_lbl).strong().color(st_col));
+                            if ui.link(&item.name).clicked() {
+                                action = Some(TraceabilityAction::SelectElement(item.id.clone()));
+                            }
+                            let q_col = if item.quality_score >= 85 {
+                                palette.success
+                            } else if item.quality_score >= 65 {
+                                palette.warning
+                            } else {
+                                palette.danger
+                            };
+                            ui.label(
+                                RichText::new(format!("{}/100", item.quality_score))
+                                    .strong()
+                                    .color(q_col),
+                            );
+                            ui.label(if item.matched_glossary_terms.is_empty() {
                                 "—".to_string()
                             } else {
-                                g.aliases.join(", ")
+                                item.matched_glossary_terms.join(", ")
                             });
-                            ui.code(&g.binds_to);
-                            ui.label(if g.unit.is_empty() { "—" } else { &g.unit });
-                            ui.label(RichText::new(g.source.label()).small().color(palette.text_muted));
+
+                            ui.horizontal(|ui| {
+                                if !item.suggestions.is_empty()
+                                    && ui
+                                        .small_button(tr(locale, TextKey::TraceActionFormalize))
+                                        .clicked()
+                                {
+                                    if state.expanded_formalize_req.as_ref() == Some(&item.id) {
+                                        state.expanded_formalize_req = None;
+                                    } else {
+                                        state.expanded_formalize_req = Some(item.id.clone());
+                                    }
+                                }
+                                if item.findings.is_empty() {
+                                    ui.label(RichText::new("Clean").small().color(palette.success));
+                                } else {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} finding(s)",
+                                            item.findings.len()
+                                        ))
+                                        .small()
+                                        .color(palette.warning),
+                                    )
+                                    .on_hover_text(
+                                        item.findings
+                                            .iter()
+                                            .map(|f| format!("- {}: {}", f.kind.label(), f.message))
+                                            .collect::<Vec<_>>()
+                                            .join("\n"),
+                                    );
+                                }
+                            });
                             ui.end_row();
                         }
                     });
             }
+
+            if let Some(ref exp_req) = state.expanded_formalize_req.clone() {
+                if let Some(item) = report.items.iter().find(|i| &i.id == exp_req) {
+                    ui.add_space(6.0);
+                    egui::Frame::group(ui.style())
+                        .fill(palette.elevated_bg)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Formalize `{}` into Constraint",
+                                        item.name
+                                    ))
+                                    .strong(),
+                                );
+                                if ui.small_button("Close").clicked() {
+                                    state.expanded_formalize_req = None;
+                                }
+                            });
+                            if let Some(ref d) = item.doc {
+                                ui.label(RichText::new(d).small().color(palette.text_muted));
+                            }
+                            for sug in &item.suggestions {
+                                ui.separator();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.code(&sug.sysml_snippet);
+                                    ui.label(
+                                        RichText::new(format!("({}%)", sug.confidence_pct))
+                                            .small()
+                                            .color(palette.text_muted),
+                                    );
+                                    if ui.button("Insert Constraint").clicked() {
+                                        action =
+                                            Some(TraceabilityAction::InsertFormalizedConstraint {
+                                                req_id: item.id.clone(),
+                                                suggestion: sug.clone(),
+                                            });
+                                    }
+                                });
+                            }
+                        });
+                }
+            }
+
+            ui.add_space(10.0);
+            egui::CollapsingHeader::new(format!(
+                "Domain Glossary & Model Index ({} term(s))",
+                report.glossary.len()
+            ))
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Term:");
+                    ui.add(
+                        TextEdit::singleline(&mut state.glossary_term_draft).desired_width(110.0),
+                    );
+                    ui.label("Aliases:");
+                    ui.add(
+                        TextEdit::singleline(&mut state.glossary_aliases_draft)
+                            .hint_text("syn1, syn2")
+                            .desired_width(110.0),
+                    );
+                    ui.label("BindsTo:");
+                    ui.add(
+                        TextEdit::singleline(&mut state.glossary_binds_draft)
+                            .hint_text("pt.motor.maxPowerKW")
+                            .desired_width(140.0),
+                    );
+                    ui.label("Unit:");
+                    ui.add(
+                        TextEdit::singleline(&mut state.glossary_unit_draft)
+                            .hint_text("kW")
+                            .desired_width(50.0),
+                    );
+                    let can_add =
+                        !state.glossary_term_draft.trim().is_empty() && !graph.packages.is_empty();
+                    if ui
+                        .add_enabled(can_add, Button::new("+ Add @GlossaryTerm"))
+                        .clicked()
+                    {
+                        if let Some(pkg_id) = graph.packages.keys().next().cloned() {
+                            let aliases: Vec<String> = state
+                                .glossary_aliases_draft
+                                .split([',', ';'])
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            action = Some(TraceabilityAction::AddGlossaryTerm {
+                                pkg_id,
+                                entry: GlossaryEntry {
+                                    term: state.glossary_term_draft.trim().to_string(),
+                                    aliases,
+                                    definition: state.glossary_def_draft.trim().to_string(),
+                                    binds_to: state.glossary_binds_draft.trim().to_string(),
+                                    unit: state.glossary_unit_draft.trim().to_string(),
+                                    category: "Domain".to_string(),
+                                    source: GlossarySource::Metadata,
+                                    element_id: None,
+                                },
+                            });
+                            state.glossary_term_draft.clear();
+                            state.glossary_aliases_draft.clear();
+                            state.glossary_binds_draft.clear();
+                            state.glossary_unit_draft.clear();
+                            state.glossary_def_draft.clear();
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                if !report.glossary.is_empty() {
+                    egui::Grid::new("req_glossary_grid")
+                        .striped(true)
+                        .spacing([10.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.strong("Term");
+                            ui.strong("Aliases");
+                            ui.strong("BindsTo");
+                            ui.strong("Unit");
+                            ui.strong("Source");
+                            ui.end_row();
+                            for g in &report.glossary {
+                                ui.label(RichText::new(&g.term).strong());
+                                ui.label(if g.aliases.is_empty() {
+                                    "—".to_string()
+                                } else {
+                                    g.aliases.join(", ")
+                                });
+                                ui.code(&g.binds_to);
+                                ui.label(if g.unit.is_empty() { "—" } else { &g.unit });
+                                ui.label(
+                                    RichText::new(g.source.label())
+                                        .small()
+                                        .color(palette.text_muted),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                }
+            });
         });
-    });
 
     action
 }

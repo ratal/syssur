@@ -143,7 +143,9 @@ pub enum AppToHostMessage {
         byte_end: usize,
     },
     #[serde(rename_all = "camelCase")]
-    LmListModels { request_id: u64 },
+    LmListModels {
+        request_id: u64,
+    },
     #[serde(rename_all = "camelCase")]
     LmSendTurn {
         request_id: u64,
@@ -154,7 +156,9 @@ pub enum AppToHostMessage {
         tools: Vec<HostToolSpec>,
     },
     #[serde(rename_all = "camelCase")]
-    LmCancel { request_id: u64 },
+    LmCancel {
+        request_id: u64,
+    },
     #[serde(rename_all = "camelCase")]
     AlmHttpRequest {
         request_id: u64,

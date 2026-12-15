@@ -68,12 +68,10 @@ pub fn fit_part_block_size(spec: &PartBlockSizing<'_>) -> (f32, f32) {
     } = *spec;
     let stereo_w = stereotype.chars().count() as f32 * 6.8 + 26.0;
     let inh_len = usize::from(matches!(origin, FeatureOrigin::Inherited(_)));
-    let suffix_len = specializes
-        .map_or_else(
-            || type_name.map_or(0, |tn| 3 + tn.chars().count()),
-            |sp| 4 + sp.chars().count(),
-        )
-        + multiplicity.map_or(0, |m| 3 + m.to_string().len());
+    let suffix_len = specializes.map_or_else(
+        || type_name.map_or(0, |tn| 3 + tn.chars().count()),
+        |sp| 4 + sp.chars().count(),
+    ) + multiplicity.map_or(0, |m| 3 + m.to_string().len());
     let title_w = (inh_len + label.chars().count() + suffix_len) as f32 * 8.2 + 28.0;
     let origin_sub_len = match origin {
         FeatureOrigin::Subsetted(t) => 8 + t.short_name().chars().count(),
@@ -115,10 +113,7 @@ pub fn fit_part_block_size(spec: &PartBlockSizing<'_>) -> (f32, f32) {
     (width, height)
 }
 
-pub fn part_block_container_top_inset(
-    origin: &FeatureOrigin,
-    attributes: &[String],
-) -> f32 {
+pub fn part_block_container_top_inset(origin: &FeatureOrigin, attributes: &[String]) -> f32 {
     let name_comp_h = match origin {
         FeatureOrigin::Subsetted(_) | FeatureOrigin::Redefined(_) => PART_NAME_COMP_SUB_H,
         _ => PART_NAME_COMP_H,
@@ -181,7 +176,12 @@ pub fn fit_requirement_card_size(
     (width, height)
 }
 
-pub fn fit_labeled_box_size(prefix: &str, label: &str, has_children: bool, min_w: f32) -> (f32, f32) {
+pub fn fit_labeled_box_size(
+    prefix: &str,
+    label: &str,
+    has_children: bool,
+    min_w: f32,
+) -> (f32, f32) {
     let text_len = prefix.chars().count() + label.chars().count();
     let width = (text_len as f32 * 8.0 + 28.0).clamp(min_w, 420.0);
     let height = if has_children { 86.0 } else { 44.0 };
@@ -202,7 +202,9 @@ pub fn fit_generic_element_size(
     } else {
         22.0
     };
-    let width = stereo_w.max(title_len as f32 * 8.0 + pad).clamp(130.0, 420.0);
+    let width = stereo_w
+        .max(title_len as f32 * 8.0 + pad)
+        .clamp(130.0, 420.0);
     let height = if has_doc { 62.0 } else { 46.0 };
     (width, height)
 }
@@ -228,7 +230,13 @@ pub fn fit_comment_note_size(
         .map(|e| e.chars().count() as f32 * 6.8 + fold_pad + 16.0)
         .fold(0.0f32, f32::max);
     let body_longest = body
-        .map(|b| b.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(42))
+        .map(|b| {
+            b.lines()
+                .map(|l| l.chars().count())
+                .max()
+                .unwrap_or(0)
+                .min(42)
+        })
         .unwrap_or(0);
     let body_w = if body_longest > 0 {
         body_longest as f32 * 6.5 + fold_pad + 14.0
@@ -264,11 +272,7 @@ pub fn fit_comment_note_size(
     (width, h.max(46.0))
 }
 
-pub fn fit_package_folder_size(
-    label: &str,
-    members: &[String],
-    has_children: bool,
-) -> (f32, f32) {
+pub fn fit_package_folder_size(label: &str, members: &[String], has_children: bool) -> (f32, f32) {
     let label_w = label.chars().count() as f32 * 8.2 + 36.0;
     let member_w = members
         .iter()

@@ -14,8 +14,7 @@ use std::io::{Read, Write};
 use sysmlv2_model::full::model_to_full_json;
 use sysmlv2_model::json::{library_name_map, model_to_compact_json};
 use sysmlv2_model::lift::{
-    complete_owning_references, document_file_name, from_compact_json_with_dialect,
-    split_documents,
+    complete_owning_references, document_file_name, from_compact_json_with_dialect, split_documents,
 };
 use sysmlv2_model::model::Model;
 use sysmlv2_syntax::ast::{Dialect, MemberKind};
@@ -493,7 +492,11 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
                     .map_err(|e| format!("Deflate decode error for `{name}`: {e}"))?;
                 buf
             }
-            other => return Err(format!("Unsupported ZIP compression method {other} for `{name}`")),
+            other => {
+                return Err(format!(
+                    "Unsupported ZIP compression method {other} for `{name}`"
+                ))
+            }
         };
         if crc32_ieee(&raw) != expected_crc {
             return Err(format!("CRC-32 mismatch for `{name}`"));

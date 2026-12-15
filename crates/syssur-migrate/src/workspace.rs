@@ -106,7 +106,10 @@ fn rename_package_declaration(src: &str, old_pkg: &str, new_pkg: &str) -> String
                 continue;
             }
             if let Some(rest) = trimmed.strip_prefix(&plain_old) {
-                if rest.starts_with(char::is_whitespace) || rest.starts_with('{') || rest.starts_with(';') {
+                if rest.starts_with(char::is_whitespace)
+                    || rest.starts_with('{')
+                    || rest.starts_with(';')
+                {
                     out.push_str(indent);
                     out.push_str(&new_token);
                     out.push_str(rest);
@@ -168,9 +171,7 @@ pub fn plan_workspace_merge(
         let gen_pkgs = extract_top_level_packages(content);
         let first_pkg = gen_pkgs.first().cloned();
         let file_collides = existing_files.contains_key(orig_file);
-        let pkg_collides = first_pkg
-            .as_ref()
-            .is_some_and(|p| used_pkgs.contains(p));
+        let pkg_collides = first_pkg.as_ref().is_some_and(|p| used_pkgs.contains(p));
 
         if !file_collides && !pkg_collides {
             used_files.insert(orig_file.clone());

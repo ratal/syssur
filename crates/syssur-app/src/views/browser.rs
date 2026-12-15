@@ -223,7 +223,13 @@ fn render_package_subtree(
                     generic_element_metaclass(g),
                 )
         })
-        .filter(|g| matches_query(query_lower, &g.name, g.type_ref.as_ref().map(|t| t.as_str()).unwrap_or("")))
+        .filter(|g| {
+            matches_query(
+                query_lower,
+                &g.name,
+                g.type_ref.as_ref().map(|t| t.as_str()).unwrap_or(""),
+            )
+        })
         .collect();
 
     let mut header = egui::CollapsingHeader::new(
@@ -422,7 +428,11 @@ pub(crate) fn show_browser_view(
         .values()
         .filter(|pkg| {
             !graph.packages.keys().any(|other| {
-                other != &pkg.id && pkg.id.as_str().starts_with(&format!("{}::", other.as_str()))
+                other != &pkg.id
+                    && pkg
+                        .id
+                        .as_str()
+                        .starts_with(&format!("{}::", other.as_str()))
             })
         })
         .collect();

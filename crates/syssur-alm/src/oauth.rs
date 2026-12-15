@@ -4,9 +4,9 @@ use crate::model::AlmError;
 use serde::Deserialize;
 
 #[cfg(not(target_arch = "wasm32"))]
-use base64::Engine as _;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::config::AlmConnectionProfile;
+#[cfg(not(target_arch = "wasm32"))]
+use base64::Engine as _;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
 #[cfg(not(target_arch = "wasm32"))]
@@ -119,10 +119,7 @@ pub fn parse_callback_query(request_line: &str) -> Result<(String, String), AlmE
         .split_whitespace()
         .nth(1)
         .ok_or_else(|| AlmError::Parse("Malformed HTTP callback request line".into()))?;
-    let query = target
-        .split_once('?')
-        .map(|(_, q)| q)
-        .unwrap_or("");
+    let query = target.split_once('?').map(|(_, q)| q).unwrap_or("");
     let mut code = None;
     let mut state = None;
     let mut err = None;
@@ -170,8 +167,9 @@ pub struct PendingPkceSession {
 fn random_base64url(len: usize) -> Result<String, AlmError> {
     let rng = ring::rand::SystemRandom::new();
     let mut buf = vec![0u8; len];
-    ring::rand::SecureRandom::fill(&rng, &mut buf)
-        .map_err(|_| AlmError::Config("Failed to generate cryptographically random bytes".into()))?;
+    ring::rand::SecureRandom::fill(&rng, &mut buf).map_err(|_| {
+        AlmError::Config("Failed to generate cryptographically random bytes".into())
+    })?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&buf))
 }
 

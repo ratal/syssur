@@ -316,9 +316,10 @@ pub(crate) fn layout_sequence_diagram(
             let e = msg_edges[msg_idx];
             let src_key = e.source_node.canonical_key();
             let dst_key = e.target_node.canonical_key();
-            let (Some(src_n), Some(dst_n)) =
-                (positioned_nodes.get(&src_key), positioned_nodes.get(&dst_key))
-            else {
+            let (Some(src_n), Some(dst_n)) = (
+                positioned_nodes.get(&src_key),
+                positioned_nodes.get(&dst_key),
+            ) else {
                 continue;
             };
             let src_cx = src_n.rect.x + src_n.rect.w * 0.5;

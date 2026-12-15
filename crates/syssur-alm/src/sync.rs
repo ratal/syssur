@@ -227,7 +227,8 @@ pub fn extract_local_alm_records(
                     extra_fields: BTreeMap::new(),
                 };
                 let local_hash = compute_sync_hash(&rec);
-                rec.extra_fields.insert("sysml_qn".into(), req.id.as_str().into());
+                rec.extra_fields
+                    .insert("sysml_qn".into(), req.id.as_str().into());
                 out.push(LocalAlmElement {
                     element_id: req.id.clone(),
                     span: req.span.clone(),
@@ -287,7 +288,8 @@ pub fn extract_local_alm_records(
                     extra_fields: BTreeMap::new(),
                 };
                 let local_hash = compute_sync_hash(&rec);
-                rec.extra_fields.insert("sysml_qn".into(), elem.id.as_str().into());
+                rec.extra_fields
+                    .insert("sysml_qn".into(), elem.id.as_str().into());
                 out.push(LocalAlmElement {
                     element_id: elem.id.clone(),
                     span: elem.span.clone(),
@@ -347,7 +349,10 @@ pub fn compute_sync_plan(
                 (
                     SyncActionKind::Unchanged,
                     false,
-                    format!("'{}' is up to date (id {})", loc.record.title, rem.external_id),
+                    format!(
+                        "'{}' is up to date (id {})",
+                        loc.record.title, rem.external_id
+                    ),
                 )
             } else if local_changed && remote_changed {
                 match direction {
@@ -359,7 +364,10 @@ pub fn compute_sync_plan(
                     SyncDirection::Push => (
                         SyncActionKind::PushUpdate,
                         true,
-                        format!("Push update '{}' (remote {})", loc.record.title, rem.external_id),
+                        format!(
+                            "Push update '{}' (remote {})",
+                            loc.record.title, rem.external_id
+                        ),
                     ),
                     SyncDirection::Bidirectional => (
                         SyncActionKind::Conflict,
@@ -443,7 +451,10 @@ pub fn compute_sync_plan(
                 base_version: rem.version.clone(),
                 resolution: ConflictResolution::default(),
                 selected: true,
-                summary: format!("New remote {} '{}' -> pull into .sysml", rem.external_id, rem.title),
+                summary: format!(
+                    "New remote {} '{}' -> pull into .sysml",
+                    rem.external_id, rem.title
+                ),
             });
         }
     }
@@ -475,8 +486,7 @@ fn find_matching_remote(
     }
     if let Some(ref key) = loc.record.key {
         if let Some((i, _)) = remote.iter().enumerate().find(|(i, r)| {
-            !used.contains(i)
-                && (r.key.as_deref() == Some(key.as_str()) || &r.external_id == key)
+            !used.contains(i) && (r.key.as_deref() == Some(key.as_str()) || &r.external_id == key)
         }) {
             return Some(i);
         }
@@ -790,7 +800,12 @@ pub fn plan_sysml_edits(
                 });
             }
         } else {
-            new_blocks.push(format_new_sysml_element(&upd.record, mapping, &meta, "    "));
+            new_blocks.push(format_new_sysml_element(
+                &upd.record,
+                mapping,
+                &meta,
+                "    ",
+            ));
         }
     }
 
@@ -823,7 +838,13 @@ pub fn plan_sysml_edits(
         } else if let Some(existing) = files.get(target_file) {
             let pos = existing.len();
             let needs_nl = !existing.is_empty() && !existing.ends_with('\n');
-            let sep = if needs_nl { "\n\n" } else if !existing.is_empty() { "\n" } else { "" };
+            let sep = if needs_nl {
+                "\n\n"
+            } else if !existing.is_empty() {
+                "\n"
+            } else {
+                ""
+            };
             edits.push(TextEdit {
                 file: target_file.to_string(),
                 start: pos,

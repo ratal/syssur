@@ -265,7 +265,10 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
     if manifest.has_ls_wasm {
         notes.push(format!(
             "FMI-LS-WASM detected ({}); running portable virtual surrogate in sandbox.",
-            manifest.wasm_binary_path.as_deref().unwrap_or("WIT manifest")
+            manifest
+                .wasm_binary_path
+                .as_deref()
+                .unwrap_or("WIT manifest")
         ));
     } else if !manifest.native_binaries.is_empty() {
         notes.push(

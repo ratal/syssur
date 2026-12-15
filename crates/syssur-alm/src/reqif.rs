@@ -53,7 +53,10 @@ pub fn parse_reqif_bytes(bytes: &[u8], filename: &str) -> Result<Vec<AlmRecord>,
                 let obj_ref = child
                     .children()
                     .find(|n| n.tag_name().name() == "OBJECT")
-                    .and_then(|o| o.children().find(|r| r.tag_name().name() == "SPEC-OBJECT-REF"))
+                    .and_then(|o| {
+                        o.children()
+                            .find(|r| r.tag_name().name() == "SPEC-OBJECT-REF")
+                    })
                     .and_then(|r| r.text())
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
@@ -82,17 +85,26 @@ pub fn parse_reqif_bytes(bytes: &[u8], filename: &str) -> Result<Vec<AlmRecord>,
         let src = rel
             .children()
             .find(|n| n.tag_name().name() == "SOURCE")
-            .and_then(|s| s.children().find(|r| r.tag_name().name() == "SPEC-OBJECT-REF"))
+            .and_then(|s| {
+                s.children()
+                    .find(|r| r.tag_name().name() == "SPEC-OBJECT-REF")
+            })
             .and_then(|r| r.text())
             .map(str::trim);
         let dst = rel
             .children()
             .find(|n| n.tag_name().name() == "TARGET")
-            .and_then(|t| t.children().find(|r| r.tag_name().name() == "SPEC-OBJECT-REF"))
+            .and_then(|t| {
+                t.children()
+                    .find(|r| r.tag_name().name() == "SPEC-OBJECT-REF")
+            })
             .and_then(|r| r.text())
             .map(str::trim);
         if let (Some(s), Some(d)) = (src, dst) {
-            let kind_str = rel.attribute("LONG-NAME").unwrap_or("").to_ascii_lowercase();
+            let kind_str = rel
+                .attribute("LONG-NAME")
+                .unwrap_or("")
+                .to_ascii_lowercase();
             let kind = if kind_str.contains("verify") {
                 AlmTraceKind::Verify
             } else if kind_str.contains("derive") {
@@ -102,11 +114,14 @@ pub fn parse_reqif_bytes(bytes: &[u8], filename: &str) -> Result<Vec<AlmRecord>,
             } else {
                 AlmTraceKind::Satisfy
             };
-            traces_by_src.entry(s.to_string()).or_default().push(AlmTraceRef {
-                kind,
-                target_external_id: Some(d.to_string()),
-                target_name: d.to_string(),
-            });
+            traces_by_src
+                .entry(s.to_string())
+                .or_default()
+                .push(AlmTraceRef {
+                    kind,
+                    target_external_id: Some(d.to_string()),
+                    target_name: d.to_string(),
+                });
         }
     }
 
@@ -186,10 +201,9 @@ pub fn parse_reqif_bytes(bytes: &[u8], filename: &str) -> Result<Vec<AlmRecord>,
                             item_kind = AlmItemKind::Constraint;
                         }
                     }
-                    "Status" | "ReqIF.Status"
-                        if !clean.is_empty() => {
-                            status = Some(clean);
-                        }
+                    "Status" | "ReqIF.Status" if !clean.is_empty() => {
+                        status = Some(clean);
+                    }
                     _ => {}
                 }
             }
@@ -352,7 +366,8 @@ pub fn export_reqif_bytes(
         let src_oid = reqif_object_id(rec);
         for tr in &rec.traces {
             rel_idx += 1;
-            let dst_oid = sanitize_xml_id(tr.target_external_id.as_deref().unwrap_or(&tr.target_name));
+            let dst_oid =
+                sanitize_xml_id(tr.target_external_id.as_deref().unwrap_or(&tr.target_name));
             let kind_lbl = format!("{:?}", tr.kind);
             xml.push_str(&format!(
                 "        <SPEC-RELATION IDENTIFIER=\"rel-{rel_idx}\" LONG-NAME=\"{kind_lbl}\">\n\
@@ -426,8 +441,9 @@ impl ReqIfConnector {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_path(path: &std::path::Path) -> Result<Self, AlmError> {
         let bytes = if path.exists() {
-            std::fs::read(path)
-                .map_err(|e| AlmError::Io(format!("Failed to read ReqIF {}: {e}", path.display())))?
+            std::fs::read(path).map_err(|e| {
+                AlmError::Io(format!("Failed to read ReqIF {}: {e}", path.display()))
+            })?
         } else {
             return Ok(Self {
                 records: Vec::new(),

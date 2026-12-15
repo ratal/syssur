@@ -26,14 +26,26 @@ pub trait AlmConnector: Send + Sync {
 
 pub fn build_auth_header(auth: &AlmAuthConfig, creds: &AlmCredentials) -> Option<(String, String)> {
     match auth {
-        AlmAuthConfig::None => {
-            creds.token.as_deref().filter(|s| !s.trim().is_empty()).map(|tok| ("Authorization".to_string(), format!("Bearer {}", tok.trim())))
-        }
+        AlmAuthConfig::None => creds
+            .token
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|tok| {
+                (
+                    "Authorization".to_string(),
+                    format!("Bearer {}", tok.trim()),
+                )
+            }),
         AlmAuthConfig::Bearer { .. } | AlmAuthConfig::OAuth2 { .. } => creds
             .token
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .map(|tok| ("Authorization".to_string(), format!("Bearer {}", tok.trim()))),
+            .map(|tok| {
+                (
+                    "Authorization".to_string(),
+                    format!("Bearer {}", tok.trim()),
+                )
+            }),
         AlmAuthConfig::Basic { username, .. } => {
             let user = creds
                 .username
@@ -60,12 +72,10 @@ pub fn build_connector(
 ) -> Result<Box<dyn AlmConnector>, AlmError> {
     let resolved_creds = crate::oauth::ensure_fresh_credentials(profile, creds)?;
     match profile.provider {
-        AlmProviderKind::Codebeamer => {
-            Ok(Box::new(crate::codebeamer::CodebeamerConnector::new(
-                profile.clone(),
-                resolved_creds,
-            )?))
-        }
+        AlmProviderKind::Codebeamer => Ok(Box::new(crate::codebeamer::CodebeamerConnector::new(
+            profile.clone(),
+            resolved_creds,
+        )?)),
         AlmProviderKind::ReqIf => {
             let path = profile
                 .reqif_path
@@ -85,7 +95,9 @@ pub fn build_connector(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn send_ehttp_blocking(req: ehttp::Request) -> Result<(u16, String, Option<String>), AlmError> {
+pub(crate) fn send_ehttp_blocking(
+    req: ehttp::Request,
+) -> Result<(u16, String, Option<String>), AlmError> {
     let resp = ehttp::fetch_blocking(&req)
         .map_err(|e| AlmError::Transport(format!("HTTP request failed: {e}")))?;
     let body = String::from_utf8_lossy(&resp.bytes).into_owned();

@@ -62,9 +62,11 @@ pub(crate) fn update_attribute_edit(
     type_name: Option<&str>,
     value_expr: Option<&str>,
 ) -> Result<TextEdit, CommandError> {
-    if let Some((start, end, indent, is_redef)) = find_attr_line_in_owner(text, owner_name, old_name)
+    if let Some((start, end, indent, is_redef)) =
+        find_attr_line_in_owner(text, owner_name, old_name)
     {
-        let mut replacement = format_attribute_stmt(indent, is_redef, new_name, type_name, value_expr);
+        let mut replacement =
+            format_attribute_stmt(indent, is_redef, new_name, type_name, value_expr);
         if !text[start..end].ends_with('\n') && replacement.ends_with('\n') {
             replacement.pop();
         }
@@ -223,9 +225,7 @@ pub(crate) fn update_part_type_edit(
     } else {
         format!(" : {}", format_sysml_name(new_type))
     };
-    let mult_part = multiplicity
-        .map(|m| format!(" [{m}]"))
-        .unwrap_or_default();
+    let mult_part = multiplicity.map(|m| format!(" [{m}]")).unwrap_or_default();
 
     Ok(TextEdit {
         file: file.to_string(),
@@ -241,8 +241,10 @@ pub(crate) fn update_element_doc_edit(
     element_name: &str,
     new_doc: &str,
 ) -> Result<TextEdit, CommandError> {
-    let header_idx = find_header_index(text, ALL_CONTAINER_PREFIXES, element_name)
-        .ok_or_else(|| CommandError::MissingContainer(element_name.to_string(), file.to_string()))?;
+    let header_idx =
+        find_header_index(text, ALL_CONTAINER_PREFIXES, element_name).ok_or_else(|| {
+            CommandError::MissingContainer(element_name.to_string(), file.to_string())
+        })?;
     let clean_doc = new_doc.trim().replace("*/", "* /");
     let (line_start, _) = line_bounds_at(text, header_idx);
     let indent = leading_indent(&text[line_start..header_idx]);
@@ -296,9 +298,12 @@ pub(crate) fn update_element_short_id_edit(
     new_short_id: &str,
 ) -> Result<TextEdit, CommandError> {
     let prefixes = ["requirement def", "requirement", "part def", "part"];
-    let header_idx = find_header_index(text, &prefixes, element_name)
-        .ok_or_else(|| CommandError::MissingContainer(element_name.to_string(), file.to_string()))?;
-    let line_end = text[header_idx..].find('\n').map_or(text.len(), |n| header_idx + n);
+    let header_idx = find_header_index(text, &prefixes, element_name).ok_or_else(|| {
+        CommandError::MissingContainer(element_name.to_string(), file.to_string())
+    })?;
+    let line_end = text[header_idx..]
+        .find('\n')
+        .map_or(text.len(), |n| header_idx + n);
     let header_line = &text[header_idx..line_end];
     let clean_id = new_short_id.trim();
 

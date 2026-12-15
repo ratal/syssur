@@ -27,8 +27,11 @@ pub(crate) fn populate_element_uuids(graph: &mut DefinitionGraph) {
         .map(|p| p.id.as_str())
         .collect();
 
-    let is_in_std_pkg =
-        |id: &ElementId| -> bool { std_pkg_prefixes.iter().any(|p| has_prefix_segment(id.as_str(), p)) };
+    let is_in_std_pkg = |id: &ElementId| -> bool {
+        std_pkg_prefixes
+            .iter()
+            .any(|p| has_prefix_segment(id.as_str(), p))
+    };
 
     let total = graph.packages.len()
         + graph.part_defs.len()
@@ -45,40 +48,88 @@ pub(crate) fn populate_element_uuids(graph: &mut DefinitionGraph) {
     let mut ids: Vec<(ElementId, bool, bool)> = Vec::with_capacity(total);
 
     for (id, p) in &graph.packages {
-        ids.push((id.clone(), p.is_standard && p.is_library, p.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            p.is_standard && p.is_library,
+            p.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, d) in &graph.part_defs {
-        ids.push((id.clone(), is_in_std_pkg(id), d.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            d.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, d) in &graph.port_defs {
-        ids.push((id.clone(), is_in_std_pkg(id), d.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            d.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, p) in &graph.top_level_parts {
-        ids.push((id.clone(), is_in_std_pkg(id), p.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            p.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, a) in &graph.actions {
-        ids.push((id.clone(), is_in_std_pkg(id), a.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            a.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, s) in &graph.states {
-        ids.push((id.clone(), is_in_std_pkg(id), s.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            s.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, seq) in &graph.sequences {
-        ids.push((id.clone(), is_in_std_pkg(id), seq.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            seq.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, r) in &graph.requirements {
-        ids.push((id.clone(), is_in_std_pkg(id), r.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            r.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, v) in &graph.views {
-        ids.push((id.clone(), is_in_std_pkg(id), v.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            v.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, g) in &graph.generic_elements {
-        ids.push((id.clone(), is_in_std_pkg(id), g.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            g.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, ts) in &graph.trade_studies {
-        ids.push((id.clone(), is_in_std_pkg(id), ts.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            ts.span.file.ends_with(".kerml"),
+        ));
     }
     for (id, gi) in &graph.geometry_items {
-        ids.push((id.clone(), is_in_std_pkg(id), gi.span.file.ends_with(".kerml")));
+        ids.push((
+            id.clone(),
+            is_in_std_pkg(id),
+            gi.span.file.ends_with(".kerml"),
+        ));
     }
 
     for (id, is_std, is_kerml) in ids {
@@ -248,9 +299,7 @@ pub(crate) fn resolve_semantic_metadata_extensions(graph: &mut DefinitionGraph) 
             .entry(def.name.to_ascii_lowercase())
             .or_insert(idx);
         if let Some(ref short) = def.short_name {
-            def_by_kw
-                .entry(short.to_ascii_lowercase())
-                .or_insert(idx);
+            def_by_kw.entry(short.to_ascii_lowercase()).or_insert(idx);
         }
         def_by_kw
             .entry(def.id.short_name().to_ascii_lowercase())
@@ -453,7 +502,9 @@ pub(crate) fn materialize_filtered_package_members(graph: &mut DefinitionGraph) 
 
     let cand_anns: Vec<Vec<&MetadataAnnotation>> = candidates
         .iter()
-        .map(|(cand_id, _)| annotations_matching_id(&graph.metadata_annotations, &ann_by_short, cand_id))
+        .map(|(cand_id, _)| {
+            annotations_matching_id(&graph.metadata_annotations, &ann_by_short, cand_id)
+        })
         .collect();
 
     let pkg_ids: Vec<ElementId> = graph.packages.keys().cloned().collect();
@@ -463,7 +514,10 @@ pub(crate) fn materialize_filtered_package_members(graph: &mut DefinitionGraph) 
             continue;
         };
         let has_pkg_filter = !pkg.filter_exprs.is_empty();
-        let has_imp_filter = pkg.import_entries.iter().any(|i| !i.filter_exprs.is_empty());
+        let has_imp_filter = pkg
+            .import_entries
+            .iter()
+            .any(|i| !i.filter_exprs.is_empty());
         if !has_pkg_filter && !has_imp_filter {
             continue;
         }

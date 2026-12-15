@@ -2,9 +2,7 @@ use super::sizing::fit_requirement_card_size;
 use super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
-use syssur_model::{
-    DefinitionGraph, ElementId, FeatureOrigin, InstancePath, RelationshipKind,
-};
+use syssur_model::{DefinitionGraph, ElementId, FeatureOrigin, InstancePath, RelationshipKind};
 
 pub(super) struct ResolvedTraceContext {
     pub(super) element_id: ElementId,
@@ -270,11 +268,10 @@ pub(super) fn push_requirement_node_recursive(
             .or_else(|| type_def_node.and_then(|d| d.doc.clone()));
 
         let mut display_attrs = Vec::new();
-        let subj_name = req
-            .subject
-            .as_ref()
-            .map(|s| s.name.as_str())
-            .or_else(|| type_def_node.and_then(|d| d.subject.as_ref().map(|s| s.name.as_str())));
+        let subj_name =
+            req.subject.as_ref().map(|s| s.name.as_str()).or_else(|| {
+                type_def_node.and_then(|d| d.subject.as_ref().map(|s| s.name.as_str()))
+            });
         let subj_type = req
             .subject
             .as_ref()
@@ -432,10 +429,7 @@ pub(super) fn resolve_visible_requirement_path(
     let short = normalized.rsplit("::").next().unwrap_or(&normalized);
     if let Some(n) = nodes.iter().find(|n| {
         n.shape == NodeShape::RequirementCard
-            && n.path
-                .0
-                .last()
-                .is_some_and(|id| id.as_str() == normalized)
+            && n.path.0.last().is_some_and(|id| id.as_str() == normalized)
     }) {
         return Some(n.path.clone());
     }

@@ -219,7 +219,10 @@ impl AlmWorkspaceConfig {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn save_to_workspace(&self, root: &std::path::Path) -> Result<std::path::PathBuf, AlmError> {
+    pub fn save_to_workspace(
+        &self,
+        root: &std::path::Path,
+    ) -> Result<std::path::PathBuf, AlmError> {
         let dir = root.join(".syssur");
         std::fs::create_dir_all(&dir)
             .map_err(|e| AlmError::Io(format!("Failed to create {}: {e}", dir.display())))?;
@@ -396,7 +399,11 @@ fn default_secrets_path() -> Option<std::path::PathBuf> {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         let t = xdg.trim();
         if !t.is_empty() {
-            return Some(std::path::PathBuf::from(t).join("syssur").join("alm-secrets.json"));
+            return Some(
+                std::path::PathBuf::from(t)
+                    .join("syssur")
+                    .join("alm-secrets.json"),
+            );
         }
     }
     let home = std::env::var("HOME").ok()?;

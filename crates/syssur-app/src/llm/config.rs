@@ -304,8 +304,8 @@ impl LlmConfig {
     }
 
     pub fn from_persisted_json(raw: &str) -> Result<Self, String> {
-        let mut cfg: Self = serde_json::from_str(raw)
-            .map_err(|e| format!("Parse LLM config failed: {e}"))?;
+        let mut cfg: Self =
+            serde_json::from_str(raw).map_err(|e| format!("Parse LLM config failed: {e}"))?;
         cfg.max_tool_steps = cfg.max_tool_steps.clamp(1, 20);
         if !cfg.preset.is_cli_agent() {
             if cfg.base_url.trim().is_empty() {
@@ -387,7 +387,11 @@ fn config_file_path() -> Option<std::path::PathBuf> {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         let trimmed = xdg.trim();
         if !trimmed.is_empty() {
-            return Some(std::path::PathBuf::from(trimmed).join("syssur").join("llm.json"));
+            return Some(
+                std::path::PathBuf::from(trimmed)
+                    .join("syssur")
+                    .join("llm.json"),
+            );
         }
     }
     let home = std::env::var("HOME").ok()?;

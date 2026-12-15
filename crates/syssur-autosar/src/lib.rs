@@ -53,10 +53,7 @@ impl ArxmlVersion {
     }
 
     pub fn parse_str(raw: &str) -> Option<Self> {
-        let norm = raw
-            .trim()
-            .to_ascii_uppercase()
-            .replace('_', "-");
+        let norm = raw.trim().to_ascii_uppercase().replace('_', "-");
         match norm.as_str() {
             "R22-11" | "22-11" | "00051" => Some(Self::R22_11),
             "R23-11" | "23-11" | "00052" => Some(Self::R23_11),
@@ -252,7 +249,11 @@ package VehicleAutosar {
         assert!(errs.is_empty(), "AUTOSAR SysML fixture errors: {errs:?}");
 
         // 1. Classic single-file across R22-11, R23-11, R24-11
-        for ver in [ArxmlVersion::R22_11, ArxmlVersion::R23_11, ArxmlVersion::R24_11] {
+        for ver in [
+            ArxmlVersion::R22_11,
+            ArxmlVersion::R23_11,
+            ArxmlVersion::R24_11,
+        ] {
             let res = export_arxml(
                 &parsed.graph,
                 &ArxmlExportOptions {
@@ -288,7 +289,10 @@ package VehicleAutosar {
 
             let warns = validate_arxml_strict(&res.files)
                 .expect("strict autosar-data XSD validation must pass");
-            assert_eq!(warns, 0, "expected 0 strict XSD warnings for Classic {ver:?}");
+            assert_eq!(
+                warns, 0,
+                "expected 0 strict XSD warnings for Classic {ver:?}"
+            );
         }
 
         // 2. Classic split-by-ecu multi-file export + cross-file strict XSD validation

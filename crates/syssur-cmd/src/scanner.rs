@@ -255,8 +255,10 @@ pub(crate) fn header_line_bounds(
     text: &str,
     element_name: &str,
 ) -> Result<(usize, usize, usize), CommandError> {
-    let header_idx = find_header_index(text, ALL_CONTAINER_PREFIXES, element_name)
-        .ok_or_else(|| CommandError::MissingContainer(element_name.to_string(), file.to_string()))?;
+    let header_idx =
+        find_header_index(text, ALL_CONTAINER_PREFIXES, element_name).ok_or_else(|| {
+            CommandError::MissingContainer(element_name.to_string(), file.to_string())
+        })?;
     let (line_start, line_end) = line_bounds_at(text, header_idx);
     Ok((line_start, header_idx, line_end))
 }
@@ -270,11 +272,9 @@ pub(crate) fn header_line_bounds_in_owner(
     if let Some(owner) = owner_name.map(str::trim).filter(|o| !o.is_empty()) {
         if let Some(owner_idx) = find_header_index(text, ALL_CONTAINER_PREFIXES, owner) {
             if let BodySpan::Braces { open, close } = find_body_span(text, owner_idx) {
-                if let Some(rel_idx) = find_header_index(
-                    &text[open..=close],
-                    ALL_CONTAINER_PREFIXES,
-                    element_name,
-                ) {
+                if let Some(rel_idx) =
+                    find_header_index(&text[open..=close], ALL_CONTAINER_PREFIXES, element_name)
+                {
                     let header_idx = open + rel_idx;
                     let (line_start, line_end) = line_bounds_at(text, header_idx);
                     return Ok((line_start, header_idx, line_end));
@@ -292,8 +292,9 @@ pub(crate) fn plan_insert_into_container(
     container_name: &str,
     stmt: &str,
 ) -> Result<TextEdit, CommandError> {
-    let header_idx = find_header_index(text, kind_prefixes, container_name)
-        .ok_or_else(|| CommandError::MissingContainer(container_name.to_string(), file.to_string()))?;
+    let header_idx = find_header_index(text, kind_prefixes, container_name).ok_or_else(|| {
+        CommandError::MissingContainer(container_name.to_string(), file.to_string())
+    })?;
 
     match find_body_span(text, header_idx) {
         BodySpan::Semicolon(semi_abs) => {

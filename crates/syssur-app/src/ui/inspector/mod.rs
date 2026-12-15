@@ -121,17 +121,25 @@ pub enum InspectorAction {
         node_key: String,
         port_name: String,
     },
-    EditFileText { file: String, text: String },
+    EditFileText {
+        file: String,
+        text: String,
+    },
     ApplyDiagnosticFix(DiagnosticFix),
-    JumpToSpan { file: String, start: usize, end: usize },
-    FormatFile { file: String },
+    JumpToSpan {
+        file: String,
+        start: usize,
+        end: usize,
+    },
+    FormatFile {
+        file: String,
+    },
     SelectFile(String),
     JumpToCode(String),
     OpenCodeTab,
     OpenView(ElementId),
     Llm(crate::llm::LlmUiAction),
 }
-
 
 mod details;
 mod resolve;
@@ -197,9 +205,15 @@ pub(crate) fn show_inspector_panel(
     ui.add_space(4.0);
 
     match tab {
-        InspectorTab::Details => {
-            show_details_tab(ui, selected, draft, graph, active_layout, external_libraries, locale)
-        }
+        InspectorTab::Details => show_details_tab(
+            ui,
+            selected,
+            draft,
+            graph,
+            active_layout,
+            external_libraries,
+            locale,
+        ),
         InspectorTab::Code => crate::ui::code_editor::show_code_tab(
             ui,
             draft,
@@ -386,8 +400,14 @@ fn show_details_tab(
                 .show(ui, |ui| {
                     ui.set_min_width((panel_w - 30.0).max(160.0));
                     ui.vertical_centered(|ui| {
-                        let (irec, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
-                        crate::ui::icons::paint_icon(ui.painter(), irec, UiIcon::Inspector, palette.text_muted);
+                        let (irec, _) =
+                            ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
+                        crate::ui::icons::paint_icon(
+                            ui.painter(),
+                            irec,
+                            UiIcon::Inspector,
+                            palette.text_muted,
+                        );
                         ui.add_space(6.0);
                         wrapped_label(
                             ui,
@@ -479,11 +499,13 @@ fn show_details_tab(
                             .clicked()
                             {
                                 action = Some(match span {
-                                    Some(sp) if !sp.file.is_empty() => InspectorAction::JumpToSpan {
-                                        file: sp.file.clone(),
-                                        start: sp.start,
-                                        end: sp.end,
-                                    },
+                                    Some(sp) if !sp.file.is_empty() => {
+                                        InspectorAction::JumpToSpan {
+                                            file: sp.file.clone(),
+                                            start: sp.start,
+                                            end: sp.end,
+                                        }
+                                    }
                                     _ => InspectorAction::JumpToCode(file.clone()),
                                 });
                             }
@@ -775,11 +797,13 @@ fn show_details_tab(
                             .clicked()
                             {
                                 action = Some(match decl_span {
-                                    Some((start, end)) if end > start => InspectorAction::JumpToSpan {
-                                        file: decl_file.clone(),
-                                        start,
-                                        end,
-                                    },
+                                    Some((start, end)) if end > start => {
+                                        InspectorAction::JumpToSpan {
+                                            file: decl_file.clone(),
+                                            start,
+                                            end,
+                                        }
+                                    }
                                     _ => InspectorAction::JumpToCode(decl_file.clone()),
                                 });
                             }
@@ -818,28 +842,40 @@ fn show_details_tab(
                         None,
                         |_| {},
                         |ui| {
-                            property_row(ui, 82.0, tr(locale, TextKey::FieldName), &palette, |ui| {
-                                if let Some(new_name) = singleline_commit_field(
-                                    ui,
-                                    &mut draft.name,
-                                    port_name,
-                                    "portName",
-                                    &palette,
-                                ) {
-                                    if !new_name.is_empty() && new_name != *port_name {
-                                        action = Some(InspectorAction::ApplyCommand(
-                                            SyssurCommand::RenameElement {
-                                                file: decl_file.clone(),
-                                                old_name: port_name.clone(),
-                                                new_name,
-                                            },
-                                        ));
+                            property_row(
+                                ui,
+                                82.0,
+                                tr(locale, TextKey::FieldName),
+                                &palette,
+                                |ui| {
+                                    if let Some(new_name) = singleline_commit_field(
+                                        ui,
+                                        &mut draft.name,
+                                        port_name,
+                                        "portName",
+                                        &palette,
+                                    ) {
+                                        if !new_name.is_empty() && new_name != *port_name {
+                                            action = Some(InspectorAction::ApplyCommand(
+                                                SyssurCommand::RenameElement {
+                                                    file: decl_file.clone(),
+                                                    old_name: port_name.clone(),
+                                                    new_name,
+                                                },
+                                            ));
+                                        }
                                     }
-                                }
-                            });
-                            property_row(ui, 82.0, tr(locale, TextKey::InspOwner), &palette, |ui| {
-                                wrapped_label(ui, RichText::new(owner_label).small());
-                            });
+                                },
+                            );
+                            property_row(
+                                ui,
+                                82.0,
+                                tr(locale, TextKey::InspOwner),
+                                &palette,
+                                |ui| {
+                                    wrapped_label(ui, RichText::new(owner_label).small());
+                                },
+                            );
                             if let Some(ref pt) = eff_type {
                                 property_row(
                                     ui,
@@ -916,7 +952,8 @@ fn show_details_tab(
                                                 },
                                             ));
                                         }
-                                        if explicit_dir.is_some() && eff_type.is_some()
+                                        if explicit_dir.is_some()
+                                            && eff_type.is_some()
                                             && mini_icon_button(
                                                 ui,
                                                 UiIcon::Reset,
@@ -925,16 +962,16 @@ fn show_details_tab(
                                                 &palette,
                                             )
                                             .clicked()
-                                            {
-                                                action = Some(InspectorAction::ApplyCommand(
-                                                    SyssurCommand::SetDirection {
-                                                        file: decl_file.clone(),
-                                                        owner_name: decl_owner.clone(),
-                                                        element_name: port_name.clone(),
-                                                        direction: None,
-                                                    },
-                                                ));
-                                            }
+                                        {
+                                            action = Some(InspectorAction::ApplyCommand(
+                                                SyssurCommand::SetDirection {
+                                                    file: decl_file.clone(),
+                                                    owner_name: decl_owner.clone(),
+                                                    element_name: port_name.clone(),
+                                                    direction: None,
+                                                },
+                                            ));
+                                        }
                                     });
                                 },
                             );
@@ -1001,27 +1038,13 @@ fn show_details_tab(
         }
         SelectedTarget::Node { path, element_id } => {
             let resolved = resolve_details(graph, active_layout, element_id, Some(path));
-            action = render_element_details(
-                ui,
-                resolved,
-                draft,
-                graph,
-                active_layout,
-                panel_w,
-                locale,
-            );
+            action =
+                render_element_details(ui, resolved, draft, graph, active_layout, panel_w, locale);
         }
         SelectedTarget::Element(element_id) => {
             let resolved = resolve_details(graph, active_layout, element_id, None);
-            action = render_element_details(
-                ui,
-                resolved,
-                draft,
-                graph,
-                active_layout,
-                panel_w,
-                locale,
-            );
+            action =
+                render_element_details(ui, resolved, draft, graph, active_layout, panel_w, locale);
         }
         SelectedTarget::LibraryItem {
             rel_path,
@@ -1162,7 +1185,10 @@ fn show_details_tab(
                                 tr(locale, TextKey::InspLibUuid),
                                 &palette,
                                 |ui| {
-                                    wrapped_label(ui, RichText::new(&uuid_str).monospace().small().weak());
+                                    wrapped_label(
+                                        ui,
+                                        RichText::new(&uuid_str).monospace().small().weak(),
+                                    );
                                 },
                             );
                         },
@@ -1286,12 +1312,16 @@ mod tests {
 "#;
         files.insert("test.sysml".to_string(), src.to_string());
         let graph = SysmlEngine::parse_workspace(&files).graph;
-        assert!(!resolve_details(&graph, None, &ElementId::new("Pkg::BatteryPack"), None)
-            .unwrap()
-            .supports_value);
-        assert!(resolve_details(&graph, None, &ElementId::new("Pkg::rover::battery"), None)
-            .unwrap()
-            .supports_value);
+        assert!(
+            !resolve_details(&graph, None, &ElementId::new("Pkg::BatteryPack"), None)
+                .unwrap()
+                .supports_value
+        );
+        assert!(
+            resolve_details(&graph, None, &ElementId::new("Pkg::rover::battery"), None)
+                .unwrap()
+                .supports_value
+        );
 
         let targets = [
             SelectedTarget::None,

@@ -95,9 +95,7 @@ impl DiagramCanvas {
             RelationshipKind::Flow
             | RelationshipKind::SuccessionFlow
             | RelationshipKind::Message
-            | RelationshipKind::Causation => {
-                ArrowStyle::FilledTriangle
-            }
+            | RelationshipKind::Causation => ArrowStyle::FilledTriangle,
             RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
             RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
             RelationshipKind::Membership => ArrowStyle::CirclePlusStart,
@@ -151,19 +149,18 @@ impl DiagramCanvas {
         match arrow_style {
             ArrowStyle::None => {}
             ArrowStyle::OpenV => {
-                paint_open_v_arrowhead(painter, pts[n - 2], pts[n - 1], Stroke::new(stroke_w, color));
+                paint_open_v_arrowhead(
+                    painter,
+                    pts[n - 2],
+                    pts[n - 1],
+                    Stroke::new(stroke_w, color),
+                );
             }
             ArrowStyle::FilledTriangle => {
                 paint_arrowhead(painter, pts[n - 2], pts[n - 1], color);
             }
             ArrowStyle::HollowTriangle => {
-                paint_hollow_arrowhead(
-                    painter,
-                    pts[n - 2],
-                    pts[n - 1],
-                    color,
-                    palette.canvas_bg,
-                );
+                paint_hollow_arrowhead(painter, pts[n - 2], pts[n - 1], color, palette.canvas_bg);
             }
             ArrowStyle::FilledDiamondStart => {
                 paint_filled_diamond(painter, pts[1], pts[0], color);
@@ -186,12 +183,7 @@ impl DiagramCanvas {
                 let is_vert = (seg[0].x - seg[1].x).abs() < 1.5;
                 if len >= 12.0 && (is_horiz || is_vert) {
                     let mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
-                    painter.circle(
-                        mid,
-                        4.5,
-                        palette.info,
-                        Stroke::new(1.2, palette.canvas_bg),
-                    );
+                    painter.circle(mid, 4.5, palette.info, Stroke::new(1.2, palette.canvas_bg));
                 }
             }
         }
@@ -249,7 +241,10 @@ impl DiagramCanvas {
         };
         let bg = Rect::from_center_size(
             text_pos,
-            Vec2::new((txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0), font_sz + 6.0),
+            Vec2::new(
+                (txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0),
+                font_sz + 6.0,
+            ),
         );
         painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
         painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
@@ -290,7 +285,12 @@ pub(super) enum ArrowStyle {
     CirclePlusStart,
 }
 
-pub(super) fn paint_open_v_arrowhead(painter: &egui::Painter, from: Pos2, tip: Pos2, stroke: Stroke) {
+pub(super) fn paint_open_v_arrowhead(
+    painter: &egui::Painter,
+    from: Pos2,
+    tip: Pos2,
+    stroke: Stroke,
+) {
     let dir = (tip - from).normalized();
     if dir.length_sq() < 0.1 {
         return;
@@ -369,11 +369,17 @@ pub(super) fn paint_circle_plus(
     let center = tip - dir * r;
     painter.circle(center, r, fill_color, stroke);
     painter.line_segment(
-        [Pos2::new(center.x - r + 1.5, center.y), Pos2::new(center.x + r - 1.5, center.y)],
+        [
+            Pos2::new(center.x - r + 1.5, center.y),
+            Pos2::new(center.x + r - 1.5, center.y),
+        ],
         stroke,
     );
     painter.line_segment(
-        [Pos2::new(center.x, center.y - r + 1.5), Pos2::new(center.x, center.y + r - 1.5)],
+        [
+            Pos2::new(center.x, center.y - r + 1.5),
+            Pos2::new(center.x, center.y + r - 1.5),
+        ],
         stroke,
     );
 }

@@ -170,8 +170,12 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
     let mut merge_plan = None;
 
     if let Some(ref out_dir) = args.out {
-        std::fs::create_dir_all(out_dir)
-            .map_err(|e| format!("Failed to create output directory {}: {e}", out_dir.display()))?;
+        std::fs::create_dir_all(out_dir).map_err(|e| {
+            format!(
+                "Failed to create output directory {}: {e}",
+                out_dir.display()
+            )
+        })?;
         if args.mode == CliMigrateMode::Extend {
             let existing = read_existing_sysml(out_dir);
             let plan = plan_workspace_merge(&existing, &result.files, args.collision.into());
@@ -199,8 +203,12 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
                 .map_err(|e| format!("Failed to serialize report: {e}"))?
         };
         if let Some(parent) = rep_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed to create report directory {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "Failed to create report directory {}: {e}",
+                    parent.display()
+                )
+            })?;
         }
         std::fs::write(rep_path, rep_body)
             .map_err(|e| format!("Failed to write report {}: {e}", rep_path.display()))?;
@@ -253,7 +261,8 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
         }
     }
 
-    if args.strict && (result.report.summary.unmapped > 0 || result.report.summary.validation_errors > 0)
+    if args.strict
+        && (result.report.summary.unmapped > 0 || result.report.summary.validation_errors > 0)
     {
         Ok(ExitCode::from(1))
     } else {

@@ -192,13 +192,17 @@ pub fn resolve_id_scheme(graph: &DefinitionGraph, pkg_id: Option<&ElementId>) ->
     // 2. Domain-aware prefix inference when no explicit `@IdScheme` is declared.
     if let Some(pid) = pkg_id {
         if let Some(pkg) = graph.packages.get(pid) {
-            let has_safety = pkg.imports.iter().any(|i| {
-                i.contains("ISO26262") || i.contains("AutomotiveSafety")
-            }) || pkg.name.to_ascii_lowercase().contains("safety")
+            let has_safety = pkg
+                .imports
+                .iter()
+                .any(|i| i.contains("ISO26262") || i.contains("AutomotiveSafety"))
+                || pkg.name.to_ascii_lowercase().contains("safety")
                 || pkg.name.to_ascii_lowercase().contains("hara");
-            let has_cyber = pkg.imports.iter().any(|i| {
-                i.contains("ISO21434") || i.contains("AutomotiveCybersecurity")
-            }) || pkg.name.to_ascii_lowercase().contains("cyber")
+            let has_cyber = pkg
+                .imports
+                .iter()
+                .any(|i| i.contains("ISO21434") || i.contains("AutomotiveCybersecurity"))
+                || pkg.name.to_ascii_lowercase().contains("cyber")
                 || pkg.name.to_ascii_lowercase().contains("tara");
             if has_cyber && !has_safety {
                 cfg.prefix = "CYB".to_string();
@@ -236,7 +240,11 @@ fn parse_id_scheme(ann: &syssur_model::MetadataAnnotation) -> IdSchemeConfig {
     {
         cfg.pad_width = w.clamp(1, 8);
     }
-    if let Some(sep) = ann.properties.get("separator").map(|s| clean_value_token(s)) {
+    if let Some(sep) = ann
+        .properties
+        .get("separator")
+        .map(|s| clean_value_token(s))
+    {
         cfg.separator = sep;
     }
     if let Some(h) = ann.properties.get("hierarchical") {
@@ -493,9 +501,11 @@ pub fn extract_glossary(graph: &DefinitionGraph) -> Vec<GlossaryEntry> {
             GlossarySource::Metadata => 0u8,
             GlossarySource::ModelElement => 1u8,
         };
-        rank(a.source)
-            .cmp(&rank(b.source))
-            .then_with(|| a.term.to_ascii_lowercase().cmp(&b.term.to_ascii_lowercase()))
+        rank(a.source).cmp(&rank(b.source)).then_with(|| {
+            a.term
+                .to_ascii_lowercase()
+                .cmp(&b.term.to_ascii_lowercase())
+        })
     });
     out
 }
@@ -513,7 +523,9 @@ fn split_camel_to_phrase(ident: &str) -> String {
         if i > 0
             && c.is_uppercase()
             && (chars[i - 1].is_lowercase()
-                || (i + 1 < chars.len() && chars[i + 1].is_lowercase() && chars[i - 1].is_uppercase()))
+                || (i + 1 < chars.len()
+                    && chars[i + 1].is_lowercase()
+                    && chars[i - 1].is_uppercase()))
         {
             out.push(' ');
         }
@@ -575,36 +587,120 @@ const MODAL_VERBS: &[&str] = &[
 ];
 
 const AMBIGUOUS_TERMS: &[(&str, &str)] = &[
-    ("as much as possible", "Quantify the target limit instead of 'as much as possible'."),
-    ("autant que possible", "Quantifiez la limite au lieu de 'autant que possible'."),
-    ("if possible", "Avoid conditional vagueness ('if possible')."),
-    ("si possible", "Évitez l'ambiguïté conditionnelle ('si possible')."),
-    ("to be determined", "Replace 'to be determined' with a concrete value."),
-    ("à déterminer", "Remplacez 'à déterminer' par une valeur mesurable."),
-    ("user-friendly", "Replace 'user-friendly' with measurable usability criteria."),
-    ("convivial", "Remplacez 'convivial' par un critère d'ergonomie mesurable."),
-    ("and/or", "Split 'and/or' into explicit, unambiguous conditions."),
+    (
+        "as much as possible",
+        "Quantify the target limit instead of 'as much as possible'.",
+    ),
+    (
+        "autant que possible",
+        "Quantifiez la limite au lieu de 'autant que possible'.",
+    ),
+    (
+        "if possible",
+        "Avoid conditional vagueness ('if possible').",
+    ),
+    (
+        "si possible",
+        "Évitez l'ambiguïté conditionnelle ('si possible').",
+    ),
+    (
+        "to be determined",
+        "Replace 'to be determined' with a concrete value.",
+    ),
+    (
+        "à déterminer",
+        "Remplacez 'à déterminer' par une valeur mesurable.",
+    ),
+    (
+        "user-friendly",
+        "Replace 'user-friendly' with measurable usability criteria.",
+    ),
+    (
+        "convivial",
+        "Remplacez 'convivial' par un critère d'ergonomie mesurable.",
+    ),
+    (
+        "and/or",
+        "Split 'and/or' into explicit, unambiguous conditions.",
+    ),
     ("fast", "Quantify response time/speed instead of 'fast'."),
-    ("quickly", "Quantify latency/time bound instead of 'quickly'."),
-    ("rapide", "Quantifiez le temps de réponse ou la vitesse au lieu de 'rapide'."),
-    ("rapidement", "Quantifiez le délai maximal au lieu de 'rapidement'."),
-    ("sufficient", "Define an explicit threshold instead of 'sufficient'."),
-    ("sufficiently", "Define an explicit threshold instead of 'sufficiently'."),
-    ("suffisant", "Définissez un seuil explicite au lieu de 'suffisant'."),
-    ("suffisamment", "Définissez un seuil explicite au lieu de 'suffisamment'."),
-    ("adequate", "Define measurable acceptance criteria instead of 'adequate'."),
-    ("adéquat", "Définissez un critère d'acceptation mesurable au lieu de 'adéquat'."),
-    ("approximately", "Replace 'approximately' with an explicit tolerance range."),
-    ("environ", "Remplacez 'environ' par une tolérance explicite (min/max)."),
-    ("roughly", "Replace 'roughly' with an explicit tolerance range."),
-    ("should", "Use mandatory 'shall'/'must' instead of non-binding 'should'."),
-    ("devrait", "Utilisez l'impératif 'doit' au lieu de 'devrait'."),
-    ("could", "Avoid optional 'could' in verifiable requirements."),
-    ("pourrait", "Évitez le conditionnel 'pourrait' dans une exigence vérifiable."),
-    ("optimal", "Specify the optimization objective or bound instead of 'optimal'."),
-    ("flexible", "Specify explicit configurability/extension bounds instead of 'flexible'."),
+    (
+        "quickly",
+        "Quantify latency/time bound instead of 'quickly'.",
+    ),
+    (
+        "rapide",
+        "Quantifiez le temps de réponse ou la vitesse au lieu de 'rapide'.",
+    ),
+    (
+        "rapidement",
+        "Quantifiez le délai maximal au lieu de 'rapidement'.",
+    ),
+    (
+        "sufficient",
+        "Define an explicit threshold instead of 'sufficient'.",
+    ),
+    (
+        "sufficiently",
+        "Define an explicit threshold instead of 'sufficiently'.",
+    ),
+    (
+        "suffisant",
+        "Définissez un seuil explicite au lieu de 'suffisant'.",
+    ),
+    (
+        "suffisamment",
+        "Définissez un seuil explicite au lieu de 'suffisamment'.",
+    ),
+    (
+        "adequate",
+        "Define measurable acceptance criteria instead of 'adequate'.",
+    ),
+    (
+        "adéquat",
+        "Définissez un critère d'acceptation mesurable au lieu de 'adéquat'.",
+    ),
+    (
+        "approximately",
+        "Replace 'approximately' with an explicit tolerance range.",
+    ),
+    (
+        "environ",
+        "Remplacez 'environ' par une tolérance explicite (min/max).",
+    ),
+    (
+        "roughly",
+        "Replace 'roughly' with an explicit tolerance range.",
+    ),
+    (
+        "should",
+        "Use mandatory 'shall'/'must' instead of non-binding 'should'.",
+    ),
+    (
+        "devrait",
+        "Utilisez l'impératif 'doit' au lieu de 'devrait'.",
+    ),
+    (
+        "could",
+        "Avoid optional 'could' in verifiable requirements.",
+    ),
+    (
+        "pourrait",
+        "Évitez le conditionnel 'pourrait' dans une exigence vérifiable.",
+    ),
+    (
+        "optimal",
+        "Specify the optimization objective or bound instead of 'optimal'.",
+    ),
+    (
+        "flexible",
+        "Specify explicit configurability/extension bounds instead of 'flexible'.",
+    ),
     ("easy", "Specify measurable effort/time instead of 'easy'."),
-    ("facile", "Spécifiez un effort ou temps mesurable au lieu de 'facile'."),
+    (
+        "facile",
+        "Spécifiez un effort ou temps mesurable au lieu de 'facile'.",
+    ),
     ("etc.", "Enumerate all items explicitly instead of 'etc.'."),
     ("tbd", "Replace 'TBD' with a verified requirement value."),
 ];
@@ -628,7 +724,12 @@ pub fn analyze_requirements(graph: &DefinitionGraph) -> RequirementsEngineeringR
     // Count occurrences of each normalized short_id
     let mut id_occurrences: BTreeMap<String, Vec<ElementId>> = BTreeMap::new();
     for r in &reqs {
-        if let Some(sid) = r.short_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(sid) = r
+            .short_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             id_occurrences
                 .entry(sid.to_ascii_uppercase())
                 .or_default()
@@ -761,7 +862,12 @@ fn analyze_single_requirement_text(
     graph: &DefinitionGraph,
     req: &RequirementNode,
     glossary: &[GlossaryEntry],
-) -> (u8, Vec<QualityFinding>, Vec<String>, Vec<FormalizationSuggestion>) {
+) -> (
+    u8,
+    Vec<QualityFinding>,
+    Vec<String>,
+    Vec<FormalizationSuggestion>,
+) {
     let Some(doc) = req.doc.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return (
             60,
@@ -833,7 +939,12 @@ fn analyze_single_requirement_text(
     // 5. Quantitative extraction + SysML v2 constraint formalization
     let suggestions = extract_formalization_suggestions(graph, req, doc, &matched_entries);
 
-    (score.clamp(0, 100) as u8, findings, matched_terms, suggestions)
+    (
+        score.clamp(0, 100) as u8,
+        findings,
+        matched_terms,
+        suggestions,
+    )
 }
 
 fn count_modal_verbs(doc_lower: &str) -> usize {
@@ -882,9 +993,9 @@ fn entry_matches_text(entry: &GlossaryEntry, doc_lower: &str) -> bool {
 }
 
 const KNOWN_UNITS: &[&str] = &[
-    "kWh", "kW", "MW", "W", "kHz", "MHz", "Hz", "ms", "km/h", "m/s", "km", "mm", "cm", "m",
-    "kg", "g", "Nm", "N", "bar", "Pa", "kPa", "MPa", "°C", "C", "K", "V", "mV", "A", "mA", "%",
-    "s", "h", "min",
+    "kWh", "kW", "MW", "W", "kHz", "MHz", "Hz", "ms", "km/h", "m/s", "km", "mm", "cm", "m", "kg",
+    "g", "Nm", "N", "bar", "Pa", "kPa", "MPa", "°C", "C", "K", "V", "mV", "A", "mA", "%", "s", "h",
+    "min",
 ];
 
 fn extract_formalization_suggestions(
@@ -904,9 +1015,10 @@ fn extract_formalization_suggestions(
             if let Some(mid_pos) = after_low.find(kw_mid) {
                 let left_part = after[..mid_pos].trim();
                 let right_part = after[mid_pos + kw_mid.len()..].trim();
-                if let (Some((v1, u1)), Some((v2, u2))) =
-                    (parse_leading_number_and_unit(left_part), parse_leading_number_and_unit(right_part))
-                {
+                if let (Some((v1, u1)), Some((v2, u2))) = (
+                    parse_leading_number_and_unit(left_part),
+                    parse_leading_number_and_unit(right_part),
+                ) {
                     let unit = u2.or(u1);
                     let (lhs, matched_term, needs_attr, conf) =
                         resolve_constraint_lhs(graph, req, matched_entries, unit.as_deref());
@@ -917,7 +1029,9 @@ fn extract_formalization_suggestions(
                         format!("require constraint {{ {expr} }}")
                     };
                     suggestions.push(FormalizationSuggestion {
-                        summary: format!("{lhs} in [{v1}, {v2}] {}", unit.as_deref().unwrap_or("")).trim().to_string(),
+                        summary: format!("{lhs} in [{v1}, {v2}] {}", unit.as_deref().unwrap_or(""))
+                            .trim()
+                            .to_string(),
                         lhs,
                         operator: "range".to_string(),
                         value_expr: format!("{v1}..{v2}"),
@@ -1006,7 +1120,9 @@ fn extract_formalization_suggestions(
                     format!("require constraint {{ {expr} }}")
                 };
                 suggestions.push(FormalizationSuggestion {
-                    summary: format!("{expr} {}", unit.as_deref().unwrap_or("")).trim().to_string(),
+                    summary: format!("{expr} {}", unit.as_deref().unwrap_or(""))
+                        .trim()
+                        .to_string(),
                     lhs,
                     operator: op.to_string(),
                     value_expr: num_str,
@@ -1096,13 +1212,19 @@ fn resolve_constraint_lhs(
         })
     {
         let needs_attr = !lhs_exists_in_req_scope(graph, req, &entry.binds_to);
-        return (entry.binds_to.clone(), Some(entry.term.clone()), needs_attr, 95);
+        return (
+            entry.binds_to.clone(),
+            Some(entry.term.clone()),
+            needs_attr,
+            95,
+        );
     }
 
     // 2. Subject attribute path (e.g., `pt.motor.maxPowerKW` when `subject pt : Powertrain`)
     if let Some(ref subj) = req.subject {
         if let Some(ref td) = subj.type_def {
-            if let Some(path) = find_subject_attr_path(graph, &subj.name, td, matched_entries, unit) {
+            if let Some(path) = find_subject_attr_path(graph, &subj.name, td, matched_entries, unit)
+            {
                 let term = matched_entries.first().map(|e| e.term.clone());
                 return (path, term, false, 90);
             }
@@ -1127,7 +1249,12 @@ fn resolve_constraint_lhs(
         .or_else(|| matched_entries.iter().find(|e| !e.binds_to.is_empty()))
     {
         let needs_attr = !lhs_exists_in_req_scope(graph, req, &entry.binds_to);
-        return (entry.binds_to.clone(), Some(entry.term.clone()), needs_attr, 80);
+        return (
+            entry.binds_to.clone(),
+            Some(entry.term.clone()),
+            needs_attr,
+            80,
+        );
     }
 
     // 5. Fallback synthesized attribute name
@@ -1190,10 +1317,7 @@ fn lhs_exists_in_req_scope(graph: &DefinitionGraph, req: &RequirementNode, lhs: 
         if req.subject.as_ref().is_some_and(|s| s.name == root) {
             return true;
         }
-        return graph
-            .top_level_parts
-            .values()
-            .any(|p| p.name == root);
+        return graph.top_level_parts.values().any(|p| p.name == root);
     }
     req.attributes.iter().any(|a| a.name == lhs)
 }
@@ -1317,9 +1441,7 @@ fn plan_single_short_id_edit(
         return None;
     }
     let slice = &src[start..end];
-    let header_end = slice
-        .find(['{', ';'])
-        .unwrap_or(slice.len());
+    let header_end = slice.find(['{', ';']).unwrap_or(slice.len());
     let header = &slice[..header_end];
 
     // If an existing `<...>` short_id exists in the header, replace it in place.
@@ -1450,7 +1572,11 @@ pub fn plan_add_glossary_term(
     pkg_id: &ElementId,
     entry: &GlossaryEntry,
 ) -> BTreeMap<String, String> {
-    let Some(pkg) = graph.packages.get(pkg_id).or_else(|| graph.packages.values().next()) else {
+    let Some(pkg) = graph
+        .packages
+        .get(pkg_id)
+        .or_else(|| graph.packages.values().next())
+    else {
         return BTreeMap::new();
     };
     let file = &pkg.span.file;
@@ -1468,7 +1594,9 @@ pub fn plan_add_glossary_term(
 
     let mut lines = Vec::new();
     if !src.contains("RequirementsEngineering") {
-        lines.push(format!("{indent}private import RequirementsEngineering::*;"));
+        lines.push(format!(
+            "{indent}private import RequirementsEngineering::*;"
+        ));
     }
     let mut block = format!(
         "{indent}@GlossaryTerm {{\n{indent}    termName = \"{}\";\n",

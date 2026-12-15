@@ -216,7 +216,11 @@ fn unit_to_si_transform(unit: &str) -> Option<(UnitDimension, f64, f64)> {
 
         // Temperature -> K
         "degC" | "°C" | "C" => (UnitDimension::Temperature, 1.0, 273.15),
-        "degF" | "°F" | "F" => (UnitDimension::Temperature, 5.0 / 9.0, 273.15 - 32.0 * (5.0 / 9.0)),
+        "degF" | "°F" | "F" => (
+            UnitDimension::Temperature,
+            5.0 / 9.0,
+            273.15 - 32.0 * (5.0 / 9.0),
+        ),
         "K" => (UnitDimension::Temperature, 1.0, 0.0),
 
         // Angle -> rad
@@ -276,8 +280,8 @@ pub fn convert_unit_quantity(value: f64, from_unit: &str, to_unit: &str) -> Resu
     }
     let (from_dim, from_scale, from_off) = unit_to_si_transform(from_unit)
         .ok_or_else(|| format!("Unknown source unit '{from_unit}'"))?;
-    let (to_dim, to_scale, to_off) = unit_to_si_transform(to_unit)
-        .ok_or_else(|| format!("Unknown target unit '{to_unit}'"))?;
+    let (to_dim, to_scale, to_off) =
+        unit_to_si_transform(to_unit).ok_or_else(|| format!("Unknown target unit '{to_unit}'"))?;
     if from_dim != to_dim {
         return Err(format!(
             "Incompatible dimensions: '{}' ({}) vs '{}' ({})",
@@ -294,7 +298,10 @@ pub fn convert_unit_quantity(value: f64, from_unit: &str, to_unit: &str) -> Resu
 /// Grouped list of supported units by physical dimension for UI selectors.
 pub fn supported_units_by_dimension() -> &'static [(&'static str, &'static [&'static str])] {
     &[
-        ("Length", &["um", "mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi"]),
+        (
+            "Length",
+            &["um", "mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi"],
+        ),
         ("Mass", &["mg", "g", "kg", "t", "lb"]),
         ("Time", &["us", "ms", "s", "min", "h", "d"]),
         ("Temperature", &["degC", "degF", "K"]),

@@ -424,13 +424,12 @@ impl<'a> Visit<'a> for AstRoles {
             HighlightKind::ElementName
         };
         self.record_id(&u.declaration.id, id_kind);
-        let type_leaf_kind = if u.kind == UsageKind::Metadata
-            || matches!(u.detail, UsageDetail::Metadata { .. })
-        {
-            HighlightKind::Metadata
-        } else {
-            HighlightKind::TypeName
-        };
+        let type_leaf_kind =
+            if u.kind == UsageKind::Metadata || matches!(u.detail, UsageDetail::Metadata { .. }) {
+                HighlightKind::Metadata
+            } else {
+                HighlightKind::TypeName
+            };
         for s in &u.declaration.specializations {
             if let FeatureSpecialization::TypedBy(types) = s {
                 for t in types {
@@ -461,10 +460,7 @@ fn classify_ident(
         return ast_kind;
     }
 
-    let prev_sig = tokens[..idx]
-        .iter()
-        .rev()
-        .find(|t| !t.kind.is_trivia());
+    let prev_sig = tokens[..idx].iter().rev().find(|t| !t.kind.is_trivia());
     let next_sig = tokens
         .get(idx + 1..)
         .and_then(|rest| rest.iter().find(|t| !t.kind.is_trivia()));
@@ -484,7 +480,12 @@ fn classify_ident(
         HighlightKind::Modifier
     } else if KEYWORDS.binary_search(&word).is_ok() {
         HighlightKind::Keyword
-    } else if prev_sig.is_some_and(|t| matches!(t.kind, TokenKind::Colon | TokenKind::ColonGt | TokenKind::ColonColon)) {
+    } else if prev_sig.is_some_and(|t| {
+        matches!(
+            t.kind,
+            TokenKind::Colon | TokenKind::ColonGt | TokenKind::ColonColon
+        )
+    }) {
         HighlightKind::TypeName
     } else {
         HighlightKind::Plain
@@ -543,12 +544,10 @@ pub fn highlight_sysml(source: &str) -> Vec<HighlightSpan> {
                 if idx > 0
                     && tokens[idx - 1].kind == TokenKind::Decimal
                     && tokens[idx - 1].span.end == tok.span.start
-                    && tokens
-                        .get(idx + 1)
-                        .is_some_and(|next| {
-                            matches!(next.kind, TokenKind::Decimal | TokenKind::Exp)
-                                && tok.span.end == next.span.start
-                        }) =>
+                    && tokens.get(idx + 1).is_some_and(|next| {
+                        matches!(next.kind, TokenKind::Decimal | TokenKind::Exp)
+                            && tok.span.end == next.span.start
+                    }) =>
             {
                 HighlightKind::Number
             }
@@ -604,7 +603,10 @@ mod tests {
                     .find(|s| s.start <= start && s.end >= end)
                     .map(|s| s.kind)
                     .unwrap_or(HighlightKind::Plain);
-                (Box::leak(needle.to_string().into_boxed_str()) as &'static str, kind)
+                (
+                    Box::leak(needle.to_string().into_boxed_str()) as &'static str,
+                    kind,
+                )
             })
             .collect()
     }
@@ -633,7 +635,10 @@ mod tests {
             .kind;
         assert_eq!(step_usage_kind, HighlightKind::ElementName);
 
-        assert_eq!(kinds_for_substrings(src, &["package"])[0].1, HighlightKind::Keyword);
+        assert_eq!(
+            kinds_for_substrings(src, &["package"])[0].1,
+            HighlightKind::Keyword
+        );
         let type_pos = src.find(": Step").unwrap() + 2;
         let type_kind = spans
             .iter()

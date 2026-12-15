@@ -1,9 +1,9 @@
 pub(crate) mod browser;
 pub(crate) mod geometry;
 pub(crate) mod grid;
-pub(crate) mod textual;
 #[cfg(test)]
 mod tests;
+pub(crate) mod textual;
 
 pub(crate) use syssur_export::diagram::{
     annotations_for_element, badges_for_element, build_layout_input_for_view,

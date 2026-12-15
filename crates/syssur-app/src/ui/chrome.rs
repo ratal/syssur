@@ -6,9 +6,7 @@ use crate::i18n::{
 use crate::io::{IoModalKind, ProjectPreset};
 use crate::ui::dock::CenterTab;
 use crate::ui::icons::{icon_button, paint_icon, rail_button, UiIcon};
-use crate::ui::inspector::{
-    show_inspector_panel, InspectorAction, InspectorContext, InspectorTab,
-};
+use crate::ui::inspector::{show_inspector_panel, InspectorAction, InspectorContext, InspectorTab};
 use crate::ui::theme::{paint_modal_backdrop, save_theme_mode, ThemeMode, ThemePalette};
 use egui::{Color32, RichText, TextEdit, Ui};
 use syssur_cmd::{SplitPackageOptions, SyssurCommand};
@@ -68,7 +66,10 @@ impl SyssurApp {
                             current_ppp
                         ));
                         if ui
-                            .checkbox(&mut self.settings.auto_hidpi, tr(locale, TextKey::AutoHiDpi))
+                            .checkbox(
+                                &mut self.settings.auto_hidpi,
+                                tr(locale, TextKey::AutoHiDpi),
+                            )
                             .changed()
                         {
                             self.settings.save();
@@ -351,12 +352,18 @@ impl SyssurApp {
                                         for r in syssur_lang::lint::available_lint_rules() {
                                             ui.horizontal(|ui| {
                                                 ui.label(
-                                                    RichText::new(r.id).monospace().small().strong(),
+                                                    RichText::new(r.id)
+                                                        .monospace()
+                                                        .small()
+                                                        .strong(),
                                                 );
                                                 ui.label(
-                                                    RichText::new(format!("({})", r.default_severity))
-                                                        .weak()
-                                                        .small(),
+                                                    RichText::new(format!(
+                                                        "({})",
+                                                        r.default_severity
+                                                    ))
+                                                    .weak()
+                                                    .small(),
                                                 );
                                             });
                                         }
@@ -403,15 +410,14 @@ impl SyssurApp {
                             crate::llm::ui::show_ai_settings_panel(ui, &mut self.llm, locale)
                         {
                             match act {
-                                crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save() {
+                                crate::llm::LlmUiAction::SaveConfig => match self.llm.config.save()
+                                {
                                     Ok(msg) => {
                                         self.llm.has_saved_config = true;
                                         self.status_line = msg;
                                     }
                                     Err(err) => {
-                                        self.llm
-                                            .chat_log
-                                            .push(crate::llm::ChatEntry::Error(err));
+                                        self.llm.chat_log.push(crate::llm::ChatEntry::Error(err));
                                     }
                                 },
                                 crate::llm::LlmUiAction::RescanBackends => {
@@ -515,9 +521,8 @@ impl SyssurApp {
                 ui.add_space(4.0);
                 ui.label(tr(locale, TextKey::SplitPkgNewFile));
                 ui.horizontal(|ui| {
-                    let resp = ui.add(
-                        TextEdit::singleline(&mut dlg.new_filename).desired_width(240.0),
-                    );
+                    let resp =
+                        ui.add(TextEdit::singleline(&mut dlg.new_filename).desired_width(240.0));
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         confirmed = true;
                     }
@@ -538,7 +543,8 @@ impl SyssurApp {
                         let mut dialog = rfd::FileDialog::new()
                             .set_file_name(&dlg.new_filename)
                             .add_filter("SysML v2", &["sysml", "kerml"]);
-                        if let Some(dir) = initial_dir.as_ref().filter(|d| !d.as_os_str().is_empty())
+                        if let Some(dir) =
+                            initial_dir.as_ref().filter(|d| !d.as_os_str().is_empty())
                         {
                             dialog = dialog.set_directory(dir);
                         }
@@ -616,7 +622,11 @@ impl SyssurApp {
 
                 if let Some(err) = &dlg.error {
                     ui.add_space(4.0);
-                    ui.label(RichText::new(err).small().color(Color32::from_rgb(245, 115, 115)));
+                    ui.label(
+                        RichText::new(err)
+                            .small()
+                            .color(Color32::from_rgb(245, 115, 115)),
+                    );
                 }
 
                 ui.add_space(6.0);
@@ -893,7 +903,10 @@ impl SyssurApp {
                                 if recents.is_empty() {
                                     ui.add_enabled(
                                         false,
-                                        egui::Button::new(tr(locale, TextKey::RecentWorkspacesEmpty)),
+                                        egui::Button::new(tr(
+                                            locale,
+                                            TextKey::RecentWorkspacesEmpty,
+                                        )),
                                     );
                                 } else {
                                     for entry in &recents {
@@ -940,7 +953,10 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
-                            if ui.button(tr(locale, TextKey::PresetAutomotiveAeb)).clicked() {
+                            if ui
+                                .button(tr(locale, TextKey::PresetAutomotiveAeb))
+                                .clicked()
+                            {
                                 self.load_preset(ProjectPreset::AutomotiveAebSafety);
                                 self.settings.record_recent_workspace(
                                     crate::app::RecentWorkspaceEntry {
@@ -951,7 +967,10 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
-                            if ui.button(tr(locale, TextKey::PresetConnectedVehicleTara)).clicked() {
+                            if ui
+                                .button(tr(locale, TextKey::PresetConnectedVehicleTara))
+                                .clicked()
+                            {
                                 self.load_preset(ProjectPreset::ConnectedVehicleTara);
                                 self.settings.record_recent_workspace(
                                     crate::app::RecentWorkspaceEntry {
@@ -962,7 +981,10 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
-                            if ui.button(tr(locale, TextKey::PresetVehicleProductLine)).clicked() {
+                            if ui
+                                .button(tr(locale, TextKey::PresetVehicleProductLine))
+                                .clicked()
+                            {
                                 self.load_preset(ProjectPreset::VehicleProductLine);
                                 self.settings.record_recent_workspace(
                                     crate::app::RecentWorkspaceEntry {
@@ -973,7 +995,10 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
-                            if ui.button(tr(locale, TextKey::PresetAutosarVehicleEcu)).clicked() {
+                            if ui
+                                .button(tr(locale, TextKey::PresetAutosarVehicleEcu))
+                                .clicked()
+                            {
                                 self.load_preset(ProjectPreset::AutosarVehicleEcu);
                                 self.settings.record_recent_workspace(
                                     crate::app::RecentWorkspaceEntry {
@@ -984,11 +1009,15 @@ impl SyssurApp {
                                 );
                                 ui.close();
                             }
-                            if ui.button(tr(locale, TextKey::PresetEvThermalCruiseSil)).clicked() {
+                            if ui
+                                .button(tr(locale, TextKey::PresetEvThermalCruiseSil))
+                                .clicked()
+                            {
                                 self.load_preset(ProjectPreset::EvThermalCruiseSil);
                                 self.settings.record_recent_workspace(
                                     crate::app::RecentWorkspaceEntry {
-                                        label: "EV Thermal & Cruise SIL (FMI / Trade Study)".to_string(),
+                                        label: "EV Thermal & Cruise SIL (FMI / Trade Study)"
+                                            .to_string(),
                                         path: "ev-thermal-cruise-sil".to_string(),
                                         kind: crate::app::RecentWorkspaceKind::Preset,
                                     },
@@ -1081,10 +1110,8 @@ impl SyssurApp {
                     let avail_w = ui.available_width();
                     let pill_w = (avail_w * 0.42).clamp(150.0, 320.0);
                     if avail_w > 240.0 {
-                        let (pill_rect, pill_resp) = ui.allocate_exact_size(
-                            egui::vec2(pill_w, 22.0),
-                            egui::Sense::click(),
-                        );
+                        let (pill_rect, pill_resp) =
+                            ui.allocate_exact_size(egui::vec2(pill_w, 22.0), egui::Sense::click());
                         if ui.is_rect_visible(pill_rect) {
                             let fill = if pill_resp.hovered() {
                                 palette.elevated_bg
@@ -1212,7 +1239,9 @@ impl SyssurApp {
                             ConnStatus::Connecting => {
                                 (palette.warning, tr(locale, TextKey::Syncing))
                             }
-                            ConnStatus::Offline => (palette.text_muted, tr(locale, TextKey::Offline)),
+                            ConnStatus::Offline => {
+                                (palette.text_muted, tr(locale, TextKey::Offline))
+                            }
                         };
                         ui.menu_button(
                             RichText::new(format!(
@@ -1343,12 +1372,9 @@ impl SyssurApp {
                         .map(|e| e.summary.as_str())
                         .unwrap_or(tr(locale, TextKey::StatusReady));
                     ui.label(
-                        RichText::new(format!(
-                            "{}: {latest}",
-                            tr(locale, TextKey::History),
-                        ))
-                        .small()
-                        .color(palette.text_muted),
+                        RichText::new(format!("{}: {latest}", tr(locale, TextKey::History),))
+                            .small()
+                            .color(palette.text_muted),
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1382,7 +1408,6 @@ impl SyssurApp {
                 });
             });
     }
-
 
     pub(crate) fn show_right_inspector(&mut self, ui: &mut Ui) {
         if !self.inspector_open {
@@ -1468,9 +1493,9 @@ impl SyssurApp {
                                 .active_view_tab
                                 .and_then(|tid| self.view_tabs.get_mut(&tid))
                             {
-                                tab.canvas
-                                    .arm_port_wire(&tab.layout, &node_key, &port_name);
-                                self.status_line = format!("Click target port to wire from {port_name}");
+                                tab.canvas.arm_port_wire(&tab.layout, &node_key, &port_name);
+                                self.status_line =
+                                    format!("Click target port to wire from {port_name}");
                             }
                         }
                         InspectorAction::MovePort {
@@ -1545,9 +1570,7 @@ impl SyssurApp {
                                     self.status_line = msg;
                                 }
                                 Err(err) => {
-                                    self.llm
-                                        .chat_log
-                                        .push(crate::llm::ChatEntry::Error(err));
+                                    self.llm.chat_log.push(crate::llm::ChatEntry::Error(err));
                                 }
                             },
                             crate::llm::LlmUiAction::OpenSettings => {

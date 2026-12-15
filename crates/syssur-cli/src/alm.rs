@@ -5,10 +5,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use syssur_alm::{
     build_connector, compute_sync_plan, execute_sync, export_reqif_bytes,
-    extract_local_alm_records, parse_reqif_bytes, plan_sysml_edits, AlmCredentials,
-    AlmItemKind, AlmProviderKind, AlmSecretStore, AlmWorkspaceConfig, AppliedItemUpdate,
-    ConflictResolution, SyncActionKind, SyncDirection, SyncExecutionReport, SyncPlan,
-    TrackerMapping,
+    extract_local_alm_records, parse_reqif_bytes, plan_sysml_edits, AlmCredentials, AlmItemKind,
+    AlmProviderKind, AlmSecretStore, AlmWorkspaceConfig, AppliedItemUpdate, ConflictResolution,
+    SyncActionKind, SyncDirection, SyncExecutionReport, SyncPlan, TrackerMapping,
 };
 use syssur_cmd::TextEdit;
 use syssur_lang::SysmlEngine;
@@ -282,9 +281,11 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
                 ConflictResolution::Skip,
             )?;
             let has_drift = fail_on_drift
-                && plans
-                    .iter()
-                    .any(|p| p.items.iter().any(|i| i.action != SyncActionKind::Unchanged));
+                && plans.iter().any(|p| {
+                    p.items
+                        .iter()
+                        .any(|i| i.action != SyncActionKind::Unchanged)
+                });
             let output_text = format_plans(&plans, format);
             Ok(AlmCliOutcome {
                 has_drift,
@@ -356,7 +357,10 @@ pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutco
         } => {
             let bytes = std::fs::read(&file)
                 .map_err(|e| format!("Failed to read {}: {e}", file.display()))?;
-            let fname = file.file_name().and_then(|s| s.to_str()).unwrap_or("import.reqif");
+            let fname = file
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("import.reqif");
             let wanted_kind: AlmItemKind = item_kind.into();
             let remote: Vec<_> = parse_reqif_bytes(&bytes, fname)
                 .map_err(|e| e.to_string())?
@@ -557,14 +561,8 @@ fn execute_direction(
     } = opts;
     let conns = select_connections(cfg, conn_name)?;
     if !apply {
-        let plans = build_plans_for_selection(
-            cfg,
-            secrets,
-            graph,
-            conn_name,
-            direction,
-            conflict_policy,
-        )?;
+        let plans =
+            build_plans_for_selection(cfg, secrets, graph, conn_name, direction, conflict_policy)?;
         return Ok(AlmCliOutcome {
             has_drift: false,
             output_text: format_plans(&plans, format),
@@ -706,9 +704,7 @@ pub(crate) fn workspace_root_from_source(
 ) -> Option<PathBuf> {
     match source {
         crate::workspace::WorkspaceSource::DiskDir(dir) => Some(dir.clone()),
-        crate::workspace::WorkspaceSource::DiskFile(file) => {
-            file.parent().map(Path::to_path_buf)
-        }
+        crate::workspace::WorkspaceSource::DiskFile(file) => file.parent().map(Path::to_path_buf),
         _ => None,
     }
 }
@@ -788,10 +784,8 @@ pub(crate) fn mcp_alm_diff_blocking(
                     continue;
                 }
             }
-            let local = filter_denied_packages(
-                extract_local_alm_records(&graph, mapping),
-                &denied_pkgs,
-            );
+            let local =
+                filter_denied_packages(extract_local_alm_records(&graph, mapping), &denied_pkgs);
             let remote = connector.fetch_items(mapping).map_err(|e| e.to_string())?;
             let plan = compute_sync_plan(
                 &local,
@@ -804,9 +798,11 @@ pub(crate) fn mcp_alm_diff_blocking(
             plans.push(plan);
         }
     }
-    let has_drift = plans
-        .iter()
-        .any(|p| p.items.iter().any(|i| i.action != SyncActionKind::Unchanged));
+    let has_drift = plans.iter().any(|p| {
+        p.items
+            .iter()
+            .any(|i| i.action != SyncActionKind::Unchanged)
+    });
     Ok(serde_json::json!({
         "has_drift": has_drift,
         "plans": plans,
@@ -826,9 +822,7 @@ pub(crate) struct McpAlmSyncRequest {
     pub dry_run: bool,
 }
 
-pub(crate) fn mcp_alm_sync_blocking(
-    req: McpAlmSyncRequest,
-) -> StagedAlmResult<serde_json::Value> {
+pub(crate) fn mcp_alm_sync_blocking(req: McpAlmSyncRequest) -> StagedAlmResult<serde_json::Value> {
     let McpAlmSyncRequest {
         ws_root,
         files,
@@ -992,9 +986,10 @@ pub(crate) fn collect_reqif_export_records(
                 }
             }
             if !denied_pkgs.is_empty()
-                && denied_pkgs
-                    .iter()
-                    .any(|p| item.element_id.as_str() == p || item.element_id.as_str().starts_with(&format!("{p}::")))
+                && denied_pkgs.iter().any(|p| {
+                    item.element_id.as_str() == p
+                        || item.element_id.as_str().starts_with(&format!("{p}::"))
+                })
             {
                 continue;
             }

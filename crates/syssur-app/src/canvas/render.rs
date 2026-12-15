@@ -80,7 +80,10 @@ impl DiagramCanvas {
             let hit_rect = if is_lifeline {
                 Rect::from_min_size(
                     screen_rect.min,
-                    Vec2::new(screen_rect.width(), (46.0 * self.zoom).min(screen_rect.height())),
+                    Vec2::new(
+                        screen_rect.width(),
+                        (46.0 * self.zoom).min(screen_rect.height()),
+                    ),
                 )
             } else {
                 screen_rect
@@ -191,8 +194,7 @@ impl DiagramCanvas {
                     hit_edge_this_click = Some(idx);
                 }
             }
-            let is_dimmed =
-                focus_active && !self.is_edge_incident_to_selection(idx, edge, layout);
+            let is_dimmed = focus_active && !self.is_edge_incident_to_selection(idx, edge, layout);
             if is_dimmed {
                 dimmed_edges.push((idx, edge));
             } else {
@@ -286,7 +288,8 @@ impl DiagramCanvas {
         let zoom = self.zoom;
         // Alignment guide lines while moving a node freely
         if let InteractionMode::NodeDrag(ref ndrag) = self.mode {
-            let guide_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(110, 210, 255, 160));
+            let guide_stroke =
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(110, 210, 255, 160));
             if let Some(ax) = ndrag.alignment_x {
                 let sx = self.world_to_screen(Pos2::new(ax, 0.0), origin).x;
                 clipped.line_segment(
@@ -325,10 +328,7 @@ impl DiagramCanvas {
             }
             if let Some(group_rect) = union {
                 let padded = group_rect.expand(6.0);
-                let stroke = Stroke::new(
-                    1.3,
-                    Color32::from_rgba_unmultiplied(96, 175, 255, 170),
-                );
+                let stroke = Stroke::new(1.3, Color32::from_rgba_unmultiplied(96, 175, 255, 170));
                 paint_dashed_line(clipped, padded.left_top(), padded.right_top(), stroke);
                 paint_dashed_line(clipped, padded.right_top(), padded.right_bottom(), stroke);
                 paint_dashed_line(clipped, padded.right_bottom(), padded.left_bottom(), stroke);
@@ -360,7 +360,9 @@ impl DiagramCanvas {
         } else if let Some((ref src_ep, rel_kw)) = self.wire_armed_port {
             if let (Some(pointer), Some(world_ptr)) = (pointer_interact, pointer_world) {
                 let hovered = Self::hit_test_port_static(pan, zoom, visible_nodes, pointer, origin)
-                    .filter(|t| !(t.node_path == src_ep.node_path && t.port_name == src_ep.port_name))
+                    .filter(|t| {
+                        !(t.node_path == src_ep.node_path && t.port_name == src_ep.port_name)
+                    })
                     .map(|target| {
                         let compat = Self::port_wire_compatibility(rel_kw, src_ep, &target);
                         (target, compat)
@@ -418,7 +420,12 @@ impl DiagramCanvas {
                         Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
                     )
                     .expand(3.0);
-                    clipped.rect_stroke(srect, 4.0, Stroke::new(2.2, peer_col), StrokeKind::Outside);
+                    clipped.rect_stroke(
+                        srect,
+                        4.0,
+                        Stroke::new(2.2, peer_col),
+                        StrokeKind::Outside,
+                    );
                     let tag_pos = srect.right_top() + Vec2::new(0.0, -2.0);
                     let galley = clipped.layout_no_wrap(
                         peer.display_name.clone(),
@@ -443,11 +450,7 @@ impl DiagramCanvas {
                     let tip = self.world_to_screen(Pos2::new(wx as f32, wy as f32), origin);
                     if avail.expand(20.0).contains(tip) {
                         clipped.add(egui::Shape::convex_polygon(
-                            vec![
-                                tip,
-                                tip + Vec2::new(11.0, 4.5),
-                                tip + Vec2::new(4.5, 11.0),
-                            ],
+                            vec![tip, tip + Vec2::new(11.0, 4.5), tip + Vec2::new(4.5, 11.0)],
                             peer_col,
                             Stroke::new(1.0, Color32::from_rgb(16, 20, 26)),
                         ));
@@ -475,7 +478,8 @@ impl DiagramCanvas {
         if let Some(anim) = frame.sim_animation.filter(|a| a.active) {
             let active_stroke = Stroke::new(2.8, Color32::from_rgb(48, 214, 136));
             let active_fill = Color32::from_rgba_unmultiplied(48, 214, 136, 36);
-            let visited_stroke = Stroke::new(1.5, Color32::from_rgba_unmultiplied(76, 175, 255, 160));
+            let visited_stroke =
+                Stroke::new(1.5, Color32::from_rgba_unmultiplied(76, 175, 255, 160));
             let edge_stroke = Stroke::new(2.6, Color32::from_rgb(255, 196, 64));
 
             // Highlight recently fired edges/transitions/messages
@@ -521,7 +525,12 @@ impl DiagramCanvas {
                 if is_active {
                     let halo = srect.expand(4.0);
                     clipped.rect_filled(halo, CornerRadius::same(7), active_fill);
-                    clipped.rect_stroke(halo, CornerRadius::same(7), active_stroke, StrokeKind::Outside);
+                    clipped.rect_stroke(
+                        halo,
+                        CornerRadius::same(7),
+                        active_stroke,
+                        StrokeKind::Outside,
+                    );
                     let badge = anim
                         .live_badges
                         .iter()
@@ -582,10 +591,7 @@ impl DiagramCanvas {
             let font = FontId::proportional(11.5);
             let galley = clipped.layout_no_wrap(banner, font, palette.text_primary);
             let center_top = Pos2::new(avail.center().x, avail.top() + 18.0);
-            let pill = Rect::from_center_size(
-                center_top,
-                galley.size() + Vec2::new(18.0, 8.0),
-            );
+            let pill = Rect::from_center_size(center_top, galley.size() + Vec2::new(18.0, 8.0));
             clipped.rect_filled(
                 pill,
                 CornerRadius::same(7),
@@ -598,17 +604,19 @@ impl DiagramCanvas {
                 StrokeKind::Inside,
             );
             clipped.galley(
-                Pos2::new(
-                    pill.left() + 9.0,
-                    pill.center().y - galley.size().y * 0.5,
-                ),
+                Pos2::new(pill.left() + 9.0, pill.center().y - galley.size().y * 0.5),
                 galley,
                 palette.text_primary,
             );
         }
     }
 
-    pub(super) fn paint_selection_handles(&self, painter: &egui::Painter, node: &PositionedNode, origin: Pos2) {
+    pub(super) fn paint_selection_handles(
+        &self,
+        painter: &egui::Painter,
+        node: &PositionedNode,
+        origin: Pos2,
+    ) {
         if Self::is_resizable_shape(node.shape) {
             for (_, corner_pos) in self.resize_handle_positions(node, origin) {
                 let hrect = Rect::from_center_size(corner_pos, Vec2::splat(7.0));
@@ -630,18 +638,32 @@ impl DiagramCanvas {
         ];
         for (pos, dir) in handles.iter().zip(dirs.iter()) {
             painter.circle_filled(*pos, 6.0, Color32::from_rgb(45, 56, 72));
-            painter.circle_stroke(*pos, 6.0, Stroke::new(1.2, Color32::from_rgb(110, 200, 245)));
+            painter.circle_stroke(
+                *pos,
+                6.0,
+                Stroke::new(1.2, Color32::from_rgb(110, 200, 245)),
+            );
             let tip = *pos + *dir * 3.5;
             let perp = Vec2::new(-dir.y, dir.x);
             let left = *pos - *dir * 2.0 + perp * 2.5;
             let right = *pos - *dir * 2.0 - perp * 2.5;
-            painter.line_segment([left, tip], Stroke::new(1.3, Color32::from_rgb(200, 235, 255)));
-            painter.line_segment([right, tip], Stroke::new(1.3, Color32::from_rgb(200, 235, 255)));
+            painter.line_segment(
+                [left, tip],
+                Stroke::new(1.3, Color32::from_rgb(200, 235, 255)),
+            );
+            painter.line_segment(
+                [right, tip],
+                Stroke::new(1.3, Color32::from_rgb(200, 235, 255)),
+            );
         }
     }
 
-
-    pub(super) fn paint_wire_draft(&self, painter: &egui::Painter, draft: &WireDraft, origin: Pos2) {
+    pub(super) fn paint_wire_draft(
+        &self,
+        painter: &egui::Painter,
+        draft: &WireDraft,
+        origin: Pos2,
+    ) {
         let start = self.world_to_screen(draft.source.world_pos, origin);
         let rel_prefix = draft
             .rel_keyword
@@ -657,12 +679,24 @@ impl DiagramCanvas {
                     format!("{rel_prefix}Compatible: {st} -> {tt}"),
                 )
             }
-            Some((target, PortCompatibility::DirectionMismatch { source_dir, target_dir })) => (
+            Some((
+                target,
+                PortCompatibility::DirectionMismatch {
+                    source_dir,
+                    target_dir,
+                },
+            )) => (
                 target.world_pos,
                 Color32::from_rgb(245, 180, 70),
                 format!("Direction mismatch: {source_dir:?} -> {target_dir:?} (use ~)"),
             ),
-            Some((target, PortCompatibility::TypeMismatch { source_type, target_type })) => (
+            Some((
+                target,
+                PortCompatibility::TypeMismatch {
+                    source_type,
+                    target_type,
+                },
+            )) => (
                 target.world_pos,
                 Color32::from_rgb(245, 90, 90),
                 format!("Type mismatch: {source_type} != {target_type}"),
@@ -678,7 +712,12 @@ impl DiagramCanvas {
         };
         let end = self.world_to_screen(end_world, origin);
         let mid_x = (start.x + end.x) * 0.5;
-        let pts = [start, Pos2::new(mid_x, start.y), Pos2::new(mid_x, end.y), end];
+        let pts = [
+            start,
+            Pos2::new(mid_x, start.y),
+            Pos2::new(mid_x, end.y),
+            end,
+        ];
         for seg in pts.windows(2) {
             painter.line_segment([seg[0], seg[1]], Stroke::new(2.2, color));
         }
@@ -694,7 +733,12 @@ impl DiagramCanvas {
         );
     }
 
-    pub(super) fn paint_handle_drag(&self, painter: &egui::Painter, drag: &NodeHandleDrag, origin: Pos2) {
+    pub(super) fn paint_handle_drag(
+        &self,
+        painter: &egui::Painter,
+        drag: &NodeHandleDrag,
+        origin: Pos2,
+    ) {
         let start = self.world_to_screen(drag.start_world, origin);
         let (end_world, color, hint) = match &drag.hovered_target {
             Some((_, lbl, _, pos)) => (
@@ -719,5 +763,4 @@ impl DiagramCanvas {
             color,
         );
     }
-
 }

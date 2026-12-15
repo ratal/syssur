@@ -121,8 +121,7 @@ pub(crate) fn extract_asil_decomposition_specs(
             .get("elementB")
             .map(|s| clean_value_token(s))
             .filter(|s| !s.is_empty());
-        let elem_a = if raw_elem_a.is_none() && raw_elem_b.is_some() && arch.has_node(&ann.target)
-        {
+        let elem_a = if raw_elem_a.is_none() && raw_elem_b.is_some() && arch.has_node(&ann.target) {
             Some(ann.target.short_name().to_string())
         } else {
             raw_elem_a
@@ -136,8 +135,13 @@ pub(crate) fn extract_asil_decomposition_specs(
             make_branch_info("partA", part_a, orig, elem_a),
             make_branch_info("partB", part_b, orig, raw_elem_b),
         ];
-        let independence =
-            arch.check_independence(graph, orig, &branches, declared_independent, Some(&ann.target));
+        let independence = arch.check_independence(
+            graph,
+            orig,
+            &branches,
+            declared_independent,
+            Some(&ann.target),
+        );
 
         let formula = format_formula(orig, &branches, None);
         let direct_vars = vec![
@@ -231,12 +235,8 @@ pub(crate) fn extract_asil_decomposition_specs(
             );
         }
 
-        let nested_note = (!nested_constraints.is_empty()).then(|| {
-            format!(
-                "leaves: {}",
-                leaf_labels.join(" + ")
-            )
-        });
+        let nested_note = (!nested_constraints.is_empty())
+            .then(|| format!("leaves: {}", leaf_labels.join(" + ")));
         let formula = format_formula(orig_asil, &branches, nested_note.as_deref());
 
         let source_label = match &req.short_id {
@@ -667,7 +667,12 @@ fn format_formula(
             rhs.join(" + "),
             note
         ),
-        None => format!("{}({}) <= {}", orig.rank(), orig.short_label(), rhs.join(" + ")),
+        None => format!(
+            "{}({}) <= {}",
+            orig.rank(),
+            orig.short_label(),
+            rhs.join(" + ")
+        ),
     }
 }
 
@@ -694,10 +699,7 @@ fn decomposed_from_annotation(graph: &DefinitionGraph, id: &ElementId) -> Option
     None
 }
 
-fn requirement_allocated_element(
-    graph: &DefinitionGraph,
-    req: &RequirementNode,
-) -> Option<String> {
+fn requirement_allocated_element(graph: &DefinitionGraph, req: &RequirementNode) -> Option<String> {
     if let Some(alloc) = req_attr_value(req, "allocatedElement") {
         return Some(alloc);
     }
@@ -717,10 +719,7 @@ fn requirement_allocated_element(
     for link in &graph.trace_links {
         if (link.target == req.id.as_str()
             || link.target == req.name
-            || req
-                .short_id
-                .as_deref()
-                .is_some_and(|s| link.target == s))
+            || req.short_id.as_deref().is_some_and(|s| link.target == s))
             && matches!(
                 link.kind,
                 syssur_model::RelationshipKind::Satisfy | syssur_model::RelationshipKind::Allocate
@@ -956,7 +955,10 @@ impl ArchIndex {
         }
         if let Some(td) = &node.type_def {
             if let Some(pdef) = self.part_defs.get(td) {
-                if let Some(p) = pdef.ports.iter().find(|p| p.name.eq_ignore_ascii_case(port_name))
+                if let Some(p) = pdef
+                    .ports
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(port_name))
                 {
                     return Some(p.is_conjugated || p.direction == PortDirection::In);
                 }
@@ -965,8 +967,16 @@ impl ArchIndex {
         None
     }
 
-    fn resolve_endpoint(&self, owner: &ElementId, path: &str) -> Option<(ElementId, Option<String>)> {
-        let segs: Vec<&str> = path.split('.').map(str::trim).filter(|s| !s.is_empty()).collect();
+    fn resolve_endpoint(
+        &self,
+        owner: &ElementId,
+        path: &str,
+    ) -> Option<(ElementId, Option<String>)> {
+        let segs: Vec<&str> = path
+            .split('.')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
         if segs.is_empty() {
             return None;
         }
@@ -1082,8 +1092,16 @@ impl ArchIndex {
     }
 
     fn has_ffi_for_pair(&self, a: &ElementId, b: &ElementId) -> Option<String> {
-        let an = self.nodes.get(a).map(|n| n.name.as_str()).unwrap_or(a.short_name());
-        let bn = self.nodes.get(b).map(|n| n.name.as_str()).unwrap_or(b.short_name());
+        let an = self
+            .nodes
+            .get(a)
+            .map(|n| n.name.as_str())
+            .unwrap_or(a.short_name());
+        let bn = self
+            .nodes
+            .get(b)
+            .map(|n| n.name.as_str())
+            .unwrap_or(b.short_name());
         let matches_endpoint = |spec: &str, id: &ElementId, name: &str| -> bool {
             let s = clean_value_token(spec);
             s == id.as_str()
@@ -1124,7 +1142,10 @@ impl ArchIndex {
                 return Some(mech);
             }
         }
-        if branches.iter().all(|b| self.has_ffi_for_pair(res, b).is_some()) {
+        if branches
+            .iter()
+            .all(|b| self.has_ffi_for_pair(res, b).is_some())
+        {
             return self.has_ffi_for_pair(res, branches[0]);
         }
         None
@@ -1216,10 +1237,8 @@ impl ArchIndex {
                 }
 
                 for edge in &self.edges {
-                    let a_to_b =
-                        sub_a.contains(&edge.from_node) && sub_b.contains(&edge.to_node);
-                    let b_to_a =
-                        sub_b.contains(&edge.from_node) && sub_a.contains(&edge.to_node);
+                    let a_to_b = sub_a.contains(&edge.from_node) && sub_b.contains(&edge.to_node);
+                    let b_to_a = sub_b.contains(&edge.from_node) && sub_a.contains(&edge.to_node);
                     if a_to_b || b_to_a {
                         let edge_justified = self
                             .ffi_notes
@@ -1268,12 +1287,10 @@ impl ArchIndex {
 
             let mut external_nodes: BTreeSet<ElementId> = BTreeSet::new();
             for edge in &self.edges {
-                if branch_union.contains(&edge.from_node) && !branch_union.contains(&edge.to_node)
-                {
+                if branch_union.contains(&edge.from_node) && !branch_union.contains(&edge.to_node) {
                     external_nodes.insert(edge.to_node.clone());
                 }
-                if branch_union.contains(&edge.to_node) && !branch_union.contains(&edge.from_node)
-                {
+                if branch_union.contains(&edge.to_node) && !branch_union.contains(&edge.from_node) {
                     external_nodes.insert(edge.from_node.clone());
                 }
             }
@@ -1397,12 +1414,10 @@ fn insert_part_usage(
         .and_then(|td| resolve_part_def(part_defs, td));
     let resolved_def_id = resolved_def.map(|d| &d.id).or(usage.type_def.as_ref());
     let type_attrs = resolved_def.map(|d| d.attribute_usages.as_slice());
-    let asil = element_asil(graph, &usage.id, resolved_def_id, &usage.attributes)
-        .or_else(|| {
-            type_attrs.and_then(|attrs| {
-                resolved_def_id.and_then(|td| element_asil(graph, td, None, attrs))
-            })
-        });
+    let asil = element_asil(graph, &usage.id, resolved_def_id, &usage.attributes).or_else(|| {
+        type_attrs
+            .and_then(|attrs| resolved_def_id.and_then(|td| element_asil(graph, td, None, attrs)))
+    });
 
     let mut ports = BTreeMap::new();
     for p in &usage.ports {

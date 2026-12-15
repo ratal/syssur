@@ -155,9 +155,8 @@ pub fn compute_layout_with_full_overrides(
     // 2. Partition into connected components (keeping compound trees intact) and lay each out
     // with Dagre, then pack multiple disconnected components deterministically without overlap.
     let ordered_components = partition_components(&nodes, &node_keys, &edges, &edge_keys);
-    let target_aspect = effective_aspect_ratio(
-        overrides.aspect_ratio.unwrap_or(input.target_aspect_ratio),
-    );
+    let target_aspect =
+        effective_aspect_ratio(overrides.aspect_ratio.unwrap_or(input.target_aspect_ratio));
     let base_rects = pack_components_on_shelves(ordered_components, input.direction, target_aspect);
 
     let has_compound = nodes.iter().any(|n| n.parent.is_some());
@@ -256,10 +255,9 @@ pub fn compute_layout_with_full_overrides(
     let mut routed_edges = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
     for (idx, (edge, (src_key, dst_key))) in edges.iter().zip(edge_keys.iter()).enumerate() {
-        let (Some(src_node), Some(dst_node)) = (
-            positioned_nodes.get(src_key),
-            positioned_nodes.get(dst_key),
-        ) else {
+        let (Some(src_node), Some(dst_node)) =
+            (positioned_nodes.get(src_key), positioned_nodes.get(dst_key))
+        else {
             continue;
         };
 

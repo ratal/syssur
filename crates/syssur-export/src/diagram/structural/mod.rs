@@ -5,29 +5,27 @@ use generic_nodes::{
     collect_instantiated_part_defs, expand_case_element_children, is_case_element_kind,
     push_generic_element_node, push_view_node,
 };
+pub use helpers::split_port_ref;
 use helpers::{
     collect_layout_nodes_filtered, resolve_connection_node_path, sysml_metaclass_for_generic,
     FilteredLayoutCollect, LayoutAccumulator,
 };
-pub use helpers::split_port_ref;
 
 use super::requirements::{
-    push_requirement_node_recursive, resolve_trace_target_context,
-    resolve_visible_requirement_path,
+    push_requirement_node_recursive, resolve_trace_target_context, resolve_visible_requirement_path,
 };
 use super::sizing::{
     fit_generic_element_size, fit_labeled_box_size, fit_package_folder_size, fit_part_block_size,
     part_block_container_top_inset, PartBlockSizing, PACKAGE_CONTAINER_HEADER_H,
 };
-use super::ViewScope;
 use super::NodeMeta;
+use super::ViewScope;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
 use syssur_model::{
     DefinitionGraph, ElementId, FeatureOrigin, InstanceNode, InstancePath, RelationshipKind,
     SysmlElementKind, ViewFilter, ViewKind,
 };
-
 
 struct FilteredStructuralOpts<'a> {
     view_kind: ViewKind,
@@ -73,10 +71,7 @@ fn populate_filtered_structural_nodes(
         && filter.allows_metaclass("Package")
         && !filter.expose_patterns.is_empty()
     {
-        let explicit_pkg_filter = filter
-            .element_filters
-            .iter()
-            .any(|f| f.contains("Package"));
+        let explicit_pkg_filter = filter.element_filters.iter().any(|f| f.contains("Package"));
         let mut matched_pkgs: Vec<&syssur_model::PackageNode> = graph
             .packages
             .values()
@@ -98,7 +93,9 @@ fn populate_filtered_structural_nodes(
                 if is_recursive_root && !is_exact && !explicit_pkg_filter {
                     let has_child_pkgs = graph.packages.keys().any(|other| {
                         other != &pkg.id
-                            && other.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
+                            && other
+                                .as_str()
+                                .starts_with(&format!("{}::", pkg.id.as_str()))
                     });
                     let has_direct_parts = graph.part_defs.keys().any(|id| {
                         id.as_str()
@@ -378,7 +375,10 @@ fn populate_filtered_structural_nodes(
                 | SysmlElementKind::IncludeUseCase
         ) {
             if let Some((parent_raw, _)) = elem.id.as_str().rsplit_once("::") {
-                if graph.generic_elements.contains_key(&ElementId::new(parent_raw)) {
+                if graph
+                    .generic_elements
+                    .contains_key(&ElementId::new(parent_raw))
+                {
                     continue;
                 }
             }
@@ -593,8 +593,7 @@ pub(super) fn build_structural_layout(
                         }
                     }
                     for (idx, link) in graph.trace_links.iter().enumerate() {
-                        if link.requirement == elem.id
-                            || link.requirement.short_name() == elem.name
+                        if link.requirement == elem.id || link.requirement.short_name() == elem.name
                         {
                             let resolved = resolve_trace_target_context(
                                 graph,
@@ -696,34 +695,43 @@ pub(super) fn build_structural_layout(
                 for base_id in &view.base_views {
                     if let Some(base_view) = graph.views.get(base_id).or_else(|| {
                         let s = base_id.short_name();
-                        graph.views.values().find(|v| v.name == s || v.id.short_name() == s)
+                        graph
+                            .views
+                            .values()
+                            .find(|v| v.name == s || v.id.short_name() == s)
                     }) {
                         push_view_node(graph, base_view, &mut expanded_keys, input, meta);
                     }
                 }
                 if let Some(ref rname) = view.rendering {
                     let rshort = rname.rsplit("::").next().unwrap_or(rname);
-                    if let Some(rend) = graph.generic_elements.get(&ElementId::new(rname)).or_else(|| {
-                        graph.generic_elements.values().find(|g| {
-                            g.kind == SysmlElementKind::Rendering
-                                && (g.name == rshort || g.id.short_name() == rshort)
-                        })
-                    }) {
+                    if let Some(rend) =
+                        graph
+                            .generic_elements
+                            .get(&ElementId::new(rname))
+                            .or_else(|| {
+                                graph.generic_elements.values().find(|g| {
+                                    g.kind == SysmlElementKind::Rendering
+                                        && (g.name == rshort || g.id.short_name() == rshort)
+                                })
+                            })
+                    {
                         push_generic_element_node(graph, rend, &mut expanded_keys, input, meta);
                     }
                 }
                 for vp in &view.viewpoints {
                     let vp_tok = vp.split(':').next().unwrap_or(vp).trim();
                     let vp_short = vp_tok.rsplit("::").next().unwrap_or(vp_tok);
-                    if let Some(vpe) = graph
-                        .generic_elements
-                        .get(&ElementId::new(vp_tok))
-                        .or_else(|| {
-                            graph.generic_elements.values().find(|g| {
-                                g.kind == SysmlElementKind::Viewpoint
-                                    && (g.name == vp_short || g.id.short_name() == vp_short)
+                    if let Some(vpe) =
+                        graph
+                            .generic_elements
+                            .get(&ElementId::new(vp_tok))
+                            .or_else(|| {
+                                graph.generic_elements.values().find(|g| {
+                                    g.kind == SysmlElementKind::Viewpoint
+                                        && (g.name == vp_short || g.id.short_name() == vp_short)
+                                })
                             })
-                        })
                     {
                         push_generic_element_node(graph, vpe, &mut expanded_keys, input, meta);
                     }
@@ -733,14 +741,13 @@ pub(super) fn build_structural_layout(
                     if pushed_exposed >= 24 {
                         break;
                     }
-                    let pat_base = pat
-                        .trim_end_matches("::**")
-                        .trim_end_matches("::*")
-                        .trim();
+                    let pat_base = pat.trim_end_matches("::**").trim_end_matches("::*").trim();
                     let pat_short = pat_base.rsplit("::").next().unwrap_or(pat_base);
-                    if let Some(pd) = graph.part_defs.get(&ElementId::new(pat_base)).or_else(|| {
-                        graph.part_defs.values().find(|p| p.name == pat_short)
-                    }) {
+                    if let Some(pd) = graph
+                        .part_defs
+                        .get(&ElementId::new(pat_base))
+                        .or_else(|| graph.part_defs.values().find(|p| p.name == pat_short))
+                    {
                         if let Some(tree) = InstanceNode::expand_from_graph(graph, &pd.id, 1) {
                             collect_layout_nodes_filtered(
                                 graph,
@@ -759,9 +766,11 @@ pub(super) fn build_structural_layout(
                             );
                             pushed_exposed += 1;
                         }
-                    } else if let Some(req) = graph.requirements.get(&ElementId::new(pat_base)).or_else(|| {
-                        graph.requirements.values().find(|r| r.name == pat_short)
-                    }) {
+                    } else if let Some(req) = graph
+                        .requirements
+                        .get(&ElementId::new(pat_base))
+                        .or_else(|| graph.requirements.values().find(|r| r.name == pat_short))
+                    {
                         push_requirement_node_recursive(
                             graph,
                             req,
@@ -771,15 +780,24 @@ pub(super) fn build_structural_layout(
                             input,
                             meta,
                         );
-                    } else if let Some(v) = graph.views.get(&ElementId::new(pat_base)).or_else(|| {
-                        graph.views.values().find(|v| v.name == pat_short)
-                    }) {
+                    } else if let Some(v) = graph
+                        .views
+                        .get(&ElementId::new(pat_base))
+                        .or_else(|| graph.views.values().find(|v| v.name == pat_short))
+                    {
                         if push_view_node(graph, v, &mut expanded_keys, input, meta) {
                             pushed_exposed += 1;
                         }
-                    } else if let Some(g) = graph.generic_elements.get(&ElementId::new(pat_base)).or_else(|| {
-                        graph.generic_elements.values().find(|g| g.name == pat_short)
-                    }) {
+                    } else if let Some(g) = graph
+                        .generic_elements
+                        .get(&ElementId::new(pat_base))
+                        .or_else(|| {
+                            graph
+                                .generic_elements
+                                .values()
+                                .find(|g| g.name == pat_short)
+                        })
+                    {
                         if push_generic_element_node(graph, g, &mut expanded_keys, input, meta) {
                             pushed_exposed += 1;
                         }
@@ -804,8 +822,18 @@ pub(super) fn build_structural_layout(
         let (src_part, src_port) = split_port_ref(&conn.source_path);
         let (dst_part, dst_port) = split_port_ref(&conn.target_path);
         if let (Some(src_node), Some(dst_node)) = (
-            resolve_connection_node_path(src_part, &conn.owner_scope, &input.nodes, &visible_by_short),
-            resolve_connection_node_path(dst_part, &conn.owner_scope, &input.nodes, &visible_by_short),
+            resolve_connection_node_path(
+                src_part,
+                &conn.owner_scope,
+                &input.nodes,
+                &visible_by_short,
+            ),
+            resolve_connection_node_path(
+                dst_part,
+                &conn.owner_scope,
+                &input.nodes,
+                &visible_by_short,
+            ),
         ) {
             input.edges.push(LayoutEdgeSpec {
                 id: format!("{}#{idx}", conn.id),
@@ -843,7 +871,8 @@ pub(super) fn build_structural_layout(
                 continue;
             }
             let target_leaf = link.target.rsplit('.').next().unwrap_or(&link.target);
-            if let Some(req_node) = resolve_visible_requirement_path(&link.requirement, &input.nodes)
+            if let Some(req_node) =
+                resolve_visible_requirement_path(&link.requirement, &input.nodes)
             {
                 let target_is_simple = !link.target.contains("::") && !link.target.contains('.');
                 let exact_target_id = ElementId::new(&link.target);
@@ -1163,9 +1192,10 @@ pub(super) fn build_structural_layout(
                                 })?
                             });
                         if let Some(target_node) = resolved {
-                            if seen_anno
-                                .insert((note_path.canonical_key(), target_node.path.canonical_key()))
-                            {
+                            if seen_anno.insert((
+                                note_path.canonical_key(),
+                                target_node.path.canonical_key(),
+                            )) {
                                 input.edges.push(LayoutEdgeSpec {
                                     id: format!("anno#{elem_id}#{}", seen_anno.len()),
                                     source_node: note_path.clone(),
@@ -1253,22 +1283,20 @@ pub(super) fn build_structural_layout(
                 continue;
             }
             for (bidx, base_id) in view.base_views.iter().enumerate() {
-                if filter.is_some_and(|f| !f.allows_relationship(RelationshipKind::Specialization)) {
+                if filter.is_some_and(|f| !f.allows_relationship(RelationshipKind::Specialization))
+                {
                     break;
                 }
                 let base_short = base_id.short_name();
-                if let Some(base_view) = graph
-                    .views
-                    .get(base_id)
-                    .or_else(|| {
-                        graph
-                            .views
-                            .values()
-                            .find(|cand| cand.id != view.id && (cand.name == base_short || cand.id.short_name() == base_short))
+                if let Some(base_view) = graph.views.get(base_id).or_else(|| {
+                    graph.views.values().find(|cand| {
+                        cand.id != view.id
+                            && (cand.name == base_short || cand.id.short_name() == base_short)
                     })
-                {
+                }) {
                     let base_path = InstancePath::root(base_view.id.clone());
-                    if base_view.id != view.id && expanded_keys.contains(&base_path.canonical_key()) {
+                    if base_view.id != view.id && expanded_keys.contains(&base_path.canonical_key())
+                    {
                         input.edges.push(LayoutEdgeSpec {
                             id: format!("view_base#{vidx}#{bidx}"),
                             source_node: view_path.clone(),
@@ -1299,9 +1327,7 @@ pub(super) fn build_structural_layout(
                         .iter()
                         .find(|n| {
                             n.path != view_path
-                                && n.path
-                                    .leaf()
-                                    .is_some_and(|leaf| leaf.as_str() == pat_base)
+                                && n.path.leaf().is_some_and(|leaf| leaf.as_str() == pat_base)
                         })
                         .or_else(|| {
                             input.nodes.iter().find(|n| {
@@ -1404,4 +1430,3 @@ pub(super) fn build_structural_layout(
         }
     }
 }
-

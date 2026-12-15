@@ -7,7 +7,9 @@ use syssur_model::{
     AttributeUsage, DefinitionGraph, ElementId, InstanceNode, PartDef, PortDirection,
 };
 
-use crate::safety::{asil_from_annotations, clean_value_token, extract_hara_rows, AsilLevel, HaraRow};
+use crate::safety::{
+    asil_from_annotations, clean_value_token, extract_hara_rows, AsilLevel, HaraRow,
+};
 use crate::safety_smt::extract_asil_decomposition_specs;
 
 pub const DEFAULT_MISSION_HOURS: f64 = 10_000.0;
@@ -286,7 +288,11 @@ fn port_is_inward(graph: &DefinitionGraph, owner: &ElementId, path: &str) -> boo
     let Some(u) = usage else {
         return false;
     };
-    if let Some(p) = u.ports.iter().find(|p| p.name.eq_ignore_ascii_case(port_seg)) {
+    if let Some(p) = u
+        .ports
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(port_seg))
+    {
         return p.is_conjugated || p.direction == PortDirection::In;
     }
     if let Some(td) = &u.type_def {
@@ -449,8 +455,11 @@ pub fn generate_fmea(graph: &DefinitionGraph) -> FmeaReport {
             continue;
         }
         let specs = matching_failure_modes(&fm_specs, &aid, act.type_def.as_ref());
-        let act_asil = asil_from_annotations(graph, &aid)
-            .or_else(|| act.type_def.as_ref().and_then(|td| asil_from_annotations(graph, td)));
+        let act_asil = asil_from_annotations(graph, &aid).or_else(|| {
+            act.type_def
+                .as_ref()
+                .and_then(|td| asil_from_annotations(graph, td))
+        });
         if specs.is_empty() && act_asil.is_none_or(|a| a == AsilLevel::Qm) {
             continue;
         }
@@ -503,8 +512,7 @@ fn push_rows_for_entry(
     let matching_hara = hara_rows
         .iter()
         .find(|h| {
-            h.safety_goal_name.is_some()
-                && meta.asil.is_some_and(|a| h.effective_asil() == Some(a))
+            h.safety_goal_name.is_some() && meta.asil.is_some_and(|a| h.effective_asil() == Some(a))
         })
         .or_else(|| hara_rows.first());
 
@@ -514,8 +522,11 @@ fn push_rows_for_entry(
             let sg = h.safety_goal_name.as_deref().unwrap_or(&h.event_name);
             format!("Potential violation of {sg} ({})", h.event_name)
         });
-        let related_hazard = matching_hara
-            .map(|h| h.event_short_id.clone().unwrap_or_else(|| h.event_name.clone()));
+        let related_hazard = matching_hara.map(|h| {
+            h.event_short_id
+                .clone()
+                .unwrap_or_else(|| h.event_name.clone())
+        });
         out.push(FmeaRow {
             id: format!("FMEA-{seq:03}"),
             instance_path: meta.instance_path.clone(),
@@ -664,7 +675,8 @@ pub fn generate_fta(graph: &DefinitionGraph, mission_hours: f64) -> FtaReport {
         }
     }
 
-    let mut top_candidates: Vec<(ElementId, String, Option<AsilLevel>, Option<String>)> = Vec::new();
+    let mut top_candidates: Vec<(ElementId, String, Option<AsilLevel>, Option<String>)> =
+        Vec::new();
     let non_qm: Vec<&HaraRow> = hara_rows
         .iter()
         .filter(|h| h.effective_asil().is_some_and(|a| a != AsilLevel::Qm))
@@ -702,12 +714,7 @@ pub fn generate_fta(graph: &DefinitionGraph, mission_hours: f64) -> FtaReport {
                 .and_then(|td| graph.resolve_part_def(td));
             let def_id = resolved_def.map(|d| &d.id).or(r.type_def.as_ref());
             let asil = resolve_element_asil(graph, &root_id, def_id, &r.attributes);
-            top_candidates.push((
-                root_id,
-                format!("Top Failure: {}", r.label),
-                asil,
-                None,
-            ));
+            top_candidates.push((root_id, format!("Top Failure: {}", r.label), asil, None));
         }
     }
 
@@ -743,7 +750,8 @@ pub fn generate_fta(graph: &DefinitionGraph, mission_hours: f64) -> FtaReport {
                     continue;
                 }
                 let specs = matching_failure_modes(&fm_specs, &aid, act.type_def.as_ref());
-                let relevant_specs = filter_specs_for_hazard(&specs, &top_name, short_id.as_deref());
+                let relevant_specs =
+                    filter_specs_for_hazard(&specs, &top_name, short_id.as_deref());
                 for s in relevant_specs {
                     children.push(basic_event_from_spec(
                         ctx.next_id("BE"),
@@ -1058,8 +1066,7 @@ fn collect_leaf_events_for_instance(
         } else if let Some(ref td) = act.type_def {
             raw_specs.extend(matching_failure_modes(ctx.fm_specs, td, None));
         }
-        let filtered =
-            filter_specs_for_hazard(&raw_specs, ctx.hazard_name, ctx.hazard_short);
+        let filtered = filter_specs_for_hazard(&raw_specs, ctx.hazard_name, ctx.hazard_short);
         let act_asil = act
             .action_id
             .as_ref()
@@ -1122,16 +1129,14 @@ fn filter_specs_for_hazard(
     let matches_this_hazard = |rh: &str| {
         let r = rh.trim();
         hazard_name.eq_ignore_ascii_case(r)
-            || hazard_name.to_ascii_lowercase().contains(&r.to_ascii_lowercase())
+            || hazard_name
+                .to_ascii_lowercase()
+                .contains(&r.to_ascii_lowercase())
             || hazard_short.is_some_and(|s| s.eq_ignore_ascii_case(r))
     };
     specs
         .iter()
-        .filter(|s| {
-            s.related_hazard
-                .as_deref()
-                .is_none_or(matches_this_hazard)
-        })
+        .filter(|s| s.related_hazard.as_deref().is_none_or(matches_this_hazard))
         .cloned()
         .collect()
 }
@@ -1176,7 +1181,11 @@ fn propagate_fta_metrics(node: &mut FtaNode, mission_hours: f64) -> Option<f64> 
             for ch in &mut node.children {
                 propagate_fta_metrics(ch, mission_hours);
             }
-            let fits: Vec<f64> = node.children.iter().filter_map(|c| c.residual_fit).collect();
+            let fits: Vec<f64> = node
+                .children
+                .iter()
+                .filter_map(|c| c.residual_fit)
+                .collect();
             let probs: Vec<f64> = node.children.iter().filter_map(|c| c.probability).collect();
             if fits.is_empty() && probs.is_empty() {
                 return None;
@@ -1296,8 +1305,7 @@ fn compute_minimal_cut_sets(root: &FtaNode, mission_hours: f64) -> Vec<MinimalCu
                     .filter_map(|i| events[*i].prob)
                     .fold(1.0f64, |acc, p| acc * p)
             });
-            let equivalent_fit =
-                probability.map(|p| (p / mission_hours.max(1.0)) * 1e9);
+            let equivalent_fit = probability.map(|p| (p / mission_hours.max(1.0)) * 1e9);
             MinimalCutSet {
                 events: ev_labels,
                 event_ids: ev_ids,
@@ -1468,7 +1476,8 @@ fn expand_workspace_roots(graph: &DefinitionGraph) -> Vec<InstanceNode> {
                 if child_part_defs.contains(&pd.name) && pd.parts.is_empty() {
                     continue;
                 }
-                if let Some(inst) = InstanceNode::expand_from_graph(graph, &id, MAX_INSTANCE_DEPTH) {
+                if let Some(inst) = InstanceNode::expand_from_graph(graph, &id, MAX_INSTANCE_DEPTH)
+                {
                     roots.push(inst);
                 }
             }
@@ -1524,7 +1533,10 @@ fn collect_actions_for_instance(
             .as_ref()
             .is_some_and(|p| aid.as_str().starts_with(p));
         if under_inst || under_def {
-            let td = act.type_def.as_ref().and_then(|raw| resolve_action_def_id(graph, raw));
+            let td = act
+                .type_def
+                .as_ref()
+                .and_then(|raw| resolve_action_def_id(graph, raw));
             if seen_names.insert(act.name.to_ascii_lowercase()) {
                 out.push(AssocAction {
                     name: act.name.clone(),
@@ -1603,7 +1615,8 @@ pub fn format_fmea_csv(report: &FmeaReport) -> String {
             r.element_name.clone(),
             r.element_type.clone().unwrap_or_default(),
             r.function_or_action.clone(),
-            r.asil.map_or(String::new(), |a| a.short_label().to_string()),
+            r.asil
+                .map_or(String::new(), |a| a.short_label().to_string()),
             r.failure_mode.clone(),
             r.category.clone().unwrap_or_default(),
             r.cause.clone().unwrap_or_default(),
@@ -1652,8 +1665,7 @@ pub fn format_fmea_markdown(report: &FmeaReport) -> String {
             r.detection.map_or("—".to_string(), |v| v.to_string()),
             r.rpn.map_or("—".to_string(), |v| v.to_string()),
             r.action_priority.map_or("—", ActionPriority::label),
-            r.fit_rate
-                .map_or("—".to_string(), |v| format!("{v:.1}")),
+            r.fit_rate.map_or("—".to_string(), |v| format!("{v:.1}")),
             r.diagnostic_coverage
                 .map_or("—".to_string(), |v| format!("{:.1}%", v * 100.0)),
             r.residual_fit
@@ -1907,7 +1919,10 @@ pub fn format_fta_open_psa_xml(tree: &FtaTree) -> String {
                 for ch in &node.children {
                     match ch.kind {
                         FtaNodeKind::BasicEvent => {
-                            gates.push_str(&format!("        <basic-event name=\"{}\"/>\n", esc(&ch.id)));
+                            gates.push_str(&format!(
+                                "        <basic-event name=\"{}\"/>\n",
+                                esc(&ch.id)
+                            ));
                         }
                         _ => {
                             gates.push_str(&format!("        <gate name=\"{}\"/>\n", esc(&ch.id)));

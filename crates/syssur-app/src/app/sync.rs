@@ -86,7 +86,9 @@ impl SyssurApp {
         let stale: Vec<String> = self
             .presence_last_seen
             .iter()
-            .filter_map(|(uid, last)| ((now - *last) > PRESENCE_STALE_TIMEOUT_SECS).then_some(uid.clone()))
+            .filter_map(|(uid, last)| {
+                ((now - *last) > PRESENCE_STALE_TIMEOUT_SECS).then_some(uid.clone())
+            })
             .collect();
         for uid in stale {
             self.presence_last_seen.remove(&uid);

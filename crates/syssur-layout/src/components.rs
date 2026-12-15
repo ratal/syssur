@@ -135,8 +135,7 @@ pub(crate) fn partition_components<'a>(
     let key_refs: Vec<&str> = node_keys.iter().map(String::as_str).collect();
     let mut uf = UnionFind::new(nodes.len());
     for (sk, dk) in edge_keys {
-        if let (Some(&si), Some(&di)) = (key_to_idx.get(sk.as_str()), key_to_idx.get(dk.as_str()))
-        {
+        if let (Some(&si), Some(&di)) = (key_to_idx.get(sk.as_str()), key_to_idx.get(dk.as_str())) {
             uf.union_by_key(root_idx_of[si], root_idx_of[di], &key_refs);
         }
     }
@@ -159,8 +158,7 @@ pub(crate) fn partition_components<'a>(
     }
 
     for (edge, (sk, dk)) in edges.iter().zip(edge_keys.iter()) {
-        if let (Some(&si), Some(&di)) = (key_to_idx.get(sk.as_str()), key_to_idx.get(dk.as_str()))
-        {
+        if let (Some(&si), Some(&di)) = (key_to_idx.get(sk.as_str()), key_to_idx.get(dk.as_str())) {
             let rep = uf.find(root_idx_of[si]);
             let rep_d = uf.find(root_idx_of[di]);
             if rep == rep_d {

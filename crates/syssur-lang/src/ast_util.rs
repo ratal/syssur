@@ -1,14 +1,13 @@
 use crate::extract::metadata::first_custom_keyword;
-use syssur_model::{
-    DiagnosticSeverity, ElementId, ElementModifiers, FeatureOrigin, PortDirection,
-    SysmlElementKind,
-};
 use sysmlv2_syntax::ast::{
     BinaryOp, ClassificationOp, DefKind, Definition, Expr, ExprKind, FeatureDirection,
     FeatureSpecialization, Literal, Member, MemberKind, Multiplicity, PayloadPart, PortionKind,
     TargetRef, UnaryOp, Usage, UsageDetail, UsageKind, Visibility,
 };
 use sysmlv2_syntax::diag::Severity;
+use syssur_model::{
+    DiagnosticSeverity, ElementId, ElementModifiers, FeatureOrigin, PortDirection, SysmlElementKind,
+};
 
 pub(crate) fn map_severity(sev: Severity) -> DiagnosticSeverity {
     match sev {
@@ -16,7 +15,6 @@ pub(crate) fn map_severity(sev: Severity) -> DiagnosticSeverity {
         Severity::Warning => DiagnosticSeverity::Warning,
     }
 }
-
 
 pub(crate) fn map_visibility(vis: Option<Visibility>) -> Option<String> {
     vis.map(|v| match v {
@@ -58,7 +56,6 @@ pub(crate) fn usage_modifiers(vis: Option<Visibility>, usage: &Usage) -> Element
     }
 }
 
-
 pub(crate) fn map_def_kind(kind: DefKind) -> Option<SysmlElementKind> {
     Some(match kind {
         DefKind::Attribute => SysmlElementKind::Attribute,
@@ -83,7 +80,10 @@ pub(crate) fn map_def_kind(kind: DefKind) -> Option<SysmlElementKind> {
     })
 }
 
-pub(crate) fn map_usage_kind(kind: UsageKind, portion: Option<PortionKind>) -> Option<SysmlElementKind> {
+pub(crate) fn map_usage_kind(
+    kind: UsageKind,
+    portion: Option<PortionKind>,
+) -> Option<SysmlElementKind> {
     if let Some(p) = portion {
         return Some(match p {
             PortionKind::Timeslice => SysmlElementKind::Timeslice,
@@ -143,7 +143,6 @@ pub(crate) fn extract_usage_ref_target(usage: &Usage) -> Option<ElementId> {
     }
     None
 }
-
 
 pub(crate) fn format_owned_part_feature(u: &Usage) -> Option<String> {
     let prefix = if u.prefix.is_variant { "variant " } else { "" };
@@ -252,7 +251,6 @@ pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
         .unwrap_or_else(|| format!("{prefix} constraint"))
 }
 
-
 pub(crate) fn extract_doc_from_members(body: Option<&[Member]>) -> Option<String> {
     body.and_then(|members| {
         members
@@ -270,7 +268,6 @@ pub(crate) fn extract_doc_from_members(body: Option<&[Member]>) -> Option<String
     })
 }
 
-
 pub(crate) fn unwrap_paren_expr(mut expr: &Expr) -> &Expr {
     while let ExprKind::Sequence(items) = &expr.kind {
         if items.len() == 1 {
@@ -281,7 +278,6 @@ pub(crate) fn unwrap_paren_expr(mut expr: &Expr) -> &Expr {
     }
     expr
 }
-
 
 pub(crate) fn extract_usage_specializes(usage: &Usage) -> Vec<ElementId> {
     let mut specs = Vec::new();
@@ -305,11 +301,13 @@ pub(crate) fn extract_usage_specializes(usage: &Usage) -> Vec<ElementId> {
     specs
 }
 
-
 pub(crate) fn format_payload_part(payload: &PayloadPart) -> Option<String> {
     for spec in &payload.specializations {
         if let FeatureSpecialization::TypedBy(refs) = spec {
-            if let Some(id) = refs.first().and_then(|r| target_ref_to_element_id(&r.target)) {
+            if let Some(id) = refs
+                .first()
+                .and_then(|r| target_ref_to_element_id(&r.target))
+            {
                 return Some(id.short_name().to_string());
             }
         }
@@ -321,7 +319,6 @@ pub(crate) fn format_payload_part(payload: &PayloadPart) -> Option<String> {
         .or(payload.id.short_name.as_ref())
         .map(|n| n.value.clone())
 }
-
 
 pub(crate) fn format_expr(expr: &Expr) -> String {
     match &expr.kind {
@@ -404,15 +401,13 @@ pub(crate) fn format_expr(expr: &Expr) -> String {
     }
 }
 
-
 pub(crate) fn end_target_display(u: &Usage) -> Option<String> {
     for spec in &u.declaration.specializations {
         match spec {
             FeatureSpecialization::References(t) => {
                 return Some(target_ref_display(t));
             }
-            FeatureSpecialization::Subsets(targets)
-            | FeatureSpecialization::Redefines(targets) => {
+            FeatureSpecialization::Subsets(targets) | FeatureSpecialization::Redefines(targets) => {
                 if let Some(first) = targets.first() {
                     return Some(target_ref_display(first));
                 }
@@ -427,7 +422,6 @@ pub(crate) fn end_target_display(u: &Usage) -> Option<String> {
     }
     usage_name(u)
 }
-
 
 pub(crate) fn detect_feature_origin(usage: &Usage) -> FeatureOrigin {
     for spec in &usage.declaration.specializations {
@@ -503,4 +497,3 @@ pub(crate) fn map_direction(dir: FeatureDirection) -> PortDirection {
         FeatureDirection::InOut => PortDirection::InOut,
     }
 }
-

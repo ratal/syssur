@@ -1,5 +1,5 @@
-use crate::i18n::{tr, Locale};
 use crate::i18n::keys::TextKey;
+use crate::i18n::{tr, Locale};
 use crate::ui::theme::{paint_modal_backdrop, ThemeMode, ThemePalette};
 use egui::{Color32, RichText, ScrollArea, TextEdit};
 use std::collections::BTreeMap;
@@ -99,11 +99,19 @@ impl MigrateModalState {
         };
         match migrate_bytes(&self.source_filename, &self.source_bytes, &opts) {
             Ok(res) => {
-                if self.selected_preview_file.as_ref().is_none_or(|f| !res.files.contains_key(f)) {
+                if self
+                    .selected_preview_file
+                    .as_ref()
+                    .is_none_or(|f| !res.files.contains_key(f))
+                {
                     self.selected_preview_file = res.files.keys().next().cloned();
                 }
                 self.merge_plan = if self.mode == ImportMode::ExtendWorkspace {
-                    Some(plan_workspace_merge(existing_files, &res.files, self.collision))
+                    Some(plan_workspace_merge(
+                        existing_files,
+                        &res.files,
+                        self.collision,
+                    ))
                 } else {
                     None
                 };

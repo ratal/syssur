@@ -11,9 +11,9 @@
 use crate::stdlib_catalog::{parse_library_symbols, stdlib_catalog, stdlib_source, LibrarySymbol};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
-use syssur_model::{DefinitionGraph, ElementId, SysmlElementKind};
 use sysmlv2_syntax::lexer::tokenize;
 use sysmlv2_syntax::token::{Token, TokenKind};
+use syssur_model::{DefinitionGraph, ElementId, SysmlElementKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CompletionKind {
@@ -105,7 +105,10 @@ fn cursor_in_comment_or_string(tokens: &[Token], source: &str, cursor: usize) ->
     if tokens.iter().any(|tok| {
         matches!(
             tok.kind,
-            TokenKind::String | TokenKind::LineNote | TokenKind::BlockNote | TokenKind::RegularComment
+            TokenKind::String
+                | TokenKind::LineNote
+                | TokenKind::BlockNote
+                | TokenKind::RegularComment
         ) && cursor > tok.span.start as usize
             && cursor <= tok.span.end as usize
     }) {
@@ -245,7 +248,10 @@ fn detect_context(source: &str, replace_start: usize, cursor: usize) -> Completi
             TokenKind::At | TokenKind::AtAt | TokenKind::Hash => {
                 return CompletionContext::Metadata;
             }
-            TokenKind::Colon | TokenKind::ColonGt | TokenKind::ColonGtGt | TokenKind::ColonColonGt => {
+            TokenKind::Colon
+            | TokenKind::ColonGt
+            | TokenKind::ColonGtGt
+            | TokenKind::ColonColonGt => {
                 return CompletionContext::TypeOrSpecialization;
             }
             TokenKind::Ident => {
@@ -401,7 +407,10 @@ fn push_stdlib_types(out: &mut Vec<CompletionItem>) {
             .iter()
             .filter(|s| {
                 s.kind.contains("def")
-                    || matches!(s.kind.as_str(), "datatype" | "class" | "struct" | "classifier")
+                    || matches!(
+                        s.kind.as_str(),
+                        "datatype" | "class" | "struct" | "classifier"
+                    )
             })
             .take(40)
         {
@@ -448,15 +457,7 @@ fn push_namespace_members(
     let mut push_if_direct = |id: &ElementId, name: &str, kind: CompletionKind, detail: &str| {
         if let Some(rest) = id.as_str().strip_prefix(&prefix) {
             if !rest.is_empty() && !rest.contains("::") {
-                push_candidate(
-                    out,
-                    name,
-                    name,
-                    kind,
-                    Some(detail.to_string()),
-                    None,
-                    1,
-                );
+                push_candidate(out, name, name, kind, Some(detail.to_string()), None, 1);
             }
         }
     };
@@ -471,21 +472,48 @@ fn push_namespace_members(
         push_if_direct(&pu.id, &pu.name, CompletionKind::Usage, "part");
     }
     for act in graph.actions.values() {
-        let k = if act.is_def { CompletionKind::Definition } else { CompletionKind::Usage };
-        push_if_direct(&act.id, &act.name, k, if act.is_def { "action def" } else { "action" });
+        let k = if act.is_def {
+            CompletionKind::Definition
+        } else {
+            CompletionKind::Usage
+        };
+        push_if_direct(
+            &act.id,
+            &act.name,
+            k,
+            if act.is_def { "action def" } else { "action" },
+        );
     }
     for st in graph.states.values() {
-        let k = if st.is_def { CompletionKind::Definition } else { CompletionKind::Usage };
-        push_if_direct(&st.id, &st.name, k, if st.is_def { "state def" } else { "state" });
+        let k = if st.is_def {
+            CompletionKind::Definition
+        } else {
+            CompletionKind::Usage
+        };
+        push_if_direct(
+            &st.id,
+            &st.name,
+            k,
+            if st.is_def { "state def" } else { "state" },
+        );
     }
     for req in graph.requirements.values() {
-        push_if_direct(&req.id, &req.name, CompletionKind::Definition, "requirement");
+        push_if_direct(
+            &req.id,
+            &req.name,
+            CompletionKind::Definition,
+            "requirement",
+        );
     }
     for view in graph.views.values() {
         push_if_direct(
             &view.id,
             &view.name,
-            if view.is_usage { CompletionKind::Usage } else { CompletionKind::Definition },
+            if view.is_usage {
+                CompletionKind::Usage
+            } else {
+                CompletionKind::Definition
+            },
             if view.is_usage { "view" } else { "view def" },
         );
     }
@@ -493,7 +521,11 @@ fn push_namespace_members(
         push_if_direct(
             &elem.id,
             &elem.name,
-            if elem.is_def { CompletionKind::Definition } else { CompletionKind::Usage },
+            if elem.is_def {
+                CompletionKind::Definition
+            } else {
+                CompletionKind::Usage
+            },
             &format!("{:?}", elem.kind),
         );
     }
@@ -846,40 +878,124 @@ fn push_metadata_candidates(
     );
     for (kw, detail) in [
         ("Asil", "ISO 26262 ASIL classification metadata (@Asil)"),
-        ("AsilDecomposition", "ISO 26262-9 ASIL decomposition metadata (@AsilDecomposition)"),
-        ("FreedomFromInterference", "ISO 26262-9 Freedom From Interference justification (@FreedomFromInterference)"),
-        ("FailureMode", "ISO 26262 FMEA/FTA failure mode metadata (@FailureMode)"),
-        ("FaultTreeGate", "ISO 26262 FTA logic gate override metadata (@FaultTreeGate)"),
+        (
+            "AsilDecomposition",
+            "ISO 26262-9 ASIL decomposition metadata (@AsilDecomposition)",
+        ),
+        (
+            "FreedomFromInterference",
+            "ISO 26262-9 Freedom From Interference justification (@FreedomFromInterference)",
+        ),
+        (
+            "FailureMode",
+            "ISO 26262 FMEA/FTA failure mode metadata (@FailureMode)",
+        ),
+        (
+            "FaultTreeGate",
+            "ISO 26262 FTA logic gate override metadata (@FaultTreeGate)",
+        ),
         ("Asset", "ISO 21434 cybersecurity asset metadata (@Asset)"),
         ("Threat", "ISO 21434 threat scenario metadata (@Threat)"),
-        ("AttackVector", "ISO 21434 MITRE CWE attack step metadata (@AttackVector)"),
-        ("CyberControl", "ISO 21434 cybersecurity countermeasure metadata (@CyberControl)"),
+        (
+            "AttackVector",
+            "ISO 21434 MITRE CWE attack step metadata (@AttackVector)",
+        ),
+        (
+            "CyberControl",
+            "ISO 21434 cybersecurity countermeasure metadata (@CyberControl)",
+        ),
         ("CAL", "ISO 21434 Cybersecurity Assurance Level (@CAL)"),
-        ("Requires", "MBPLE cross-variation implication constraint (@Requires)"),
+        (
+            "Requires",
+            "MBPLE cross-variation implication constraint (@Requires)",
+        ),
         ("Excludes", "MBPLE mutual exclusion constraint (@Excludes)"),
-        ("VariantGroup", "MBPLE variation point discipline & cardinality (@VariantGroup)"),
-        ("SuspectBaseline", "SysML v2 traceability upstream baseline fingerprint (@SuspectBaseline)"),
-        ("LinkReview", "SysML v2 traceability suspect link acknowledgement (@LinkReview)"),
-        ("IdScheme", "Requirements automatic numbering scheme (@IdScheme)"),
-        ("GlossaryTerm", "Requirements domain glossary term & constraint binding (@GlossaryTerm)"),
+        (
+            "VariantGroup",
+            "MBPLE variation point discipline & cardinality (@VariantGroup)",
+        ),
+        (
+            "SuspectBaseline",
+            "SysML v2 traceability upstream baseline fingerprint (@SuspectBaseline)",
+        ),
+        (
+            "LinkReview",
+            "SysML v2 traceability suspect link acknowledgement (@LinkReview)",
+        ),
+        (
+            "IdScheme",
+            "Requirements automatic numbering scheme (@IdScheme)",
+        ),
+        (
+            "GlossaryTerm",
+            "Requirements domain glossary term & constraint binding (@GlossaryTerm)",
+        ),
         ("Ecu", "AUTOSAR ECU instance / machine metadata (@Ecu)"),
-        ("SwComponent", "AUTOSAR Classic/Adaptive software component metadata (@SwComponent)"),
-        ("Runnable", "AUTOSAR SW-C runnable entity metadata (@Runnable)"),
-        ("SenderReceiver", "AUTOSAR Classic Sender-Receiver interface metadata (@SenderReceiver)"),
-        ("ClientServer", "AUTOSAR Classic Client-Server interface metadata (@ClientServer)"),
-        ("ServiceInterface", "AUTOSAR Adaptive SOME/IP Service-Interface metadata (@ServiceInterface)"),
-        ("AutosarDataType", "AUTOSAR ImplementationDataType mapping metadata (@AutosarDataType)"),
-        ("malfunction", "ISO 26262 MalfunctioningBehavior semantic prefix (#malfunction)"),
-        ("hazardousEvent", "ISO 26262 HazardousEvent semantic prefix (#hazardousEvent)"),
-        ("safetyGoal", "ISO 26262 SafetyGoal semantic prefix (#safetyGoal)"),
-        ("fsr", "ISO 26262 FunctionalSafetyRequirement semantic prefix (#fsr)"),
-        ("tsr", "ISO 26262 TechnicalSafetyRequirement semantic prefix (#tsr)"),
+        (
+            "SwComponent",
+            "AUTOSAR Classic/Adaptive software component metadata (@SwComponent)",
+        ),
+        (
+            "Runnable",
+            "AUTOSAR SW-C runnable entity metadata (@Runnable)",
+        ),
+        (
+            "SenderReceiver",
+            "AUTOSAR Classic Sender-Receiver interface metadata (@SenderReceiver)",
+        ),
+        (
+            "ClientServer",
+            "AUTOSAR Classic Client-Server interface metadata (@ClientServer)",
+        ),
+        (
+            "ServiceInterface",
+            "AUTOSAR Adaptive SOME/IP Service-Interface metadata (@ServiceInterface)",
+        ),
+        (
+            "AutosarDataType",
+            "AUTOSAR ImplementationDataType mapping metadata (@AutosarDataType)",
+        ),
+        (
+            "malfunction",
+            "ISO 26262 MalfunctioningBehavior semantic prefix (#malfunction)",
+        ),
+        (
+            "hazardousEvent",
+            "ISO 26262 HazardousEvent semantic prefix (#hazardousEvent)",
+        ),
+        (
+            "safetyGoal",
+            "ISO 26262 SafetyGoal semantic prefix (#safetyGoal)",
+        ),
+        (
+            "fsr",
+            "ISO 26262 FunctionalSafetyRequirement semantic prefix (#fsr)",
+        ),
+        (
+            "tsr",
+            "ISO 26262 TechnicalSafetyRequirement semantic prefix (#tsr)",
+        ),
         ("asset", "ISO 21434 CyberAsset semantic prefix (#asset)"),
-        ("damageScenario", "ISO 21434 DamageScenario semantic prefix (#damageScenario)"),
-        ("threatScenario", "ISO 21434 ThreatScenario semantic prefix (#threatScenario)"),
-        ("attackPath", "ISO 21434 AttackPath semantic prefix (#attackPath)"),
-        ("cyberGoal", "ISO 21434 CybersecurityGoal semantic prefix (#cyberGoal)"),
-        ("cyberControl", "ISO 21434 CybersecurityControl semantic prefix (#cyberControl)"),
+        (
+            "damageScenario",
+            "ISO 21434 DamageScenario semantic prefix (#damageScenario)",
+        ),
+        (
+            "threatScenario",
+            "ISO 21434 ThreatScenario semantic prefix (#threatScenario)",
+        ),
+        (
+            "attackPath",
+            "ISO 21434 AttackPath semantic prefix (#attackPath)",
+        ),
+        (
+            "cyberGoal",
+            "ISO 21434 CybersecurityGoal semantic prefix (#cyberGoal)",
+        ),
+        (
+            "cyberControl",
+            "ISO 21434 CybersecurityControl semantic prefix (#cyberControl)",
+        ),
     ] {
         push_candidate(
             out,
@@ -985,30 +1101,102 @@ fn push_import_candidates(
 
 fn push_general_keywords_and_snippets(out: &mut Vec<CompletionItem>) {
     const SNIPPETS: &[(&str, &str, &str)] = &[
-        ("part def", "part def Name {\n    \n}", "Define a part block"),
-        ("part", "part name : Type;", "Instantiate a typed part usage"),
-        ("port def", "port def Name {\n    \n}", "Define a port interface"),
+        (
+            "part def",
+            "part def Name {\n    \n}",
+            "Define a part block",
+        ),
+        (
+            "part",
+            "part name : Type;",
+            "Instantiate a typed part usage",
+        ),
+        (
+            "port def",
+            "port def Name {\n    \n}",
+            "Define a port interface",
+        ),
         ("in port", "in port name : Type;", "Input port usage"),
         ("out port", "out port name : Type;", "Output port usage"),
-        ("attribute", "attribute name : Real;", "Typed attribute usage"),
+        (
+            "attribute",
+            "attribute name : Real;",
+            "Typed attribute usage",
+        ),
         ("item def", "item def Name;", "Define an item type"),
-        ("action def", "action def Name {\n    \n}", "Define an action"),
-        ("state def", "state def Name {\n    \n}", "Define a state machine"),
-        ("requirement def", "requirement def Name {\n    doc /* */\n}", "Define a requirement"),
-        ("requirement", "requirement name : ReqDef;", "Requirement usage"),
-        ("constraint def", "constraint def Name {\n    \n}", "Constraint definition"),
-        ("calc def", "calc def Name {\n    in x : Real;\n    return : Real;\n}", "Calculation definition"),
-        ("enum def", "enum def Name {\n    enum literal;\n}", "Enumeration definition"),
-        ("view", "view Name : StandardViewDefinitions::GeneralView {\n    expose *;\n}", "SysML v2 view usage"),
+        (
+            "action def",
+            "action def Name {\n    \n}",
+            "Define an action",
+        ),
+        (
+            "state def",
+            "state def Name {\n    \n}",
+            "Define a state machine",
+        ),
+        (
+            "requirement def",
+            "requirement def Name {\n    doc /* */\n}",
+            "Define a requirement",
+        ),
+        (
+            "requirement",
+            "requirement name : ReqDef;",
+            "Requirement usage",
+        ),
+        (
+            "constraint def",
+            "constraint def Name {\n    \n}",
+            "Constraint definition",
+        ),
+        (
+            "calc def",
+            "calc def Name {\n    in x : Real;\n    return : Real;\n}",
+            "Calculation definition",
+        ),
+        (
+            "enum def",
+            "enum def Name {\n    enum literal;\n}",
+            "Enumeration definition",
+        ),
+        (
+            "view",
+            "view Name : StandardViewDefinitions::GeneralView {\n    expose *;\n}",
+            "SysML v2 view usage",
+        ),
         ("view def", "view def Name;", "SysML v2 view definition"),
-        ("private import", "private import ScalarValues::*;", "Private namespace import"),
+        (
+            "private import",
+            "private import ScalarValues::*;",
+            "Private namespace import",
+        ),
         ("public import", "public import ", "Public namespace import"),
         ("package", "package Name {\n    \n}", "SysML v2 package"),
-        ("connect ... to ...", "connect src to dst;", "Connect two features/ports"),
-        ("satisfy ... by ...", "satisfy req by impl;", "Requirement satisfaction link"),
-        ("verify ... by ...", "verify req by testCase;", "Requirement verification link"),
-        ("allocate ... to ...", "allocate source to target;", "Allocation link"),
-        ("doc /* ... */", "doc /* Documentation */", "Documentation block"),
+        (
+            "connect ... to ...",
+            "connect src to dst;",
+            "Connect two features/ports",
+        ),
+        (
+            "satisfy ... by ...",
+            "satisfy req by impl;",
+            "Requirement satisfaction link",
+        ),
+        (
+            "verify ... by ...",
+            "verify req by testCase;",
+            "Requirement verification link",
+        ),
+        (
+            "allocate ... to ...",
+            "allocate source to target;",
+            "Allocation link",
+        ),
+        (
+            "doc /* ... */",
+            "doc /* Documentation */",
+            "Documentation block",
+        ),
     ];
     for (label, insert_text, detail) in SNIPPETS {
         push_candidate(
@@ -1023,18 +1211,97 @@ fn push_general_keywords_and_snippets(out: &mut Vec<CompletionItem>) {
     }
 
     const KEYWORDS: &[&str] = &[
-        "about", "abstract", "accept", "action", "actor", "alias", "allocate", "analysis",
-        "assert", "assign", "assume", "attribute", "bind", "calc", "case", "comment",
-        "concern", "connect", "connection", "constraint", "decide", "def", "dependency",
-        "derived", "doc", "else", "end", "entry", "enum", "exhibit", "exit", "expose",
-        "filter", "first", "flow", "fork", "frame", "from", "if", "import", "in",
-        "include", "individual", "inout", "interface", "item", "join", "merge", "message",
-        "metadata", "namespace", "objective", "occurrence", "out", "package", "parallel",
-        "part", "perform", "port", "private", "protected", "public", "redefines", "ref",
-        "render", "rendering", "require", "requirement", "return", "satisfy", "send",
-        "snapshot", "specializes", "stakeholder", "standard", "state", "subject",
-        "subsets", "succession", "then", "timeslice", "to", "transition", "use",
-        "variant", "variation", "verification", "verify", "via", "view", "viewpoint",
+        "about",
+        "abstract",
+        "accept",
+        "action",
+        "actor",
+        "alias",
+        "allocate",
+        "analysis",
+        "assert",
+        "assign",
+        "assume",
+        "attribute",
+        "bind",
+        "calc",
+        "case",
+        "comment",
+        "concern",
+        "connect",
+        "connection",
+        "constraint",
+        "decide",
+        "def",
+        "dependency",
+        "derived",
+        "doc",
+        "else",
+        "end",
+        "entry",
+        "enum",
+        "exhibit",
+        "exit",
+        "expose",
+        "filter",
+        "first",
+        "flow",
+        "fork",
+        "frame",
+        "from",
+        "if",
+        "import",
+        "in",
+        "include",
+        "individual",
+        "inout",
+        "interface",
+        "item",
+        "join",
+        "merge",
+        "message",
+        "metadata",
+        "namespace",
+        "objective",
+        "occurrence",
+        "out",
+        "package",
+        "parallel",
+        "part",
+        "perform",
+        "port",
+        "private",
+        "protected",
+        "public",
+        "redefines",
+        "ref",
+        "render",
+        "rendering",
+        "require",
+        "requirement",
+        "return",
+        "satisfy",
+        "send",
+        "snapshot",
+        "specializes",
+        "stakeholder",
+        "standard",
+        "state",
+        "subject",
+        "subsets",
+        "succession",
+        "then",
+        "timeslice",
+        "to",
+        "transition",
+        "use",
+        "variant",
+        "variation",
+        "verification",
+        "verify",
+        "via",
+        "view",
+        "viewpoint",
     ];
     for kw in KEYWORDS {
         push_candidate(
@@ -1267,8 +1534,14 @@ mod tests {
         let src = "package RoverPkg { part def X { part battery : Battery; connect battery.";
         let res = complete_at(src, src.len(), &g, &BTreeMap::new(), false);
         assert!(res.trigger_auto);
-        assert!(res.items.iter().any(|i| i.label == "pwrOut" && i.kind == CompletionKind::Port));
-        assert!(res.items.iter().any(|i| i.label == "capacity" && i.kind == CompletionKind::Attribute));
+        assert!(res
+            .items
+            .iter()
+            .any(|i| i.label == "pwrOut" && i.kind == CompletionKind::Port));
+        assert!(res
+            .items
+            .iter()
+            .any(|i| i.label == "capacity" && i.kind == CompletionKind::Attribute));
     }
 
     #[test]
@@ -1282,7 +1555,10 @@ mod tests {
         let imp_src = "package RoverPkg { import Sc";
         let imp_res = complete_at(imp_src, imp_src.len(), &g, &BTreeMap::new(), true);
         assert!(imp_res.trigger_auto);
-        assert!(imp_res.items.iter().any(|i| i.label.starts_with("ScalarValues")));
+        assert!(imp_res
+            .items
+            .iter()
+            .any(|i| i.label.starts_with("ScalarValues")));
     }
 
     #[test]

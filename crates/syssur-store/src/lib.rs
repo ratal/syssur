@@ -58,7 +58,8 @@ pub trait ProjectStore: Send + Sync {
         project_id: &str,
         links: &[TraceLink],
     ) -> Result<(), StoreError>;
-    async fn query_trace_links(&self, project_id: &str) -> Result<Vec<StoredTraceEdge>, StoreError>;
+    async fn query_trace_links(&self, project_id: &str)
+        -> Result<Vec<StoredTraceEdge>, StoreError>;
 }
 
 /// SQLite-backed store using ANSI-compatible DDL portable to PostgreSQL.
@@ -311,7 +312,10 @@ impl ProjectStore for SqliteStore {
         Ok(())
     }
 
-    async fn query_trace_links(&self, project_id: &str) -> Result<Vec<StoredTraceEdge>, StoreError> {
+    async fn query_trace_links(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<StoredTraceEdge>, StoreError> {
         let rows = sqlx::query(
             r#"
             SELECT project_id, kind, requirement_id, target_path, file_path
@@ -377,7 +381,8 @@ mod tests {
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].requirement_id, "PowerBudgetReq");
 
-        let temp_repo = std::env::temp_dir().join(format!("syssur_git_test_{}", std::process::id()));
+        let temp_repo =
+            std::env::temp_dir().join(format!("syssur_git_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_repo);
         let (sha, files) = store
             .commit_git_snapshot_as(

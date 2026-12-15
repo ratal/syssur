@@ -59,17 +59,15 @@ pub(super) fn resolve_details(
         .get(element_id)
         .cloned()
         .unwrap_or_default();
-    let resolved_node_key = path
-        .map(InstancePath::canonical_key)
-        .or_else(|| {
-            active_layout.and_then(|layout| {
-                layout
-                    .nodes
-                    .values()
-                    .find(|n| n.path.leaf() == Some(element_id))
-                    .map(|n| n.path.canonical_key())
-            })
-        });
+    let resolved_node_key = path.map(InstancePath::canonical_key).or_else(|| {
+        active_layout.and_then(|layout| {
+            layout
+                .nodes
+                .values()
+                .find(|n| n.path.leaf() == Some(element_id))
+                .map(|n| n.path.canonical_key())
+        })
+    });
 
     // Pass 1: exact ElementId matches across every collection (no short-name shadowing).
     if let Some(pkg) = graph.packages.get(element_id) {
@@ -166,7 +164,14 @@ fn details_for_requirement(
         } else {
             "Requirement Definition".to_string()
         },
-        kind_hint: Some(if req.is_usage { "requirement" } else { "requirement def" }.into()),
+        kind_hint: Some(
+            if req.is_usage {
+                "requirement"
+            } else {
+                "requirement def"
+            }
+            .into(),
+        ),
         qualified_name: req.id.as_str().to_string(),
         short_name: req.name.clone(),
         source_file: req.span.file.clone(),
@@ -319,11 +324,7 @@ fn details_for_generic(
         } else if let Some(ref kw) = elem.custom_keyword {
             format!("#{kw}{}", if elem.is_def { " Def" } else { "" })
         } else {
-            format!(
-                "{:?}{}",
-                elem.kind,
-                if elem.is_def { " Def" } else { "" }
-            )
+            format!("{:?}{}", elem.kind, if elem.is_def { " Def" } else { "" })
         },
         kind_hint: None,
         qualified_name: elem.id.as_str().to_string(),
@@ -360,7 +361,10 @@ fn details_for_port_def(pdef: &syssur_model::PortDef, mods: ElementModifiers) ->
         None => dir_str.to_string(),
     });
     ResolvedDetails {
-        key: format!("portdef:{}:{:?}:{:?}", pdef.id, pdef.direction, pdef.item_type),
+        key: format!(
+            "portdef:{}:{:?}:{:?}",
+            pdef.id, pdef.direction, pdef.item_type
+        ),
         kind_label: "Port Definition".to_string(),
         kind_hint: Some("port def".into()),
         qualified_name: pdef.id.as_str().to_string(),
@@ -431,11 +435,7 @@ fn details_for_part_def(
             )
         })
         .collect();
-    let eff_mods = graph
-        .element_modifiers
-        .get(&pd.id)
-        .cloned()
-        .unwrap_or(mods);
+    let eff_mods = graph.element_modifiers.get(&pd.id).cloned().unwrap_or(mods);
     let supports_value = eff_mods.value_expr.is_some();
     ResolvedDetails {
         key: format!(
@@ -567,11 +567,7 @@ fn details_for_part_usage(
         doc: None,
         type_name: pu.type_def.as_ref().map(|t| t.short_name().to_string()),
         multiplicity: pu.multiplicity,
-        modifiers: graph
-            .element_modifiers
-            .get(&pu.id)
-            .cloned()
-            .unwrap_or(mods),
+        modifiers: graph.element_modifiers.get(&pu.id).cloned().unwrap_or(mods),
         supports_doc: true,
         supports_short_id: false,
         supports_type: true,
@@ -626,10 +622,7 @@ fn details_for_view(view: &syssur_model::ViewDef, mods: ElementModifiers) -> Res
         origin_label: None,
         short_id: None,
         doc: view.doc.clone(),
-        type_name: view
-            .base_views
-            .first()
-            .map(|b| b.short_name().to_string()),
+        type_name: view.base_views.first().map(|b| b.short_name().to_string()),
         multiplicity: None,
         modifiers: mods,
         supports_doc: true,

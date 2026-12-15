@@ -26,14 +26,14 @@ use crate::extract::structure::{
 use crate::extract::views::{
     expr_to_filter_expr, extract_view_base_views, insert_view_def, ViewDefInsert,
 };
-use syssur_model::{
-    ActionNode, ActionNodeKind, ConnectionEdge, DefinitionGraph, ElementId, FilterExpr,
-    PackageImport, PackageNode, PartDef, PortDef, PortDirection, RelationshipKind,
-    RequirementNode, SequenceNode, Span, StateNode, SysmlElement, SysmlElementKind,
-};
 use sysmlv2_syntax::ast::{
     DefKind, Definition, FeatureSpecialization, Member, MemberKind, RequirementConstraintKind,
     Usage, UsageKind, Visibility,
+};
+use syssur_model::{
+    ActionNode, ActionNodeKind, ConnectionEdge, DefinitionGraph, ElementId, FilterExpr,
+    PackageImport, PackageNode, PartDef, PortDef, PortDirection, RelationshipKind, RequirementNode,
+    SequenceNode, Span, StateNode, SysmlElement, SysmlElementKind,
 };
 
 pub(crate) fn extract_members(
@@ -168,13 +168,12 @@ pub(crate) fn extract_members(
             }
             MemberKind::Comment(c) => {
                 let is_anonymous = c.id.name.is_none() && c.id.short_name.is_none();
-                let name = c
-                    .id
-                    .name
-                    .as_ref()
-                    .or(c.id.short_name.as_ref())
-                    .map(|n| n.value.clone())
-                    .unwrap_or_else(|| format!("comment_{}", span.start));
+                let name =
+                    c.id.name
+                        .as_ref()
+                        .or(c.id.short_name.as_ref())
+                        .map(|n| n.value.clone())
+                        .unwrap_or_else(|| format!("comment_{}", span.start));
                 let id = scope
                     .map(|p| p.child(&name))
                     .unwrap_or_else(|| ElementId::new(&name));
@@ -207,13 +206,12 @@ pub(crate) fn extract_members(
                 );
             }
             MemberKind::Alias(a) => {
-                let name = a
-                    .id
-                    .name
-                    .as_ref()
-                    .or(a.id.short_name.as_ref())
-                    .map(|n| n.value.clone())
-                    .unwrap_or_else(|| a.target.to_display_string());
+                let name =
+                    a.id.name
+                        .as_ref()
+                        .or(a.id.short_name.as_ref())
+                        .map(|n| n.value.clone())
+                        .unwrap_or_else(|| a.target.to_display_string());
                 let id = scope
                     .map(|p| p.child(&name))
                     .unwrap_or_else(|| ElementId::new(&name));
@@ -310,7 +308,6 @@ pub(crate) fn extract_members(
     }
 }
 
-
 pub(crate) fn extract_definition(
     file: &str,
     scope: Option<&ElementId>,
@@ -353,11 +350,14 @@ pub(crate) fn extract_definition(
 
             if let Some(body) = &def.body {
                 for member in body {
-                    let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
+                    let mspan =
+                        Span::new(file, member.span.start as usize, member.span.end as usize);
                     match &member.kind {
                         MemberKind::Usage(usage) => match usage.kind {
                             UsageKind::Part => {
-                                if let Some(pu) = build_part_usage(file, &def_id, usage, mspan, graph) {
+                                if let Some(pu) =
+                                    build_part_usage(file, &def_id, usage, mspan, graph)
+                                {
                                     collect_nested_part_satisfies(
                                         file,
                                         &pu.id,
@@ -368,18 +368,32 @@ pub(crate) fn extract_definition(
                                 }
                             }
                             UsageKind::Port => {
-                                if let Some(port) = build_port_usage(&def_id, usage, mspan.clone(), graph) {
-                                    extract_prefix_metadata(&usage.prefix.metadata, &port.id, &mspan, graph);
+                                if let Some(port) =
+                                    build_port_usage(&def_id, usage, mspan.clone(), graph)
+                                {
+                                    extract_prefix_metadata(
+                                        &usage.prefix.metadata,
+                                        &port.id,
+                                        &mspan,
+                                        graph,
+                                    );
                                     part_def.ports.push(port);
                                 }
                             }
                             UsageKind::Attribute => {
-                                if let Some(attr) = build_attribute_usage(&def_id, usage, mspan.clone()) {
+                                if let Some(attr) =
+                                    build_attribute_usage(&def_id, usage, mspan.clone())
+                                {
                                     let amods = crate::ast_util::usage_modifiers(None, usage);
                                     if amods.is_variation || amods.is_variant {
                                         graph.element_modifiers.insert(attr.id.clone(), amods);
                                     }
-                                    extract_prefix_metadata(&usage.prefix.metadata, &attr.id, &mspan, graph);
+                                    extract_prefix_metadata(
+                                        &usage.prefix.metadata,
+                                        &attr.id,
+                                        &mspan,
+                                        graph,
+                                    );
                                     part_def.attributes.push(attr.display_label());
                                     part_def.attribute_usages.push(attr);
                                 }
@@ -397,12 +411,14 @@ pub(crate) fn extract_definition(
                             UsageKind::Ref | UsageKind::Event | UsageKind::AssertConstraint => {
                                 if let Some(mut lbl) = format_owned_part_feature(usage) {
                                     if usage.kind == UsageKind::AssertConstraint {
-                                        if let Some(body_expr) = usage.body.as_deref().and_then(|ms| {
-                                            ms.iter().find_map(|m| match &m.kind {
-                                                MemberKind::Result(e) => Some(format_expr(e)),
-                                                _ => None,
+                                        if let Some(body_expr) =
+                                            usage.body.as_deref().and_then(|ms| {
+                                                ms.iter().find_map(|m| match &m.kind {
+                                                    MemberKind::Result(e) => Some(format_expr(e)),
+                                                    _ => None,
+                                                })
                                             })
-                                        }) {
+                                        {
                                             if !lbl.contains(&body_expr) {
                                                 lbl = format!("{lbl} {{ {body_expr} }}");
                                             }
@@ -445,12 +461,25 @@ pub(crate) fn extract_definition(
                                 let state_target = usage_name(usage).or_else(|| {
                                     first_type_ref(usage)
                                         .map(|(id, _)| id.short_name().to_string())
-                                        .or_else(|| extract_usage_ref_target(usage).map(|id| id.short_name().to_string()))
+                                        .or_else(|| {
+                                            extract_usage_ref_target(usage)
+                                                .map(|id| id.short_name().to_string())
+                                        })
                                 });
                                 if let Some(sname) = state_target {
                                     let sid = def_id.child(&sname);
-                                    extract_prefix_metadata(&usage.prefix.metadata, &sid, &mspan, graph);
-                                    extract_nested_metadata_from_body(&sid, usage.body.as_deref(), file, graph);
+                                    extract_prefix_metadata(
+                                        &usage.prefix.metadata,
+                                        &sid,
+                                        &mspan,
+                                        graph,
+                                    );
+                                    extract_nested_metadata_from_body(
+                                        &sid,
+                                        usage.body.as_deref(),
+                                        file,
+                                        graph,
+                                    );
                                     let doc = extract_doc_from_members(usage.body.as_deref());
                                     let type_def = first_type_ref(usage)
                                         .map(|(id, _)| id)
@@ -561,11 +590,18 @@ pub(crate) fn extract_definition(
             let mut nested_ports = Vec::new();
             if let Some(body) = &def.body {
                 for member in body {
-                    let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
+                    let mspan =
+                        Span::new(file, member.span.start as usize, member.span.end as usize);
                     if let MemberKind::Usage(usage) = &member.kind {
                         if usage.kind == UsageKind::Port {
-                            if let Some(np) = build_port_usage(&def_id, usage, mspan.clone(), graph) {
-                                extract_prefix_metadata(&usage.prefix.metadata, &np.id, &mspan, graph);
+                            if let Some(np) = build_port_usage(&def_id, usage, mspan.clone(), graph)
+                            {
+                                extract_prefix_metadata(
+                                    &usage.prefix.metadata,
+                                    &np.id,
+                                    &mspan,
+                                    graph,
+                                );
                                 let conj = if np.is_conjugated { "~" } else { "" };
                                 let ty = np
                                     .port_def
@@ -609,11 +645,7 @@ pub(crate) fn extract_definition(
                         let ty_lbl = ty_ref
                             .as_ref()
                             .map(|(id, conj)| {
-                                format!(
-                                    " : {}{}",
-                                    if *conj { "~" } else { "" },
-                                    id.short_name()
-                                )
+                                format!(" : {}{}", if *conj { "~" } else { "" }, id.short_name())
                             })
                             .unwrap_or_default();
                         features.push(format!("{dir_prefix}{kw}{name}{ty_lbl}"));
@@ -810,7 +842,10 @@ pub(crate) fn extract_definition(
                             file,
                             &def_id,
                             &name,
-                            def.specializes.first().and_then(target_ref_to_element_id).as_ref(),
+                            def.specializes
+                                .first()
+                                .and_then(target_ref_to_element_id)
+                                .as_ref(),
                             Some(body),
                             span.clone(),
                             graph,
@@ -873,7 +908,6 @@ pub(crate) fn attach_usage_to_part_def(
         }
     }
 }
-
 
 pub(crate) fn extract_top_level_usage(
     file: &str,
@@ -977,7 +1011,9 @@ pub(crate) fn extract_top_level_usage(
             let state_name = usage_name(usage).or_else(|| {
                 first_type_ref(usage)
                     .map(|(id, _)| id.short_name().to_string())
-                    .or_else(|| extract_usage_ref_target(usage).map(|id| id.short_name().to_string()))
+                    .or_else(|| {
+                        extract_usage_ref_target(usage).map(|id| id.short_name().to_string())
+                    })
             });
             if let Some(name) = state_name {
                 let state_id = if owner.as_str().is_empty() {
@@ -1053,8 +1089,10 @@ pub(crate) fn extract_top_level_usage(
                 let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
                 let custom_keyword = custom_keywords.first().cloned();
                 extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
-                let (members, result_expr) =
-                    extract_element_body_summary(SysmlElementKind::Occurrence, usage.body.as_deref());
+                let (members, result_expr) = extract_element_body_summary(
+                    SysmlElementKind::Occurrence,
+                    usage.body.as_deref(),
+                );
                 graph.generic_elements.insert(
                     elem_id.clone(),
                     SysmlElement {
@@ -1134,7 +1172,10 @@ pub(crate) fn extract_top_level_usage(
             }
         }
         other_kind => {
-            if matches!(other_kind, UsageKind::Item | UsageKind::Occurrence | UsageKind::Default) {
+            if matches!(
+                other_kind,
+                UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
+            ) {
                 extract_geometry_from_usage(file, &owner, usage, span.clone(), graph);
             }
             if let Some(elem_kind) = map_usage_kind(other_kind, usage.prefix.portion) {
@@ -1272,7 +1313,12 @@ pub(crate) fn extract_generic_body_members(
                 name,
                 kind,
                 is_def: false,
-                short_id: u.declaration.id.short_name.as_ref().map(|n| n.value.clone()),
+                short_id: u
+                    .declaration
+                    .id
+                    .short_name
+                    .as_ref()
+                    .map(|n| n.value.clone()),
                 type_ref,
                 specializes: vec![],
                 doc: extract_doc_from_members(u.body.as_deref()),
@@ -1334,13 +1380,16 @@ pub(crate) fn extract_generic_body_members(
             }
             MemberKind::FramedConcern(u) => {
                 let type_ref = first_type_ref(u).map(|(t, _)| t).or_else(|| {
-                    u.declaration.specializations.iter().find_map(|spec| match spec {
-                        FeatureSpecialization::References(t) => target_ref_to_element_id(t),
-                        FeatureSpecialization::Subsets(targets) => {
-                            targets.first().and_then(target_ref_to_element_id)
-                        }
-                        _ => None,
-                    })
+                    u.declaration
+                        .specializations
+                        .iter()
+                        .find_map(|spec| match spec {
+                            FeatureSpecialization::References(t) => target_ref_to_element_id(t),
+                            FeatureSpecialization::Subsets(targets) => {
+                                targets.first().and_then(target_ref_to_element_id)
+                            }
+                            _ => None,
+                        })
                 });
                 if let Some(name) =
                     usage_name(u).or_else(|| type_ref.as_ref().map(|t| t.short_name().to_string()))
@@ -1369,13 +1418,18 @@ pub(crate) fn extract_generic_body_members(
                 if let Some(elem_kind) = map_usage_kind(u.kind, u.prefix.portion) {
                     let type_ref = first_type_ref(u).map(|(t, _)| t).or_else(|| {
                         if u.kind == UsageKind::Include {
-                            u.declaration.specializations.iter().find_map(|spec| match spec {
-                                FeatureSpecialization::References(t) => target_ref_to_element_id(t),
-                                FeatureSpecialization::Subsets(targets) => {
-                                    targets.first().and_then(target_ref_to_element_id)
-                                }
-                                _ => None,
-                            })
+                            u.declaration
+                                .specializations
+                                .iter()
+                                .find_map(|spec| match spec {
+                                    FeatureSpecialization::References(t) => {
+                                        target_ref_to_element_id(t)
+                                    }
+                                    FeatureSpecialization::Subsets(targets) => {
+                                        targets.first().and_then(target_ref_to_element_id)
+                                    }
+                                    _ => None,
+                                })
                         } else {
                             None
                         }
@@ -1383,8 +1437,7 @@ pub(crate) fn extract_generic_body_members(
                     if let Some(name) = usage_name(u)
                         .or_else(|| type_ref.as_ref().map(|t| t.short_name().to_string()))
                     {
-                        let child_id =
-                            insert_member(graph, m, u, elem_kind, name, type_ref, mspan);
+                        let child_id = insert_member(graph, m, u, elem_kind, name, type_ref, mspan);
                         if let Some(sub_body) = &u.body {
                             extract_body_verifications(file, &child_id, sub_body, graph);
                             extract_generic_body_members(file, &child_id, sub_body, graph);
@@ -1396,7 +1449,6 @@ pub(crate) fn extract_generic_body_members(
         }
     }
 }
-
 
 pub(crate) fn extract_element_body_summary(
     elem_kind: SysmlElementKind,
@@ -1454,7 +1506,10 @@ pub(crate) fn extract_element_body_summary(
                 }
                 SysmlElementKind::Calc | SysmlElementKind::Constraint => {
                     if u.prefix.direction.is_some()
-                        || matches!(u.kind, UsageKind::Attribute | UsageKind::Default | UsageKind::Ref)
+                        || matches!(
+                            u.kind,
+                            UsageKind::Attribute | UsageKind::Default | UsageKind::Ref
+                        )
                     {
                         if let Some(lbl) = format_param_usage(u) {
                             items.push(lbl);
@@ -1466,16 +1521,10 @@ pub(crate) fn extract_element_body_summary(
                 | SysmlElementKind::Allocation
                 | SysmlElementKind::Flow => {
                     if u.prefix.is_end {
-                        if let Some(n) = usage_name(u)
-                            .or_else(|| end_target_display(u))
-                        {
+                        if let Some(n) = usage_name(u).or_else(|| end_target_display(u)) {
                             let ty = first_type_ref(u)
                                 .map(|(t, conj)| {
-                                    format!(
-                                        " : {}{}",
-                                        if conj { "~" } else { "" },
-                                        t.short_name()
-                                    )
+                                    format!(" : {}{}", if conj { "~" } else { "" }, t.short_name())
                                 })
                                 .unwrap_or_default();
                             items.push(format!("end {n}{ty}"));
@@ -1502,13 +1551,15 @@ pub(crate) fn extract_element_body_summary(
                     ) {
                         if let Some(lbl) = format_param_usage(u) {
                             items.push(lbl);
-                        } else if let Some(redef) = u.declaration.specializations.iter().find_map(|s| match s {
-                            FeatureSpecialization::Redefines(t) => t
-                                .first()
-                                .and_then(target_ref_to_element_id)
-                                .map(|id| id.short_name().to_string()),
-                            _ => None,
-                        }) {
+                        } else if let Some(redef) =
+                            u.declaration.specializations.iter().find_map(|s| match s {
+                                FeatureSpecialization::Redefines(t) => t
+                                    .first()
+                                    .and_then(target_ref_to_element_id)
+                                    .map(|id| id.short_name().to_string()),
+                                _ => None,
+                            })
+                        {
                             let ty = first_type_ref(u)
                                 .map(|(t, _)| format!(" : {}", t.short_name()))
                                 .unwrap_or_default();
@@ -1528,5 +1579,3 @@ pub(crate) fn extract_element_body_summary(
     }
     (items, result_expr)
 }
-
-

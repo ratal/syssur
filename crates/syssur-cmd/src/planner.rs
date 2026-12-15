@@ -70,13 +70,7 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
             ..
         } => {
             let stmt = format!("        expose {target_pattern};\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["view def", "view"],
-                view_name,
-                &stmt,
-            )
+            plan_insert_into_container(&file, current_text, &["view def", "view"], view_name, &stmt)
         }
         SyssurCommand::RemoveExposeInView {
             view_name,
@@ -118,7 +112,13 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
             is_def,
             base_view,
             ..
-        } => set_view_type_edit(&file, current_text, view_name, *is_def, base_view.as_deref()),
+        } => set_view_type_edit(
+            &file,
+            current_text,
+            view_name,
+            *is_def,
+            base_view.as_deref(),
+        ),
         SyssurCommand::CreatePartDef {
             package,
             name,
@@ -172,13 +172,7 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
                 "        port {fname} : {tilde}{};\n",
                 format_sysml_name(port_def)
             );
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["part def", "part"],
-                owner_def,
-                &stmt,
-            )
+            plan_insert_into_container(&file, current_text, &["part def", "part"], owner_def, &stmt)
         }
         SyssurCommand::CreateConnection {
             owner_def,
@@ -555,7 +549,8 @@ pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdi
 
 pub fn apply_text_edit(text: &str, edit: &TextEdit) -> String {
     let removed = edit.end.saturating_sub(edit.start);
-    let mut out = String::with_capacity(text.len().saturating_sub(removed) + edit.replacement.len());
+    let mut out =
+        String::with_capacity(text.len().saturating_sub(removed) + edit.replacement.len());
     out.push_str(&text[..edit.start]);
     out.push_str(&edit.replacement);
     out.push_str(&text[edit.end..]);
@@ -774,7 +769,9 @@ fn create_sysml_element_edit(
             format!("    {def_kw} {fname} {{\n{doc_line}        objective {{ }}\n    }}\n")
         }
         "enum" if is_def => {
-            format!("    enum def {fname} {{\n        enum optionA;\n        enum optionB;\n    }}\n")
+            format!(
+                "    enum def {fname} {{\n        enum optionA;\n        enum optionB;\n    }}\n"
+            )
         }
         _ => {
             let def_part = if is_def { " def" } else { "" };

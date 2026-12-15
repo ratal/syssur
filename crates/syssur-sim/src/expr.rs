@@ -68,10 +68,7 @@ impl SimValue {
         if trimmed.eq_ignore_ascii_case("false") {
             return Self::Bool(false);
         }
-        if let Some(unquoted) = trimmed
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix('"'))
-        {
+        if let Some(unquoted) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
             return Self::String(unquoted.to_string());
         }
         if let Ok(iv) = trimmed.parse::<i64>() {
@@ -420,7 +417,9 @@ impl<'a> Parser<'a> {
             self.bump();
             let exp = self.parse_pow()?;
             return Ok(SimValue::Real(
-                base.as_f64().unwrap_or(0.0).powf(exp.as_f64().unwrap_or(1.0)),
+                base.as_f64()
+                    .unwrap_or(0.0)
+                    .powf(exp.as_f64().unwrap_or(1.0)),
             ));
         }
         Ok(base)
@@ -492,8 +491,7 @@ fn values_equal(lhs: &SimValue, rhs: &SimValue) -> bool {
     match (lhs, rhs) {
         (SimValue::Bool(a), SimValue::Bool(b)) => a == b,
         (SimValue::String(a) | SimValue::Enum(a), SimValue::String(b) | SimValue::Enum(b)) => {
-            a == b
-                || a.rsplit("::").next() == b.rsplit("::").next()
+            a == b || a.rsplit("::").next() == b.rsplit("::").next()
         }
         _ => false,
     }
@@ -522,11 +520,7 @@ pub fn eval_expr(expr: &str, vars: &BTreeMap<String, SimValue>) -> Result<SimVal
     if toks.is_empty() {
         return Ok(SimValue::Bool(true));
     }
-    let mut parser = Parser {
-        toks,
-        pos: 0,
-        vars,
-    };
+    let mut parser = Parser { toks, pos: 0, vars };
     parser.parse_or()
 }
 
@@ -550,7 +544,10 @@ pub fn eval_f64(expr: &str, vars: &BTreeMap<String, SimValue>) -> Result<f64, St
 }
 
 /// Applies an assignment statement like `x := x + 1.0` or `assign target := expr` to `vars`.
-pub fn apply_assignment(stmt: &str, vars: &mut BTreeMap<String, SimValue>) -> Option<(String, SimValue)> {
+pub fn apply_assignment(
+    stmt: &str,
+    vars: &mut BTreeMap<String, SimValue>,
+) -> Option<(String, SimValue)> {
     let cleaned = stmt
         .trim()
         .trim_start_matches("assign ")

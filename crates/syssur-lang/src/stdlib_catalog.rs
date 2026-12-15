@@ -293,12 +293,11 @@ fn collect_symbols_from_members(
                 }
             }
             MemberKind::Usage(usage) => {
-                if let Some(n) = usage
+                if let Some(n) = usage.declaration.id.name.as_ref().or(usage
                     .declaration
                     .id
-                    .name
-                    .as_ref()
-                    .or(usage.declaration.id.short_name.as_ref())
+                    .short_name
+                    .as_ref())
                 {
                     let qn = match scope {
                         Some(s) => format!("{s}::{}", n.value),

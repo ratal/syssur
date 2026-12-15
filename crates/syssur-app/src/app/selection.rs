@@ -56,8 +56,11 @@ impl SyssurApp {
             .cloned()
     }
 
-
-    pub(crate) fn resolve_edge_target(&self, tab_id: usize, index: usize) -> Option<SelectedTarget> {
+    pub(crate) fn resolve_edge_target(
+        &self,
+        tab_id: usize,
+        index: usize,
+    ) -> Option<SelectedTarget> {
         let tab = self.view_tabs.get(&tab_id)?;
         let edge = tab.layout.edges.get(index)?;
         if let Some(conn) = self
@@ -222,5 +225,4 @@ impl SyssurApp {
             }
         }
     }
-
 }

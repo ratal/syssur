@@ -23,8 +23,7 @@ fn is_span_visible(policy: &dyn AccessPolicy, graph: &DefinitionGraph, span: &Sp
     }
     let mut best: Option<(usize, &str)> = None;
     for pkg in graph.packages.values() {
-        if pkg.span.file == span.file && pkg.span.start <= span.start && span.end <= pkg.span.end
-        {
+        if pkg.span.file == span.file && pkg.span.start <= span.start && span.end <= pkg.span.end {
             let size = pkg.span.end.saturating_sub(pkg.span.start);
             if best.is_none_or(|(bsize, _)| size < bsize) {
                 best = Some((size, pkg.id.as_str()));
@@ -479,7 +478,9 @@ pub fn impact_analysis(
     let root = resolve_target_id(graph, target)
         .ok_or_else(|| format!("Element '{target}' not found in workspace"))?;
     if !is_element_visible(policy, graph, &root) {
-        return Err(format!("Permission denied: element '{root}' is hidden by policy"));
+        return Err(format!(
+            "Permission denied: element '{root}' is hidden by policy"
+        ));
     }
 
     // Directed dependency edges: provider/dependency -> dependent
@@ -492,7 +493,10 @@ pub fn impact_analysis(
         {
             return;
         }
-        forward.entry(provider.clone()).or_default().insert(dependent.clone());
+        forward
+            .entry(provider.clone())
+            .or_default()
+            .insert(dependent.clone());
         reverse.entry(dependent).or_default().insert(provider);
     };
 
@@ -527,8 +531,16 @@ pub fn impact_analysis(
     }
 
     for conn in &graph.connections {
-        let src_head = conn.source_path.split('.').next().unwrap_or(&conn.source_path);
-        let dst_head = conn.target_path.split('.').next().unwrap_or(&conn.target_path);
+        let src_head = conn
+            .source_path
+            .split('.')
+            .next()
+            .unwrap_or(&conn.source_path);
+        let dst_head = conn
+            .target_path
+            .split('.')
+            .next()
+            .unwrap_or(&conn.target_path);
         if let (Some(src), Some(dst)) = (
             resolve_target_id(graph, src_head),
             resolve_target_id(graph, dst_head),
@@ -536,7 +548,9 @@ pub fn impact_analysis(
             add_edge(src.clone(), dst.clone());
             if matches!(
                 conn.kind,
-                RelationshipKind::Connection | RelationshipKind::Interface | RelationshipKind::Binding
+                RelationshipKind::Connection
+                    | RelationshipKind::Interface
+                    | RelationshipKind::Binding
             ) {
                 add_edge(dst, src);
             }
@@ -631,8 +645,7 @@ pub fn black_box_package_summary(graph: &DefinitionGraph, pkg_id: &str) -> Strin
     let prefix = format!("{pkg_id}::");
     let in_pkg = |id: &ElementId| -> bool {
         let s = id.as_str();
-        s == pkg_id
-            || (s.starts_with(&prefix) && !s[prefix.len()..].contains("::"))
+        s == pkg_id || (s.starts_with(&prefix) && !s[prefix.len()..].contains("::"))
     };
 
     let mut out = format!("// [BLACK-BOX INTERFACE PROJECTION] package {pkg_id}\n");
@@ -794,7 +807,10 @@ pub fn to_sarif(
     })
 }
 
-pub fn count_file_errors(diagnostics: &[DiagnosticItem], modified_files: &BTreeSet<String>) -> usize {
+pub fn count_file_errors(
+    diagnostics: &[DiagnosticItem],
+    modified_files: &BTreeSet<String>,
+) -> usize {
     diagnostics
         .iter()
         .filter(|d| {

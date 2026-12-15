@@ -155,7 +155,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
             rows.push(GridRow {
                 id: req.id.clone(),
                 name: req.name.clone(),
-                kind: if req.is_usage { "Requirement" } else { "RequirementDef" }.to_string(),
+                kind: if req.is_usage {
+                    "Requirement"
+                } else {
+                    "RequirementDef"
+                }
+                .to_string(),
                 stereotype: if req.is_usage {
                     "«requirement»"
                 } else {
@@ -185,7 +190,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
                 id: act.id.clone(),
                 name: act.name.clone(),
                 kind: if act.is_def { "ActionDef" } else { "Action" }.to_string(),
-                stereotype: if act.is_def { "«action def»" } else { "«action»" }.to_string(),
+                stereotype: if act.is_def {
+                    "«action def»"
+                } else {
+                    "«action»"
+                }
+                .to_string(),
                 type_name: act
                     .type_def
                     .as_ref()
@@ -209,7 +219,12 @@ pub(crate) fn collect_grid_rows(graph: &DefinitionGraph, scope: &ViewScope) -> V
                 id: st.id.clone(),
                 name: st.name.clone(),
                 kind: if st.is_def { "StateDef" } else { "State" }.to_string(),
-                stereotype: if st.is_def { "«state def»" } else { "«state»" }.to_string(),
+                stereotype: if st.is_def {
+                    "«state def»"
+                } else {
+                    "«state»"
+                }
+                .to_string(),
                 type_name: String::new(),
                 value_or_attrs: format!("{} substates", st.children.len()),
                 si_hint: String::new(),

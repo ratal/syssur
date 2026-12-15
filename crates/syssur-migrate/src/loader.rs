@@ -152,10 +152,14 @@ fn detect_dialect(doc: &Document<'_>, root: Node<'_, '_>, from_zip: bool) -> Sou
         if uri.contains("eclipse.org/papyrus/sysml") {
             return SourceDialect::Papyrus;
         }
-        if uri.contains("sparxsystems.com") || uri.contains("SysML1.4") || uri.contains("SysML1.3") {
+        if uri.contains("sparxsystems.com") || uri.contains("SysML1.4") || uri.contains("SysML1.3")
+        {
             return SourceDialect::EnterpriseArchitect;
         }
-        if uri.starts_with("http:///SysML") || uri.contains("nomagic.com") || uri.contains("magicdraw") {
+        if uri.starts_with("http:///SysML")
+            || uri.contains("nomagic.com")
+            || uri.contains("magicdraw")
+        {
             return SourceDialect::Cameo;
         }
     }
@@ -433,7 +437,11 @@ fn walk_uml_element(
             skipped_subtrees.insert(xmi_id.clone());
             skipped.push(SkippedEntry {
                 xmi_id,
-                name: if name.is_empty() { tag.to_string() } else { name },
+                name: if name.is_empty() {
+                    tag.to_string()
+                } else {
+                    name
+                },
                 kind: kind.label().to_string(),
                 reason,
             });
@@ -441,10 +449,10 @@ fn walk_uml_element(
         }
     }
 
-    let is_abstract = attr_any(node, &["isAbstract"])
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let is_conjugated = attr_any(node, &["isConjugated"])
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let is_abstract =
+        attr_any(node, &["isAbstract"]).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let is_conjugated =
+        attr_any(node, &["isConjugated"]).is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let is_service = attr_any(node, &["isService"])
         .map(|v| !v.eq_ignore_ascii_case("false"))
         .unwrap_or(true);
@@ -519,14 +527,12 @@ fn walk_uml_element(
     }
 
     let comment_body = if kind == V1Kind::Comment {
-        attr_any(node, &["body"])
-            .map(str::to_string)
-            .or_else(|| {
-                node.children()
-                    .find(|c| c.is_element() && c.tag_name().name() == "body")
-                    .and_then(|b| b.text())
-                    .map(|t| t.trim().to_string())
-            })
+        attr_any(node, &["body"]).map(str::to_string).or_else(|| {
+            node.children()
+                .find(|c| c.is_element() && c.tag_name().name() == "body")
+                .and_then(|b| b.text())
+                .map(|t| t.trim().to_string())
+        })
     } else {
         None
     };
@@ -642,10 +648,7 @@ fn walk_uml_element(
     Some(xmi_id)
 }
 
-fn collect_stereotype_app(
-    node: Node<'_, '_>,
-    out: &mut BTreeMap<String, Vec<V1StereotypeApp>>,
-) {
+fn collect_stereotype_app(node: Node<'_, '_>, out: &mut BTreeMap<String, Vec<V1StereotypeApp>>) {
     let display_name = node.tag_name().name().to_string();
     let canonical_name = display_name.to_ascii_lowercase();
     let mut base_ids = Vec::new();
@@ -700,10 +703,7 @@ fn collect_stereotype_app(
     }
 }
 
-fn parse_extension_node(
-    ext_node: Node<'_, '_>,
-    out: &mut BTreeMap<String, Vec<V1StereotypeApp>>,
-) {
+fn parse_extension_node(ext_node: Node<'_, '_>, out: &mut BTreeMap<String, Vec<V1StereotypeApp>>) {
     // Enterprise Architect stores element stereotypes & tagged values in
     // <xmi:Extension extender="Enterprise Architect"><elements><element xmi:idref="...">
     //   <properties stereotype="block"/>

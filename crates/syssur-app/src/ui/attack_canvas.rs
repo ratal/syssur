@@ -37,7 +37,11 @@ fn subtree_width(node: &AttackTreeNode) -> f32 {
     if node.children.is_empty() {
         LEAF_SLOT_W
     } else {
-        node.children.iter().map(subtree_width).sum::<f32>().max(LEAF_SLOT_W)
+        node.children
+            .iter()
+            .map(subtree_width)
+            .sum::<f32>()
+            .max(LEAF_SLOT_W)
     }
 }
 
@@ -148,7 +152,10 @@ pub(crate) fn show_attack_canvas(
     }
 
     let mut clicked_elem: Option<ElementId> = None;
-    let click_pos = response.clicked().then(|| response.interact_pointer_pos()).flatten();
+    let click_pos = response
+        .clicked()
+        .then(|| response.interact_pointer_pos())
+        .flatten();
 
     for p in &placed {
         let sp = to_screen(p.world_pos);

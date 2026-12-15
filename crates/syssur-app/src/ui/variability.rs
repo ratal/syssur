@@ -186,125 +186,134 @@ fn show_matrix_subview(
     }
 
     let query = state.search.trim().to_ascii_lowercase();
-    ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-        if !model.configurations.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Named Configurations:").strong());
-                for cfg in &model.configurations {
-                    if ui
-                        .button(format!("Load {}", cfg.name))
-                        .on_hover_text(format!("Apply `{}` selections into active configurator", cfg.name))
-                        .clicked()
-                    {
-                        state.active_selections = cfg.selections.clone();
-                        state.z3_result = None;
-                        state.status_msg = Some(format!("Loaded preset `{}`", cfg.name));
-                    }
-                }
-            });
-            ui.add_space(6.0);
-        }
-
-        egui::Grid::new("mbple_config_matrix_grid")
-            .striped(true)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(RichText::new("Discipline").strong());
-                ui.label(RichText::new("Variation Point").strong());
-                ui.label(RichText::new("Active Configurator (Real-time CSP Blocking)").strong());
-                for cfg in &model.configurations {
-                    ui.label(RichText::new(&cfg.name).strong().color(palette.accent));
-                }
-                ui.end_row();
-
-                for point in &model.points {
-                    if let Some(disc_f) = state.discipline_filter {
-                        if point.discipline != disc_f {
-                            continue;
-                        }
-                    }
-                    if !query.is_empty() && !point_matches_query(point, &query) {
-                        continue;
-                    }
-
-                    ui.label(
-                        RichText::new(point.discipline.label())
-                            .small()
-                            .color(palette.text_muted),
-                    );
-                    if ui
-                        .link(RichText::new(&point.name).strong())
-                        .on_hover_text(format!("{} ({})", point.qualified_name, point.owner_context))
-                        .clicked()
-                    {
-                        action = Some(VariabilityAction::SelectElement(point.id.clone()));
-                    }
-
-                    ui.horizontal_wrapped(|ui| {
-                        for variant in &point.variants {
-                            let is_selected =
-                                state.active_selections.get(&point.name) == Some(&variant.name);
-                            let blocked = eval.blocked_choices.iter().find(|b| {
-                                b.point_name == point.name && b.variant_name == variant.name
-                            });
-                            let label_text = match (&variant.safety_level, blocked) {
-                                (Some(s), Some(_)) => format!("{} [{}] [X]", variant.name, s),
-                                (Some(s), None) => format!("{} [{}]", variant.name, s),
-                                (None, Some(_)) => format!("{} [X]", variant.name),
-                                (None, None) => variant.name.clone(),
-                            };
-
-                            let mut btn = Button::new(if blocked.is_some() {
-                                RichText::new(label_text).color(palette.danger).strikethrough()
-                            } else if is_selected {
-                                RichText::new(label_text).strong().color(Color32::WHITE)
-                            } else {
-                                RichText::new(label_text)
-                            });
-                            if is_selected {
-                                btn = btn.fill(palette.accent);
-                            } else if blocked.is_some() {
-                                btn = btn.stroke(Stroke::new(1.0, palette.danger));
-                            }
-
-                            let resp = ui.add_enabled(blocked.is_none(), btn);
-                            if let Some(b) = blocked {
-                                resp.on_disabled_hover_text(format!(
-                                    "Blocked by constraint:\n- {}",
-                                    b.reasons.join("\n- ")
-                                ));
-                            } else {
-                                let hover = build_variant_tooltip(variant);
-                                let resp = if hover.is_empty() {
-                                    resp
-                                } else {
-                                    resp.on_hover_text(hover)
-                                };
-                                if resp.clicked() {
-                                    if is_selected {
-                                        state.active_selections.remove(&point.name);
-                                    } else {
-                                        state
-                                            .active_selections
-                                            .insert(point.name.clone(), variant.name.clone());
-                                    }
-                                    state.z3_result = None;
-                                }
-                            }
-                        }
-                    });
-
+    ScrollArea::both()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if !model.configurations.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Named Configurations:").strong());
                     for cfg in &model.configurations {
-                        let txt = cfg
-                            .selections
-                            .get(&point.name)
-                            .map_or("—", String::as_str);
-                        ui.label(txt);
+                        if ui
+                            .button(format!("Load {}", cfg.name))
+                            .on_hover_text(format!(
+                                "Apply `{}` selections into active configurator",
+                                cfg.name
+                            ))
+                            .clicked()
+                        {
+                            state.active_selections = cfg.selections.clone();
+                            state.z3_result = None;
+                            state.status_msg = Some(format!("Loaded preset `{}`", cfg.name));
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+            }
+
+            egui::Grid::new("mbple_config_matrix_grid")
+                .striped(true)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Discipline").strong());
+                    ui.label(RichText::new("Variation Point").strong());
+                    ui.label(
+                        RichText::new("Active Configurator (Real-time CSP Blocking)").strong(),
+                    );
+                    for cfg in &model.configurations {
+                        ui.label(RichText::new(&cfg.name).strong().color(palette.accent));
                     }
                     ui.end_row();
-                }
-            });
-    });
+
+                    for point in &model.points {
+                        if let Some(disc_f) = state.discipline_filter {
+                            if point.discipline != disc_f {
+                                continue;
+                            }
+                        }
+                        if !query.is_empty() && !point_matches_query(point, &query) {
+                            continue;
+                        }
+
+                        ui.label(
+                            RichText::new(point.discipline.label())
+                                .small()
+                                .color(palette.text_muted),
+                        );
+                        if ui
+                            .link(RichText::new(&point.name).strong())
+                            .on_hover_text(format!(
+                                "{} ({})",
+                                point.qualified_name, point.owner_context
+                            ))
+                            .clicked()
+                        {
+                            action = Some(VariabilityAction::SelectElement(point.id.clone()));
+                        }
+
+                        ui.horizontal_wrapped(|ui| {
+                            for variant in &point.variants {
+                                let is_selected =
+                                    state.active_selections.get(&point.name) == Some(&variant.name);
+                                let blocked = eval.blocked_choices.iter().find(|b| {
+                                    b.point_name == point.name && b.variant_name == variant.name
+                                });
+                                let label_text = match (&variant.safety_level, blocked) {
+                                    (Some(s), Some(_)) => format!("{} [{}] [X]", variant.name, s),
+                                    (Some(s), None) => format!("{} [{}]", variant.name, s),
+                                    (None, Some(_)) => format!("{} [X]", variant.name),
+                                    (None, None) => variant.name.clone(),
+                                };
+
+                                let mut btn = Button::new(if blocked.is_some() {
+                                    RichText::new(label_text)
+                                        .color(palette.danger)
+                                        .strikethrough()
+                                } else if is_selected {
+                                    RichText::new(label_text).strong().color(Color32::WHITE)
+                                } else {
+                                    RichText::new(label_text)
+                                });
+                                if is_selected {
+                                    btn = btn.fill(palette.accent);
+                                } else if blocked.is_some() {
+                                    btn = btn.stroke(Stroke::new(1.0, palette.danger));
+                                }
+
+                                let resp = ui.add_enabled(blocked.is_none(), btn);
+                                if let Some(b) = blocked {
+                                    resp.on_disabled_hover_text(format!(
+                                        "Blocked by constraint:\n- {}",
+                                        b.reasons.join("\n- ")
+                                    ));
+                                } else {
+                                    let hover = build_variant_tooltip(variant);
+                                    let resp = if hover.is_empty() {
+                                        resp
+                                    } else {
+                                        resp.on_hover_text(hover)
+                                    };
+                                    if resp.clicked() {
+                                        if is_selected {
+                                            state.active_selections.remove(&point.name);
+                                        } else {
+                                            state
+                                                .active_selections
+                                                .insert(point.name.clone(), variant.name.clone());
+                                        }
+                                        state.z3_result = None;
+                                    }
+                                }
+                            }
+                        });
+
+                        for cfg in &model.configurations {
+                            let txt = cfg.selections.get(&point.name).map_or("—", String::as_str);
+                            ui.label(txt);
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
 
     action
 }
@@ -330,7 +339,11 @@ fn show_constraints_subview(
                 palette.success
             };
             ui.label(RichText::new(&z3.sat_status).strong().color(col));
-            ui.label(RichText::new(format!("[{}]", z3.engine)).small().color(palette.text_muted));
+            ui.label(
+                RichText::new(format!("[{}]", z3.engine))
+                    .small()
+                    .color(palette.text_muted),
+            );
             if let Some(ref ver) = z3.z3_version {
                 ui.label(RichText::new(ver).small().color(palette.text_muted));
             }
@@ -363,40 +376,43 @@ fn show_constraints_subview(
         return action;
     }
 
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("mbple_constraints_grid")
-            .striped(true)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(RichText::new("Status").strong());
-                ui.label(RichText::new("Kind").strong());
-                ui.label(RichText::new("Name").strong());
-                ui.label(RichText::new("Expression").strong());
-                ui.label(RichText::new("Rationale").strong());
-                ui.end_row();
-
-                for (c, o) in model.constraints.iter().zip(eval.outcomes.iter()) {
-                    let status_col = match o.status {
-                        ConstraintEvalStatus::Satisfied => palette.success,
-                        ConstraintEvalStatus::Violated => palette.danger,
-                        ConstraintEvalStatus::Undecided => palette.warning,
-                    };
-                    ui.label(RichText::new(o.status.label()).strong().color(status_col));
-                    let kind_txt = match o.kind {
-                        VariabilityConstraintKind::Requires => "@Requires",
-                        VariabilityConstraintKind::Excludes => "@Excludes",
-                        VariabilityConstraintKind::AssertExpression => "assert",
-                    };
-                    ui.label(RichText::new(kind_txt).small());
-                    if ui.link(&o.name).clicked() {
-                        action = Some(VariabilityAction::SelectElement(c.source_element.clone()));
-                    }
-                    ui.code(&o.expression);
-                    ui.label(o.rationale.as_deref().unwrap_or("—"));
+    ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Grid::new("mbple_constraints_grid")
+                .striped(true)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Status").strong());
+                    ui.label(RichText::new("Kind").strong());
+                    ui.label(RichText::new("Name").strong());
+                    ui.label(RichText::new("Expression").strong());
+                    ui.label(RichText::new("Rationale").strong());
                     ui.end_row();
-                }
-            });
-    });
+
+                    for (c, o) in model.constraints.iter().zip(eval.outcomes.iter()) {
+                        let status_col = match o.status {
+                            ConstraintEvalStatus::Satisfied => palette.success,
+                            ConstraintEvalStatus::Violated => palette.danger,
+                            ConstraintEvalStatus::Undecided => palette.warning,
+                        };
+                        ui.label(RichText::new(o.status.label()).strong().color(status_col));
+                        let kind_txt = match o.kind {
+                            VariabilityConstraintKind::Requires => "@Requires",
+                            VariabilityConstraintKind::Excludes => "@Excludes",
+                            VariabilityConstraintKind::AssertExpression => "assert",
+                        };
+                        ui.label(RichText::new(kind_txt).small());
+                        if ui.link(&o.name).clicked() {
+                            action =
+                                Some(VariabilityAction::SelectElement(c.source_element.clone()));
+                        }
+                        ui.code(&o.expression);
+                        ui.label(o.rationale.as_deref().unwrap_or("—"));
+                        ui.end_row();
+                    }
+                });
+        });
 
     action
 }
@@ -408,7 +424,13 @@ fn infer_primary_base_def(model: &VariabilityModel) -> String {
     model
         .points
         .first()
-        .map(|p| p.owner_context.rsplit("::").next().unwrap_or(&p.owner_context).to_string())
+        .map(|p| {
+            p.owner_context
+                .rsplit("::")
+                .next()
+                .unwrap_or(&p.owner_context)
+                .to_string()
+        })
         .unwrap_or_default()
 }
 

@@ -162,7 +162,12 @@ fn map_github_permissions_obj(item: &Value) -> (String, ForgeRole, bool) {
         return (role_name.to_string(), role, denied);
     }
     let perms = item.get("permissions");
-    let flag = |k: &str| perms.and_then(|p| p.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    let flag = |k: &str| {
+        perms
+            .and_then(|p| p.get(k))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     if flag("admin") {
         ("admin".to_string(), ForgeRole::Admin, false)
     } else if flag("maintain") {
@@ -208,7 +213,12 @@ fn map_gitea_permissions_obj(item: &Value) -> (String, ForgeRole, bool) {
         return (p.to_string(), role, denied);
     }
     let perms = item.get("permissions");
-    let flag = |k: &str| perms.and_then(|p| p.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    let flag = |k: &str| {
+        perms
+            .and_then(|p| p.get(k))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     if flag("admin") {
         ("admin".to_string(), ForgeRole::Admin, false)
     } else if flag("push") {
@@ -322,7 +332,9 @@ pub async fn sync_forge_permissions(
 ) -> Result<ForgePermissionSyncResult, StoreError> {
     let repo = cfg.repo.trim().trim_matches('/').to_string();
     if repo.is_empty() {
-        return Err(StoreError::Git("Repository slug cannot be empty".to_string()));
+        return Err(StoreError::Git(
+            "Repository slug cannot be empty".to_string(),
+        ));
     }
     let api_base = cfg
         .api_base_url
@@ -369,9 +381,9 @@ pub async fn sync_forge_permissions(
             } else {
                 let url = format!("{api_base}/repos/{repo}/collaborators?per_page=100");
                 let val = fetch_json(&url, headers).await?;
-                let arr = val
-                    .as_array()
-                    .ok_or_else(|| StoreError::Git("Expected array from GitHub collaborators API".to_string()))?;
+                let arr = val.as_array().ok_or_else(|| {
+                    StoreError::Git("Expected array from GitHub collaborators API".to_string())
+                })?;
                 for item in arr {
                     let username = item
                         .get("login")
@@ -393,9 +405,9 @@ pub async fn sync_forge_permissions(
             let encoded_repo = encode_uri_component(&repo);
             let url = format!("{api_base}/projects/{encoded_repo}/members/all?per_page=100");
             let val = fetch_json(&url, headers).await?;
-            let arr = val
-                .as_array()
-                .ok_or_else(|| StoreError::Git("Expected array from GitLab members API".to_string()))?;
+            let arr = val.as_array().ok_or_else(|| {
+                StoreError::Git("Expected array from GitLab members API".to_string())
+            })?;
             for item in arr {
                 let username = item
                     .get("username")
@@ -477,9 +489,9 @@ pub async fn sync_forge_permissions(
             } else {
                 let url = format!("{api_base}/repos/{repo}/collaborators");
                 let val = fetch_json(&url, headers).await?;
-                let arr = val
-                    .as_array()
-                    .ok_or_else(|| StoreError::Git("Expected array from Gitea collaborators API".to_string()))?;
+                let arr = val.as_array().ok_or_else(|| {
+                    StoreError::Git("Expected array from Gitea collaborators API".to_string())
+                })?;
                 for item in arr {
                     let username = item
                         .get("login")
@@ -528,7 +540,10 @@ mod tests {
         AxumPath((_owner, _repo, user)): AxumPath<(String, String, String)>,
         req: Request,
     ) -> impl IntoResponse {
-        if req.headers().get("authorization").and_then(|v| v.to_str().ok())
+        if req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
             == Some("Bearer forbidden-tok")
         {
             return (StatusCode::FORBIDDEN, "Bad credentials").into_response();
@@ -551,10 +566,15 @@ mod tests {
         ]))
     }
 
-    async fn mock_gitlab_members(AxumPath(project): AxumPath<String>, req: Request) -> impl IntoResponse {
+    async fn mock_gitlab_members(
+        AxumPath(project): AxumPath<String>,
+        req: Request,
+    ) -> impl IntoResponse {
         assert_eq!(project, "acme/sub/rover");
         assert_eq!(
-            req.headers().get("private-token").and_then(|v| v.to_str().ok()),
+            req.headers()
+                .get("private-token")
+                .and_then(|v| v.to_str().ok()),
             Some("gl-tok")
         );
         Json(serde_json::json!([
@@ -567,7 +587,9 @@ mod tests {
 
     async fn mock_gitea_collabs(req: Request) -> impl IntoResponse {
         assert_eq!(
-            req.headers().get("authorization").and_then(|v| v.to_str().ok()),
+            req.headers()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok()),
             Some("token gt-tok")
         );
         Json(serde_json::json!([
@@ -588,7 +610,10 @@ mod tests {
                 get(mock_github_collabs),
             )
             .route("/projects/{id}/members/all", get(mock_gitlab_members))
-            .route("/gitea/repos/{owner}/{repo}/collaborators", get(mock_gitea_collabs));
+            .route(
+                "/gitea/repos/{owner}/{repo}/collaborators",
+                get(mock_gitea_collabs),
+            );
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -617,7 +642,10 @@ mod tests {
         .expect("GitHub triage user sync");
         let pol = gh_res.policy_for_user.expect("policy_for_user");
         assert_eq!(pol.role, ForgeRole::Verifier);
-        assert_eq!(pol.packages.get("RoverSystem"), Some(&ForgeVisibility::BlackBox));
+        assert_eq!(
+            pol.packages.get("RoverSystem"),
+            Some(&ForgeVisibility::BlackBox)
+        );
         assert_eq!(pol.packages.get("SecretCore"), Some(&ForgeVisibility::Deny));
 
         // 2. GitHub collaborators list
@@ -671,7 +699,10 @@ mod tests {
         assert_eq!(gl_res.members[1].role, ForgeRole::Editor);
         assert_eq!(gl_res.members[2].role, ForgeRole::Verifier);
         assert_eq!(gl_res.members[3].role, ForgeRole::Viewer);
-        assert_eq!(gl_res.policy_for_user.as_ref().unwrap().role, ForgeRole::Editor);
+        assert_eq!(
+            gl_res.policy_for_user.as_ref().unwrap().role,
+            ForgeRole::Editor
+        );
         assert_eq!(
             gl_res.policy_for_user.unwrap().packages.get("RoverSystem"),
             Some(&ForgeVisibility::WhiteBox)

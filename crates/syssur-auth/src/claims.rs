@@ -214,7 +214,12 @@ impl UserIdentity {
         } else {
             self.display_name.clone()
         };
-        let email = match self.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+        let email = match self
+            .email
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+        {
             Some(email) => email.to_string(),
             None => {
                 let sanitized_sub: String = self

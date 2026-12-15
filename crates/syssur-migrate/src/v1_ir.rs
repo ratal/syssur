@@ -193,16 +193,12 @@ pub struct V1Element {
 impl V1Element {
     pub fn has_stereotype(&self, canonical: &str) -> bool {
         let needle = canonical.to_ascii_lowercase();
-        self.stereotypes
-            .iter()
-            .any(|s| s.canonical_name == needle)
+        self.stereotypes.iter().any(|s| s.canonical_name == needle)
     }
 
     pub fn stereotype(&self, canonical: &str) -> Option<&V1StereotypeApp> {
         let needle = canonical.to_ascii_lowercase();
-        self.stereotypes
-            .iter()
-            .find(|s| s.canonical_name == needle)
+        self.stereotypes.iter().find(|s| s.canonical_name == needle)
     }
 
     pub fn stereotype_names(&self) -> Vec<String> {

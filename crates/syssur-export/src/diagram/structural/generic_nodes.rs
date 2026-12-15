@@ -10,7 +10,6 @@ use syssur_model::{
     ViewFilter,
 };
 
-
 pub(super) fn collect_instantiated_part_defs(
     graph: &DefinitionGraph,
     filter: &ViewFilter,
@@ -60,8 +59,10 @@ pub(super) fn push_generic_element_node(
     if !expanded_keys.insert(path.canonical_key()) {
         return false;
     }
-    if matches!(elem.kind, SysmlElementKind::Comment | SysmlElementKind::TextualRep)
-        || (elem.kind == SysmlElementKind::Metadata && !elem.is_def)
+    if matches!(
+        elem.kind,
+        SysmlElementKind::Comment | SysmlElementKind::TextualRep
+    ) || (elem.kind == SysmlElementKind::Metadata && !elem.is_def)
     {
         let (stereo, display_label, attributes) = match elem.kind {
             SysmlElementKind::Comment => {
@@ -205,13 +206,25 @@ pub(super) fn push_generic_element_node(
             NodeShape::GenericElement,
             match elem.kind {
                 SysmlElementKind::Item => {
-                    if elem.is_def { "«item def»" } else { "«item»" }
+                    if elem.is_def {
+                        "«item def»"
+                    } else {
+                        "«item»"
+                    }
                 }
                 SysmlElementKind::Attribute => {
-                    if elem.is_def { "«attribute def»" } else { "«attribute»" }
+                    if elem.is_def {
+                        "«attribute def»"
+                    } else {
+                        "«attribute»"
+                    }
                 }
                 SysmlElementKind::Enum => {
-                    if elem.is_def { "«enumeration def»" } else { "«enum»" }
+                    if elem.is_def {
+                        "«enumeration def»"
+                    } else {
+                        "«enum»"
+                    }
                 }
                 SysmlElementKind::Occurrence => match (elem.is_def, is_individual) {
                     (true, true) => "«individual occurrence def»",
@@ -223,25 +236,53 @@ pub(super) fn push_generic_element_node(
                 SysmlElementKind::Snapshot => "«snapshot»",
                 SysmlElementKind::EventOccurrence => "«event occurrence»",
                 SysmlElementKind::Calc => {
-                    if elem.is_def { "«calc def»" } else { "«calc»" }
+                    if elem.is_def {
+                        "«calc def»"
+                    } else {
+                        "«calc»"
+                    }
                 }
                 SysmlElementKind::Connection => {
-                    if elem.is_def { "«connection def»" } else { "«connection»" }
+                    if elem.is_def {
+                        "«connection def»"
+                    } else {
+                        "«connection»"
+                    }
                 }
                 SysmlElementKind::Interface => {
-                    if elem.is_def { "«interface def»" } else { "«interface»" }
+                    if elem.is_def {
+                        "«interface def»"
+                    } else {
+                        "«interface»"
+                    }
                 }
                 SysmlElementKind::Allocation => {
-                    if elem.is_def { "«allocation def»" } else { "«allocation»" }
+                    if elem.is_def {
+                        "«allocation def»"
+                    } else {
+                        "«allocation»"
+                    }
                 }
                 SysmlElementKind::Flow => {
-                    if elem.is_def { "«flow def»" } else { "«flow»" }
+                    if elem.is_def {
+                        "«flow def»"
+                    } else {
+                        "«flow»"
+                    }
                 }
                 SysmlElementKind::Viewpoint => {
-                    if elem.is_def { "«viewpoint def»" } else { "«viewpoint»" }
+                    if elem.is_def {
+                        "«viewpoint def»"
+                    } else {
+                        "«viewpoint»"
+                    }
                 }
                 SysmlElementKind::Rendering => {
-                    if elem.is_def { "«rendering def»" } else { "«rendering»" }
+                    if elem.is_def {
+                        "«rendering def»"
+                    } else {
+                        "«rendering»"
+                    }
                 }
                 SysmlElementKind::Metadata => "«metadata def»",
                 SysmlElementKind::PerformAction => "«perform action»",
@@ -433,7 +474,10 @@ pub(super) fn expand_case_element_children(
                 let actor_path = InstancePath::root(child.id.clone());
                 owner_actors.insert(child.name.clone(), actor_path.clone());
                 owner_actors.insert(child.id.as_str().to_string(), actor_path.clone());
-                owner_actors.insert(format!("{}::{}", owner.name, child.name), actor_path.clone());
+                owner_actors.insert(
+                    format!("{}::{}", owner.name, child.name),
+                    actor_path.clone(),
+                );
                 input.edges.push(LayoutEdgeSpec {
                     id: format!("case_actor#{}#{idx}", owner.id),
                     source_node: actor_path,
@@ -679,4 +723,3 @@ pub(super) fn push_view_node(
     );
     true
 }
-

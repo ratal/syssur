@@ -2,16 +2,16 @@ mod filter;
 mod libraries;
 mod tree;
 
-use filter::package_matches_filter;
-use tree::{render_explorer_package, render_instance_tree_ui, ExplorerTreeView};
 use crate::app::{ExplorerClipboard, ExplorerClipboardMode, RenameDialog, SyssurApp};
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::io::IoModalKind;
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
 use crate::ui::theme::ThemePalette;
 use egui::{RichText, ScrollArea, TextEdit, Ui};
+use filter::package_matches_filter;
 use syssur_cmd::{SyssurCommand, TransferMode};
 use syssur_model::{DefinitionGraph, ElementId, InstanceNode, ViewKind};
+use tree::{render_explorer_package, render_instance_tree_ui, ExplorerTreeView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum ExplorerTab {
@@ -23,12 +23,17 @@ pub(crate) enum ExplorerTab {
 
 pub(super) struct ExplorerActions<'a> {
     pub(super) clipboard: Option<&'a ExplorerClipboard>,
-    pub(super) suspect_elements: &'a std::collections::BTreeMap<ElementId, syssur_model::SuspectImpact>,
+    pub(super) suspect_elements:
+        &'a std::collections::BTreeMap<ElementId, syssur_model::SuspectImpact>,
     pub(super) select_elem: Option<ElementId>,
     pub(super) open_view_id: Option<ElementId>,
     pub(super) open_root_id: Option<(ElementId, ViewKind)>,
     pub(super) rename_req: Option<(ElementId, String)>,
-    pub(super) pending_catalog: Option<(&'static crate::catalog::SysmlCatalogItem, Option<String>, String)>,
+    pub(super) pending_catalog: Option<(
+        &'static crate::catalog::SysmlCatalogItem,
+        Option<String>,
+        String,
+    )>,
     pub(super) pending_cmd: Option<SyssurCommand>,
     pub(super) pending_clipboard: Option<(ElementId, ExplorerClipboardMode)>,
     pub(super) pending_transfer: Option<(ElementId, ElementId, TransferMode)>,
@@ -164,11 +169,7 @@ impl SyssurApp {
                         &[("name", FluentValue::from(cb.element_id.short_name()))],
                     );
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(banner_text)
-                                .small()
-                                .color(palette.info),
-                        );
+                        ui.label(RichText::new(banner_text).small().color(palette.info));
                         if ui
                             .small_button("×")
                             .on_hover_text(tr(locale, TextKey::ExplorerClearClipboardTip))
@@ -379,7 +380,6 @@ impl SyssurApp {
                 }
             });
     }
-
 }
 
 #[cfg(test)]
@@ -401,4 +401,3 @@ mod tests {
         }
     }
 }
-

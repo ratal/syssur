@@ -42,8 +42,10 @@ pub(crate) fn add_specialization_clause(
     op: &str,
     target: &str,
 ) -> Result<TextEdit, CommandError> {
-    let header_idx = find_header_index(text, ALL_CONTAINER_PREFIXES, element_name)
-        .ok_or_else(|| CommandError::MissingContainer(element_name.to_string(), file.to_string()))?;
+    let header_idx =
+        find_header_index(text, ALL_CONTAINER_PREFIXES, element_name).ok_or_else(|| {
+            CommandError::MissingContainer(element_name.to_string(), file.to_string())
+        })?;
     let line_end = text[header_idx..]
         .find('\n')
         .map_or(text.len(), |n| header_idx + n);
@@ -105,7 +107,9 @@ pub(crate) fn toggle_modifier_edit(
         if tokens.contains(&"standard") {
             tokens.into_iter().filter(|t| *t != "standard").collect()
         } else {
-            let pkg_pos = tokens.iter().position(|t| *t == "library" || *t == "package");
+            let pkg_pos = tokens
+                .iter()
+                .position(|t| *t == "library" || *t == "package");
             let mut out = tokens;
             if let Some(pos) = pkg_pos {
                 if !out.contains(&"library") {
@@ -362,7 +366,11 @@ pub(crate) fn extract_line_aligned_block(
 
 /// Normalizes indentation of `snippet` so its outermost non-empty lines sit at `target_indent`
 /// while preserving relative nested indentation and ending with a single `\n`.
-pub(crate) fn reindent_block(snippet: &str, target_indent: &str, first_line_aligned: bool) -> String {
+pub(crate) fn reindent_block(
+    snippet: &str,
+    target_indent: &str,
+    first_line_aligned: bool,
+) -> String {
     let normalized = snippet.replace("\r\n", "\n");
     let trimmed = normalized.trim_end_matches('\n');
     let lines: Vec<&str> = trimmed.split('\n').collect();
@@ -551,11 +559,7 @@ pub fn plan_transfer_span_to_package(
         line_aligned,
     )?;
     let target_after = apply_text_edit(target_text, &insert_edit);
-    let target_delta = FileTextDelta::modified(
-        target_file,
-        target_text.to_string(),
-        target_after,
-    );
+    let target_delta = FileTextDelta::modified(target_file, target_text.to_string(), target_after);
 
     match mode {
         TransferMode::Copy => Ok(vec![target_delta]),
@@ -564,11 +568,8 @@ pub fn plan_transfer_span_to_package(
             let mut source_after = String::with_capacity(source_text.len().saturating_sub(removed));
             source_after.push_str(&source_text[..del_start]);
             source_after.push_str(&source_text[del_end..]);
-            let source_delta = FileTextDelta::modified(
-                source_file,
-                source_text.to_string(),
-                source_after,
-            );
+            let source_delta =
+                FileTextDelta::modified(source_file, source_text.to_string(), source_after);
             Ok(vec![target_delta, source_delta])
         }
     }
@@ -842,11 +843,10 @@ pub fn plan_extract_package_to_file(
                 &["standard library package", "library package", "package"],
                 pkg_name,
             ) {
-                extracted = insert_lines_after_package_open(clean_new, &extracted, ext_hdr, &imp_block)?;
+                extracted =
+                    insert_lines_after_package_open(clean_new, &extracted, ext_hdr, &imp_block)?;
             } else if let Some(first_semi_brace) = extracted.find('{') {
-                let hdr_offset = extracted[..first_semi_brace]
-                    .rfind("package")
-                    .unwrap_or(0);
+                let hdr_offset = extracted[..first_semi_brace].rfind("package").unwrap_or(0);
                 extracted =
                     insert_lines_after_package_open(clean_new, &extracted, hdr_offset, &imp_block)?;
             }
@@ -899,8 +899,10 @@ pub(crate) fn move_element_to_package_edit(
     element_name: &str,
     target_package: &str,
 ) -> Result<TextEdit, CommandError> {
-    let (src_start, src_end) = find_element_block_span(text, None, element_name)
-        .ok_or_else(|| CommandError::MissingContainer(element_name.to_string(), file.to_string()))?;
+    let (src_start, src_end) =
+        find_element_block_span(text, None, element_name).ok_or_else(|| {
+            CommandError::MissingContainer(element_name.to_string(), file.to_string())
+        })?;
     let pkg_prefixes = ["standard library package", "library package", "package"];
     let pkg_hdr = find_header_index(text, &pkg_prefixes, target_package).ok_or_else(|| {
         CommandError::MissingContainer(target_package.to_string(), file.to_string())

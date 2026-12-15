@@ -170,7 +170,11 @@ pub struct ProjectCollab {
 }
 
 impl ProjectCollab {
-    pub fn open_file(&mut self, path: impl Into<String>, initial_text: &str) -> Result<(), CollabError> {
+    pub fn open_file(
+        &mut self,
+        path: impl Into<String>,
+        initial_text: &str,
+    ) -> Result<(), CollabError> {
         let path = path.into();
         let doc = FileDoc::new_with_text(initial_text)?;
         self.files.insert(path, doc);
@@ -213,7 +217,11 @@ impl ProjectCollab {
         Ok(deltas)
     }
 
-    pub fn set_file_text(&self, file: &str, new_text: &str) -> Result<Option<Vec<u8>>, CollabError> {
+    pub fn set_file_text(
+        &self,
+        file: &str,
+        new_text: &str,
+    ) -> Result<Option<Vec<u8>>, CollabError> {
         let doc = self
             .files
             .get(file)
@@ -248,10 +256,16 @@ mod tests {
 
         // Peer A inserts at end; Peer B inserts inside BatteryPack concurrently.
         let end = initial.len();
-        peer_a.apply_byte_edit(end, end, "// end comment\n").unwrap();
+        peer_a
+            .apply_byte_edit(end, end, "// end comment\n")
+            .unwrap();
         let insert_pos = initial.find("{}").unwrap() + 1;
         peer_b
-            .apply_byte_edit(insert_pos, insert_pos, "\n        port powerOut : PowerPort;\n    ")
+            .apply_byte_edit(
+                insert_pos,
+                insert_pos,
+                "\n        port powerOut : PowerPort;\n    ",
+            )
             .unwrap();
 
         let delta_a = peer_a.export_updates_since(&vv_a).unwrap();
@@ -268,7 +282,9 @@ mod tests {
     #[test]
     fn hello_handshake_reconciles_offline_edits_across_projects() {
         let mut client = ProjectCollab::default();
-        client.open_file("power.sysml", "package Power {}\n").unwrap();
+        client
+            .open_file("power.sysml", "package Power {}\n")
+            .unwrap();
         let snap = client.files["power.sysml"].export_snapshot().unwrap();
 
         let mut server = ProjectCollab::default();
@@ -293,7 +309,9 @@ mod tests {
         }
 
         assert_eq!(client.snapshot_texts(), server.snapshot_texts());
-        assert!(server.files["power.sysml"].text().contains("client offline"));
+        assert!(server.files["power.sysml"]
+            .text()
+            .contains("client offline"));
         assert!(client.files.contains_key("views.sysml"));
     }
 
@@ -313,7 +331,8 @@ mod tests {
         assert_eq!(decoded, p);
 
         // Legacy payload without color_rgb / active_view / cursor_world still deserializes.
-        let legacy = r#"{"user_id":"bob","display_name":"Bob","active_file":null,"selected_instance":null}"#;
+        let legacy =
+            r#"{"user_id":"bob","display_name":"Bob","active_file":null,"selected_instance":null}"#;
         let legacy_parsed: UserPresence = serde_json::from_str(legacy).unwrap();
         assert_eq!(legacy_parsed.user_id, "bob");
         assert_eq!(legacy_parsed.color_rgb, [0, 0, 0]);

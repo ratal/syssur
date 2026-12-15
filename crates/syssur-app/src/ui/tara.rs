@@ -124,9 +124,7 @@ fn show_tara_matrix_subview(
                 palette.success
             }),
         );
-        ui.label(
-            RichText::new(format!("Safety-linked: {}", report.safety_linked_count)).small(),
-        );
+        ui.label(RichText::new(format!("Safety-linked: {}", report.safety_linked_count)).small());
         ui.separator();
         for s in [
             StrideCategory::Spoofing,
@@ -166,7 +164,10 @@ fn show_tara_matrix_subview(
         }
         if ui.button("Copy CSV").clicked() {
             ui.ctx().copy_text(format_tara_csv(&report));
-            state.status_msg = Some(format!("Copied {} TARA row(s) as CSV", report.threats.len()));
+            state.status_msg = Some(format!(
+                "Copied {} TARA row(s) as CSV",
+                report.threats.len()
+            ));
         }
         if ui.button("Copy Markdown").clicked() {
             ui.ctx().copy_text(format_tara_markdown(&report));
@@ -285,9 +286,7 @@ fn show_tara_matrix_subview(
                             .color(risk_color32(t.residual_risk, palette)),
                     );
                     ui.label(RichText::new(t.cal.label()).small().strong());
-                    ui.label(
-                        RichText::new(t.treatment.map_or("—", |tr| tr.label())).small(),
-                    );
+                    ui.label(RichText::new(t.treatment.map_or("—", |tr| tr.label())).small());
                     let mut notes = t.controls.clone();
                     if let Some(a) = t.safety_asil {
                         notes.push(format!("ISO26262 {}", a.short_label()));
@@ -515,8 +514,11 @@ fn show_compliance_subview(
 
         ui.add_space(10.0);
         ui.label(
-            RichText::new(format!("ISO/SAE 21434 Normative Findings ({})", rep.findings.len()))
-                .strong(),
+            RichText::new(format!(
+                "ISO/SAE 21434 Normative Findings ({})",
+                rep.findings.len()
+            ))
+            .strong(),
         );
         if rep.findings.is_empty() {
             ui.label(

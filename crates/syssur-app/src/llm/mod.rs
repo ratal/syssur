@@ -13,7 +13,9 @@ use self::cli_agent::{
     CliStreamEvent,
 };
 use self::config::{LlmConfig, LlmProviderPreset, WireProtocol};
-use self::detect::{apply_detected_backend, pick_preferred_backend, spawn_detection, DetectedBackend};
+use self::detect::{
+    apply_detected_backend, pick_preferred_backend, spawn_detection, DetectedBackend,
+};
 use self::protocol::{
     build_http_request, build_list_models_request, parse_http_response, parse_list_models_response,
     LlmMessage,
@@ -222,9 +224,11 @@ impl SyssurApp {
             self.llm.models_fetch_error = None;
             let request_id = crate::vscode::next_request_id();
             self.llm.models_fetch_in_progress = true;
-            if let Err(err) = crate::vscode::post_to_host(
-                &crate::vscode::AppToHostMessage::LmListModels { request_id },
-            ) {
+            if let Err(err) =
+                crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::LmListModels {
+                    request_id,
+                })
+            {
                 self.llm.models_fetch_in_progress = false;
                 self.llm.models_fetch_error = Some(err);
             }
@@ -346,15 +350,15 @@ impl SyssurApp {
                 model_id.as_deref().unwrap_or("VS Code Copilot"),
             ));
             self.llm.vscode_in_flight_req = Some((request_id, gen_id));
-            if let Err(err) = crate::vscode::post_to_host(
-                &crate::vscode::AppToHostMessage::LmSendTurn {
+            if let Err(err) =
+                crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::LmSendTurn {
                     request_id,
                     model_id,
                     system_prompt,
                     messages,
                     tools,
-                },
-            ) {
+                })
+            {
                 self.llm.vscode_in_flight_req = None;
                 self.llm.chat_log.push(ChatEntry::Error(err));
                 self.llm.finish_turn();
@@ -492,7 +496,8 @@ impl SyssurApp {
                             command_preview,
                             mirror_dir,
                         } => {
-                            self.llm.push_cli_log_line(format!("[cmd] {command_preview}"));
+                            self.llm
+                                .push_cli_log_line(format!("[cmd] {command_preview}"));
                             self.llm.push_cli_log_line(format!("[cwd] {mirror_dir}"));
                         }
                         CliStreamEvent::StdoutLine(line) => {
@@ -516,8 +521,8 @@ impl SyssurApp {
                 if let Some(res) = finished_payload {
                     match res {
                         Ok(output) => {
-                            let no_file_changes = output.modified_files.is_empty()
-                                && output.created_files.is_empty();
+                            let no_file_changes =
+                                output.modified_files.is_empty() && output.created_files.is_empty();
                             self.apply_cli_agent_output(output);
                             if no_file_changes {
                                 self.llm.flush_cli_debug_log_entry(
@@ -535,10 +540,8 @@ impl SyssurApp {
                     self.llm.finish_turn();
                     return;
                 } else if cli_disconnected {
-                    self.llm.flush_cli_debug_log_entry(
-                        "CLI worker disconnected unexpectedly",
-                        true,
-                    );
+                    self.llm
+                        .flush_cli_debug_log_entry("CLI worker disconnected unexpectedly", true);
                     self.llm.chat_log.push(ChatEntry::Error(
                         "CLI agent worker channel closed unexpectedly".to_string(),
                     ));
@@ -579,9 +582,9 @@ impl SyssurApp {
                 return;
             }
             Err(()) => {
-                self.llm
-                    .chat_log
-                    .push(ChatEntry::Error("LLM request channel closed unexpectedly".to_string()));
+                self.llm.chat_log.push(ChatEntry::Error(
+                    "LLM request channel closed unexpectedly".to_string(),
+                ));
                 self.llm.finish_turn();
                 return;
             }
@@ -777,9 +780,9 @@ impl SyssurApp {
 
         for (file, content) in output.created_files {
             if let Err(e) = self.collab.open_file(&file, &content) {
-                self.llm
-                    .chat_log
-                    .push(ChatEntry::Error(format!("Failed to open created '{file}': {e}")));
+                self.llm.chat_log.push(ChatEntry::Error(format!(
+                    "Failed to open created '{file}': {e}"
+                )));
                 continue;
             }
             self.history.record(HistoryEntry::single(
@@ -821,7 +824,9 @@ impl SyssurApp {
                 text: trimmed.to_string(),
                 tool_calls: Vec::new(),
             });
-            self.llm.chat_log.push(ChatEntry::Assistant(trimmed.to_string()));
+            self.llm
+                .chat_log
+                .push(ChatEntry::Assistant(trimmed.to_string()));
         }
     }
 
@@ -831,9 +836,9 @@ impl SyssurApp {
                 cancel.store(true, Ordering::Relaxed);
             }
             if let Some((request_id, _)) = self.llm.vscode_in_flight_req.take() {
-                let _ = crate::vscode::post_to_host(
-                    &crate::vscode::AppToHostMessage::LmCancel { request_id },
-                );
+                let _ = crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::LmCancel {
+                    request_id,
+                });
             }
             self.llm
                 .flush_cli_debug_log_entry("CLI output before cancel", false);

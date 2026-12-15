@@ -59,7 +59,11 @@ impl OslcConnector {
         if let Some((k, v)) = build_auth_header(&self.profile.auth, &self.creds) {
             headers.push((k, v));
         }
-        let mut req = ehttp::Request::new(ehttp::Method::GET, url.to_string(), ehttp::Headers { headers });
+        let mut req = ehttp::Request::new(
+            ehttp::Method::GET,
+            url.to_string(),
+            ehttp::Headers { headers },
+        );
         req.timeout = Some(std::time::Duration::from_secs(45));
         let (_, body, ctype) = crate::connector::send_ehttp_blocking(req)?;
         Ok((body, ctype))
@@ -87,8 +91,7 @@ impl OslcConnector {
 pub fn parse_oslc_catalog_and_sp(body: &str, content_type: Option<&str>) -> OslcDiscovery {
     let mut out = OslcDiscovery::default();
     let trimmed = body.trim();
-    let is_xml = trimmed.starts_with('<')
-        || content_type.is_some_and(|ct| ct.contains("xml"));
+    let is_xml = trimmed.starts_with('<') || content_type.is_some_and(|ct| ct.contains("xml"));
 
     if !is_xml && (trimmed.starts_with('{') || trimmed.starts_with('[')) {
         if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
@@ -104,7 +107,9 @@ pub fn parse_oslc_catalog_and_sp(body: &str, content_type: Option<&str>) -> Oslc
                 if local == "serviceProvider" || local == "ServiceProvider" {
                     if let Some(res) = node
                         .attribute(("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "resource"))
-                        .or_else(|| node.attribute(("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "about")))
+                        .or_else(|| {
+                            node.attribute(("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "about"))
+                        })
                     {
                         if !res.trim().is_empty() {
                             out.service_provider_urls.push(res.trim().to_string());
@@ -120,7 +125,8 @@ pub fn parse_oslc_catalog_and_sp(body: &str, content_type: Option<&str>) -> Oslc
                             .and_then(|p| p.children().find(|c| c.tag_name().name() == "title"))
                             .and_then(|t| t.text())
                             .unwrap_or("OSLC Query");
-                        out.query_bases.push((title.to_string(), res.trim().to_string()));
+                        out.query_bases
+                            .push((title.to_string(), res.trim().to_string()));
                     }
                 } else if local == "creation" {
                     if let Some(res) = node
@@ -132,7 +138,8 @@ pub fn parse_oslc_catalog_and_sp(body: &str, content_type: Option<&str>) -> Oslc
                             .and_then(|p| p.children().find(|c| c.tag_name().name() == "title"))
                             .and_then(|t| t.text())
                             .unwrap_or("OSLC Create");
-                        out.creation_factories.push((title.to_string(), res.trim().to_string()));
+                        out.creation_factories
+                            .push((title.to_string(), res.trim().to_string()));
                     }
                 }
             }
@@ -223,7 +230,10 @@ fn parse_oslc_jsonld(raw: &str, tracker_id: &str) -> Result<Vec<AlmRecord>, AlmE
         };
         let types: Vec<String> = match obj.get("@type") {
             Some(Value::String(s)) => vec![s.clone()],
-            Some(Value::Array(arr)) => arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            Some(Value::Array(arr)) => arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
             _ => Vec::new(),
         };
         let is_req = types.iter().any(|t| t.contains("Requirement"));
@@ -264,9 +274,7 @@ fn parse_oslc_jsonld(raw: &str, tracker_id: &str) -> Result<Vec<AlmRecord>, AlmE
         let constraint_expr = obj
             .get("sysml:constraintExpression")
             .and_then(extract_json_str);
-        let modified_at = obj
-            .get("dcterms:modified")
-            .and_then(extract_json_str);
+        let modified_at = obj.get("dcterms:modified").and_then(extract_json_str);
         let status = obj
             .get("syssur:almStatus")
             .or_else(|| obj.get("oslc_rm:status"))
@@ -327,7 +335,10 @@ fn parse_oslc_rdfxml(raw: &str, tracker_id: &str) -> Result<Vec<AlmRecord>, AlmE
     let mut out = Vec::new();
     for node in doc.descendants().filter(|n| n.is_element()) {
         let local = node.tag_name().name();
-        let is_subject = matches!(local, "Description" | "Requirement" | "RequirementUsage" | "RequirementDefinition");
+        let is_subject = matches!(
+            local,
+            "Description" | "Requirement" | "RequirementUsage" | "RequirementDefinition"
+        );
         if !is_subject {
             continue;
         }
@@ -465,7 +476,11 @@ fn parse_oslc_rdfxml(raw: &str, tracker_id: &str) -> Result<Vec<AlmRecord>, AlmE
 fn parse_oslc_turtle_basic(raw: &str, tracker_id: &str) -> Vec<AlmRecord> {
     let mut out = Vec::new();
     for block in raw.split("\n\n") {
-        let lines: Vec<&str> = block.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("@prefix")).collect();
+        let lines: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("@prefix"))
+            .collect();
         if lines.is_empty() || !lines[0].starts_with('<') {
             continue;
         }
@@ -480,7 +495,10 @@ fn parse_oslc_turtle_basic(raw: &str, tracker_id: &str) -> Vec<AlmRecord> {
         let mut desc = String::new();
         let mut key = None;
         for line in &lines[1..] {
-            if let Some(rest) = line.strip_prefix("rdfs:label").or_else(|| line.strip_prefix("dcterms:title")) {
+            if let Some(rest) = line
+                .strip_prefix("rdfs:label")
+                .or_else(|| line.strip_prefix("dcterms:title"))
+            {
                 title = Some(strip_outer_quotes(rest.trim_end_matches(['.', ';', ' '])));
             } else if let Some(rest) = line.strip_prefix("dcterms:description") {
                 desc = strip_outer_quotes(rest.trim_end_matches(['.', ';', ' ']));
@@ -647,9 +665,14 @@ impl AlmConnector for OslcConnector {
             .creation_factories
             .first()
             .map(|(_, u)| u.clone())
-            .ok_or_else(|| AlmError::Config("OSLC Service Provider exposes no CreationFactory".into()))?;
+            .ok_or_else(|| {
+                AlmError::Config("OSLC Service Provider exposes no CreationFactory".into())
+            })?;
         let mut headers = vec![
-            ("Content-Type".to_string(), "application/ld+json".to_string()),
+            (
+                "Content-Type".to_string(),
+                "application/ld+json".to_string(),
+            ),
             ("Accept".to_string(), "application/ld+json".to_string()),
             ("OSLC-Core-Version".to_string(), "2.0".to_string()),
         ];
@@ -678,14 +701,18 @@ impl AlmConnector for OslcConnector {
             .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
             .ok_or_else(|| AlmError::Config("OSLC update requires resource URL".into()))?;
         let mut headers = vec![
-            ("Content-Type".to_string(), "application/ld+json".to_string()),
+            (
+                "Content-Type".to_string(),
+                "application/ld+json".to_string(),
+            ),
             ("Accept".to_string(), "application/ld+json".to_string()),
             ("OSLC-Core-Version".to_string(), "2.0".to_string()),
         ];
         if let Some((k, v)) = build_auth_header(&self.profile.auth, &self.creds) {
             headers.push((k, v));
         }
-        let mut req = ehttp::Request::new(ehttp::Method::PUT, target_url, ehttp::Headers { headers });
+        let mut req =
+            ehttp::Request::new(ehttp::Method::PUT, target_url, ehttp::Headers { headers });
         req.body = serde_json::to_vec(&encode_oslc_resource_jsonld(record))
             .map_err(|e| AlmError::Parse(format!("Encode OSLC JSON-LD failed: {e}")))?;
         let (_, body, ctype) = crate::connector::send_ehttp_blocking(req)?;
@@ -709,11 +736,19 @@ impl AlmConnector for OslcConnector {
         Err(AlmError::Config("Use syssur-server proxy from WASM".into()))
     }
     #[cfg(target_arch = "wasm32")]
-    fn create_item(&self, _mapping: &TrackerMapping, _record: &AlmRecord) -> Result<AlmRecord, AlmError> {
+    fn create_item(
+        &self,
+        _mapping: &TrackerMapping,
+        _record: &AlmRecord,
+    ) -> Result<AlmRecord, AlmError> {
         Err(AlmError::Config("Use syssur-server proxy from WASM".into()))
     }
     #[cfg(target_arch = "wasm32")]
-    fn update_item(&self, _mapping: &TrackerMapping, _record: &AlmRecord) -> Result<AlmRecord, AlmError> {
+    fn update_item(
+        &self,
+        _mapping: &TrackerMapping,
+        _record: &AlmRecord,
+    ) -> Result<AlmRecord, AlmError> {
         Err(AlmError::Config("Use syssur-server proxy from WASM".into()))
     }
 }

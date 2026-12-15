@@ -4,7 +4,10 @@
 //! Shared across the right-click diagram context menu, the Model Explorer creation
 //! menus, and the optional toggleable palette drawer.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2,
+};
 use syssur_layout::NodeShape;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1071,12 +1074,25 @@ pub fn is_allowed_in_context(item: &SysmlCatalogItem, ctx: CreateContext) -> boo
             NodeShape::StateBox => matches!(item.id, "state" | "attr" | "comment"),
             NodeShape::RequirementCard => matches!(
                 item.id,
-                "req" | "constraint" | "assert_constraint" | "subject" | "stakeholder" | "attr" | "comment"
+                "req"
+                    | "constraint"
+                    | "assert_constraint"
+                    | "subject"
+                    | "stakeholder"
+                    | "attr"
+                    | "comment"
             ),
             NodeShape::ConstraintCard => matches!(item.id, "attr" | "constraint" | "comment"),
             NodeShape::CaseOval => matches!(
                 item.id,
-                "subject" | "actor" | "stakeholder" | "include_uc" | "use_case" | "action" | "req" | "comment"
+                "subject"
+                    | "actor"
+                    | "stakeholder"
+                    | "include_uc"
+                    | "use_case"
+                    | "action"
+                    | "req"
+                    | "comment"
             ),
             NodeShape::PackageFolder => matches!(
                 item.id,
@@ -1111,7 +1127,10 @@ pub fn is_allowed_in_context(item: &SysmlCatalogItem, ctx: CreateContext) -> boo
             | NodeShape::TerminateCross
             | NodeShape::Lifeline => false,
             NodeShape::GenericElement => {
-                matches!(item.id, "attr" | "port" | "conj_port" | "part" | "item" | "comment")
+                matches!(
+                    item.id,
+                    "attr" | "port" | "conj_port" | "part" | "item" | "comment"
+                )
             }
         },
     }
@@ -1173,10 +1192,7 @@ pub fn paint_kind_icon(
     if is_relationship {
         let p0 = Pos2::new(rect.left() + 1.5, rect.bottom() - 2.5);
         let p1 = Pos2::new(rect.right() - 1.5, rect.top() + 2.5);
-        let dashed = matches!(
-            keyword,
-            "dependency" | "succession" | "guarded_succession"
-        );
+        let dashed = matches!(keyword, "dependency" | "succession" | "guarded_succession");
         if dashed {
             let mid = Pos2::new((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
             painter.line_segment([p0, p0.lerp(mid, 0.7)], stroke);
@@ -1323,15 +1339,24 @@ pub fn paint_kind_icon(
                 stroke,
             );
             painter.line_segment(
-                [Pos2::new(c.x - 3.5, head_c.y + 4.0), Pos2::new(c.x + 3.5, head_c.y + 4.0)],
+                [
+                    Pos2::new(c.x - 3.5, head_c.y + 4.0),
+                    Pos2::new(c.x + 3.5, head_c.y + 4.0),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [Pos2::new(c.x, c.y + 2.5), Pos2::new(c.x - 3.0, rect.bottom() - 2.0)],
+                [
+                    Pos2::new(c.x, c.y + 2.5),
+                    Pos2::new(c.x - 3.0, rect.bottom() - 2.0),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [Pos2::new(c.x, c.y + 2.5), Pos2::new(c.x + 3.0, rect.bottom() - 2.0)],
+                [
+                    Pos2::new(c.x, c.y + 2.5),
+                    Pos2::new(c.x + 3.0, rect.bottom() - 2.0),
+                ],
                 stroke,
             );
         }
@@ -1350,11 +1375,17 @@ pub fn paint_kind_icon(
                 stroke,
             ));
             painter.line_segment(
-                [Pos2::new(r.right() - fold, r.top()), Pos2::new(r.right() - fold, r.top() + fold)],
+                [
+                    Pos2::new(r.right() - fold, r.top()),
+                    Pos2::new(r.right() - fold, r.top() + fold),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [Pos2::new(r.right() - fold, r.top() + fold), Pos2::new(r.right(), r.top() + fold)],
+                [
+                    Pos2::new(r.right() - fold, r.top() + fold),
+                    Pos2::new(r.right(), r.top() + fold),
+                ],
                 stroke,
             );
         }
@@ -1382,7 +1413,10 @@ pub fn paint_kind_icon(
             painter.rect_filled(r, cr, fill);
             painter.rect_stroke(r, cr, stroke, StrokeKind::Inside);
             painter.line_segment(
-                [Pos2::new(r.left(), r.top() + 4.0), Pos2::new(r.right(), r.top() + 4.0)],
+                [
+                    Pos2::new(r.left(), r.top() + 4.0),
+                    Pos2::new(r.right(), r.top() + 4.0),
+                ],
                 Stroke::new(1.0, accent.linear_multiply(0.7)),
             );
         }
@@ -1449,10 +1483,11 @@ pub fn show_create_submenus(
         {
             if (item.label.to_ascii_lowercase().contains(&q)
                 || item.keyword.to_ascii_lowercase().contains(&q))
-                && catalog_item_row(ui, item, false, false).clicked() {
-                    picked = Some(item);
-                    ui.close();
-                }
+                && catalog_item_row(ui, item, false, false).clicked()
+            {
+                picked = Some(item);
+                ui.close();
+            }
         }
         return picked;
     }
@@ -1524,7 +1559,8 @@ pub fn show_optional_palette(
                     let items: Vec<&'static SysmlCatalogItem> = SYSML_V2_CATALOG
                         .iter()
                         .filter(|i| {
-                            i.category == cat && is_allowed_in_context(i, CreateContext::DiagramPalette)
+                            i.category == cat
+                                && is_allowed_in_context(i, CreateContext::DiagramPalette)
                         })
                         .filter(|i| {
                             q.is_empty()

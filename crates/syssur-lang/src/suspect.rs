@@ -255,7 +255,8 @@ fn decode_snapshot_summary(raw: &str) -> BTreeMap<String, String> {
 /// Computes a formatting-insensitive semantic fingerprint & snapshot for an element.
 pub fn compute_element_snapshot(graph: &DefinitionGraph, id: &ElementId) -> SemanticSnapshot {
     let mut fields = BTreeMap::new();
-    let canonical_id = resolve_existing_element_id(graph, None, id.as_str()).unwrap_or_else(|| id.clone());
+    let canonical_id =
+        resolve_existing_element_id(graph, None, id.as_str()).unwrap_or_else(|| id.clone());
 
     if let Some(req) = graph.requirements.get(&canonical_id) {
         fields.insert("kind".to_string(), "Requirement".to_string());
@@ -277,10 +278,9 @@ pub fn compute_element_snapshot(graph: &DefinitionGraph, id: &ElementId) -> Sema
         let type_def_req = req.type_def.as_ref().and_then(|td| {
             graph.requirements.get(td).or_else(|| {
                 let short = td.short_name();
-                graph
-                    .requirements
-                    .values()
-                    .find(|cand| cand.name == short || cand.id.as_str().ends_with(&format!("::{short}")))
+                graph.requirements.values().find(|cand| {
+                    cand.name == short || cand.id.as_str().ends_with(&format!("::{short}"))
+                })
             })
         });
         let eff_doc = req
@@ -341,14 +341,22 @@ pub fn compute_element_snapshot(graph: &DefinitionGraph, id: &ElementId) -> Sema
     } else if let Some(def) = graph.part_defs.get(&canonical_id) {
         fields.insert("kind".to_string(), "PartDef".to_string());
         fields.insert("name".to_string(), def.name.clone());
-        if let Some(doc) = graph.generic_elements.get(&canonical_id).and_then(|e| e.doc.as_ref()) {
+        if let Some(doc) = graph
+            .generic_elements
+            .get(&canonical_id)
+            .and_then(|e| e.doc.as_ref())
+        {
             let norm = normalize_ws(doc);
             if !norm.is_empty() {
                 fields.insert("doc".to_string(), norm);
             }
         }
         if !def.specializes.is_empty() {
-            let specs: Vec<String> = def.specializes.iter().map(|s| s.short_name().to_string()).collect();
+            let specs: Vec<String> = def
+                .specializes
+                .iter()
+                .map(|s| s.short_name().to_string())
+                .collect();
             fields.insert("specializes".to_string(), specs.join(", "));
         }
         if !def.attribute_usages.is_empty() {
@@ -374,7 +382,11 @@ pub fn compute_element_snapshot(graph: &DefinitionGraph, id: &ElementId) -> Sema
         if let Some(mult) = pu.multiplicity {
             fields.insert("multiplicity".to_string(), mult.to_string());
         }
-        if let Some(doc) = graph.generic_elements.get(&canonical_id).and_then(|e| e.doc.as_ref()) {
+        if let Some(doc) = graph
+            .generic_elements
+            .get(&canonical_id)
+            .and_then(|e| e.doc.as_ref())
+        {
             let norm = normalize_ws(doc);
             if !norm.is_empty() {
                 fields.insert("doc".to_string(), norm);
@@ -636,24 +648,26 @@ fn collect_trace_edges(graph: &DefinitionGraph) -> Vec<RawTraceEdge> {
             .as_str()
             .rsplit_once("::")
             .map(|(p, _)| ElementId::new(p));
-        let downstream_id = resolve_existing_element_id(
-            graph,
-            upstream_scope.as_ref(),
-            &tl.target,
-        )
-        .unwrap_or_else(|| {
-            let norm = tl.target.replace('.', "::");
-            match upstream_scope {
-                Some(ref scope) if !norm.contains("::") || !norm.starts_with(scope.as_str()) => {
-                    ElementId::new(format!("{}::{norm}", scope.as_str()))
+        let downstream_id = resolve_existing_element_id(graph, upstream_scope.as_ref(), &tl.target)
+            .unwrap_or_else(|| {
+                let norm = tl.target.replace('.', "::");
+                match upstream_scope {
+                    Some(ref scope)
+                        if !norm.contains("::") || !norm.starts_with(scope.as_str()) =>
+                    {
+                        ElementId::new(format!("{}::{norm}", scope.as_str()))
+                    }
+                    _ => ElementId::new(norm),
                 }
-                _ => ElementId::new(norm),
-            }
-        });
+            });
         if upstream_id == downstream_id {
             continue;
         }
-        let key = (kind, upstream_id.as_str().to_string(), downstream_id.as_str().to_string());
+        let key = (
+            kind,
+            upstream_id.as_str().to_string(),
+            downstream_id.as_str().to_string(),
+        );
         if seen.insert(key) {
             edges.push(RawTraceEdge {
                 kind,
@@ -691,7 +705,11 @@ fn collect_trace_edges(graph: &DefinitionGraph) -> Vec<RawTraceEdge> {
         if upstream_id == downstream_id {
             continue;
         }
-        let key = (kind, upstream_id.as_str().to_string(), downstream_id.as_str().to_string());
+        let key = (
+            kind,
+            upstream_id.as_str().to_string(),
+            downstream_id.as_str().to_string(),
+        );
         if seen.insert(key) {
             edges.push(RawTraceEdge {
                 kind,
@@ -713,7 +731,11 @@ fn extract_baselines(graph: &DefinitionGraph) -> BTreeMap<ElementId, BaselineRec
         if tail != "SuspectBaseline" {
             continue;
         }
-        let Some(fp) = ann.properties.get("fingerprint").map(|s| clean_value_token(s)) else {
+        let Some(fp) = ann
+            .properties
+            .get("fingerprint")
+            .map(|s| clean_value_token(s))
+        else {
             continue;
         };
         if fp.is_empty() {
@@ -826,7 +848,10 @@ fn matching_review<'a>(
     })
 }
 
-fn compute_field_diffs(before_snapshot: &str, after_fields: &BTreeMap<String, String>) -> Vec<FieldDiff> {
+fn compute_field_diffs(
+    before_snapshot: &str,
+    after_fields: &BTreeMap<String, String>,
+) -> Vec<FieldDiff> {
     let before_fields = decode_snapshot_summary(before_snapshot);
     let mut keys = BTreeSet::new();
     for k in before_fields.keys() {
@@ -873,7 +898,10 @@ pub fn analyze_suspect_links(graph: &DefinitionGraph) -> SuspectReport {
     // 1. Identify direct drift / direct suspect links
     let mut outgoing: BTreeMap<ElementId, Vec<usize>> = BTreeMap::new();
     for (idx, edge) in edges.iter().enumerate() {
-        outgoing.entry(edge.upstream_id.clone()).or_default().push(idx);
+        outgoing
+            .entry(edge.upstream_id.clone())
+            .or_default()
+            .push(idx);
     }
 
     let mut link_statuses = Vec::with_capacity(edges.len());
@@ -945,8 +973,10 @@ pub fn analyze_suspect_links(graph: &DefinitionGraph) -> SuspectReport {
             {
                 continue;
             }
-            let acked_for_root = matching_review(&reviews, edge)
-                .is_some_and(|r| r.verified_fingerprint == format!("{}::{}", up_snap.fingerprint, root_id.short_name()));
+            let acked_for_root = matching_review(&reviews, edge).is_some_and(|r| {
+                r.verified_fingerprint
+                    == format!("{}::{}", up_snap.fingerprint, root_id.short_name())
+            });
             if acked_for_root {
                 continue;
             }
@@ -993,12 +1023,18 @@ pub fn analyze_suspect_links(graph: &DefinitionGraph) -> SuspectReport {
             }
         }
         let up_snap = &snapshots[&edge.upstream_id];
-        let baseline_fp = baselines.get(&edge.upstream_id).map(|b| b.fingerprint.clone());
+        let baseline_fp = baselines
+            .get(&edge.upstream_id)
+            .map(|b| b.fingerprint.clone());
         let rev = matching_review(&reviews, &edge).cloned();
         let path = if link_paths[idx].is_empty() {
             vec![
                 edge.upstream_id.short_name().to_string(),
-                format!("{} ({})", edge.downstream_id.short_name(), edge.kind.label()),
+                format!(
+                    "{} ({})",
+                    edge.downstream_id.short_name(),
+                    edge.kind.label()
+                ),
             ]
         } else {
             link_paths[idx].clone()
@@ -1100,7 +1136,8 @@ struct SpanEdit {
 }
 
 fn find_element_span(graph: &DefinitionGraph, id: &ElementId) -> Option<Span> {
-    let resolved = resolve_existing_element_id(graph, None, id.as_str()).unwrap_or_else(|| id.clone());
+    let resolved =
+        resolve_existing_element_id(graph, None, id.as_str()).unwrap_or_else(|| id.clone());
     let mut cur = Some(resolved.as_str());
     while let Some(cand_str) = cur {
         let cand = ElementId::new(cand_str);
@@ -1230,11 +1267,7 @@ fn plan_insert_inside_element(
     None
 }
 
-fn ensure_package_import_edit(
-    src: &str,
-    file: &str,
-    graph: &DefinitionGraph,
-) -> Option<SpanEdit> {
+fn ensure_package_import_edit(src: &str, file: &str, graph: &DefinitionGraph) -> Option<SpanEdit> {
     if src.contains("Traceability::SuspectLinks") {
         return None;
     }
@@ -1523,14 +1556,20 @@ pub fn plan_reflag_edits(
         }
         // Extend backward over leading spaces on the same line + preceding newline cleanly.
         let line_start = src[..start].rfind('\n').map_or(0, |i| i + 1);
-        if src[line_start..start].chars().all(|c| c == ' ' || c == '\t') {
+        if src[line_start..start]
+            .chars()
+            .all(|c| c == ' ' || c == '\t')
+        {
             start = if line_start > 0 { line_start - 1 } else { 0 };
         }
-        per_file.entry(ex.span.file.clone()).or_default().push(SpanEdit {
-            start,
-            end,
-            replacement: String::new(),
-        });
+        per_file
+            .entry(ex.span.file.clone())
+            .or_default()
+            .push(SpanEdit {
+                start,
+                end,
+                replacement: String::new(),
+            });
     }
 
     let mut result = BTreeMap::new();

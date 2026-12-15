@@ -143,8 +143,7 @@ pub(crate) fn save_app_settings_to_path(
     }
     let json = serde_json::to_string_pretty(&sanitized)
         .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    std::fs::write(path, json)
-        .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+    std::fs::write(path, json).map_err(|e| format!("Failed to write {}: {e}", path.display()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

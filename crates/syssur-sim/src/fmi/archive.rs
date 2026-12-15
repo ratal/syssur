@@ -138,7 +138,10 @@ pub fn inspect_model_description_xml(xml: &str) -> Result<FmuManifest, String> {
                             "Float64".to_string(),
                             format!("{:?}", x.causality),
                             format!("{:?}", x.variability),
-                            x.start.as_ref().and_then(|s| s.first()).map(|f| f.to_string()),
+                            x.start
+                                .as_ref()
+                                .and_then(|s| s.first())
+                                .map(|f| f.to_string()),
                             x.description.clone(),
                         ),
                         Fmi3Variable::Float32(x) => (
@@ -147,7 +150,10 @@ pub fn inspect_model_description_xml(xml: &str) -> Result<FmuManifest, String> {
                             "Float32".to_string(),
                             format!("{:?}", x.causality),
                             format!("{:?}", x.variability),
-                            x.start.as_ref().and_then(|s| s.first()).map(|f| f.to_string()),
+                            x.start
+                                .as_ref()
+                                .and_then(|s| s.first())
+                                .map(|f| f.to_string()),
                             x.description.clone(),
                         ),
                         Fmi3Variable::Int32(x) => (
@@ -156,7 +162,10 @@ pub fn inspect_model_description_xml(xml: &str) -> Result<FmuManifest, String> {
                             "Int32".to_string(),
                             format!("{:?}", x.causality),
                             format!("{:?}", x.variability),
-                            x.start.as_ref().and_then(|s| s.first()).map(|n| n.to_string()),
+                            x.start
+                                .as_ref()
+                                .and_then(|s| s.first())
+                                .map(|n| n.to_string()),
                             x.description.clone(),
                         ),
                         Fmi3Variable::Boolean(x) => (
@@ -165,7 +174,10 @@ pub fn inspect_model_description_xml(xml: &str) -> Result<FmuManifest, String> {
                             "Boolean".to_string(),
                             format!("{:?}", x.causality),
                             format!("{:?}", x.variability),
-                            x.start.as_ref().and_then(|s| s.first()).map(|b| b.to_string()),
+                            x.start
+                                .as_ref()
+                                .and_then(|s| s.first())
+                                .map(|b| b.to_string()),
                             x.description.clone(),
                         ),
                         Fmi3Variable::Binary(x) => {
@@ -187,7 +199,9 @@ pub fn inspect_model_description_xml(xml: &str) -> Result<FmuManifest, String> {
                         }
                         other => {
                             let abs = match other {
-                                Fmi3Variable::Int8(x) => x as &dyn fmi_schema::fmi3::AbstractVariableTrait,
+                                Fmi3Variable::Int8(x) => {
+                                    x as &dyn fmi_schema::fmi3::AbstractVariableTrait
+                                }
                                 Fmi3Variable::UInt8(x) => x,
                                 Fmi3Variable::Int16(x) => x,
                                 Fmi3Variable::UInt16(x) => x,

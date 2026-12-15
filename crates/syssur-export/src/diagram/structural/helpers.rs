@@ -1,6 +1,4 @@
-use super::super::sizing::{
-    fit_part_block_size, part_block_container_top_inset, PartBlockSizing,
-};
+use super::super::sizing::{fit_part_block_size, part_block_container_top_inset, PartBlockSizing};
 use super::super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
@@ -8,7 +6,6 @@ use syssur_model::{
     DefinitionGraph, ElementId, FeatureOrigin, InstanceNode, InstancePath, SysmlElementKind,
     ViewFilter,
 };
-
 
 pub(super) fn find_part_multiplicity(graph: &DefinitionGraph, id: &ElementId) -> Option<u32> {
     let base = id.as_str().split('#').next().unwrap_or(id.as_str());
@@ -143,7 +140,10 @@ pub(super) fn collect_layout_nodes_filtered(
     let self_matches = filter.is_none_or(|f| {
         leaf_id.is_some_and(|leaf| {
             let id_ok = f.matches_element(leaf)
-                || node.type_def.as_ref().is_some_and(|td| f.matches_element(td));
+                || node
+                    .type_def
+                    .as_ref()
+                    .is_some_and(|td| f.matches_element(td));
             id_ok && super::super::filter_allows_element(graph, f, leaf, mc)
         })
     });

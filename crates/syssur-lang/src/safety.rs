@@ -315,20 +315,18 @@ pub(crate) fn is_safety_goal(graph: &DefinitionGraph, req: &RequirementNode) -> 
 
 pub(crate) fn is_fsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
     req.is_usage
-        && (req
-            .type_def
-            .as_ref()
-            .is_some_and(|t| t.short_name().eq_ignore_ascii_case("FunctionalSafetyRequirement"))
-            || has_annotation(graph, &req.id, "fsr"))
+        && (req.type_def.as_ref().is_some_and(|t| {
+            t.short_name()
+                .eq_ignore_ascii_case("FunctionalSafetyRequirement")
+        }) || has_annotation(graph, &req.id, "fsr"))
 }
 
 pub(crate) fn is_tsr(graph: &DefinitionGraph, req: &RequirementNode) -> bool {
     req.is_usage
-        && (req
-            .type_def
-            .as_ref()
-            .is_some_and(|t| t.short_name().eq_ignore_ascii_case("TechnicalSafetyRequirement"))
-            || has_annotation(graph, &req.id, "tsr"))
+        && (req.type_def.as_ref().is_some_and(|t| {
+            t.short_name()
+                .eq_ignore_ascii_case("TechnicalSafetyRequirement")
+        }) || has_annotation(graph, &req.id, "tsr"))
 }
 
 pub(crate) fn clean_value_token(raw: &str) -> String {
@@ -448,7 +446,12 @@ fn find_safety_goal_for_event<'a>(
             if let Some(req) = graph.requirements.values().find(|r| {
                 is_safety_goal(graph, r)
                     && (r.id.as_str() == conn.target_path
-                        || r.name == conn.target_path.rsplit('.').next().unwrap_or(&conn.target_path))
+                        || r.name
+                            == conn
+                                .target_path
+                                .rsplit('.')
+                                .next()
+                                .unwrap_or(&conn.target_path))
             }) {
                 return Some(req);
             }
@@ -457,7 +460,12 @@ fn find_safety_goal_for_event<'a>(
             if let Some(req) = graph.requirements.values().find(|r| {
                 is_safety_goal(graph, r)
                     && (r.id.as_str() == conn.source_path
-                        || r.name == conn.source_path.rsplit('.').next().unwrap_or(&conn.source_path))
+                        || r.name
+                            == conn
+                                .source_path
+                                .rsplit('.')
+                                .next()
+                                .unwrap_or(&conn.source_path))
             }) {
                 return Some(req);
             }
@@ -540,7 +548,8 @@ fn collect_derived_requirements(
                 .get(fid)
                 .is_some_and(|f| f.children.contains(&req.id))
         }) || req_attr_value(req, "parentFsr").is_some_and(|v| matches_fsr(&v))
-            || req_attr_value(req, "allocatedFrom").is_some_and(|v| matches_fsr(&v) || matches_goal(&v))
+            || req_attr_value(req, "allocatedFrom")
+                .is_some_and(|v| matches_fsr(&v) || matches_goal(&v))
             || graph.trace_links.iter().any(|l| {
                 fsr_ids.contains(&l.requirement)
                     && (l.target == req.name || l.target == req.id.as_str())
@@ -582,8 +591,12 @@ pub fn extract_hara_rows(graph: &DefinitionGraph) -> Vec<HaraRow> {
             (Some(s), Some(e), Some(c)) => Some(compute_asil(s, e, c)),
             _ => None,
         };
-        let malfunction = kv.get("malfunction").map(|s| s.rsplit("::").next().unwrap_or(s).to_string());
-        let situation = kv.get("situation").map(|s| s.rsplit("::").next().unwrap_or(s).to_string());
+        let malfunction = kv
+            .get("malfunction")
+            .map(|s| s.rsplit("::").next().unwrap_or(s).to_string());
+        let situation = kv
+            .get("situation")
+            .map(|s| s.rsplit("::").next().unwrap_or(s).to_string());
 
         let goal = find_safety_goal_for_event(graph, elem);
         let (safety_goal_id, safety_goal_name, ftti, safe_state, derived_fsrs, derived_tsrs) =
@@ -639,9 +652,9 @@ pub fn extract_hara_rows(graph: &DefinitionGraph) -> Vec<HaraRow> {
 pub fn workspace_uses_iso26262(graph: &DefinitionGraph) -> bool {
     if graph.packages.values().any(|p| {
         !p.is_library
-            && p.import_entries
-                .iter()
-                .any(|imp| imp.target.contains("AutomotiveSafety") || imp.target.contains("ISO26262"))
+            && p.import_entries.iter().any(|imp| {
+                imp.target.contains("AutomotiveSafety") || imp.target.contains("ISO26262")
+            })
     }) {
         return true;
     }
@@ -698,12 +711,13 @@ pub fn run_iso26262_lint(graph: &DefinitionGraph) -> Vec<DiagnosticItem> {
             }
         }
 
-        if row
-            .effective_asil()
-            .is_some_and(|lvl| lvl != AsilLevel::Qm)
+        if row.effective_asil().is_some_and(|lvl| lvl != AsilLevel::Qm)
             && row.safety_goal_id.is_none()
         {
-            let eff = row.effective_asil().map(AsilLevel::short_label).unwrap_or("ASIL");
+            let eff = row
+                .effective_asil()
+                .map(AsilLevel::short_label)
+                .unwrap_or("ASIL");
             diags.push(DiagnosticItem {
                 severity: DiagnosticSeverity::Warning,
                 message: format!(

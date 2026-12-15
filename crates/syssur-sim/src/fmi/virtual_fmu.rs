@@ -124,10 +124,32 @@ impl VirtualFmu {
             self.vars.insert(name.clone(), val);
         }
         if let Some(arb_id) = self.spec.bus_tx_arb_id {
-            let spd = (self.vars.get("vehicleSpeedKph").copied().unwrap_or(0.0).clamp(0.0, 255.0)) as u16;
-            let temp = (self.vars.get("batteryTempC").copied().unwrap_or(25.0).clamp(-40.0, 150.0) + 40.0) as u8;
-            let soc = self.vars.get("batterySocPct").copied().unwrap_or(100.0).clamp(0.0, 100.0) as u8;
-            let pwr = (self.vars.get("motorPowerKw").copied().unwrap_or(0.0).clamp(0.0, 650.0) * 10.0) as u16;
+            let spd = (self
+                .vars
+                .get("vehicleSpeedKph")
+                .copied()
+                .unwrap_or(0.0)
+                .clamp(0.0, 255.0)) as u16;
+            let temp = (self
+                .vars
+                .get("batteryTempC")
+                .copied()
+                .unwrap_or(25.0)
+                .clamp(-40.0, 150.0)
+                + 40.0) as u8;
+            let soc = self
+                .vars
+                .get("batterySocPct")
+                .copied()
+                .unwrap_or(100.0)
+                .clamp(0.0, 100.0) as u8;
+            let pwr = (self
+                .vars
+                .get("motorPowerKw")
+                .copied()
+                .unwrap_or(0.0)
+                .clamp(0.0, 650.0)
+                * 10.0) as u16;
             let frame = BusFrame {
                 sim_time_ms: (self.time_s * 1000.0).round() as u64,
                 sender: self.spec.name.clone(),
@@ -168,18 +190,17 @@ impl FmuInstance for VirtualFmu {
     }
 
     fn get_f64(&mut self, name: &str) -> Result<f64, String> {
-        self.vars
-            .get(name)
-            .copied()
-            .ok_or_else(|| format!("Virtual FMU '{}': unknown variable '{name}'", self.spec.name))
+        self.vars.get(name).copied().ok_or_else(|| {
+            format!(
+                "Virtual FMU '{}': unknown variable '{name}'",
+                self.spec.name
+            )
+        })
     }
 
     fn set_binary(&mut self, _name: &str, data: &[u8]) -> Result<(), String> {
-        let frames = decode_ls_bus_operations(
-            data,
-            (self.time_s * 1000.0).round() as u64,
-            "bus_rx",
-        );
+        let frames =
+            decode_ls_bus_operations(data, (self.time_s * 1000.0).round() as u64, "bus_rx");
         self.rx_frames.extend(frames);
         Ok(())
     }

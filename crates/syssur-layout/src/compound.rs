@@ -100,11 +100,7 @@ pub(crate) fn layout_component_with_dagre(
     let dagre_parent_keys: BTreeSet<&str> = comp_keys
         .iter()
         .filter(|k| !is_isolated_child(k.as_str()))
-        .filter_map(|k| {
-            parent_of
-                .get(k.as_str())
-                .and_then(|opt| opt.as_deref())
-        })
+        .filter_map(|k| parent_of.get(k.as_str()).and_then(|opt| opt.as_deref()))
         .collect();
 
     let mut graph: Graph<NodeLabel, EdgeLabel> = Graph::with_options(GraphOptions {
@@ -297,8 +293,8 @@ pub(crate) fn layout_component_with_dagre(
                                 best_placements = placements.clone();
                             }
                             let bw = (conn_w.max(grid_w) + 2.0 * pad_x).max(spec.width);
-                            let bh = (conn_h + region_gap + grid_h + pad_top + pad_bot)
-                                .max(spec.height);
+                            let bh =
+                                (conn_h + region_gap + grid_h + pad_top + pad_bot).max(spec.height);
                             let b_score = fit_cost(bw, bh, target_aspect);
                             if better_cost(b_score, best_score) {
                                 best_score = b_score;
@@ -369,16 +365,16 @@ pub(crate) fn layout_component_with_dagre(
                     let ra = rects[ka];
                     let rb = rects[kb];
                     match direction {
-                        LayoutDirection::TopToBottom => ra
-                            .y
-                            .total_cmp(&rb.y)
-                            .then_with(|| ra.x.total_cmp(&rb.x))
-                            .then_with(|| ka.cmp(kb)),
-                        LayoutDirection::LeftToRight => ra
-                            .x
-                            .total_cmp(&rb.x)
-                            .then_with(|| ra.y.total_cmp(&rb.y))
-                            .then_with(|| ka.cmp(kb)),
+                        LayoutDirection::TopToBottom => {
+                            ra.y.total_cmp(&rb.y)
+                                .then_with(|| ra.x.total_cmp(&rb.x))
+                                .then_with(|| ka.cmp(kb))
+                        }
+                        LayoutDirection::LeftToRight => {
+                            ra.x.total_cmp(&rb.x)
+                                .then_with(|| ra.y.total_cmp(&rb.y))
+                                .then_with(|| ka.cmp(kb))
+                        }
                     }
                 });
                 let mut moved = false;
@@ -463,8 +459,11 @@ pub(crate) fn expand_compound_parents(
                 positioned_nodes.get_mut(&pkey),
             ) {
                 let pad_x = 22.0;
-                let pad_top =
-                    44.0_f32.max(node_by_key.get(pkey.as_str()).map_or(0.0, |n| n.header_height));
+                let pad_top = 44.0_f32.max(
+                    node_by_key
+                        .get(pkey.as_str())
+                        .map_or(0.0, |n| n.header_height),
+                );
                 let pad_bot = 20.0;
                 let min_x = parent_node.rect.x.min(child_rect.x - pad_x);
                 let min_y = parent_node.rect.y.min(child_rect.y - pad_top);

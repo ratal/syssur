@@ -315,34 +315,73 @@ impl SyssurCommand {
     pub fn summary(&self) -> String {
         match self {
             Self::CreatePackage { name, .. } => format!("package {name}"),
-            Self::CreateView { name, view_kind, .. } => format!("view {name} : {view_kind}"),
-            Self::ExposeInView { view_name, target_pattern, .. } => {
+            Self::CreateView {
+                name, view_kind, ..
+            } => format!("view {name} : {view_kind}"),
+            Self::ExposeInView {
+                view_name,
+                target_pattern,
+                ..
+            } => {
                 format!("{view_name}: expose {target_pattern}")
             }
-            Self::RemoveExposeInView { view_name, target_pattern, .. } => {
+            Self::RemoveExposeInView {
+                view_name,
+                target_pattern,
+                ..
+            } => {
                 format!("{view_name}: unexpose {target_pattern}")
             }
-            Self::AddViewFilter { view_name, filter_expr, .. } => {
+            Self::AddViewFilter {
+                view_name,
+                filter_expr,
+                ..
+            } => {
                 format!("{view_name}: filter {filter_expr}")
             }
-            Self::RemoveViewFilter { view_name, filter_expr, .. } => {
+            Self::RemoveViewFilter {
+                view_name,
+                filter_expr,
+                ..
+            } => {
                 format!("{view_name}: remove filter {filter_expr}")
             }
-            Self::SetViewRendering { view_name, rendering, .. } => match rendering {
+            Self::SetViewRendering {
+                view_name,
+                rendering,
+                ..
+            } => match rendering {
                 Some(r) => format!("{view_name}: render {r}"),
                 None => format!("{view_name}: clear render"),
             },
-            Self::SetViewLayout { view_name, layout_data, .. } => match layout_data {
+            Self::SetViewLayout {
+                view_name,
+                layout_data,
+                ..
+            } => match layout_data {
                 Some(_) => format!("{view_name}: save layout"),
                 None => format!("{view_name}: clear layout"),
             },
-            Self::AddViewSatisfyViewpoint { view_name, viewpoint, .. } => {
+            Self::AddViewSatisfyViewpoint {
+                view_name,
+                viewpoint,
+                ..
+            } => {
                 format!("{view_name}: satisfy {viewpoint}")
             }
-            Self::RemoveViewSatisfyViewpoint { view_name, viewpoint, .. } => {
+            Self::RemoveViewSatisfyViewpoint {
+                view_name,
+                viewpoint,
+                ..
+            } => {
                 format!("{view_name}: remove satisfy {viewpoint}")
             }
-            Self::SetViewType { view_name, is_def, base_view, .. } => {
+            Self::SetViewType {
+                view_name,
+                is_def,
+                base_view,
+                ..
+            } => {
                 let op = if *is_def { ":>" } else { ":" };
                 match base_view {
                     Some(b) if !b.trim().is_empty() => format!("{view_name} {op} {b}"),
@@ -350,72 +389,149 @@ impl SyssurCommand {
                 }
             }
             Self::CreatePartDef { name, .. } => format!("part def {name}"),
-            Self::CreatePartUsage { owner_def, name, type_def, .. } => {
+            Self::CreatePartUsage {
+                owner_def,
+                name,
+                type_def,
+                ..
+            } => {
                 format!("{owner_def}: part {name} : {type_def}")
             }
-            Self::CreatePort { owner_def, name, port_def, conjugated, .. } => {
+            Self::CreatePort {
+                owner_def,
+                name,
+                port_def,
+                conjugated,
+                ..
+            } => {
                 let tilde = if *conjugated { "~" } else { "" };
                 format!("{owner_def}: port {name} : {tilde}{port_def}")
             }
-            Self::CreateConnection { source, target, .. } => format!("connect {source} to {target}"),
-            Self::CreateInterface { name, interface_def, .. } => {
+            Self::CreateConnection { source, target, .. } => {
+                format!("connect {source} to {target}")
+            }
+            Self::CreateInterface {
+                name,
+                interface_def,
+                ..
+            } => {
                 format!("interface {name} : {interface_def}")
             }
-            Self::CreateAction { container, name, is_def, .. } => {
+            Self::CreateAction {
+                container,
+                name,
+                is_def,
+                ..
+            } => {
                 let kw = if *is_def { "action def" } else { "action" };
                 format!("{container}: {kw} {name}")
             }
-            Self::CreateControlNode { owner_action, kind, name, .. } => {
+            Self::CreateControlNode {
+                owner_action,
+                kind,
+                name,
+                ..
+            } => {
                 format!("{owner_action}: {kind} {name}")
             }
-            Self::CreateSuccession { source, target, guard, .. } => match guard {
+            Self::CreateSuccession {
+                source,
+                target,
+                guard,
+                ..
+            } => match guard {
                 Some(g) => format!("first {source} if {g} then {target}"),
                 None => format!("first {source} then {target}"),
             },
             Self::CreateRequirement { name, is_usage, .. } => {
-                let kw = if *is_usage { "requirement" } else { "requirement def" };
+                let kw = if *is_usage {
+                    "requirement"
+                } else {
+                    "requirement def"
+                };
                 format!("{kw} {name}")
             }
-            Self::LinkSatisfy { requirement, by_target, .. } => {
+            Self::LinkSatisfy {
+                requirement,
+                by_target,
+                ..
+            } => {
                 format!("satisfy {requirement} by {by_target}")
             }
-            Self::RenameElement { old_name, new_name, .. } => {
+            Self::RenameElement {
+                old_name, new_name, ..
+            } => {
                 format!("rename {old_name} -> {new_name}")
             }
             Self::UpdateElementDoc { element_name, .. } => {
                 format!("update doc on {element_name}")
             }
-            Self::UpdateElementShortId { element_name, new_short_id, .. } => {
+            Self::UpdateElementShortId {
+                element_name,
+                new_short_id,
+                ..
+            } => {
                 format!("set id <'{new_short_id}'> on {element_name}")
             }
-            Self::UpdateSuccessionGuard { source, target, new_guard, .. } => {
+            Self::UpdateSuccessionGuard {
+                source,
+                target,
+                new_guard,
+                ..
+            } => {
                 if new_guard.trim().is_empty() {
                     format!("clear guard {source} -> {target}")
                 } else {
                     format!("guard {source} -> {target}: {new_guard}")
                 }
             }
-            Self::UpdatePartUsageType { part_name, new_type, .. } => {
+            Self::UpdatePartUsageType {
+                part_name,
+                new_type,
+                ..
+            } => {
                 format!("set {part_name} : {new_type}")
             }
             Self::DeleteElement { name, .. } => format!("delete {name}"),
-            Self::CreateSysmlElement { keyword, is_def, name, .. } => {
+            Self::CreateSysmlElement {
+                keyword,
+                is_def,
+                name,
+                ..
+            } => {
                 let d = if *is_def { " def" } else { "" };
                 format!("{keyword}{d} {name}")
             }
             Self::CreateStateTransition { source, target, .. } => {
                 format!("transition {source} -> {target}")
             }
-            Self::CreateRelationship { kind, source, target, .. } => {
+            Self::CreateRelationship {
+                kind,
+                source,
+                target,
+                ..
+            } => {
                 format!("{kind} {source} -> {target}")
             }
-            Self::ToggleModifier { element_name, modifier, .. } => {
+            Self::ToggleModifier {
+                element_name,
+                modifier,
+                ..
+            } => {
                 format!("toggle {modifier} on {element_name}")
             }
-            Self::SetVisibility { element_name, visibility, .. } => {
+            Self::SetVisibility {
+                element_name,
+                visibility,
+                ..
+            } => {
                 format!("visibility {:?} on {element_name}", visibility)
             }
-            Self::SetDirection { element_name, direction, .. } => {
+            Self::SetDirection {
+                element_name,
+                direction,
+                ..
+            } => {
                 format!("direction {:?} on {element_name}", direction)
             }
             Self::TogglePortConjugation { port_name, .. } => {
@@ -424,35 +540,66 @@ impl SyssurCommand {
             Self::ToggleDefUsage { element_name, .. } => {
                 format!("toggle def/usage on {element_name}")
             }
-            Self::ChangeElementKind { element_name, new_keyword, .. } => {
+            Self::ChangeElementKind {
+                element_name,
+                new_keyword,
+                ..
+            } => {
                 format!("convert {element_name} to {new_keyword}")
             }
-            Self::ExtractDefinition { usage_name, def_name, .. } => {
+            Self::ExtractDefinition {
+                usage_name,
+                def_name,
+                ..
+            } => {
                 format!("extract def {def_name} from {usage_name}")
             }
-            Self::MoveElementToPackage { element_name, target_package, .. } => {
+            Self::MoveElementToPackage {
+                element_name,
+                target_package,
+                ..
+            } => {
                 format!("move {element_name} -> {target_package}")
             }
-            Self::SetFeatureValue { element_name, value_expr, .. } => {
+            Self::SetFeatureValue {
+                element_name,
+                value_expr,
+                ..
+            } => {
                 format!("set {element_name} = {value_expr}")
             }
             Self::UpdateTransition { source, target, .. } => {
                 format!("update transition {source} -> {target}")
             }
-            Self::CreateAttribute { owner_name, name, .. } => {
+            Self::CreateAttribute {
+                owner_name, name, ..
+            } => {
                 format!("{owner_name}: attribute {name}")
             }
-            Self::UpdateAttribute { owner_name, old_name, new_name, .. } => {
+            Self::UpdateAttribute {
+                owner_name,
+                old_name,
+                new_name,
+                ..
+            } => {
                 if old_name == new_name {
                     format!("{owner_name}: update attribute {new_name}")
                 } else {
                     format!("{owner_name}: attribute {old_name} -> {new_name}")
                 }
             }
-            Self::DeleteAttribute { owner_name, attr_name, .. } => {
+            Self::DeleteAttribute {
+                owner_name,
+                attr_name,
+                ..
+            } => {
                 format!("{owner_name}: delete attribute {attr_name}")
             }
-            Self::UpdatePartDefSpecializes { def_name, specializes, .. } => {
+            Self::UpdatePartDefSpecializes {
+                def_name,
+                specializes,
+                ..
+            } => {
                 if specializes.trim().is_empty() {
                     format!("clear specialization on {def_name}")
                 } else {
@@ -460,7 +607,11 @@ impl SyssurCommand {
                 }
             }
             Self::DeleteSpan { label, .. } => format!("delete {label}"),
-            Self::AddPackageImport { package_name, target, .. } => {
+            Self::AddPackageImport {
+                package_name,
+                target,
+                ..
+            } => {
                 format!("{package_name}: import {target}")
             }
         }

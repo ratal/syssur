@@ -1,6 +1,6 @@
 use super::sizing::fit_labeled_box_size;
-use super::ViewScope;
 use super::NodeMeta;
+use super::ViewScope;
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
 use syssur_model::{
@@ -92,10 +92,8 @@ pub(super) fn build_state_transition_layout(
         } else {
             tr.source.as_str()
         };
-        if let (Some(src), Some(dst)) = (
-            path_by_name.get(src_lookup),
-            path_by_name.get(&tr.target),
-        ) {
+        if let (Some(src), Some(dst)) = (path_by_name.get(src_lookup), path_by_name.get(&tr.target))
+        {
             let mut label_parts = Vec::new();
             if let Some(ref trig) = tr.trigger {
                 label_parts.push(trig.clone());
@@ -180,7 +178,8 @@ fn collect_state_nodes_recursive(
     {
         attributes.push(format!("exit / {exit}"));
     }
-    let (mut w, mut h) = fit_labeled_box_size(&stereotype, &node.name, !eff_children.is_empty(), 130.0);
+    let (mut w, mut h) =
+        fit_labeled_box_size(&stereotype, &node.name, !eff_children.is_empty(), 130.0);
     if !attributes.is_empty() && eff_children.is_empty() {
         let attr_w = attributes
             .iter()

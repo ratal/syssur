@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use syssur_cli::alm::{run_alm_command, AlmSubcommand};
-use syssur_cli::migrate::{run_migrate_command, MigrateCommandArgs};
 use syssur_cli::analysis::{
     impact_analysis, lint_report, policy_filtered_graph, to_sarif, traceability_report,
     verify_report, LintReport, TraceabilityReport, VerifyReport,
 };
 use syssur_cli::code_mode::{execute_script, CodeModeLimits};
+use syssur_cli::migrate::{run_migrate_command, MigrateCommandArgs};
 use syssur_cli::policy::{file_read_visibility, PackageVisibility};
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
 use syssur_export::{
@@ -606,7 +606,10 @@ async fn main() -> ExitCode {
             .clone()
             .unwrap_or_else(|| PathBuf::from("."));
         let root_dir = if ws_root.is_file() {
-            ws_root.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+            ws_root
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
         } else {
             ws_root
         };
@@ -684,7 +687,10 @@ async fn main() -> ExitCode {
                 } else {
                     match format {
                         SimpleFormat::Json => {
-                            println!("{}", serde_json::to_string_pretty(&synced).unwrap_or_default());
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&synced).unwrap_or_default()
+                            );
                         }
                         SimpleFormat::Human => {
                             println!(
@@ -1164,7 +1170,11 @@ async fn main() -> ExitCode {
             } else {
                 match session.commit_files(next_files, &changed).await {
                     Ok(()) => {
-                        println!("Formatted {} file(s): {}", changed.len(), changed.join(", "));
+                        println!(
+                            "Formatted {} file(s): {}",
+                            changed.len(),
+                            changed.join(", ")
+                        );
                         ExitCode::SUCCESS
                     }
                     Err(e) => {
@@ -1261,7 +1271,10 @@ async fn main() -> ExitCode {
             }
             match format {
                 SimpleFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&report).unwrap_or_default()
+                    );
                 }
                 SimpleFormat::Human => {
                     println!(
@@ -1522,7 +1535,12 @@ async fn main() -> ExitCode {
                         for c in &rep.unece_coverage {
                             println!(
                                 "  [{}] {} — {} (threats={}, mitigated={}, max_risk={})",
-                                c.code, c.title, c.status, c.threat_count, c.mitigated_count, c.max_risk
+                                c.code,
+                                c.title,
+                                c.status,
+                                c.threat_count,
+                                c.mitigated_count,
+                                c.max_risk
                             );
                         }
                         for f in &rep.findings {
@@ -1640,8 +1658,8 @@ fn export_diagram_cli(
         direction_override,
     } = args;
     if all_views {
-        let dir = out
-            .ok_or_else(|| "--out <DIR> is required when using --all-views".to_string())?;
+        let dir =
+            out.ok_or_else(|| "--out <DIR> is required when using --all-views".to_string())?;
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Failed to create output directory {}: {e}", dir.display()))?;
         let views = list_exportable_views(graph);
@@ -1675,13 +1693,8 @@ fn export_diagram_cli(
     }
 
     let (scope, view_kind, title) = resolve_view_scope(graph, view)?;
-    let scene = build_scene_for_scope_with_direction(
-        graph,
-        &scope,
-        view_kind,
-        direction_override,
-        title,
-    );
+    let scene =
+        build_scene_for_scope_with_direction(graph, &scope, view_kind, direction_override, title);
     let bytes = render_diagram_payload(&scene, format, theme, scale)?;
     if format == ExportFormat::Png {
         let dest = out.ok_or_else(|| "--out <PATH> is required for --format png".to_string())?;
@@ -1716,7 +1729,10 @@ fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcomm
             let eval = syssur_lang::variability::evaluate_configuration(&model, &empty);
             match format {
                 MbpleListFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&model).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&model).unwrap_or_default()
+                    );
                 }
                 MbpleListFormat::Csv => {
                     print!(
@@ -1741,7 +1757,12 @@ fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcomm
                     );
                     for p in &model.points {
                         let names: Vec<&str> = p.variants.iter().map(|v| v.name.as_str()).collect();
-                        println!("  [{}] {} => [{}]", p.discipline.label(), p.name, names.join(", "));
+                        println!(
+                            "  [{}] {} => [{}]",
+                            p.discipline.label(),
+                            p.name,
+                            names.join(", ")
+                        );
                     }
                     for c in &model.constraints {
                         println!("  [{}] {}: {}", c.kind.label(), c.name, c.expression);
@@ -1831,9 +1852,7 @@ fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcomm
                 MbpleListFormat::Csv => {
                     print!(
                         "{}",
-                        syssur_lang::variability::format_variability_csv(
-                            &model, &eval, &completed
-                        )
+                        syssur_lang::variability::format_variability_csv(&model, &eval, &completed)
                     );
                 }
                 MbpleListFormat::Markdown => {
@@ -1845,7 +1864,10 @@ fn run_mbple_command(graph: &syssur_model::DefinitionGraph, action: MbpleSubcomm
                     );
                 }
                 MbpleListFormat::Human => {
-                    println!("SAT witness configuration ({} selections):", completed.len());
+                    println!(
+                        "SAT witness configuration ({} selections):",
+                        completed.len()
+                    );
                     for (k, v) in &completed {
                         println!("  {k} = {v}");
                     }
@@ -2025,7 +2047,10 @@ async fn run_req_command(
                     println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
                 }
                 MbpleListFormat::Csv => {
-                    print!("{}", syssur_lang::req_engineering::format_req_analysis_csv(&rep));
+                    print!(
+                        "{}",
+                        syssur_lang::req_engineering::format_req_analysis_csv(&rep)
+                    );
                 }
                 MbpleListFormat::Markdown => {
                     print!(
@@ -2094,7 +2119,10 @@ async fn run_req_command(
             let entries = syssur_lang::req_engineering::extract_glossary(&session.graph);
             match format {
                 MbpleListFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&entries).unwrap_or_default()
+                    );
                 }
                 _ => {
                     println!("Glossary entries: {}", entries.len());
@@ -2122,7 +2150,10 @@ async fn run_req_command(
                 !it.suggestions.is_empty()
                     && req.as_deref().is_none_or(|q| {
                         it.name.eq_ignore_ascii_case(q)
-                            || it.short_id.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(q))
+                            || it
+                                .short_id
+                                .as_deref()
+                                .is_some_and(|s| s.eq_ignore_ascii_case(q))
                             || it.id.as_str().eq_ignore_ascii_case(q)
                     })
             });
@@ -2304,10 +2335,7 @@ fn run_sim_command(graph: &syssur_model::DefinitionGraph, action: SimSubcommand)
                             }
                             println!("Wrote {} steps to {}", res.steps, dest.display());
                         } else {
-                            println!(
-                                "{}",
-                                serde_json::to_string_pretty(&res).unwrap_or_default()
-                            );
+                            println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default());
                         }
                         ExitCode::SUCCESS
                     }
@@ -2340,21 +2368,14 @@ fn run_sim_command(graph: &syssur_model::DefinitionGraph, action: SimSubcommand)
                     }
                     println!("Wrote SIL time series to {}", dest.display());
                 } else {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&res).unwrap_or_default()
-                    );
+                    println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default());
                 }
                 ExitCode::SUCCESS
             }
         }
         SimSubcommand::TradeStudy { study, format } => {
-            let rep = syssur_sim::study::run_trade_study(
-                graph,
-                study.as_deref(),
-                &[],
-                &BTreeMap::new(),
-            );
+            let rep =
+                syssur_sim::study::run_trade_study(graph, study.as_deref(), &[], &BTreeMap::new());
             match format.to_ascii_lowercase().as_str() {
                 "json" => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
                 "markdown" | "md" => println!("{}", rep.to_markdown()),
@@ -2376,7 +2397,9 @@ fn run_sim_command(graph: &syssur_model::DefinitionGraph, action: SimSubcommand)
             match syssur_sim::study::run_monte_carlo(&cfg) {
                 Ok(rep) => {
                     match format.to_ascii_lowercase().as_str() {
-                        "json" => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+                        "json" => {
+                            println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                        }
                         "csv" => println!("{}", rep.to_csv()),
                         _ => println!("{}", rep.to_markdown()),
                     }
@@ -2406,7 +2429,10 @@ fn run_sim_command(graph: &syssur_model::DefinitionGraph, action: SimSubcommand)
                     timeout_ms: 15_000,
                 },
             );
-            println!("{}", serde_json::to_string_pretty(&resp).unwrap_or_default());
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&resp).unwrap_or_default()
+            );
             if resp.success {
                 ExitCode::SUCCESS
             } else {

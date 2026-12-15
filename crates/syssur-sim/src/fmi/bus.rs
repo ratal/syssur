@@ -81,7 +81,8 @@ pub fn decode_ls_bus_operations(buf: &[u8], sim_time_ms: u64, sender: &str) -> V
     let mut off = 0usize;
     while off + 16 <= buf.len() {
         let op_code = u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
-        let op_len = u32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]) as usize;
+        let op_len =
+            u32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]) as usize;
         if op_len < 16 || off + op_len > buf.len() {
             break;
         }

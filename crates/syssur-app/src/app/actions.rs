@@ -9,7 +9,12 @@ use syssur_layout::Point2;
 use syssur_model::{InstancePath, RelationshipKind, ViewKind};
 
 impl SyssurApp {
-    pub(crate) fn handle_canvas_action(&mut self, tab_id: usize, action: CanvasAction, ctx: &egui::Context) {
+    pub(crate) fn handle_canvas_action(
+        &mut self,
+        tab_id: usize,
+        action: CanvasAction,
+        ctx: &egui::Context,
+    ) {
         self.ensure_tab_layout(tab_id);
         match action {
             CanvasAction::ConnectPorts {
@@ -54,7 +59,13 @@ impl SyssurApp {
                 source_label,
                 target_label,
             } => {
-                self.execute_relationship(&rel_keyword, &source_path, &source_label, &target_label, None);
+                self.execute_relationship(
+                    &rel_keyword,
+                    &source_path,
+                    &source_label,
+                    &target_label,
+                    None,
+                );
             }
             CanvasAction::PlaceCatalogItem {
                 item,
@@ -230,39 +241,39 @@ impl SyssurApp {
             } => {
                 self.inspector_tab = InspectorTab::Details;
                 let node_key = node_path.canonical_key();
-                let (port_type, direction, is_conjugated, side, fallback_file, meta_type_def) = self
-                    .view_tabs
-                    .get(&tab_id)
-                    .map(|tab| {
-                        let p = tab
-                            .layout
-                            .nodes
-                            .get(&node_key)
-                            .and_then(|n| n.ports.iter().find(|p| p.name == port_name));
-                        let m = tab.node_meta.get(&node_key);
-                        let f = m
-                            .map(|m| m.source_file.clone())
-                            .unwrap_or_else(|| self.active_file.clone());
-                        let td = m.and_then(|m| m.type_def.clone());
-                        (
-                            p.and_then(|p| p.type_label.clone()),
-                            p.map_or(syssur_model::PortDirection::InOut, |p| p.direction),
-                            p.is_some_and(|p| p.is_conjugated),
-                            p.map(|p| p.side),
-                            f,
-                            td,
-                        )
-                    })
-                    .unwrap_or_else(|| {
-                        (
-                            None,
-                            syssur_model::PortDirection::InOut,
-                            false,
-                            None,
-                            self.active_file.clone(),
-                            None,
-                        )
-                    });
+                let (port_type, direction, is_conjugated, side, fallback_file, meta_type_def) =
+                    self.view_tabs
+                        .get(&tab_id)
+                        .map(|tab| {
+                            let p = tab
+                                .layout
+                                .nodes
+                                .get(&node_key)
+                                .and_then(|n| n.ports.iter().find(|p| p.name == port_name));
+                            let m = tab.node_meta.get(&node_key);
+                            let f = m
+                                .map(|m| m.source_file.clone())
+                                .unwrap_or_else(|| self.active_file.clone());
+                            let td = m.and_then(|m| m.type_def.clone());
+                            (
+                                p.and_then(|p| p.type_label.clone()),
+                                p.map_or(syssur_model::PortDirection::InOut, |p| p.direction),
+                                p.is_some_and(|p| p.is_conjugated),
+                                p.map(|p| p.side),
+                                f,
+                                td,
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            (
+                                None,
+                                syssur_model::PortDirection::InOut,
+                                false,
+                                None,
+                                self.active_file.clone(),
+                                None,
+                            )
+                        });
                 let file = crate::views::resolve_port_usage(
                     &self.graph,
                     &node_key,
@@ -466,10 +477,9 @@ impl SyssurApp {
                     TextStyle::Small,
                     FontId::new((base - 2.0).max(9.0), FontFamily::Proportional),
                 );
-                style.text_styles.insert(
-                    TextStyle::Body,
-                    FontId::new(base, FontFamily::Proportional),
-                );
+                style
+                    .text_styles
+                    .insert(TextStyle::Body, FontId::new(base, FontFamily::Proportional));
                 style.text_styles.insert(
                     TextStyle::Button,
                     FontId::new(base, FontFamily::Proportional),
@@ -574,7 +584,6 @@ impl SyssurApp {
         }
     }
 
-
     pub(crate) fn open_rename_for_selected(&mut self) {
         if let SelectedTarget::Port {
             port_name, file, ..
@@ -604,7 +613,6 @@ impl SyssurApp {
             file,
         });
     }
-
 
     pub(crate) fn delete_selected(&mut self) {
         if matches!(&self.selected_target, SelectedTarget::Edge { .. }) {
@@ -701,11 +709,8 @@ impl SyssurApp {
             });
         } else if let Some(name) = raw.strip_prefix("req ") {
             let pkg_id = syssur_model::ElementId::new(&pkg);
-            let next_id = syssur_lang::req_engineering::next_requirement_id(
-                &self.graph,
-                Some(&pkg_id),
-                None,
-            );
+            let next_id =
+                syssur_lang::req_engineering::next_requirement_id(&self.graph, Some(&pkg_id), None);
             self.execute_command(SyssurCommand::CreateRequirement {
                 file,
                 package: pkg,

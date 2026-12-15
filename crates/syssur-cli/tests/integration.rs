@@ -91,12 +91,10 @@ async fn code_mode_transactional_dry_run_rollback_and_atomic_disk_commit() {
     let initial = "package Demo {\n    part def Chassis;\n}\n";
     std::fs::write(&model_path, initial).unwrap();
 
-    let mut session = WorkspaceSession::load(
-        WorkspaceSource::DiskDir(dir.clone()),
-        BTreeMap::new(),
-    )
-    .await
-    .expect("load disk dir");
+    let mut session =
+        WorkspaceSession::load(WorkspaceSource::DiskDir(dir.clone()), BTreeMap::new())
+            .await
+            .expect("load disk dir");
     let policy = Arc::new(LocalPolicy::default());
     let limits = CodeModeLimits::default();
 
@@ -110,22 +108,38 @@ async fn code_mode_transactional_dry_run_rollback_and_atomic_disk_commit() {
             specializes: ()
         })
     "#;
-    let dry_res = execute_script(&mut session, policy.clone(), dry_script, true, false, &limits)
-        .await
-        .expect("dry run succeeds");
+    let dry_res = execute_script(
+        &mut session,
+        policy.clone(),
+        dry_script,
+        true,
+        false,
+        &limits,
+    )
+    .await
+    .expect("dry run succeeds");
     assert!(!dry_res.committed);
     assert!(dry_res.dry_run);
     assert_eq!(dry_res.diffs.len(), 1);
-    assert!(dry_res.diffs[0].unified_diff.contains("+    part def Lidar {"));
+    assert!(dry_res.diffs[0]
+        .unified_diff
+        .contains("+    part def Lidar {"));
     assert_eq!(std::fs::read_to_string(&model_path).unwrap(), initial);
 
     // 2. Syntax error causes rollback when allow_errors = false
     let bad_script = r#"
         syssur.propose_edit("model.sysml", "package Demo { part def Broken { !!! }")
     "#;
-    let bad_res = execute_script(&mut session, policy.clone(), bad_script, false, false, &limits)
-        .await
-        .expect("returns rollback outcome");
+    let bad_res = execute_script(
+        &mut session,
+        policy.clone(),
+        bad_script,
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect("returns rollback outcome");
     assert!(!bad_res.committed);
     assert!(bad_res.rolled_back);
     assert!(bad_res.error.is_some());
@@ -175,19 +189,36 @@ async fn code_mode_sandbox_stops_infinite_loops_and_disables_eval() {
         ..CodeModeLimits::default()
     };
 
-    let loop_err = execute_script(&mut session, policy.clone(), "loop { }", false, false, &limits)
-        .await
-        .expect_err("infinite loop must abort");
+    let loop_err = execute_script(
+        &mut session,
+        policy.clone(),
+        "loop { }",
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("infinite loop must abort");
     assert!(
         loop_err.to_ascii_lowercase().contains("operations")
             || loop_err.to_ascii_lowercase().contains("timed out"),
         "unexpected sandbox error: {loop_err}"
     );
 
-    let eval_err = execute_script(&mut session, policy, "eval(\"1 + 1\")", false, false, &limits)
-        .await
-        .expect_err("eval must be disabled");
-    assert!(eval_err.contains("eval"), "unexpected eval error: {eval_err}");
+    let eval_err = execute_script(
+        &mut session,
+        policy,
+        "eval(\"1 + 1\")",
+        false,
+        false,
+        &limits,
+    )
+    .await
+    .expect_err("eval must be disabled");
+    assert!(
+        eval_err.contains("eval"),
+        "unexpected eval error: {eval_err}"
+    );
 }
 
 #[tokio::test]
@@ -247,7 +278,10 @@ async fn rbac_roles_and_package_visibility_enforce_boundaries() {
 
     // Verifier can link satisfy, cannot create part def
     let mut ver_sess = WorkspaceSession::from_in_memory(files.clone());
-    let ver_policy = Arc::new(LocalPolicy::new(Role::Verifier, PackageVisibility::WhiteBox));
+    let ver_policy = Arc::new(LocalPolicy::new(
+        Role::Verifier,
+        PackageVisibility::WhiteBox,
+    ));
     execute_script(
         &mut ver_sess,
         ver_policy.clone(),
@@ -341,23 +375,27 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         CodeModeLimits::default(),
     ));
 
-    let init = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
-        .await
-        .expect("init resp");
+    let init = handle_jsonrpc(
+        &state_code,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }),
+    )
+    .await
+    .expect("init resp");
     assert_eq!(init["result"]["serverInfo"]["name"], "syssur-mcp");
 
-    assert!(
-        handle_jsonrpc(
-            &state_code,
-            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
-        )
-        .await
-        .is_none()
-    );
+    assert!(handle_jsonrpc(
+        &state_code,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+    )
+    .await
+    .is_none());
 
-    let list_code = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
-        .await
-        .unwrap();
+    let list_code = handle_jsonrpc(
+        &state_code,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+    )
+    .await
+    .unwrap();
     let code_tools = list_code["result"]["tools"].as_array().unwrap();
     assert_eq!(code_tools.len(), 2);
     assert_eq!(code_tools[0]["name"], "search_api");
@@ -383,9 +421,12 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert_eq!(parsed_txt["value"], 4);
 
     // 2. Resources + Streamable HTTP endpoint test via tower oneshot
-    let res_list = handle_jsonrpc(&state_code, json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }))
-        .await
-        .unwrap();
+    let res_list = handle_jsonrpc(
+        &state_code,
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }),
+    )
+    .await
+    .unwrap();
     assert!(res_list["result"]["resources"]
         .as_array()
         .unwrap()
@@ -418,9 +459,12 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         McpMode::Hybrid,
         CodeModeLimits::default(),
     );
-    let list_hyb = handle_jsonrpc(&state_hybrid, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }))
-        .await
-        .unwrap();
+    let list_hyb = handle_jsonrpc(
+        &state_hybrid,
+        json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }),
+    )
+    .await
+    .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
     assert_eq!(hyb_tools.len(), 35);
     assert!(hyb_tools
@@ -429,19 +473,31 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fmea"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "generate_fta"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "generate_tara"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_attack_paths"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "generate_attack_paths"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "check_iso21434"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "list_variations"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "solve_configuration"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "materialize_variant"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "list_suspect_links"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "baseline_suspect_links"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "acknowledge_suspect_link"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "baseline_suspect_links"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "acknowledge_suspect_link"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "check_requirements"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "assign_requirement_ids"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "formalize_requirement"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "assign_requirement_ids"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "formalize_requirement"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "export_arxml"));
-    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_execute_behavior"));
+    assert!(hyb_tools
+        .iter()
+        .any(|t| t["name"] == "sim_execute_behavior"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_fmu"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_trade_study"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_monte_carlo"));
@@ -455,18 +511,46 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         (10, "check_iso21434", json!({ "format": "markdown" })),
         (11, "list_variations", json!({ "format": "json" })),
         (12, "solve_configuration", json!({ "selections": {} })),
-        (13, "materialize_variant", json!({ "name": "cfgTest", "selections": {} })),
+        (
+            13,
+            "materialize_variant",
+            json!({ "name": "cfgTest", "selections": {} }),
+        ),
         (14, "list_suspect_links", json!({ "format": "csv" })),
-        (15, "baseline_suspect_links", json!({ "actor": "ci-test", "dry_run": true })),
-        (16, "acknowledge_suspect_link", json!({ "all": true, "dry_run": true })),
+        (
+            15,
+            "baseline_suspect_links",
+            json!({ "actor": "ci-test", "dry_run": true }),
+        ),
+        (
+            16,
+            "acknowledge_suspect_link",
+            json!({ "all": true, "dry_run": true }),
+        ),
         (17, "check_requirements", json!({ "format": "markdown" })),
-        (18, "assign_requirement_ids", json!({ "fix_duplicates": true, "dry_run": true })),
-        (19, "formalize_requirement", json!({ "requirement": "PowerBudgetReq" })),
-        (20, "export_arxml", json!({ "platform": "classic", "version": "R23-11" })),
+        (
+            18,
+            "assign_requirement_ids",
+            json!({ "fix_duplicates": true, "dry_run": true }),
+        ),
+        (
+            19,
+            "formalize_requirement",
+            json!({ "requirement": "PowerBudgetReq" }),
+        ),
+        (
+            20,
+            "export_arxml",
+            json!({ "platform": "classic", "version": "R23-11" }),
+        ),
         (21, "sim_execute_behavior", json!({ "steps": 3 })),
         (22, "sim_run_fmu", json!({})),
         (23, "sim_run_trade_study", json!({ "format": "markdown" })),
-        (24, "sim_run_monte_carlo", json!({ "samples": 50, "lhs": true })),
+        (
+            24,
+            "sim_run_monte_carlo",
+            json!({ "samples": 50, "lhs": true }),
+        ),
         (25, "sim_eval_solver", json!({ "probe_only": true })),
     ] {
         let resp = handle_jsonrpc(
@@ -509,9 +593,14 @@ async fn ci_checks_sarif_and_sqlite_backend_work_end_to_end() {
     let trace = traceability_report(&session.graph, &policy, None, Some(0.0), None);
     let sarif = to_sarif(Some(&lint), Some(&verify), Some(&trace));
     assert_eq!(sarif["version"], "2.1.0");
-    assert!(sarif["runs"][0]["results"].as_array().unwrap().iter().any(|r| r["ruleId"] == "SYSSUR-VERIFY"));
+    assert!(sarif["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["ruleId"] == "SYSSUR-VERIFY"));
 
-    let imp = impact_analysis(&session.graph, &policy, "BatteryPack", 3).expect("impact on BatteryPack");
+    let imp =
+        impact_analysis(&session.graph, &policy, "BatteryPack", 3).expect("impact on BatteryPack");
     assert!(!imp.downstream.is_empty());
 
     // SQLite backend round-trip
@@ -520,7 +609,10 @@ async fn ci_checks_sarif_and_sqlite_backend_work_end_to_end() {
     let db_url = format!("sqlite://{}", db_path.display());
 
     let mut init_files = BTreeMap::new();
-    init_files.insert("main.sysml".into(), "package SqlPkg { part def Alpha; }\n".into());
+    init_files.insert(
+        "main.sysml".into(),
+        "package SqlPkg { part def Alpha; }\n".into(),
+    );
     let mut mem_sess = WorkspaceSession::load(
         WorkspaceSource::Sqlite {
             db_url: db_url.clone(),
@@ -544,7 +636,11 @@ async fn ci_checks_sarif_and_sqlite_backend_work_end_to_end() {
     )
     .await
     .expect("reload sqlite project");
-    assert!(reloaded.graph.part_defs.keys().any(|k| k.short_name() == "Alpha"));
+    assert!(reloaded
+        .graph
+        .part_defs
+        .keys()
+        .any(|k| k.short_name() == "Alpha"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -641,7 +737,10 @@ async fn code_mode_export_diagram_supports_all_formats_and_enforces_policy() {
     .expect("black-box diagram export succeeds");
     let bb_puml = bb_out.value.as_str().unwrap();
     assert!(bb_puml.contains("HiddenDrive"), "got:\n{bb_puml}");
-    assert!(!bb_puml.contains("secretRatio"), "black-box leaked secretRatio:\n{bb_puml}");
+    assert!(
+        !bb_puml.contains("secretRatio"),
+        "black-box leaked secretRatio:\n{bb_puml}"
+    );
     assert!(
         !bb_puml.contains("internalGearbox"),
         "black-box leaked internalGearbox:\n{bb_puml}"
@@ -682,9 +781,9 @@ async fn lint_report_and_sarif_preserve_sysmlv2_lint_rule_ids() {
     let sarif = to_sarif(Some(&lint), None, None);
     let results = sarif["runs"][0]["results"].as_array().unwrap();
     assert!(
-        results
-            .iter()
-            .any(|r| r["ruleId"].as_str().is_some_and(|id| id.starts_with("SYSSUR-LINT/"))),
+        results.iter().any(|r| r["ruleId"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("SYSSUR-LINT/"))),
         "expected SARIF ruleId with lint rule suffix: {results:?}"
     );
 }
@@ -792,7 +891,11 @@ async fn cli_resolves_pinned_cross_repo_git_deps_and_synced_forge_policy() {
     assert_eq!(report.dependencies.len(), 1);
     let lint = lint_report(&session.files, &session.graph, &*policy, true);
     assert_eq!(lint.error_count, 0, "lint errors: {:?}", lint.diagnostics);
-    assert_eq!(lint.warning_count, 0, "lint warnings: {:?}", lint.diagnostics);
+    assert_eq!(
+        lint.warning_count, 0,
+        "lint warnings: {:?}",
+        lint.diagnostics
+    );
 
     // Verify SyncedPolicySpec JSON loads cleanly into LocalPolicy::from_cli
     let synced = syssur_store::forge::SyncedPolicySpec {
@@ -805,8 +908,8 @@ async fn cli_resolves_pinned_cross_repo_git_deps_and_synced_forge_policy() {
     };
     let policy_path = root.join("synced-policy.json");
     std::fs::write(&policy_path, serde_json::to_string_pretty(&synced).unwrap()).unwrap();
-    let loaded_policy =
-        LocalPolicy::from_cli(None, Some(&policy_path), &[], &[], &[]).expect("parse synced policy");
+    let loaded_policy = LocalPolicy::from_cli(None, Some(&policy_path), &[], &[], &[])
+        .expect("parse synced policy");
     assert_eq!(loaded_policy.role(), Role::Verifier);
     assert_eq!(
         loaded_policy.package_visibility("RemotePower"),
@@ -881,7 +984,10 @@ async fn alm_cli_reqif_roundtrip_and_codebeamer_sync_work_end_to_end() {
 
     // 2. Mock Codebeamer server + alm diff / sync --apply
     let cb_app = Router::new()
-        .route("/v3/projects/9", get(|| async { Json(serde_json::json!({ "id": 9, "name": "CB" })) }))
+        .route(
+            "/v3/projects/9",
+            get(|| async { Json(serde_json::json!({ "id": 9, "name": "CB" })) }),
+        )
         .route(
             "/v3/items/query",
             post(|| async {
@@ -1107,8 +1213,12 @@ async fn mcp_alm_tools_diff_sync_reqif_and_rbac_work() {
     .await
     .unwrap();
     assert_eq!(export_resp["result"]["isError"], false);
-    let export_payload: serde_json::Value =
-        serde_json::from_str(export_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let export_payload: serde_json::Value = serde_json::from_str(
+        export_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
     let exported_xml = export_payload["content_xml"].as_str().unwrap().to_string();
     assert!(exported_xml.contains("TorqueReq"));
 
@@ -1255,12 +1365,10 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
         .contains("# SysML v1 -> v2 Migration Report"));
 
     // 2. MCP Viewer policy denies non-dry-run migrate_sysml_v1
-    let viewer_session = WorkspaceSession::load(
-        WorkspaceSource::DiskDir(root.clone()),
-        BTreeMap::new(),
-    )
-    .await
-    .unwrap();
+    let viewer_session =
+        WorkspaceSession::load(WorkspaceSource::DiskDir(root.clone()), BTreeMap::new())
+            .await
+            .unwrap();
     let viewer_state = Arc::new(McpServerState::new(
         viewer_session,
         Arc::new(LocalPolicy {
@@ -1292,12 +1400,10 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
     assert_eq!(denied["result"]["isError"], true);
 
     // 3. MCP Editor policy commits with Rename collision resolution
-    let editor_session = WorkspaceSession::load(
-        WorkspaceSource::DiskDir(root.clone()),
-        BTreeMap::new(),
-    )
-    .await
-    .unwrap();
+    let editor_session =
+        WorkspaceSession::load(WorkspaceSource::DiskDir(root.clone()), BTreeMap::new())
+            .await
+            .unwrap();
     let editor_state = Arc::new(McpServerState::new(
         editor_session,
         Arc::new(LocalPolicy {
@@ -1509,7 +1615,11 @@ package CliSimPkg {
         ])
         .output()
         .unwrap();
-    assert!(out1.status.success(), "{}", String::from_utf8_lossy(&out1.stderr));
+    assert!(
+        out1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
     let s1 = String::from_utf8_lossy(&out1.stdout);
     assert!(s1.contains("occurrence simExecution"));
     assert!(s1.contains("Cooling"));
@@ -1527,7 +1637,11 @@ package CliSimPkg {
         ])
         .output()
         .unwrap();
-    assert!(out2.status.success(), "{}", String::from_utf8_lossy(&out2.stderr));
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
     let csv_text = std::fs::read_to_string(&csv_out).unwrap();
     assert!(csv_text.contains("vehicleSpeedKph"));
 
@@ -1545,7 +1659,11 @@ package CliSimPkg {
         ])
         .output()
         .unwrap();
-    assert!(out3.status.success(), "{}", String::from_utf8_lossy(&out3.stderr));
+    assert!(
+        out3.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out3.stderr)
+    );
     let s3 = String::from_utf8_lossy(&out3.stdout);
     assert!(s3.contains("overall_pass_rate_pct"));
 
@@ -1561,7 +1679,11 @@ package CliSimPkg {
         ])
         .output()
         .unwrap();
-    assert!(out4.status.success(), "{}", String::from_utf8_lossy(&out4.stderr));
+    assert!(
+        out4.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out4.stderr)
+    );
     assert!(String::from_utf8_lossy(&out4.stdout).contains("Trade Study"));
 
     let _ = std::fs::remove_dir_all(&root);

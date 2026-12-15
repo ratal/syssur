@@ -169,7 +169,9 @@ pub(crate) fn strip_outer_quotes(raw: &str) -> String {
     if t.len() >= 2
         && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
     {
-        t[1..t.len() - 1].replace("\\\"", "\"").replace("\\\\", "\\")
+        t[1..t.len() - 1]
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
     } else {
         t.to_string()
     }

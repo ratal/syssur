@@ -36,10 +36,7 @@ pub enum ViewScope {
     AdHocRoot(ElementId),
 }
 
-pub fn view_filter_for_scope(
-    graph: &DefinitionGraph,
-    scope: &ViewScope,
-) -> Option<ViewFilter> {
+pub fn view_filter_for_scope(graph: &DefinitionGraph, scope: &ViewScope) -> Option<ViewFilter> {
     fn collect_view_patterns(
         graph: &DefinitionGraph,
         vid: &ElementId,
@@ -193,18 +190,13 @@ fn parse_asil_badge(raw: &str) -> Option<(&'static str, &'static str, [u8; 3])> 
     })
 }
 
-pub fn badges_for_element(
-    graph: &DefinitionGraph,
-    id: &ElementId,
-) -> Vec<(String, [u8; 3])> {
+pub fn badges_for_element(graph: &DefinitionGraph, id: &ElementId) -> Vec<(String, [u8; 3])> {
     let mut out = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     if let Some(impact) = graph.suspect_elements.get(id) {
         let (lbl, col) = match impact {
             syssur_model::SuspectImpact::Direct => ("SUSPECT".to_string(), [235, 130, 45]),
-            syssur_model::SuspectImpact::Transitive => {
-                ("SUSPECT (T)".to_string(), [230, 185, 65])
-            }
+            syssur_model::SuspectImpact::Transitive => ("SUSPECT (T)".to_string(), [230, 185, 65]),
         };
         if seen.insert(lbl.clone()) {
             out.push((lbl, col));
@@ -430,8 +422,8 @@ pub fn resolve_port_usage(
         }
     }
 
-    if let Some(act) =
-        find_action_recursive(graph, &leaf_id, true).or_else(|| find_action_recursive(graph, &leaf_id, false))
+    if let Some(act) = find_action_recursive(graph, &leaf_id, true)
+        .or_else(|| find_action_recursive(graph, &leaf_id, false))
     {
         let params = if !act.params.is_empty() {
             Some(&act.params)
@@ -480,10 +472,22 @@ pub fn build_layout_input_for_view(
 
     match view_kind {
         ViewKind::ActionFlow => {
-            action_flow::build_action_flow_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);
+            action_flow::build_action_flow_layout(
+                graph,
+                scope,
+                filter.as_ref(),
+                &mut input,
+                &mut meta,
+            );
         }
         ViewKind::StateTransition => {
-            state_machine::build_state_transition_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);
+            state_machine::build_state_transition_layout(
+                graph,
+                scope,
+                filter.as_ref(),
+                &mut input,
+                &mut meta,
+            );
         }
         ViewKind::Sequence => {
             sequence::build_sequence_layout(graph, scope, filter.as_ref(), &mut input, &mut meta);

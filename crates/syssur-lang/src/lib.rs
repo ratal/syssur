@@ -37,9 +37,6 @@ use resolve::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
-use syssur_model::{
-    ConstraintVerdictItem, DefinitionGraph, DiagnosticItem, Span, VerificationStatus,
-};
 use sysmlv2_model::check::{
     constraint_checks, satisfaction_checks, validate_model_with, validate_semantics_with,
     ConstraintVerdict,
@@ -50,6 +47,9 @@ use sysmlv2_model::prepared::PreparedLibrary;
 use sysmlv2_syntax::ast::SourceUnit;
 use sysmlv2_syntax::parser::parse_source;
 use sysmlv2_syntax::print::print_source;
+use syssur_model::{
+    ConstraintVerdictItem, DefinitionGraph, DiagnosticItem, Span, VerificationStatus,
+};
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
 
@@ -218,11 +218,7 @@ impl SysmlEngine {
         files: &BTreeMap<String, String>,
         external_libraries: &BTreeMap<String, String>,
     ) -> WorkspaceParseResult {
-        Self::parse_workspace_with_options(
-            files,
-            external_libraries,
-            &lint::LintOptions::default(),
-        )
+        Self::parse_workspace_with_options(files, external_libraries, &lint::LintOptions::default())
     }
 
     /// Parses all `.sysml` workspace files with configurable `sysmlv2-lint` options.
@@ -353,7 +349,8 @@ impl SysmlEngine {
                 }
             }
         }
-        for req_diag in req_engineering::run_req_engineering_lint(&graph, files, lint_opts.enabled) {
+        for req_diag in req_engineering::run_req_engineering_lint(&graph, files, lint_opts.enabled)
+        {
             if seen_diags.insert((
                 req_diag.span.file.clone(),
                 req_diag.span.start,
@@ -399,9 +396,7 @@ impl SysmlEngine {
                 ConstraintVerdict::Violated => VerificationStatus::Violated,
                 ConstraintVerdict::Undecided(reason) => VerificationStatus::Undecided(reason),
             };
-            let name = check
-                .name
-                .unwrap_or_else(|| check.element_type.to_string());
+            let name = check.name.unwrap_or_else(|| check.element_type.to_string());
             graph.verdicts.push(ConstraintVerdictItem {
                 name,
                 context: check.context,

@@ -201,7 +201,14 @@ impl SysmlBehaviorEngine {
         match self.target.clone() {
             BehaviorTarget::StateMachine(root_id) => {
                 if let Some(root) = find_state_node(graph, &root_id) {
-                    enter_initial_states(root, &mut self.active_nodes, &mut self.variables, &mut self.occurrences, 0, 0.0);
+                    enter_initial_states(
+                        root,
+                        &mut self.active_nodes,
+                        &mut self.variables,
+                        &mut self.occurrences,
+                        0,
+                        0.0,
+                    );
                     for id in &self.active_nodes {
                         self.visited_nodes.insert(id.clone());
                         self.state_dwell_s.insert(id.clone(), 0.0);
@@ -392,7 +399,9 @@ impl SysmlBehaviorEngine {
             .iter()
             .filter(|t| {
                 t.owner_scope == *root_id
-                    || t.owner_scope.as_str().starts_with(&format!("{}::", root_id.as_str()))
+                    || t.owner_scope
+                        .as_str()
+                        .starts_with(&format!("{}::", root_id.as_str()))
                     || t.owner_scope.short_name() == root.name
             })
             .collect();
@@ -412,7 +421,12 @@ impl SysmlBehaviorEngine {
                 if !src_match {
                     return false;
                 }
-                let trig_ok = match tr.trigger.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let trig_ok = match tr
+                    .trigger
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     None => true,
                     Some(trig) => {
                         if let Some(delay_s) = parse_after_trigger_seconds(trig) {
@@ -457,8 +471,9 @@ impl SysmlBehaviorEngine {
                 }
 
                 // Resolve target state
-                let dst_id = resolve_state_target(&tr.target, &all_states)
-                    .unwrap_or_else(|| root_id.child(tr.target.rsplit("::").next().unwrap_or(&tr.target)));
+                let dst_id = resolve_state_target(&tr.target, &all_states).unwrap_or_else(|| {
+                    root_id.child(tr.target.rsplit("::").next().unwrap_or(&tr.target))
+                });
                 next_active.insert(dst_id.clone());
                 self.visited_nodes.insert(dst_id.clone());
                 self.state_dwell_s.insert(dst_id.clone(), 0.0);
@@ -517,7 +532,9 @@ impl SysmlBehaviorEngine {
             .iter()
             .filter(|s| {
                 s.owner_scope == *root_id
-                    || s.owner_scope.as_str().starts_with(&format!("{}::", root_id.as_str()))
+                    || s.owner_scope
+                        .as_str()
+                        .starts_with(&format!("{}::", root_id.as_str()))
                     || s.owner_scope.short_name() == root.name
             })
             .collect();
@@ -561,7 +578,10 @@ impl SysmlBehaviorEngine {
                             element_id: cur_id.clone(),
                             kind: "AcceptAction".to_string(),
                             label: act.name.clone(),
-                            details: format!("Accepted signal '{}'", front_sig.as_deref().unwrap_or("")),
+                            details: format!(
+                                "Accepted signal '{}'",
+                                front_sig.as_deref().unwrap_or("")
+                            ),
                         });
                     }
                     ActionNodeKind::Send => {
@@ -619,7 +639,8 @@ impl SysmlBehaviorEngine {
             }
 
             let is_fork = node.is_some_and(|n| matches!(n.kind, ActionNodeKind::Fork));
-            let is_decide = node.is_some_and(|n| matches!(n.kind, ActionNodeKind::Decide | ActionNodeKind::If));
+            let is_decide =
+                node.is_some_and(|n| matches!(n.kind, ActionNodeKind::Decide | ActionNodeKind::If));
 
             let mut fired_any = false;
             for edge in outgoing {
@@ -630,8 +651,10 @@ impl SysmlBehaviorEngine {
                 if !guard_ok {
                     continue;
                 }
-                let dst_id = resolve_action_target(&edge.target, &all_actions)
-                    .unwrap_or_else(|| root_id.child(edge.target.rsplit("::").next().unwrap_or(&edge.target)));
+                let dst_id =
+                    resolve_action_target(&edge.target, &all_actions).unwrap_or_else(|| {
+                        root_id.child(edge.target.rsplit("::").next().unwrap_or(&edge.target))
+                    });
                 next_active.insert(dst_id.clone());
                 self.visited_nodes.insert(dst_id.clone());
                 self.recent_edges
@@ -752,11 +775,8 @@ impl SysmlBehaviorEngine {
                 "            attribute simTime_s : Real = {:.4};\n",
                 snap.sim_time_s
             ));
-            let active_csv: Vec<&str> = snap
-                .active_nodes
-                .iter()
-                .map(|id| id.short_name())
-                .collect();
+            let active_csv: Vec<&str> =
+                snap.active_nodes.iter().map(|id| id.short_name()).collect();
             out.push_str(&format!(
                 "            attribute activePerformances : String = \"{}\";\n",
                 active_csv.join(", ")
@@ -949,10 +969,7 @@ fn initial_action_nodes(root: &ActionNode, successions: &[SuccessionEdge]) -> Ve
     }
 }
 
-fn resolve_state_target(
-    raw: &str,
-    states: &BTreeMap<ElementId, &StateNode>,
-) -> Option<ElementId> {
+fn resolve_state_target(raw: &str, states: &BTreeMap<ElementId, &StateNode>) -> Option<ElementId> {
     let tail = raw
         .trim()
         .rsplit("::")

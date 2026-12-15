@@ -82,10 +82,7 @@ impl WorkspaceCliArgs {
                 project_id,
             });
         }
-        let path = self
-            .workspace
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
+        let path = self.workspace.clone().unwrap_or_else(|| PathBuf::from("."));
         if path.is_file() {
             Ok(WorkspaceSource::DiskFile(path))
         } else {
@@ -123,10 +120,7 @@ impl WorkspaceCliArgs {
         if self.server_ws.is_some() || self.db.is_some() {
             return None;
         }
-        let path = self
-            .workspace
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("."));
+        let path = self.workspace.clone().unwrap_or_else(|| PathBuf::from("."));
         if path.is_file() {
             path.parent().map(PathBuf::from)
         } else {
@@ -136,7 +130,14 @@ impl WorkspaceCliArgs {
 
     pub async fn open_session_with_deps(
         &self,
-    ) -> Result<(WorkspaceSession, Arc<LocalPolicy>, Option<DependencyResolutionReport>), String> {
+    ) -> Result<
+        (
+            WorkspaceSession,
+            Arc<LocalPolicy>,
+            Option<DependencyResolutionReport>,
+        ),
+        String,
+    > {
         let source = self.resolve_source()?;
         let policy = self.build_policy()?;
         let mut session = WorkspaceSession::load(source, BTreeMap::new()).await?;
@@ -147,11 +148,14 @@ impl WorkspaceCliArgs {
             None
         } else {
             let cache_dir = self.effective_deps_cache();
-            let report = resolve_dependencies(&specs, &cache_dir, self.offline_deps, DEFAULT_MAX_DEPTH)
-                .await
-                .map_err(|e| format!("Failed to resolve Git dependencies: {e}"))?;
+            let report =
+                resolve_dependencies(&specs, &cache_dir, self.offline_deps, DEFAULT_MAX_DEPTH)
+                    .await
+                    .map_err(|e| format!("Failed to resolve Git dependencies: {e}"))?;
             if !report.library_files.is_empty() {
-                session.external_libraries.extend(report.library_files.clone());
+                session
+                    .external_libraries
+                    .extend(report.library_files.clone());
                 session.graph = session.parse_files(&session.files);
             }
             Some(report)

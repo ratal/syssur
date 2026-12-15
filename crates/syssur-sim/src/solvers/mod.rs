@@ -170,10 +170,7 @@ pub fn evaluate_external_solver(req: &SolverRequest) -> SolverResponse {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn run_openmodelica(req: &SolverRequest) -> SolverResponse {
-    let tmp = std::env::temp_dir().join(format!(
-        "syssur_omc_{}.mos",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("syssur_omc_{}.mos", std::process::id()));
     let mut script = String::new();
     for (k, v) in &req.inputs {
         script.push_str(&format!("{k} := {v};\n"));
@@ -190,7 +187,11 @@ fn run_openmodelica(req: &SolverRequest) -> SolverResponse {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn run_matlab(req: &SolverRequest) -> SolverResponse {
-    if req.endpoint_url.as_deref().is_some_and(|u| !u.trim().is_empty()) {
+    if req
+        .endpoint_url
+        .as_deref()
+        .is_some_and(|u| !u.trim().is_empty())
+    {
         return run_http_json_solver(req);
     }
     let mut preamble = String::new();
@@ -271,9 +272,9 @@ fn http_post_json_blocking(url: &str, body: &str) -> Result<String, String> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
-    let rest = url
-        .strip_prefix("http://")
-        .ok_or_else(|| format!("Only http:// endpoints supported directly by native std bridge (got '{url}')"))?;
+    let rest = url.strip_prefix("http://").ok_or_else(|| {
+        format!("Only http:// endpoints supported directly by native std bridge (got '{url}')")
+    })?;
     let (host_port, path) = match rest.split_once('/') {
         Some((hp, p)) => (hp, format!("/{p}")),
         None => (rest, "/".to_string()),
@@ -324,7 +325,10 @@ fn process_cli_output(
                 },
             }
         }
-        Err(e) => err_resp(backend, format!("Failed to launch {}: {e}", backend.label())),
+        Err(e) => err_resp(
+            backend,
+            format!("Failed to launch {}: {e}", backend.label()),
+        ),
     }
 }
 

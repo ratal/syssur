@@ -31,7 +31,8 @@ fn shared_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
         let before_count = db.len();
         db.load_font_data(epaint_default_fonts::HACK_REGULAR.to_vec());
         let mono_family = db
-            .faces().nth(before_count)
+            .faces()
+            .nth(before_count)
             .and_then(|f| f.families.first().map(|(name, _)| name.clone()));
 
         if let Some(ref sans) = sans_family {

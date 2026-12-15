@@ -49,7 +49,8 @@ pub(crate) struct AppState {
     pub(crate) synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
     pub(crate) rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
     pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
-    pub(crate) alm_registry: Arc<Mutex<HashMap<(String, String), alm_automation::AlmRegisteredConnection>>>,
+    pub(crate) alm_registry:
+        Arc<Mutex<HashMap<(String, String), alm_automation::AlmRegisteredConnection>>>,
     pub(crate) alm_runs: Arc<Mutex<Vec<alm_automation::AlmSyncRunRecord>>>,
     pub(crate) alm_sync_locks: Arc<Mutex<AlmSyncLockMap>>,
 }
@@ -279,7 +280,10 @@ fn build_router_with_auth(
             "/api/v1/sim/solver/eval",
             post(api_sim_solver_eval).options(cors_preflight),
         )
-        .route("/api/v1/deps/resolve", post(api_deps_resolve).options(cors_preflight))
+        .route(
+            "/api/v1/deps/resolve",
+            post(api_deps_resolve).options(cors_preflight),
+        )
         .route(
             "/api/v1/forge/sync-permissions",
             post(api_forge_sync_permissions).options(cors_preflight),
@@ -288,10 +292,22 @@ fn build_router_with_auth(
             "/api/v1/forge/permissions/{project_id}",
             get(api_forge_get_permissions).options(cors_preflight),
         )
-        .route("/api/v1/alm/test", post(alm_proxy::api_alm_test).options(cors_preflight))
-        .route("/api/v1/alm/fields", post(alm_proxy::api_alm_fields).options(cors_preflight))
-        .route("/api/v1/alm/diff", post(alm_proxy::api_alm_diff).options(cors_preflight))
-        .route("/api/v1/alm/sync", post(alm_proxy::api_alm_sync).options(cors_preflight))
+        .route(
+            "/api/v1/alm/test",
+            post(alm_proxy::api_alm_test).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/fields",
+            post(alm_proxy::api_alm_fields).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/diff",
+            post(alm_proxy::api_alm_diff).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/alm/sync",
+            post(alm_proxy::api_alm_sync).options(cors_preflight),
+        )
         .route(
             "/api/v1/alm/webhooks/{project_id}/{connection}",
             post(alm_automation::api_alm_webhook).options(cors_preflight),
@@ -308,7 +324,10 @@ fn build_router_with_auth(
             "/api/v1/alm/automation/{project_id}/{connection}",
             delete(alm_automation::api_alm_automation_delete).options(cors_preflight),
         )
-        .route("/oslc/catalog", get(oslc::get_oslc_catalog).options(cors_preflight))
+        .route(
+            "/oslc/catalog",
+            get(oslc::get_oslc_catalog).options(cors_preflight),
+        )
         .route(
             "/oslc/projects/{project_id}/sp",
             get(oslc::get_oslc_service_provider).options(cors_preflight),
@@ -348,7 +367,10 @@ fn build_router_with_auth(
 
 pub(crate) fn with_cors(mut resp: Response) -> Response {
     let headers = resp.headers_mut();
-    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
@@ -504,7 +526,9 @@ async fn api_sim_fmu_inspect(
             &user,
         );
     };
-    match tokio::task::spawn_blocking(move || syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)).await {
+    match tokio::task::spawn_blocking(move || syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes))
+        .await
+    {
         Ok(Ok(manifest)) => with_cors_and_identity(Json(manifest).into_response(), &user),
         Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
         Err(err) => with_cors_and_identity(
@@ -526,7 +550,9 @@ async fn api_sim_fmu_run(
             &user,
         );
     };
-    match tokio::task::spawn_blocking(move || syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config)).await {
+    match tokio::task::spawn_blocking(move || syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config))
+        .await
+    {
         Ok(Ok(res)) => with_cors_and_identity(Json(res).into_response(), &user),
         Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
         Err(err) => with_cors_and_identity(
@@ -541,7 +567,9 @@ async fn api_sim_solver_eval(
     Json(req): Json<syssur_sim::solvers::SolverRequest>,
 ) -> Response {
     info!(subject = %user.subject, backend = ?req.backend, "POST /api/v1/sim/solver/eval");
-    match tokio::task::spawn_blocking(move || syssur_sim::solvers::evaluate_external_solver(&req)).await {
+    match tokio::task::spawn_blocking(move || syssur_sim::solvers::evaluate_external_solver(&req))
+        .await
+    {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
         Err(err) => with_cors_and_identity(
             (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
@@ -582,15 +610,19 @@ async fn api_deps_resolve(
         }
     };
     for dep in req.dependencies {
-        if !specs.iter().any(|s| s.repo == dep.repo && s.rev == dep.rev && s.subdir == dep.subdir) {
+        if !specs
+            .iter()
+            .any(|s| s.repo == dep.repo && s.rev == dep.rev && s.subdir == dep.subdir)
+        {
             specs.push(dep);
         }
     }
     match resolve_dependencies(&specs, &state.deps_cache, req.offline, req.max_depth).await {
         Ok(report) => with_cors_and_identity(Json(report).into_response(), &user),
-        Err(err) => {
-            with_cors_and_identity((StatusCode::BAD_GATEWAY, err.to_string()).into_response(), &user)
-        }
+        Err(err) => with_cors_and_identity(
+            (StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+            &user,
+        ),
     }
 }
 
@@ -610,13 +642,18 @@ async fn api_forge_sync_permissions(
     match sync_forge_permissions(&req.config).await {
         Ok(result) => {
             if let Some(pid) = req.project_id.filter(|s| !s.trim().is_empty()) {
-                state.synced_permissions.lock().await.insert(pid, result.clone());
+                state
+                    .synced_permissions
+                    .lock()
+                    .await
+                    .insert(pid, result.clone());
             }
             with_cors_and_identity(Json(result).into_response(), &user)
         }
-        Err(err) => {
-            with_cors_and_identity((StatusCode::BAD_GATEWAY, err.to_string()).into_response(), &user)
-        }
+        Err(err) => with_cors_and_identity(
+            (StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+            &user,
+        ),
     }
 }
 
@@ -752,19 +789,20 @@ pub(crate) async fn apply_file_updates_to_room(
         let email = format!("{author_name}@syssur.local");
         state
             .store
-            .commit_git_snapshot_as(project_id, &repo_dir, commit_msg, Some(author_name), Some(&email))
+            .commit_git_snapshot_as(
+                project_id,
+                &repo_dir,
+                commit_msg,
+                Some(author_name),
+                Some(&email),
+            )
             .await
             .map_err(|e| format!("Git auto-commit failed: {e}"))?;
     }
     Ok(())
 }
 
-async fn handle_socket(
-    project_id: String,
-    socket: WebSocket,
-    state: AppState,
-    user: UserIdentity,
-) {
+async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, user: UserIdentity) {
     let room = get_or_load_room(&state, &project_id).await;
     let session_id = room.next_session_id.fetch_add(1, Ordering::Relaxed);
     room.sessions.lock().await.insert(session_id, user.clone());
@@ -828,7 +866,10 @@ async fn handle_socket(
                     }
                 }
             }
-            SyncMessage::Delta { ref file, ref bytes } => {
+            SyncMessage::Delta {
+                ref file,
+                ref bytes,
+            } => {
                 info!(
                     project_id = %project_id,
                     subject = %user.subject,
@@ -859,7 +900,8 @@ async fn handle_socket(
                     .store
                     .replace_trace_links(&project_id, &parsed.graph.trace_links)
                     .await;
-                let base_iri = format!("http://localhost:8090/oslc/projects/{project_id}/resources");
+                let base_iri =
+                    format!("http://localhost:8090/oslc/projects/{project_id}/resources");
                 oslc::record_trs_snapshot(&state, &project_id, &parsed.graph, &base_iri).await;
                 let _ = room.tx.send(text.to_string());
             }
@@ -891,10 +933,9 @@ async fn handle_socket(
                 };
                 match commit_result {
                     Ok((commit_id, files)) => {
-                        if let Ok(json) = serde_json::to_string(&SyncMessage::CommitResult {
-                            commit_id,
-                            files,
-                        }) {
+                        if let Ok(json) =
+                            serde_json::to_string(&SyncMessage::CommitResult { commit_id, files })
+                        {
                             let _ = room.tx.send(json);
                         }
                     }
@@ -907,8 +948,7 @@ async fn handle_socket(
                 let collab = room.collab.lock().await;
                 if let Some(doc) = collab.files.get(&file) {
                     if let Ok(bytes) = doc.export_snapshot() {
-                        if let Ok(json) =
-                            serde_json::to_string(&SyncMessage::Delta { file, bytes })
+                        if let Ok(json) = serde_json::to_string(&SyncMessage::Delta { file, bytes })
                         {
                             let _ = direct_tx.send(json);
                         }
@@ -986,13 +1026,22 @@ mod tests {
         let (_tx_b, mut rx_b) = ws_b.split();
 
         // Both clients receive server's initial Hello.
-        assert!(matches!(read_sync_msg(&mut rx_a).await, SyncMessage::Hello { .. }));
-        assert!(matches!(read_sync_msg(&mut rx_b).await, SyncMessage::Hello { .. }));
+        assert!(matches!(
+            read_sync_msg(&mut rx_a).await,
+            SyncMessage::Hello { .. }
+        ));
+        assert!(matches!(
+            read_sync_msg(&mut rx_b).await,
+            SyncMessage::Hello { .. }
+        ));
 
         // Client A creates/edits vehicle.sysml and pushes Delta.
         let mut collab_a = ProjectCollab::default();
         collab_a
-            .open_file("vehicle.sysml", "package RoverSystem {\n    part def Rover {}\n}\n")
+            .open_file(
+                "vehicle.sysml",
+                "package RoverSystem {\n    part def Rover {}\n}\n",
+            )
             .unwrap();
         let snap_bytes = collab_a.files["vehicle.sysml"].export_snapshot().unwrap();
         let delta_msg = serde_json::to_string(&SyncMessage::Delta {
@@ -1042,7 +1091,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&git_root);
     }
 
-    async fn http_post_json(addr: std::net::SocketAddr, path: &str, body: &str) -> (u16, String, String) {
+    async fn http_post_json(
+        addr: std::net::SocketAddr,
+        path: &str,
+        body: &str,
+    ) -> (u16, String, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         let req = format!(
@@ -1133,7 +1186,8 @@ mod tests {
     #[tokio::test]
     async fn api_v1_deps_resolve_and_forge_sync_endpoints_work() {
         let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
-        let root = std::env::temp_dir().join(format!("syssur_srv_deps_forge_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("syssur_srv_deps_forge_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let lib_repo = root.join("lib-repo");
         std::fs::create_dir_all(&lib_repo).unwrap();
@@ -1203,7 +1257,8 @@ mod tests {
             }
         })
         .to_string();
-        let (d_status, _, d_payload) = http_post_json(addr, "/api/v1/deps/resolve", &resolve_body).await;
+        let (d_status, _, d_payload) =
+            http_post_json(addr, "/api/v1/deps/resolve", &resolve_body).await;
         assert_eq!(d_status, 200, "deps resolve payload: {d_payload}");
         let dep_rep: syssur_store::git_deps::DependencyResolutionReport =
             serde_json::from_str(&d_payload).unwrap();
@@ -1252,7 +1307,8 @@ mod tests {
         let auth_line = bearer
             .map(|tok| format!("Authorization: Bearer {tok}\r\n"))
             .unwrap_or_default();
-        let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Connection: close\r\n\r\n");
+        let req =
+            format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Connection: close\r\n\r\n");
         stream.write_all(req.as_bytes()).await.unwrap();
         let mut raw = String::new();
         stream.read_to_string(&mut raw).await.unwrap();
@@ -1405,7 +1461,8 @@ mod tests {
         // 2. Unauthenticated & bad-token HTTP/WS requests fail with 401
         let (unauth_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", None).await;
         assert_eq!(unauth_me, 401);
-        let (bad_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", Some("bad.jwt.token")).await;
+        let (bad_me, _, _) =
+            http_get_with_auth(addr, "/api/v1/auth/me", Some("bad.jwt.token")).await;
         assert_eq!(bad_me, 401);
         let unauth_ws_err = connect_async(&format!("ws://{addr}/ws/projects/auth-proj"))
             .await
@@ -1447,18 +1504,23 @@ mod tests {
         let ws_url_query = format!("ws://{addr}/ws/projects/auth-proj?access_token={jwt}");
         let (ws_q, _) = connect_async(&ws_url_query).await.unwrap();
         let (mut tx_q, mut rx_q) = ws_q.split();
-        assert!(matches!(read_sync_msg(&mut rx_q).await, SyncMessage::Hello { .. }));
+        assert!(matches!(
+            read_sync_msg(&mut rx_q).await,
+            SyncMessage::Hello { .. }
+        ));
 
         let mut req_hdr = format!("ws://{addr}/ws/projects/auth-proj")
             .into_client_request()
             .unwrap();
-        req_hdr.headers_mut().insert(
-            "Authorization",
-            format!("Bearer {jwt}").parse().unwrap(),
-        );
+        req_hdr
+            .headers_mut()
+            .insert("Authorization", format!("Bearer {jwt}").parse().unwrap());
         let (ws_h, _) = connect_async(req_hdr).await.unwrap();
         let (_tx_h, mut rx_h) = ws_h.split();
-        assert!(matches!(read_sync_msg(&mut rx_h).await, SyncMessage::Hello { .. }));
+        assert!(matches!(
+            read_sync_msg(&mut rx_h).await,
+            SyncMessage::Hello { .. }
+        ));
 
         // 5. /api/v1/projects/{id}/sessions reports the authenticated sessions
         let (s_status, _, s_payload) =
@@ -1605,7 +1667,8 @@ mod tests {
 }"#
             .to_string(),
         )]));
-        let uuid = parsed.graph.element_uuids[&syssur_model::ElementId::new("ReqPkg::MaxRange")].clone();
+        let uuid =
+            parsed.graph.element_uuids[&syssur_model::ElementId::new("ReqPkg::MaxRange")].clone();
 
         // Use tokio::task::spawn_blocking with ehttp for custom Accept headers
         let res_url = format!("{base_http}/oslc/projects/rover/resources/{uuid}");
@@ -1699,13 +1762,21 @@ mod tests {
             );
             req.body = serde_json::to_vec(&payload).unwrap();
             let r = ehttp::fetch_blocking(&req).unwrap();
-            assert_eq!(r.status, 200, "alm diff failed: {}", String::from_utf8_lossy(&r.bytes));
+            assert_eq!(
+                r.status,
+                200,
+                "alm diff failed: {}",
+                String::from_utf8_lossy(&r.bytes)
+            );
             serde_json::from_slice::<syssur_alm::SyncPlan>(&r.bytes).unwrap()
         })
         .await
         .unwrap();
         assert_eq!(diff_json.items.len(), 1);
-        assert_eq!(diff_json.items[0].action, syssur_alm::SyncActionKind::PullCreate);
+        assert_eq!(
+            diff_json.items[0].action,
+            syssur_alm::SyncActionKind::PullCreate
+        );
 
         cb_srv.abort();
         srv.abort();
@@ -1744,15 +1815,23 @@ mod tests {
         assert!(sp_body.contains("oslc:creationDialog"));
 
         // 2. Selection dialog HTML includes InitialReq and oslc-response postMessage logic
-        let (st_sel, _, sel_html) =
-            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", Some("text/html")).await;
+        let (st_sel, _, sel_html) = http_get_with_auth(
+            addr,
+            "/oslc/projects/rover/dialogs/select",
+            Some("text/html"),
+        )
+        .await;
         assert_eq!(st_sel, 200);
         assert!(sel_html.contains("InitialReq"));
         assert!(sel_html.contains("oslc-response:"));
 
         // 3. Creation dialog GET HTML & POST creates a new requirement in CRDT + TRS
-        let (st_cre_get, _, cre_html) =
-            http_get_with_auth(addr, "/oslc/projects/rover/dialogs/create", Some("text/html")).await;
+        let (st_cre_get, _, cre_html) = http_get_with_auth(
+            addr,
+            "/oslc/projects/rover/dialogs/create",
+            Some("text/html"),
+        )
+        .await;
         assert_eq!(st_cre_get, 200);
         assert!(cre_html.contains("createForm"));
 
@@ -1774,7 +1853,12 @@ mod tests {
             }))
             .unwrap();
             let r = ehttp::fetch_blocking(&req).unwrap();
-            assert_eq!(r.status, 201, "create dialog failed: {}", String::from_utf8_lossy(&r.bytes));
+            assert_eq!(
+                r.status,
+                201,
+                "create dialog failed: {}",
+                String::from_utf8_lossy(&r.bytes)
+            );
             serde_json::from_slice::<serde_json::Value>(&r.bytes).unwrap()
         })
         .await
@@ -1925,7 +2009,12 @@ mod tests {
             );
             ok_req.body = wh_payload;
             let ok_resp = ehttp::fetch_blocking(&ok_req).unwrap();
-            assert_eq!(ok_resp.status, 200, "webhook failed: {}", String::from_utf8_lossy(&ok_resp.bytes));
+            assert_eq!(
+                ok_resp.status,
+                200,
+                "webhook failed: {}",
+                String::from_utf8_lossy(&ok_resp.bytes)
+            );
             let run_json: serde_json::Value = serde_json::from_slice(&ok_resp.bytes).unwrap();
             assert_eq!(run_json["pulled"].as_u64(), Some(1));
         })
@@ -1948,11 +2037,7 @@ mod tests {
         // Delete registration
         let del_url = format!("{base_http}/api/v1/alm/automation/rover/cb");
         tokio::task::spawn_blocking(move || {
-            let req = ehttp::Request::new(
-                ehttp::Method::DELETE,
-                del_url,
-                ehttp::Headers::new(&[]),
-            );
+            let req = ehttp::Request::new(ehttp::Method::DELETE, del_url, ehttp::Headers::new(&[]));
             let r = ehttp::fetch_blocking(&req).unwrap();
             assert_eq!(r.status, 200);
         })
@@ -1984,7 +2069,10 @@ mod tests {
 
         let fmu = syssur_sim::fmi::archive::build_fmi3_virtual_archive(
             "SrvTestPlant",
-            &[("throttleCmd", "input", 0.5), ("vehicleSpeedKph", "output", 0.0)],
+            &[
+                ("throttleCmd", "input", 0.5),
+                ("vehicleSpeedKph", "output", 0.0),
+            ],
             true,
         )
         .unwrap();

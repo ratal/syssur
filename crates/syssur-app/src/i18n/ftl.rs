@@ -301,13 +301,7 @@ impl FtlBundle {
                         .and_then(|(_, val)| pick_variant(&self.locale, variants, val))
                         .unwrap_or(*default_idx);
                     if let Some(variant) = variants.get(chosen_idx) {
-                        self.render_parts(
-                            &variant.pattern,
-                            args,
-                            pseudo_literals,
-                            out,
-                            depth + 1,
-                        );
+                        self.render_parts(&variant.pattern, args, pseudo_literals, out, depth + 1);
                     }
                 }
             }
@@ -432,11 +426,7 @@ fn pseudo_char(ch: char) -> char {
     }
 }
 
-fn pick_variant(
-    locale: &str,
-    variants: &[SelectVariant],
-    val: &FluentValue<'_>,
-) -> Option<usize> {
+fn pick_variant(locale: &str, variants: &[SelectVariant], val: &FluentValue<'_>) -> Option<usize> {
     match val {
         FluentValue::Str(s) => variants.iter().position(|v| v.key == s.as_ref()),
         FluentValue::Int(n) => {
@@ -471,9 +461,7 @@ fn collect_vars_from_parts(parts: &[PatternPart], vars: &mut BTreeSet<String>) {
                 vars.insert(v.clone());
             }
             PatternPart::Select {
-                selector,
-                variants,
-                ..
+                selector, variants, ..
             } => {
                 vars.insert(selector.clone());
                 for v in variants {
@@ -547,7 +535,10 @@ fn join_continuation_lines(lines: &[&str]) -> String {
         } else if line.trim().is_empty() {
             // preserve blank lines as empty
         } else {
-            let ws = line.bytes().take_while(|b| *b == b' ' || *b == b'\t').count();
+            let ws = line
+                .bytes()
+                .take_while(|b| *b == b' ' || *b == b'\t')
+                .count();
             let strip = min_indent.min(ws);
             out.push_str(&line[strip..]);
         }

@@ -4,8 +4,8 @@ use super::types::{InteractionMode, NodeMeta, RenderLod};
 use super::DiagramCanvas;
 use crate::ui::theme::ThemePalette;
 use crate::views::sizing::{
-    MAX_VISIBLE_BLOCK_ATTRS, PACKAGE_TAB_H, PART_ATTR_HEADER_H, PART_ATTR_ROW_H,
-    PART_NAME_COMP_H, PART_NAME_COMP_SUB_H, PART_PARTS_DIV_PAD,
+    MAX_VISIBLE_BLOCK_ATTRS, PACKAGE_TAB_H, PART_ATTR_HEADER_H, PART_ATTR_ROW_H, PART_NAME_COMP_H,
+    PART_NAME_COMP_SUB_H, PART_PARTS_DIV_PAD,
 };
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use syssur_layout::{LayoutDirection, NodeShape, PortSide, PositionedNode, PositionedPort};
@@ -98,7 +98,12 @@ impl DiagramCanvas {
                 };
                 painter.rect_filled(bar, 2.0, ink);
                 if selected {
-                    painter.rect_stroke(bar.expand(2.5), 2.0, Stroke::new(1.8, sel_stroke), StrokeKind::Outside);
+                    painter.rect_stroke(
+                        bar.expand(2.5),
+                        2.0,
+                        Stroke::new(1.8, sel_stroke),
+                        StrokeKind::Outside,
+                    );
                 }
                 if lod == RenderLod::Micro {
                     painter.text(
@@ -179,7 +184,11 @@ impl DiagramCanvas {
             CornerRadius::same((14.0 * self.zoom).clamp(4.0, 18.0) as u8)
         };
         let bs = ShapePalette::from_theme(palette).action;
-        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let fill = if is_container {
+            bs.container_fill
+        } else {
+            bs.fill
+        };
         let border = if selected { sel_stroke } else { bs.border };
         let (stereo_col, text_col, div_col, meta_col) =
             (bs.stereo, bs.title, bs.divider, bs.meta_text);
@@ -194,7 +203,11 @@ impl DiagramCanvas {
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
-                .unwrap_or(if is_def { "«action def»" } else { "«action»" });
+                .unwrap_or(if is_def {
+                    "«action def»"
+                } else {
+                    "«action»"
+                });
             let type_suffix = meta
                 .and_then(|m| m.type_name.as_deref())
                 .map(|tn| format!(" : {tn}"))
@@ -223,8 +236,9 @@ impl DiagramCanvas {
                     text_col,
                 );
                 if lod == RenderLod::Micro {
-                    if let Some(attrs) =
-                        meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                    if let Some(attrs) = meta
+                        .map(|m| m.attributes.as_slice())
+                        .filter(|a| !a.is_empty())
                     {
                         self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                     }
@@ -259,7 +273,11 @@ impl DiagramCanvas {
             CornerRadius::same((14.0 * self.zoom).clamp(5.0, 18.0) as u8)
         };
         let bs = ShapePalette::from_theme(palette).state;
-        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let fill = if is_container {
+            bs.container_fill
+        } else {
+            bs.fill
+        };
         let border = if selected { sel_stroke } else { bs.border };
         let (stereo_col, text_col, div_col, meta_col) =
             (bs.stereo, bs.title, bs.divider, bs.meta_text);
@@ -299,8 +317,9 @@ impl DiagramCanvas {
                 );
             }
             if lod == RenderLod::Micro {
-                if let Some(attrs) =
-                    meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
                 {
                     self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                 }
@@ -391,7 +410,10 @@ impl DiagramCanvas {
             if !attrs.is_empty() || doc.is_some() {
                 let div_y = rect.top() + 37.0 * self.zoom;
                 painter.line_segment(
-                    [Pos2::new(rect.left(), div_y), Pos2::new(rect.right(), div_y)],
+                    [
+                        Pos2::new(rect.left(), div_y),
+                        Pos2::new(rect.right(), div_y),
+                    ],
                     Stroke::new(1.0, div_col),
                 );
                 let mut y_off = 41.0 * self.zoom;
@@ -411,16 +433,22 @@ impl DiagramCanvas {
                         y_off += 2.0 * self.zoom;
                         let sep_y = rect.top() + y_off;
                         painter.line_segment(
-                            [Pos2::new(rect.left(), sep_y), Pos2::new(rect.right(), sep_y)],
+                            [
+                                Pos2::new(rect.left(), sep_y),
+                                Pos2::new(rect.right(), sep_y),
+                            ],
                             Stroke::new(0.8, div_col),
                         );
                         y_off += 4.0 * self.zoom;
                     }
                     let font_id = FontId::proportional((11.0 * self.zoom).clamp(8.5, 14.0));
                     let wrap_w = (rect.width() - 16.0 * self.zoom).max(40.0);
-                    let galley =
-                        painter.layout(doc_text.to_string(), font_id, doc_col, wrap_w);
-                    painter.galley(rect.left_top() + Vec2::new(8.0 * self.zoom, y_off), galley, doc_col);
+                    let galley = painter.layout(doc_text.to_string(), font_id, doc_col, wrap_w);
+                    painter.galley(
+                        rect.left_top() + Vec2::new(8.0 * self.zoom, y_off),
+                        galley,
+                        doc_col,
+                    );
                 }
             }
         }
@@ -492,7 +520,10 @@ impl DiagramCanvas {
                 if let Some(doc_text) = meta.and_then(|m| m.doc.as_deref()) {
                     let div_y = (rect.top() + 37.0 * self.zoom).min(rect.bottom() - 4.0);
                     painter.line_segment(
-                        [Pos2::new(rect.left(), div_y), Pos2::new(rect.right(), div_y)],
+                        [
+                            Pos2::new(rect.left(), div_y),
+                            Pos2::new(rect.right(), div_y),
+                        ],
                         Stroke::new(1.0, div_col),
                     );
                     text_painter.text(
@@ -557,11 +588,20 @@ impl DiagramCanvas {
         painter.circle_stroke(head_c, head_r, stroke);
         painter.line_segment([Pos2::new(cx, neck_y), Pos2::new(cx, hip_y)], stroke);
         painter.line_segment(
-            [Pos2::new(cx - arm_span, shoulder_y), Pos2::new(cx + arm_span, shoulder_y)],
+            [
+                Pos2::new(cx - arm_span, shoulder_y),
+                Pos2::new(cx + arm_span, shoulder_y),
+            ],
             stroke,
         );
-        painter.line_segment([Pos2::new(cx, hip_y), Pos2::new(cx - leg_span, foot_y)], stroke);
-        painter.line_segment([Pos2::new(cx, hip_y), Pos2::new(cx + leg_span, foot_y)], stroke);
+        painter.line_segment(
+            [Pos2::new(cx, hip_y), Pos2::new(cx - leg_span, foot_y)],
+            stroke,
+        );
+        painter.line_segment(
+            [Pos2::new(cx, hip_y), Pos2::new(cx + leg_span, foot_y)],
+            stroke,
+        );
 
         if lod != RenderLod::Macro {
             let title = match (
@@ -668,7 +708,10 @@ impl DiagramCanvas {
                 y += 14.5 * self.zoom;
             }
             if let Some(ref body) = m.doc {
-                let wrap_w = (rect.width() - 16.0 * self.zoom - if y < rect.top() + fold { fold } else { 0.0 }).max(40.0);
+                let wrap_w = (rect.width()
+                    - 16.0 * self.zoom
+                    - if y < rect.top() + fold { fold } else { 0.0 })
+                .max(40.0);
                 let galley = text_painter.layout(
                     body.clone(),
                     FontId::proportional((11.5 * self.zoom).clamp(8.5, 14.5)),
@@ -696,10 +739,8 @@ impl DiagramCanvas {
         let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
         let pkg_stereo = meta.map(|m| m.stereotype.as_str()).unwrap_or("«package»");
         let is_lib = pkg_stereo.contains("library");
-        let has_tab_name = is_container
-            || is_lib
-            || !attrs.is_empty()
-            || meta.is_some_and(|m| m.doc.is_some());
+        let has_tab_name =
+            is_container || is_lib || !attrs.is_empty() || meta.is_some_and(|m| m.doc.is_some());
         let is_imported = meta.is_some_and(|m| m.stereotype.contains("import"));
 
         let tab_h = if has_tab_name {
@@ -714,7 +755,8 @@ impl DiagramCanvas {
         };
         let min_tab_w = (rect.width() * 0.32).min(rect.width());
         let max_tab_w = (rect.width() * 0.88).max(min_tab_w);
-        let tab_w = desired_tab_w.clamp(min_tab_w.max(36.0 * self.zoom).min(rect.width()), max_tab_w);
+        let tab_w =
+            desired_tab_w.clamp(min_tab_w.max(36.0 * self.zoom).min(rect.width()), max_tab_w);
 
         let tab_rect = Rect::from_min_max(
             rect.left_top(),
@@ -842,7 +884,11 @@ impl DiagramCanvas {
             CornerRadius::same((10.0 * self.zoom).clamp(4.0, 13.0) as u8)
         };
         let bs = ShapePalette::from_theme(palette).generic;
-        let fill = if is_container { bs.container_fill } else { bs.fill };
+        let fill = if is_container {
+            bs.container_fill
+        } else {
+            bs.fill
+        };
         let (default_border, container_title_col, stereo_col, title_col, div_col, meta_col) = (
             bs.border,
             bs.title,
@@ -898,8 +944,9 @@ impl DiagramCanvas {
                     title_col,
                 );
                 if lod == RenderLod::Micro {
-                    if let Some(attrs) =
-                        meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                    if let Some(attrs) = meta
+                        .map(|m| m.attributes.as_slice())
+                        .filter(|a| !a.is_empty())
                     {
                         self.paint_meta_compartment(ctx, 39.0, div_col, meta_col, attrs);
                     }
@@ -928,7 +975,10 @@ impl DiagramCanvas {
             return;
         }
         painter.line_segment(
-            [Pos2::new(rect.left() + 1.0, y), Pos2::new(rect.right() - 1.0, y)],
+            [
+                Pos2::new(rect.left() + 1.0, y),
+                Pos2::new(rect.right() - 1.0, y),
+            ],
             Stroke::new(1.0, divider_col),
         );
         y += 5.0 * self.zoom;
@@ -945,7 +995,10 @@ impl DiagramCanvas {
                         break;
                     }
                     painter.line_segment(
-                        [Pos2::new(rect.left() + 1.0, y), Pos2::new(rect.right() - 1.0, y)],
+                        [
+                            Pos2::new(rect.left() + 1.0, y),
+                            Pos2::new(rect.right() - 1.0, y),
+                        ],
                         Stroke::new(1.0, divider_col),
                     );
                     y += 3.0 * self.zoom;
@@ -1213,7 +1266,10 @@ impl DiagramCanvas {
             if is_container || !attrs.is_empty() {
                 let div_y = (rect.top() + name_comp_h * self.zoom).min(rect.bottom() - 4.0);
                 painter.line_segment(
-                    [Pos2::new(rect.left(), div_y), Pos2::new(rect.right(), div_y)],
+                    [
+                        Pos2::new(rect.left(), div_y),
+                        Pos2::new(rect.right(), div_y),
+                    ],
                     Stroke::new(1.0, border_color),
                 );
             }
@@ -1246,7 +1302,8 @@ impl DiagramCanvas {
                     );
                     y_off += PART_ATTR_ROW_H * self.zoom;
                 }
-                if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS && y_off + 12.0 * self.zoom <= rect.bottom()
+                if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS
+                    && y_off + 12.0 * self.zoom <= rect.bottom()
                 {
                     text_painter.text(
                         Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
@@ -1353,10 +1410,9 @@ impl DiagramCanvas {
                 .selected_port
                 .as_ref()
                 .is_some_and(|(nk, pn)| nk == node_key && pn == &port.name)
-            || self
-                .wire_armed_port
-                .as_ref()
-                .is_some_and(|(ep, _)| ep.node_path.canonical_key() == node_key && ep.port_name == port.name);
+            || self.wire_armed_port.as_ref().is_some_and(|(ep, _)| {
+                ep.node_path.canonical_key() == node_key && ep.port_name == port.name
+            });
         painter.rect_filled(box_rect, 2.0, palette.port_bg);
         painter.rect_stroke(
             box_rect,
@@ -1431,5 +1487,4 @@ impl DiagramCanvas {
             painter.galley(text_rect.min, galley, port_color);
         }
     }
-
 }

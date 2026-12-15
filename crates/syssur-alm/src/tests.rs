@@ -249,7 +249,10 @@ fn three_way_sync_engine_pulls_pushes_resolves_conflicts_and_keeps_valid_sysml()
     };
     assert_eq!(act_for("ext:4001"), Some(SyncActionKind::PullUpdate));
     assert_eq!(act_for("ext:4002"), Some(SyncActionKind::Conflict));
-    assert_eq!(act_for("local:ReqPkg::LocalOnlyReq"), Some(SyncActionKind::PushCreate));
+    assert_eq!(
+        act_for("local:ReqPkg::LocalOnlyReq"),
+        Some(SyncActionKind::PushCreate)
+    );
     assert_eq!(act_for("ext:4003"), Some(SyncActionKind::PullCreate));
 
     // Resolve conflict in favor of Remote and apply pull edits
@@ -272,16 +275,27 @@ fn three_way_sync_engine_pulls_pushes_resolves_conflicts_and_keeps_valid_sysml()
     assert!(updated_src.contains("Remote thermal spec edit."));
     assert!(updated_src.contains("attribute customTag : String;"));
     assert!(updated_src.contains("requirement <'CB-4003'> EmergencyStop"));
-    assert!(updated_src.contains("id = \"ReqPkg::LocalOnlyReq\"") || updated_src.contains("id = \"LOCAL-1\""));
+    assert!(
+        updated_src.contains("id = \"ReqPkg::LocalOnlyReq\"")
+            || updated_src.contains("id = \"LOCAL-1\"")
+    );
 
     let reparsed = SysmlEngine::parse_workspace(&files);
     let errs: Vec<_> = reparsed
         .graph
         .diagnostics
         .iter()
-        .filter(|d| matches!(d.severity, DiagnosticSeverity::Error | DiagnosticSeverity::Warning))
+        .filter(|d| {
+            matches!(
+                d.severity,
+                DiagnosticSeverity::Error | DiagnosticSeverity::Warning
+            )
+        })
         .collect();
-    assert!(errs.is_empty(), "edited .sysml should parse cleanly: {errs:?}\nSRC:\n{updated_src}");
+    assert!(
+        errs.is_empty(),
+        "edited .sysml should parse cleanly: {errs:?}\nSRC:\n{updated_src}"
+    );
 }
 
 #[derive(Default)]
@@ -315,16 +329,18 @@ async fn codebeamer_rest_v3_and_oslc_consumer_work_against_mock_servers() {
     let cb_app = Router::new()
         .route(
             "/v3/projects/12",
-            get(|headers: HeaderMap, State(st): State<Arc<Mutex<MockCbState>>>| async move {
-                if headers
-                    .get(header::AUTHORIZATION)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.starts_with("Basic "))
-                {
-                    st.lock().unwrap().saw_basic_auth = true;
-                }
-                Json(json!({ "id": 12, "name": "RoverProject" }))
-            }),
+            get(
+                |headers: HeaderMap, State(st): State<Arc<Mutex<MockCbState>>>| async move {
+                    if headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .is_some_and(|v| v.starts_with("Basic "))
+                    {
+                        st.lock().unwrap().saw_basic_auth = true;
+                    }
+                    Json(json!({ "id": 12, "name": "RoverProject" }))
+                },
+            ),
         )
         .route(
             "/v3/projects/12/trackers",
@@ -337,43 +353,55 @@ async fn codebeamer_rest_v3_and_oslc_consumer_work_against_mock_servers() {
         )
         .route(
             "/v3/items/query",
-            post(|State(st): State<Arc<Mutex<MockCbState>>>, Json(_q): Json<Value>| async move {
-                let s = st.lock().unwrap();
-                let items: Vec<Value> = s.items.values().cloned().collect();
-                Json(json!({ "page": 1, "pageSize": 100, "total": items.len(), "items": items }))
-            }),
+            post(
+                |State(st): State<Arc<Mutex<MockCbState>>>, Json(_q): Json<Value>| async move {
+                    let s = st.lock().unwrap();
+                    let items: Vec<Value> = s.items.values().cloned().collect();
+                    Json(
+                        json!({ "page": 1, "pageSize": 100, "total": items.len(), "items": items }),
+                    )
+                },
+            ),
         )
         .route(
             "/v3/trackers/{tid}/items",
-            post(|Path(tid): Path<String>, State(st): State<Arc<Mutex<MockCbState>>>, Json(mut body): Json<Value>| async move {
-                let mut s = st.lock().unwrap();
-                s.next_id += 1;
-                let id = s.next_id;
-                body["id"] = json!(id);
-                body["version"] = json!(1);
-                body["tracker"] = json!({ "id": tid });
-                body["status"] = json!({ "name": "New" });
-                s.items.insert(id.to_string(), body.clone());
-                Json(body)
-            }),
+            post(
+                |Path(tid): Path<String>,
+                 State(st): State<Arc<Mutex<MockCbState>>>,
+                 Json(mut body): Json<Value>| async move {
+                    let mut s = st.lock().unwrap();
+                    s.next_id += 1;
+                    let id = s.next_id;
+                    body["id"] = json!(id);
+                    body["version"] = json!(1);
+                    body["tracker"] = json!({ "id": tid });
+                    body["status"] = json!({ "name": "New" });
+                    s.items.insert(id.to_string(), body.clone());
+                    Json(body)
+                },
+            ),
         )
         .route(
             "/v3/items/{iid}",
-            put(|Path(iid): Path<String>, State(st): State<Arc<Mutex<MockCbState>>>, Json(mut body): Json<Value>| async move {
-                let mut s = st.lock().unwrap();
-                let next_ver = s
-                    .items
-                    .get(&iid)
-                    .and_then(|v| v.get("version"))
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1)
-                    + 1;
-                body["id"] = json!(iid.parse::<u64>().unwrap_or(1));
-                body["version"] = json!(next_ver);
-                body["tracker"] = json!({ "id": 77 });
-                s.items.insert(iid, body.clone());
-                Json(body)
-            }),
+            put(
+                |Path(iid): Path<String>,
+                 State(st): State<Arc<Mutex<MockCbState>>>,
+                 Json(mut body): Json<Value>| async move {
+                    let mut s = st.lock().unwrap();
+                    let next_ver = s
+                        .items
+                        .get(&iid)
+                        .and_then(|v| v.get("version"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1)
+                        + 1;
+                    body["id"] = json!(iid.parse::<u64>().unwrap_or(1));
+                    body["version"] = json!(next_ver);
+                    body["tracker"] = json!({ "id": 77 });
+                    s.items.insert(iid, body.clone());
+                    Json(body)
+                },
+            ),
         )
         .with_state(cb_state.clone());
 
@@ -509,7 +537,10 @@ async fn codebeamer_rest_v3_and_oslc_consumer_work_against_mock_servers() {
             automation: None,
         };
         let oslc_conn = crate::build_connector(&oslc_profile, &AlmCredentials::default()).unwrap();
-        assert!(oslc_conn.test_connection().unwrap().contains("1 query capabilities"));
+        assert!(oslc_conn
+            .test_connection()
+            .unwrap()
+            .contains("1 query capabilities"));
         let oslc_items = oslc_conn.fetch_items(&oslc_profile.trackers[0]).unwrap();
         assert_eq!(oslc_items.len(), 1);
         assert_eq!(oslc_items[0].key.as_deref(), Some("OSLC-10"));

@@ -120,7 +120,10 @@ mod tests {
         assert!(id.has_scope("models:write"));
         assert_eq!(
             id.git_author(),
-            ("Alice Lovelace".to_string(), "alice@example.com".to_string())
+            (
+                "Alice Lovelace".to_string(),
+                "alice@example.com".to_string()
+            )
         );
 
         // Wrong secret fails signature verification
@@ -245,7 +248,8 @@ mod tests {
         let rsa_jwt = format!("{rsa_input}.{}", URL_SAFE_NO_PAD.encode(&rsa_sig));
 
         // 2. ES256
-        let ec_pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let ec_pkcs8 =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let (ec_jwt, ec_jwk) = sign_es256_jwt(
             ec_pkcs8.as_ref(),
             "ec-1",
@@ -283,9 +287,18 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(validator.validate_token(&rsa_jwt).await.unwrap().subject, "rsa-user");
-        assert_eq!(validator.validate_token(&ec_jwt).await.unwrap().subject, "ec-user");
-        assert_eq!(validator.validate_token(&ed_jwt).await.unwrap().subject, "ed-user");
+        assert_eq!(
+            validator.validate_token(&rsa_jwt).await.unwrap().subject,
+            "rsa-user"
+        );
+        assert_eq!(
+            validator.validate_token(&ec_jwt).await.unwrap().subject,
+            "ec-user"
+        );
+        assert_eq!(
+            validator.validate_token(&ed_jwt).await.unwrap().subject,
+            "ed-user"
+        );
 
         // Algorithm confusion: HS256 signed using RSA modulus against an RSA JWK must fail
         let confused = sign_hs_jwt(
@@ -319,12 +332,15 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let issuer = format!("http://{addr}");
 
-        let (jwt_1, jwk_1) = sign_es256_jwt(pkcs8_1.as_ref(), "key-1", &claims_template("bob", &issuer));
-        let (jwt_2, jwk_2) = sign_es256_jwt(pkcs8_2.as_ref(), "key-2", &claims_template("carol", &issuer));
+        let (jwt_1, jwk_1) =
+            sign_es256_jwt(pkcs8_1.as_ref(), "key-1", &claims_template("bob", &issuer));
+        let (jwt_2, jwk_2) = sign_es256_jwt(
+            pkcs8_2.as_ref(),
+            "key-2",
+            &claims_template("carol", &issuer),
+        );
 
-        let active_jwks = Arc::new(RwLock::new(JwkSet {
-            keys: vec![jwk_1],
-        }));
+        let active_jwks = Arc::new(RwLock::new(JwkSet { keys: vec![jwk_1] }));
         let jwks_hits = Arc::new(AtomicUsize::new(0));
 
         #[derive(Clone)]
@@ -343,20 +359,24 @@ mod tests {
         let app = Router::new()
             .route(
                 "/.well-known/openid-configuration",
-                get(|axum::extract::State(st): axum::extract::State<OidcMockState>| async move {
-                    Json(serde_json::json!({
-                        "issuer": st.issuer,
-                        "jwks_uri": format!("{}/jwks.json", st.issuer),
-                    }))
-                }),
+                get(
+                    |axum::extract::State(st): axum::extract::State<OidcMockState>| async move {
+                        Json(serde_json::json!({
+                            "issuer": st.issuer,
+                            "jwks_uri": format!("{}/jwks.json", st.issuer),
+                        }))
+                    },
+                ),
             )
             .route(
                 "/jwks.json",
-                get(|axum::extract::State(st): axum::extract::State<OidcMockState>| async move {
-                    st.hits.fetch_add(1, Ordering::SeqCst);
-                    let set = st.jwks.read().await.clone();
-                    Json(set)
-                }),
+                get(
+                    |axum::extract::State(st): axum::extract::State<OidcMockState>| async move {
+                        st.hits.fetch_add(1, Ordering::SeqCst);
+                        let set = st.jwks.read().await.clone();
+                        Json(set)
+                    },
+                ),
             )
             .with_state(state);
 

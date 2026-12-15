@@ -116,7 +116,13 @@ impl FilterExpr {
                 op,
                 expected,
             } => annotations.iter().any(|ann| {
-                Self::annotation_matches_property(ann, meta_filter.as_deref(), property, *op, expected.as_deref())
+                Self::annotation_matches_property(
+                    ann,
+                    meta_filter.as_deref(),
+                    property,
+                    *op,
+                    expected.as_deref(),
+                )
             }),
             FilterExpr::ChainedPropertyCheck {
                 metaclass: meta_filter,
@@ -125,7 +131,13 @@ impl FilterExpr {
                 expected,
                 ..
             } => annotations.iter().any(|ann| {
-                Self::annotation_matches_property(ann, Some(meta_filter.as_str()), property, *op, expected.as_deref())
+                Self::annotation_matches_property(
+                    ann,
+                    Some(meta_filter.as_str()),
+                    property,
+                    *op,
+                    expected.as_deref(),
+                )
             }),
             FilterExpr::BoolLiteral(b) => *b,
             FilterExpr::Not(inner) => !inner.evaluate(metaclass, annotations),

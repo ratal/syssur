@@ -1,7 +1,7 @@
 use crate::ast_util::{
     extract_doc_from_members, extract_usage_ref_target, first_type_ref, format_expr,
-    format_owned_part_feature, format_param_usage, format_req_constraint_line,
-    target_ref_display, target_ref_to_element_id, usage_modifiers, usage_name,
+    format_owned_part_feature, format_param_usage, format_req_constraint_line, target_ref_display,
+    target_ref_to_element_id, usage_modifiers, usage_name,
 };
 use crate::extract::behavior::{extract_action_body, extract_state_body};
 use crate::extract::metadata::{
@@ -9,13 +9,13 @@ use crate::extract::metadata::{
     insert_metadata_element_if_anchored,
 };
 use crate::extract::structure::{build_attribute_usage, build_connection_edges};
-use syssur_model::{
-    ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, ElementId, RelationshipKind,
-    RequirementNode, RequirementSubject, Span, StateNode, TraceLink,
-};
 use sysmlv2_syntax::ast::{
     FeatureSpecialization, Member, MemberKind, RequirementConstraintKind, Usage, UsageDetail,
     UsageKind,
+};
+use syssur_model::{
+    ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, ElementId, RelationshipKind,
+    RequirementNode, RequirementSubject, Span, StateNode, TraceLink,
 };
 
 pub(crate) fn extract_body_verifications(
@@ -55,9 +55,9 @@ pub(crate) fn extract_verify_usage(
             FeatureSpecialization::Subsets(targets) => {
                 targets.first().and_then(target_ref_to_element_id)
             }
-            FeatureSpecialization::TypedBy(refs) => {
-                refs.first().and_then(|tr| target_ref_to_element_id(&tr.target))
-            }
+            FeatureSpecialization::TypedBy(refs) => refs
+                .first()
+                .and_then(|tr| target_ref_to_element_id(&tr.target)),
             _ => None,
         })
         .or_else(|| usage_name(usage).map(ElementId::new));
@@ -75,7 +75,6 @@ pub(crate) fn extract_verify_usage(
         });
     }
 }
-
 
 pub(crate) fn collect_nested_part_satisfies(
     file: &str,
@@ -116,7 +115,9 @@ pub(crate) fn collect_nested_part_satisfies(
                     let sname = usage_name(u).or_else(|| {
                         first_type_ref(u)
                             .map(|(id, _)| id.short_name().to_string())
-                            .or_else(|| extract_usage_ref_target(u).map(|id| id.short_name().to_string()))
+                            .or_else(|| {
+                                extract_usage_ref_target(u).map(|id| id.short_name().to_string())
+                            })
                     });
                     if let Some(sname) = sname {
                         let sid = part_id.child(&sname);
@@ -124,8 +125,7 @@ pub(crate) fn collect_nested_part_satisfies(
                         let type_def = first_type_ref(u)
                             .map(|(id, _)| id)
                             .or_else(|| extract_usage_ref_target(u));
-                        let st_body =
-                            extract_state_body(file, &sid, u.body.as_deref(), graph);
+                        let st_body = extract_state_body(file, &sid, u.body.as_deref(), graph);
                         graph.states.insert(
                             sid.clone(),
                             StateNode {
@@ -145,37 +145,38 @@ pub(crate) fn collect_nested_part_satisfies(
                     }
                 }
                 UsageKind::Perform | UsageKind::Action
-                    if u.body.as_ref().is_some_and(|b| !b.is_empty()) => {
-                        if let Some(aname) = usage_name(u) {
-                            let aid = part_id.child(&aname);
-                            extract_prefix_metadata(&u.prefix.metadata, &aid, &mspan, graph);
-                            extract_nested_metadata_from_body(&aid, u.body.as_deref(), file, graph);
-                            let doc = extract_doc_from_members(u.body.as_deref());
-                            let type_def = first_type_ref(u).map(|(id, _)| id);
-                            let (children, params, return_param) =
-                                extract_action_body(file, &aid, u.body.as_deref(), graph);
-                            graph.actions.insert(
-                                aid.clone(),
-                                ActionNode {
-                                    id: aid,
-                                    name: aname,
-                                    kind: if u.kind == UsageKind::Perform {
-                                        ActionNodeKind::Perform
-                                    } else {
-                                        ActionNodeKind::Action
-                                    },
-                                    is_def: false,
-                                    type_def,
-                                    params,
-                                    detail: None,
-                                    return_param,
-                                    doc,
-                                    children,
-                                    span: mspan,
+                    if u.body.as_ref().is_some_and(|b| !b.is_empty()) =>
+                {
+                    if let Some(aname) = usage_name(u) {
+                        let aid = part_id.child(&aname);
+                        extract_prefix_metadata(&u.prefix.metadata, &aid, &mspan, graph);
+                        extract_nested_metadata_from_body(&aid, u.body.as_deref(), file, graph);
+                        let doc = extract_doc_from_members(u.body.as_deref());
+                        let type_def = first_type_ref(u).map(|(id, _)| id);
+                        let (children, params, return_param) =
+                            extract_action_body(file, &aid, u.body.as_deref(), graph);
+                        graph.actions.insert(
+                            aid.clone(),
+                            ActionNode {
+                                id: aid,
+                                name: aname,
+                                kind: if u.kind == UsageKind::Perform {
+                                    ActionNodeKind::Perform
+                                } else {
+                                    ActionNodeKind::Action
                                 },
-                            );
-                        }
+                                is_def: false,
+                                type_def,
+                                params,
+                                detail: None,
+                                return_param,
+                                doc,
+                                children,
+                                span: mspan,
+                            },
+                        );
                     }
+                }
                 _ => {}
             }
         }
@@ -274,7 +275,12 @@ pub(crate) fn extract_requirement_body(
                 UsageKind::Requirement => {
                     if let Some(name) = usage_name(u) {
                         let child_id = owner_req.child(&name);
-                        let short_id = u.declaration.id.short_name.as_ref().map(|n| n.value.clone());
+                        let short_id = u
+                            .declaration
+                            .id
+                            .short_name
+                            .as_ref()
+                            .map(|n| n.value.clone());
                         let doc = extract_doc_from_members(u.body.as_deref());
                         let type_def = first_type_ref(u).map(|(id, _)| id);
                         graph
@@ -351,13 +357,21 @@ pub(crate) fn extract_satisfy_usage(
             FeatureSpecialization::Subsets(targets) => {
                 targets.first().and_then(target_ref_to_element_id)
             }
-            FeatureSpecialization::TypedBy(refs) => {
-                refs.first().and_then(|tr| target_ref_to_element_id(&tr.target))
-            }
+            FeatureSpecialization::TypedBy(refs) => refs
+                .first()
+                .and_then(|tr| target_ref_to_element_id(&tr.target)),
             _ => None,
         })
         .or_else(|| usage_name(usage).map(ElementId::new));
-    if let (Some(req_id), UsageDetail::Satisfy { asserted, negated, by }) = (req, &usage.detail) {
+    if let (
+        Some(req_id),
+        UsageDetail::Satisfy {
+            asserted,
+            negated,
+            by,
+        },
+    ) = (req, &usage.detail)
+    {
         let target = by
             .as_ref()
             .map(target_ref_display)
@@ -372,5 +386,3 @@ pub(crate) fn extract_satisfy_usage(
         });
     }
 }
-
-

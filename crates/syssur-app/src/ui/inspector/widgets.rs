@@ -120,12 +120,7 @@ pub(super) fn section_card<R>(
                             .color(palette.text_muted),
                     );
                     if let Some(c) = count {
-                        pill_badge(
-                            ui,
-                            &c.to_string(),
-                            palette.text_muted,
-                            palette.panel_bg,
-                        );
+                        pill_badge(ui, &c.to_string(), palette.text_muted, palette.panel_bg);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         header_right(ui)
@@ -198,12 +193,7 @@ pub(super) fn collapsible_section_card(
                     is_open = !is_open;
                 }
                 if let Some(c) = count {
-                    pill_badge(
-                        ui,
-                        &c.to_string(),
-                        palette.text_muted,
-                        palette.panel_bg,
-                    );
+                    pill_badge(ui, &c.to_string(), palette.text_muted, palette.panel_bg);
                 }
                 if !is_open && !summary_pills.is_empty() {
                     for &(txt, col) in summary_pills.iter().take(3) {
@@ -300,21 +290,33 @@ pub(super) fn singleline_commit_field(
             *buf = committed.to_string();
             return;
         }
-        let enter_pressed = (resp.has_focus() || resp.lost_focus())
-            && ui.input(|i| i.key_pressed(Key::Enter));
+        let enter_pressed =
+            (resp.has_focus() || resp.lost_focus()) && ui.input(|i| i.key_pressed(Key::Enter));
         let blur_dirty = resp.lost_focus() && is_dirty;
         if enter_pressed || blur_dirty {
             committed_val = Some(buf.trim().to_string());
         }
 
         if is_dirty {
-            if mini_icon_button(ui, UiIcon::Check, Some(palette.success), "Commit (Enter)", palette)
-                .clicked()
+            if mini_icon_button(
+                ui,
+                UiIcon::Check,
+                Some(palette.success),
+                "Commit (Enter)",
+                palette,
+            )
+            .clicked()
             {
                 committed_val = Some(buf.trim().to_string());
             }
-            if mini_icon_button(ui, UiIcon::Reset, Some(palette.text_muted), "Revert (Esc)", palette)
-                .clicked()
+            if mini_icon_button(
+                ui,
+                UiIcon::Reset,
+                Some(palette.text_muted),
+                "Revert (Esc)",
+                palette,
+            )
+            .clicked()
             {
                 *buf = committed.to_string();
                 committed_val = None;
@@ -341,11 +343,19 @@ pub(super) fn removable_chip(
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(RichText::new(text).monospace().small().color(palette.text_primary));
+                ui.label(
+                    RichText::new(text)
+                        .monospace()
+                        .small()
+                        .color(palette.text_primary),
+                );
                 let resp = ui
                     .add(
                         egui::Button::new(
-                            RichText::new("×").small().strong().color(palette.text_muted),
+                            RichText::new("×")
+                                .small()
+                                .strong()
+                                .color(palette.text_muted),
                         )
                         .frame(false),
                     )

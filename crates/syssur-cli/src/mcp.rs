@@ -29,11 +29,11 @@ use std::sync::Arc;
 use syssur_alm::{
     export_reqif_bytes, AlmItemKind, AlmWorkspaceConfig, ConflictResolution, SyncDirection,
 };
+use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_migrate::{
     migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
     SourceDialect,
 };
-use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_model::DiagnosticSeverity;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
@@ -109,7 +109,8 @@ fn tool_err(message: impl Into<String>) -> Value {
 pub async fn handle_jsonrpc(state: &McpServerState, req: Value) -> Option<Value> {
     let id = req.get("id").cloned();
     let Some(method) = req.get("method").and_then(Value::as_str) else {
-        return id.map(|req_id| jsonrpc_err(req_id, -32600, "Invalid JSON-RPC request: missing method"));
+        return id
+            .map(|req_id| jsonrpc_err(req_id, -32600, "Invalid JSON-RPC request: missing method"));
     };
 
     // Notifications (no id) require no response.
@@ -137,7 +138,10 @@ pub async fn handle_jsonrpc(state: &McpServerState, req: Value) -> Option<Value>
         "tools/list" => jsonrpc_ok(req_id, json!({ "tools": build_tools_list(state.mode) })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let res = call_tool(state, name, args).await;
             jsonrpc_ok(req_id, res)
         }
@@ -653,7 +657,12 @@ async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
 }
 
 fn parse_mcp_direction(raw: Option<&str>) -> SyncDirection {
-    match raw.unwrap_or("bidirectional").trim().to_ascii_lowercase().as_str() {
+    match raw
+        .unwrap_or("bidirectional")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "pull" => SyncDirection::Pull,
         "push" => SyncDirection::Push,
         _ => SyncDirection::Bidirectional,
@@ -706,8 +715,14 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
         "alm_diff" => {
             let ws_root = workspace_root_from_source(&session.source);
             let graph = session.graph.clone();
-            let connection = args.get("connection").and_then(Value::as_str).map(str::to_string);
-            let tracker = args.get("tracker").and_then(Value::as_str).map(str::to_string);
+            let connection = args
+                .get("connection")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let tracker = args
+                .get("tracker")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let direction = parse_mcp_direction(args.get("direction").and_then(Value::as_str));
 
             match tokio::task::spawn_blocking(move || {
@@ -722,8 +737,14 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
         }
         "alm_sync" => {
             let ws_root = workspace_root_from_source(&session.source);
-            let connection = args.get("connection").and_then(Value::as_str).map(str::to_string);
-            let tracker = args.get("tracker").and_then(Value::as_str).map(str::to_string);
+            let connection = args
+                .get("connection")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let tracker = args
+                .get("tracker")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let direction = parse_mcp_direction(args.get("direction").and_then(Value::as_str));
             let conflict_strategy =
                 parse_mcp_conflict(args.get("conflict_strategy").and_then(Value::as_str));
@@ -819,26 +840,27 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
                 }
             }
 
-            let (filename, bytes): (String, Vec<u8>) = if let Some(xml) =
-                args.get("content_xml").and_then(Value::as_str)
-            {
-                ("inline.reqif".to_string(), xml.as_bytes().to_vec())
-            } else if let Some(path_str) = args.get("path").and_then(Value::as_str) {
-                let p = PathBuf::from(path_str);
-                let resolved = if p.is_absolute() {
-                    p
-                } else if let Some(root) = workspace_root_from_source(&session.source) {
-                    root.join(p)
+            let (filename, bytes): (String, Vec<u8>) =
+                if let Some(xml) = args.get("content_xml").and_then(Value::as_str) {
+                    ("inline.reqif".to_string(), xml.as_bytes().to_vec())
+                } else if let Some(path_str) = args.get("path").and_then(Value::as_str) {
+                    let p = PathBuf::from(path_str);
+                    let resolved = if p.is_absolute() {
+                        p
+                    } else if let Some(root) = workspace_root_from_source(&session.source) {
+                        root.join(p)
+                    } else {
+                        p
+                    };
+                    match std::fs::read(&resolved) {
+                        Ok(b) => (resolved.display().to_string(), b),
+                        Err(e) => {
+                            return tool_err(format!("Failed to read {}: {e}", resolved.display()))
+                        }
+                    }
                 } else {
-                    p
+                    return tool_err("reqif_import requires either 'path' or 'content_xml'");
                 };
-                match std::fs::read(&resolved) {
-                    Ok(b) => (resolved.display().to_string(), b),
-                    Err(e) => return tool_err(format!("Failed to read {}: {e}", resolved.display())),
-                }
-            } else {
-                return tool_err("reqif_import requires either 'path' or 'content_xml'");
-            };
 
             let before_files = session.files.clone();
             let (imported_count, next_files, changed) = match mcp_reqif_import_staged(
@@ -871,7 +893,10 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
         }
         "reqif_export" => {
             let out_path = args.get("out_path").and_then(Value::as_str);
-            let fmt = args.get("format").and_then(Value::as_str).unwrap_or("reqif");
+            let fmt = args
+                .get("format")
+                .and_then(Value::as_str)
+                .unwrap_or("reqif");
             let as_reqifz = fmt.eq_ignore_ascii_case("reqifz")
                 || out_path.is_some_and(|p| p.to_ascii_lowercase().ends_with(".reqifz"));
             let title = args
@@ -880,7 +905,8 @@ async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: Value) -> V
                 .unwrap_or("Syssur SysML v2 Export");
             let package_filter = args.get("package_filter").and_then(Value::as_str);
 
-            let records = collect_reqif_export_records(&session.graph, &denied_pkgs, package_filter);
+            let records =
+                collect_reqif_export_records(&session.graph, &denied_pkgs, package_filter);
             let bytes = match export_reqif_bytes(&records, title, as_reqifz) {
                 Ok(b) => b,
                 Err(e) => return tool_err(e.to_string()),
@@ -936,27 +962,43 @@ async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
         "new" | "new-workspace" => ImportMode::NewWorkspace,
         _ => ImportMode::ExtendWorkspace,
     };
-    let collision = match args.get("collision").and_then(Value::as_str).unwrap_or("rename") {
+    let collision = match args
+        .get("collision")
+        .and_then(Value::as_str)
+        .unwrap_or("rename")
+    {
         "merge" => CollisionStrategy::Merge,
         "skip" => CollisionStrategy::Skip,
         _ => CollisionStrategy::Rename,
     };
-    let dialect = match args.get("dialect").and_then(Value::as_str).unwrap_or("auto") {
+    let dialect = match args
+        .get("dialect")
+        .and_then(Value::as_str)
+        .unwrap_or("auto")
+    {
         "omg-xmi" => SourceDialect::OmgXmi,
         "papyrus" => SourceDialect::Papyrus,
         "cameo" => SourceDialect::Cameo,
         "ea" => SourceDialect::EnterpriseArchitect,
         _ => SourceDialect::Auto,
     };
-    let single_file = args.get("single_file").and_then(Value::as_bool).unwrap_or(false);
-    let trace_ids = args.get("trace_ids").and_then(Value::as_bool).unwrap_or(false);
+    let single_file = args
+        .get("single_file")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let trace_ids = args
+        .get("trace_ids")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
 
     let default_name = args
         .get("filename")
         .and_then(Value::as_str)
         .unwrap_or("model.xmi");
-    let (filename, bytes): (String, Vec<u8>) = if let Some(xml) = args.get("content_xml").and_then(Value::as_str) {
+    let (filename, bytes): (String, Vec<u8>) = if let Some(xml) =
+        args.get("content_xml").and_then(Value::as_str)
+    {
         (default_name.to_string(), xml.as_bytes().to_vec())
     } else if let Some(b64) = args.get("content_base64").and_then(Value::as_str) {
         match base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
@@ -1083,9 +1125,9 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 return tool_err(format!("File '{file}' not found"));
             }
             match file_read_visibility(&*state.policy, &session.graph, file) {
-                Ok(PackageVisibility::WhiteBox) => {
-                    tool_ok(json!({ "file": file, "visibility": "white-box", "content": session.files[file] }))
-                }
+                Ok(PackageVisibility::WhiteBox) => tool_ok(
+                    json!({ "file": file, "visibility": "white-box", "content": session.files[file] }),
+                ),
                 Ok(PackageVisibility::BlackBox) => {
                     let mut text = String::new();
                     for pkg_id in packages_in_file(&session.graph, file) {
@@ -1096,7 +1138,9 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                     }
                     tool_ok(json!({ "file": file, "visibility": "black-box", "content": text }))
                 }
-                Ok(PackageVisibility::Deny) => tool_err(format!("Permission denied reading '{file}'")),
+                Ok(PackageVisibility::Deny) => {
+                    tool_err(format!("Permission denied reading '{file}'"))
+                }
                 Err(e) => tool_err(e),
             }
         }
@@ -1110,7 +1154,12 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 .get("deny_warnings")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let rep = lint_report(&session.files, &session.graph, &*state.policy, deny_warnings);
+            let rep = lint_report(
+                &session.files,
+                &session.graph,
+                &*state.policy,
+                deny_warnings,
+            );
             tool_ok(serde_json::to_value(rep).unwrap_or(Value::Null))
         }
         "impact_analysis" => {
@@ -1171,8 +1220,7 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
                 .and_then(Value::as_f64)
                 .unwrap_or(syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS);
             let top_filter = args.get("top_event").and_then(Value::as_str);
-            let mut rep =
-                syssur_lang::safety_analysis::generate_fta(&session.graph, mission_hours);
+            let mut rep = syssur_lang::safety_analysis::generate_fta(&session.graph, mission_hours);
             if let Some(q) = top_filter {
                 let ql = q.to_ascii_lowercase();
                 rep.trees.retain(|t| {
@@ -1655,7 +1703,9 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             }
             eng.run_until_breakpoint(filtered.as_ref(), steps, dt);
             match fmt {
-                "sysml" => tool_ok(json!({ "format": "sysml", "content": eng.export_sysml_snapshots() })),
+                "sysml" => {
+                    tool_ok(json!({ "format": "sysml", "content": eng.export_sysml_snapshots() }))
+                }
                 "csv" => tool_ok(json!({ "format": "csv", "content": eng.export_csv() })),
                 _ => tool_ok(json!({
                     "target": eng.target.display_label(),
@@ -1719,14 +1769,12 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             );
             let study = args.get("study").and_then(Value::as_str);
             let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
-            let rep = syssur_sim::study::run_trade_study(
-                filtered.as_ref(),
-                study,
-                &[],
-                &BTreeMap::new(),
-            );
+            let rep =
+                syssur_sim::study::run_trade_study(filtered.as_ref(), study, &[], &BTreeMap::new());
             match fmt {
-                "markdown" => tool_ok(json!({ "format": "markdown", "content": rep.to_markdown() })),
+                "markdown" => {
+                    tool_ok(json!({ "format": "markdown", "content": rep.to_markdown() }))
+                }
                 "csv" => tool_ok(json!({ "format": "csv", "content": rep.to_csv() })),
                 _ => tool_ok(json!(rep)),
             }
@@ -1745,7 +1793,9 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             let fmt = args.get("format").and_then(Value::as_str).unwrap_or("json");
             match syssur_sim::study::run_monte_carlo(&cfg) {
                 Ok(rep) => match fmt {
-                    "markdown" => tool_ok(json!({ "format": "markdown", "content": rep.to_markdown() })),
+                    "markdown" => {
+                        tool_ok(json!({ "format": "markdown", "content": rep.to_markdown() }))
+                    }
                     "csv" => tool_ok(json!({ "format": "csv", "content": rep.to_csv() })),
                     _ => tool_ok(json!(rep)),
                 },
@@ -1753,7 +1803,10 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             }
         }
         "sim_eval_solver" => {
-            if args.get("probe_only").and_then(Value::as_bool).unwrap_or(false)
+            if args
+                .get("probe_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
                 || args.get("backend").is_none()
             {
                 return tool_ok(json!({
@@ -1894,7 +1947,10 @@ async fn commit_or_preview_single_file(
             .unwrap_or_default(),
         );
     }
-    if let Err(e) = session.commit_files(staged, std::slice::from_ref(&file)).await {
+    if let Err(e) = session
+        .commit_files(staged, std::slice::from_ref(&file))
+        .await
+    {
         return tool_err(e);
     }
     tool_ok(json!({

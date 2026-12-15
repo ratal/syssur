@@ -3,13 +3,13 @@ use crate::ast_util::{
     target_ref_to_element_id, usage_name,
 };
 use std::collections::BTreeMap;
-use syssur_model::{
-    DefinitionGraph, ElementId, MetadataAnnotation, SemanticMetadataDef, Span, SysmlElement,
-    SysmlElementKind,
-};
 use sysmlv2_syntax::ast::{
     ExprKind, FeatureSpecialization, Member, MemberKind, QualifiedName, Usage, UsageDetail,
     UsageKind,
+};
+use syssur_model::{
+    DefinitionGraph, ElementId, MetadataAnnotation, SemanticMetadataDef, Span, SysmlElement,
+    SysmlElementKind,
 };
 
 pub(crate) fn all_custom_keywords(metadata: &[QualifiedName]) -> Vec<String> {
@@ -27,7 +27,6 @@ pub(crate) fn all_custom_keywords(metadata: &[QualifiedName]) -> Vec<String> {
 pub(crate) fn first_custom_keyword(metadata: &[QualifiedName]) -> Option<String> {
     all_custom_keywords(metadata).into_iter().next()
 }
-
 
 pub(crate) fn infer_kind_from_base_type(base_type: &str) -> Option<SysmlElementKind> {
     let short = base_type.rsplit("::").next().unwrap_or(base_type);
@@ -118,7 +117,8 @@ pub(crate) fn extract_semantic_metadata_def(
                             FeatureSpecialization::TypedBy(refs) => {
                                 for r in refs {
                                     let disp = target_ref_display(&r.target);
-                                    if !disp.is_empty() && !annotated_element_types.contains(&disp) {
+                                    if !disp.is_empty() && !annotated_element_types.contains(&disp)
+                                    {
                                         annotated_element_types.push(disp);
                                     }
                                 }
@@ -126,7 +126,8 @@ pub(crate) fn extract_semantic_metadata_def(
                             FeatureSpecialization::Subsets(targets) => {
                                 for t in targets {
                                     let disp = target_ref_display(t);
-                                    if !disp.is_empty() && !annotated_element_types.contains(&disp) {
+                                    if !disp.is_empty() && !annotated_element_types.contains(&disp)
+                                    {
                                         annotated_element_types.push(disp);
                                     }
                                 }
@@ -173,7 +174,6 @@ pub(crate) fn extract_semantic_metadata_def(
     );
 }
 
-
 pub(crate) fn meta_short(raw: &str) -> &str {
     raw.rsplit("::").next().unwrap_or(raw)
 }
@@ -185,7 +185,6 @@ pub(crate) fn has_prefix_keyword(usage: &Usage, kw: &str) -> bool {
         .iter()
         .any(|m| meta_short(&m.to_display_string()).eq_ignore_ascii_case(kw))
 }
-
 
 pub(crate) fn extract_prefix_metadata(
     metadata: &[sysmlv2_syntax::ast::QualifiedName],
@@ -382,5 +381,3 @@ pub(crate) fn extract_metadata_usage(
         });
     }
 }
-
-

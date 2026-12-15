@@ -2,13 +2,13 @@ use crate::ast_util::{
     extract_doc_from_members, first_type_ref, format_expr, target_ref_display,
     target_ref_to_element_id, unwrap_paren_expr, usage_name,
 };
-use syssur_model::{
-    DefinitionGraph, ElementId, FilterCmpOp, FilterExpr, RelationshipKind, Span, TraceLink,
-    ViewDef, ViewKind,
-};
 use sysmlv2_syntax::ast::{
     BinaryOp, ClassificationOp, Expr, ExprKind, FeatureSpecialization, Literal, Member, MemberKind,
     UnaryOp, Usage, UsageDetail, UsageKind,
+};
+use syssur_model::{
+    DefinitionGraph, ElementId, FilterCmpOp, FilterExpr, RelationshipKind, Span, TraceLink,
+    ViewDef, ViewKind,
 };
 
 pub(crate) fn extract_view_base_views(usage: &Usage) -> Vec<ElementId> {
@@ -122,7 +122,6 @@ pub(crate) fn extract_child_views(
     children
 }
 
-
 pub(crate) fn extract_expose_patterns(body: Option<&[Member]>) -> Vec<String> {
     let mut expose_patterns = Vec::new();
     if let Some(members) = body {
@@ -140,7 +139,6 @@ pub(crate) fn extract_expose_patterns(body: Option<&[Member]>) -> Vec<String> {
     }
     expose_patterns
 }
-
 
 pub(crate) fn extract_chained_metadata_access(expr: &Expr) -> Option<(String, String, String)> {
     let ExprKind::ChainStep { target, member } = &expr.kind else {
@@ -164,7 +162,9 @@ pub(crate) fn extract_chained_metadata_access(expr: &Expr) -> Option<(String, St
             };
             Some((target_str, target_ref_display(ty), prop))
         }
-        ExprKind::MetadataAccess { target } => Some((target.to_display_string(), String::new(), prop)),
+        ExprKind::MetadataAccess { target } => {
+            Some((target.to_display_string(), String::new(), prop))
+        }
         _ => None,
     }
 }
@@ -184,7 +184,8 @@ pub(crate) fn extract_property_path(expr: &Expr) -> Option<(Option<String>, Stri
             let meta = match &target.kind {
                 ExprKind::Ref(qn) => Some(qn.to_display_string()),
                 ExprKind::Classification {
-                    op: ClassificationOp::AtType | ClassificationOp::MetaAtType | ClassificationOp::Meta,
+                    op:
+                        ClassificationOp::AtType | ClassificationOp::MetaAtType | ClassificationOp::Meta,
                     operand: None,
                     ty,
                 } => Some(target_ref_display(ty)),
@@ -317,7 +318,6 @@ pub(crate) fn extract_view_rendering(body: Option<&[Member]>) -> Option<String> 
     None
 }
 
-
 pub(crate) fn extract_view_layout_data(body: Option<&[Member]>) -> Option<String> {
     let members = body?;
     for m in members {
@@ -421,9 +421,9 @@ pub(crate) fn extract_view_viewpoints(
                     FeatureSpecialization::Subsets(targets) => {
                         targets.first().and_then(target_ref_to_element_id)
                     }
-                    FeatureSpecialization::TypedBy(refs) => {
-                        refs.first().and_then(|tr| target_ref_to_element_id(&tr.target))
-                    }
+                    FeatureSpecialization::TypedBy(refs) => refs
+                        .first()
+                        .and_then(|tr| target_ref_to_element_id(&tr.target)),
                     _ => None,
                 })
                 .or_else(|| usage_name(u).map(ElementId::new));
@@ -599,5 +599,3 @@ pub(crate) fn infer_view_kind(name: &str, type_ref: Option<&ElementId>) -> ViewK
         ViewKind::General
     }
 }
-
-

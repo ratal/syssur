@@ -38,12 +38,9 @@ impl SyssurApp {
 
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        self.graph = SysmlEngine::parse_workspace_with_options(
-            &texts,
-            &self.external_libraries,
-            &lint_opts,
-        )
-        .graph;
+        self.graph =
+            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts)
+                .graph;
         self.active_root = self
             .graph
             .part_defs
@@ -65,11 +62,8 @@ impl SyssurApp {
             views = self.graph.views.values().cloned().collect();
         }
         for v in views.iter().take(2) {
-            let tid = self.allocate_view_tab(
-                v.name.clone(),
-                ViewScope::SysmlView(v.id.clone()),
-                v.kind,
-            );
+            let tid =
+                self.allocate_view_tab(v.name.clone(), ViewScope::SysmlView(v.id.clone()), v.kind);
             let is_textual = v
                 .rendering
                 .as_deref()
@@ -120,10 +114,7 @@ impl SyssurApp {
         self.status_line = format!("Loaded project '{proj_name}'");
     }
 
-    pub(crate) fn open_recent_workspace(
-        &mut self,
-        entry: &crate::app::RecentWorkspaceEntry,
-    ) {
+    pub(crate) fn open_recent_workspace(&mut self, entry: &crate::app::RecentWorkspaceEntry) {
         match entry.kind {
             crate::app::RecentWorkspaceKind::Preset => {
                 let preset = match entry.path.as_str() {
@@ -148,8 +139,10 @@ impl SyssurApp {
                         Ok((files, save_target, _label)) => {
                             let count = files.len();
                             self.open_imported_files_with_target(files, true, Some(save_target));
-                            self.status_line =
-                                format!("Opened recent workspace {} ({count} file(s))", entry.label);
+                            self.status_line = format!(
+                                "Opened recent workspace {} ({count} file(s))",
+                                entry.label
+                            );
                         }
                         Err(err) => {
                             self.status_line = err;
@@ -179,7 +172,11 @@ impl SyssurApp {
     }
 
     #[cfg(test)]
-    pub(crate) fn open_imported_files(&mut self, imported: Vec<(String, String)>, replace_workspace: bool) {
+    pub(crate) fn open_imported_files(
+        &mut self,
+        imported: Vec<(String, String)>,
+        replace_workspace: bool,
+    ) {
         self.open_imported_files_with_target(imported, replace_workspace, None);
     }
 
@@ -202,10 +199,10 @@ impl SyssurApp {
             self.collab = ProjectCollab::default();
             self.history = CommandHistory::default();
             self.selected_target = SelectedTarget::None;
-        self.traceability_state = Default::default();
-        self.variability_state = Default::default();
-        self.simulation_state = Default::default();
-        self.trade_studies_state = Default::default();
+            self.traceability_state = Default::default();
+            self.variability_state = Default::default();
+            self.simulation_state = Default::default();
+            self.trade_studies_state = Default::default();
             self.inspector_draft.invalidate();
             self.view_tabs.clear();
             self.next_tab_id = 1;
@@ -219,13 +216,12 @@ impl SyssurApp {
                             .filter(|s| !s.is_empty())
                             .unwrap_or(&self.project_name)
                             .to_string();
-                        self.settings.record_recent_workspace(
-                            crate::app::RecentWorkspaceEntry {
+                        self.settings
+                            .record_recent_workspace(crate::app::RecentWorkspaceEntry {
                                 label,
                                 path: dir.display().to_string(),
                                 kind: crate::app::RecentWorkspaceKind::Folder,
-                            },
-                        );
+                            });
                     }
                     SaveTarget::SingleFile { path, .. } => {
                         let label = path
@@ -234,13 +230,12 @@ impl SyssurApp {
                             .filter(|s| !s.is_empty())
                             .unwrap_or(&self.project_name)
                             .to_string();
-                        self.settings.record_recent_workspace(
-                            crate::app::RecentWorkspaceEntry {
+                        self.settings
+                            .record_recent_workspace(crate::app::RecentWorkspaceEntry {
                                 label,
                                 path: path.display().to_string(),
                                 kind: crate::app::RecentWorkspaceKind::SingleFile,
-                            },
-                        );
+                            });
                     }
                     SaveTarget::FileMap(_) => {}
                 }
@@ -265,15 +260,16 @@ impl SyssurApp {
 
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        self.graph = SysmlEngine::parse_workspace_with_options(
-            &texts,
-            &self.external_libraries,
-            &lint_opts,
-        )
-        .graph;
+        self.graph =
+            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts)
+                .graph;
 
         fn count_instance_nodes(node: &InstanceNode) -> usize {
-            1 + node.children.iter().map(count_instance_nodes).sum::<usize>()
+            1 + node
+                .children
+                .iter()
+                .map(count_instance_nodes)
+                .sum::<usize>()
         }
 
         let best_part = self
@@ -385,9 +381,7 @@ impl SyssurApp {
                     .find(|p| {
                         !self.graph.packages.keys().any(|other| {
                             other != &p.id
-                                && p.id
-                                    .as_str()
-                                    .starts_with(&format!("{}::", other.as_str()))
+                                && p.id.as_str().starts_with(&format!("{}::", other.as_str()))
                         })
                     })
                     .or_else(|| {
@@ -473,16 +467,19 @@ impl SyssurApp {
             tab.render_as_textual = is_textual;
         }
         self.active_view_tab = Some(tab_id);
-        self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.center_dock
+            .push_to_focused_leaf(CenterTab::View(tab_id));
         self.focus_center_tab(CenterTab::View(tab_id));
         self.reparse_and_relayout();
     }
 
     pub(crate) fn open_or_focus_root(&mut self, root_id: &ElementId, kind: ViewKind) {
         self.active_root = root_id.clone();
-        if let Some((&tab_id, tab)) = self.view_tabs.iter_mut().find(
-            |(_, t)| matches!(&t.scope, ViewScope::AdHocRoot(id) if id == root_id),
-        ) {
+        if let Some((&tab_id, tab)) = self
+            .view_tabs
+            .iter_mut()
+            .find(|(_, t)| matches!(&t.scope, ViewScope::AdHocRoot(id) if id == root_id))
+        {
             tab.view_kind = kind;
             tab.direction = default_direction_for_view(kind);
             tab.needs_fit = true;
@@ -497,7 +494,8 @@ impl SyssurApp {
             kind,
         );
         self.active_view_tab = Some(tab_id);
-        self.center_dock.push_to_focused_leaf(CenterTab::View(tab_id));
+        self.center_dock
+            .push_to_focused_leaf(CenterTab::View(tab_id));
         self.focus_center_tab(CenterTab::View(tab_id));
         self.reparse_and_relayout();
     }
@@ -517,15 +515,10 @@ impl SyssurApp {
         }
     }
 
-
     pub(crate) fn rebuild_tab_layout(&mut self, tab_id: usize) {
         if let Some(tab) = self.view_tabs.get(&tab_id) {
-            let (input, meta) = build_layout_input_for_view(
-                &self.graph,
-                &tab.scope,
-                tab.view_kind,
-                tab.direction,
-            );
+            let (input, meta) =
+                build_layout_input_for_view(&self.graph, &tab.scope, tab.view_kind, tab.direction);
             if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
                 tab_mut.base_input = input;
                 tab_mut.node_meta = meta;
@@ -535,11 +528,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn ensure_tab_layout(&mut self, tab_id: usize) {
-        if self
-            .view_tabs
-            .get(&tab_id)
-            .is_some_and(|t| t.layout_dirty)
-        {
+        if self.view_tabs.get(&tab_id).is_some_and(|t| t.layout_dirty) {
             self.rebuild_tab_layout(tab_id);
         }
     }
@@ -555,7 +544,10 @@ impl SyssurApp {
         let before_texts = self.collab.snapshot_texts();
         let updated = syssur_lang::lint::apply_diagnostic_fix(&before_texts, &fix);
         if updated.is_empty() {
-            self.status_line = format!("Quick Fix '{}' could not be applied (stale span)", fix.label);
+            self.status_line = format!(
+                "Quick Fix '{}' could not be applied (stale span)",
+                fix.label
+            );
             return;
         }
         let mut applied_files = Vec::new();
@@ -583,11 +575,8 @@ impl SyssurApp {
     pub(crate) fn reparse_and_relayout(&mut self) {
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        let parsed = SysmlEngine::parse_workspace_with_options(
-            &texts,
-            &self.external_libraries,
-            &lint_opts,
-        );
+        let parsed =
+            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts);
         self.graph = parsed.graph;
 
         if self.graph.resolve_part_def(&self.active_root).is_none()
@@ -745,8 +734,7 @@ impl SyssurApp {
                     .map(|(path, content)| crate::vscode::HostFileEntry { path, content })
                     .collect::<Vec<_>>();
                 let count = updates.len();
-                let active_file =
-                    (!self.active_file.is_empty()).then(|| self.active_file.clone());
+                let active_file = (!self.active_file.is_empty()).then(|| self.active_file.clone());
                 match crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::SyncFiles {
                     updates,
                     deleted: Vec::new(),
@@ -771,11 +759,8 @@ impl SyssurApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let texts = self.collab.snapshot_texts();
-            match crate::io::save_workspace_as_native(
-                &self.project_name,
-                &self.active_file,
-                &texts,
-            ) {
+            match crate::io::save_workspace_as_native(&self.project_name, &self.active_file, &texts)
+            {
                 Some(Ok((target, new_name, count))) => {
                     let label = target.display_label();
                     self.project_name = new_name;
@@ -922,7 +907,8 @@ impl SyssurApp {
                 };
             }
             ViewScope::AdHocRoot(root_id) => {
-                let Some((package, file, expose)) = self.resolve_view_target_for_root(&root_id) else {
+                let Some((package, file, expose)) = self.resolve_view_target_for_root(&root_id)
+                else {
                     self.status_line =
                         "Save layout failed: could not locate target package/file".to_string();
                     return;
@@ -955,8 +941,9 @@ impl SyssurApp {
                         tab.scope = ViewScope::SysmlView(new_vid);
                         tab.hydrate_from_saved_layout(dsl.as_deref());
                         if dsl.is_none() {
-                            tab.direction =
-                                overrides.direction.unwrap_or_else(|| default_direction_for_view(view_kind));
+                            tab.direction = overrides
+                                .direction
+                                .unwrap_or_else(|| default_direction_for_view(view_kind));
                         }
                         tab.startup_autolayout_pending = false;
                     }
@@ -967,7 +954,10 @@ impl SyssurApp {
         }
     }
 
-    fn resolve_view_target_for_root(&self, root_id: &ElementId) -> Option<(String, String, String)> {
+    fn resolve_view_target_for_root(
+        &self,
+        root_id: &ElementId,
+    ) -> Option<(String, String, String)> {
         let format_path = |raw: &str| -> String {
             raw.split("::")
                 .map(format_sysml_name)
@@ -994,7 +984,12 @@ impl SyssurApp {
             })
             .or_else(|| self.graph.states.get(root_id).map(|e| e.span.file.clone()))
             .or_else(|| self.graph.actions.get(root_id).map(|e| e.span.file.clone()))
-            .or_else(|| self.graph.sequences.get(root_id).map(|e| e.span.file.clone()))
+            .or_else(|| {
+                self.graph
+                    .sequences
+                    .get(root_id)
+                    .map(|e| e.span.file.clone())
+            })
             .or_else(|| {
                 self.graph
                     .requirements
@@ -1052,7 +1047,6 @@ impl SyssurApp {
         }
         format!("{base}_{}", self.graph.views.len() + 1)
     }
-
 }
 
 fn standard_view_def_name(kind: ViewKind) -> &'static str {

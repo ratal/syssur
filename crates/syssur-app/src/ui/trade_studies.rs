@@ -6,7 +6,10 @@
 use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::simulation::paint_time_series_plot;
 use crate::ui::theme::ThemePalette;
-use egui::{Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Stroke, StrokeKind, TextEdit, Ui, Vec2};
+use egui::{
+    Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Stroke, StrokeKind, TextEdit,
+    Ui, Vec2,
+};
 use std::collections::BTreeMap;
 use syssur_model::DefinitionGraph;
 use syssur_sim::fmi::TimeSeriesTable;
@@ -75,7 +78,11 @@ impl Default for TradeStudiesViewState {
 }
 
 pub(crate) enum TradeStudiesAction {
-    ExportText { filename: String, ext: String, content: String },
+    ExportText {
+        filename: String,
+        ext: String,
+        content: String,
+    },
 }
 
 pub(crate) fn show_trade_studies_view(
@@ -171,67 +178,77 @@ fn show_trade_what_if(
     });
     ui.separator();
 
-    ScrollArea::vertical().id_salt("trade_whatif_scroll").show(ui, |ui| {
-        // Ranked Alternatives Table
-        egui::Grid::new("trade_alt_grid")
-            .striped(true)
-            .spacing([12.0, 4.0])
-            .show(ui, |ui| {
-                ui.strong("Rank");
-                ui.strong("Alternative");
-                ui.strong("Score");
-                ui.strong("Pareto");
-                ui.strong("Constraints");
-                for c in &report.criteria {
-                    ui.strong(format!("{} ({})", c.name, if c.maximize { "↑" } else { "↓" }));
-                }
-                ui.end_row();
+    ScrollArea::vertical()
+        .id_salt("trade_whatif_scroll")
+        .show(ui, |ui| {
+            // Ranked Alternatives Table
+            egui::Grid::new("trade_alt_grid")
+                .striped(true)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    ui.strong("Rank");
+                    ui.strong("Alternative");
+                    ui.strong("Score");
+                    ui.strong("Pareto");
+                    ui.strong("Constraints");
+                    for c in &report.criteria {
+                        ui.strong(format!(
+                            "{} ({})",
+                            c.name,
+                            if c.maximize { "↑" } else { "↓" }
+                        ));
+                    }
+                    ui.end_row();
 
-                for alt in &report.alternatives {
-                    ui.label(format!("#{}", alt.rank));
-                    ui.label(RichText::new(&alt.name).strong());
-                    ui.label(format!("{:.3}", alt.weighted_score));
-                    ui.label(
-                        RichText::new(if alt.pareto_optimal { "PARETO" } else { "—" }).color(
-                            if alt.pareto_optimal {
-                                Color32::from_rgb(76, 175, 255)
+                    for alt in &report.alternatives {
+                        ui.label(format!("#{}", alt.rank));
+                        ui.label(RichText::new(&alt.name).strong());
+                        ui.label(format!("{:.3}", alt.weighted_score));
+                        ui.label(
+                            RichText::new(if alt.pareto_optimal { "PARETO" } else { "—" }).color(
+                                if alt.pareto_optimal {
+                                    Color32::from_rgb(76, 175, 255)
+                                } else {
+                                    palette.text_muted
+                                },
+                            ),
+                        );
+                        ui.label(
+                            RichText::new(if alt.constraints_satisfied {
+                                "PASS"
                             } else {
-                                palette.text_muted
-                            },
-                        ),
-                    );
-                    ui.label(
-                        RichText::new(if alt.constraints_satisfied { "PASS" } else { "FAIL" })
+                                "FAIL"
+                            })
                             .color(if alt.constraints_satisfied {
                                 Color32::from_rgb(56, 200, 120)
                             } else {
                                 Color32::from_rgb(235, 96, 118)
                             }),
-                    );
-                    for c in &report.criteria {
-                        let v = alt.values.get(&c.attribute).copied().unwrap_or(0.0);
-                        ui.label(format!("{v:.2}"));
+                        );
+                        for c in &report.criteria {
+                            let v = alt.values.get(&c.attribute).copied().unwrap_or(0.0);
+                            ui.label(format!("{v:.2}"));
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
+                });
+
+            ui.add_space(10.0);
+            ui.columns(2, |cols| {
+                // Left: 2D Pareto Frontier Scatter Plot
+                paint_pareto_scatter(&mut cols[0], &report, palette);
+
+                // Right: Tornado Sensitivity Analysis
+                cols[1].label(RichText::new("Tornado Sensitivity (±20% Swing)").strong());
+                for bar in &report.tornado {
+                    let frac = (bar.swing * 2.5).clamp(0.05, 1.0) as f32;
+                    cols[1].add(
+                        egui::ProgressBar::new(frac)
+                            .text(format!("{} (Δscore = {:.3})", bar.parameter, bar.swing)),
+                    );
                 }
             });
-
-        ui.add_space(10.0);
-        ui.columns(2, |cols| {
-            // Left: 2D Pareto Frontier Scatter Plot
-            paint_pareto_scatter(&mut cols[0], &report, palette);
-
-            // Right: Tornado Sensitivity Analysis
-            cols[1].label(RichText::new("Tornado Sensitivity (±20% Swing)").strong());
-            for bar in &report.tornado {
-                let frac = (bar.swing * 2.5).clamp(0.05, 1.0) as f32;
-                cols[1].add(
-                    egui::ProgressBar::new(frac)
-                        .text(format!("{} (Δscore = {:.3})", bar.parameter, bar.swing)),
-                );
-            }
         });
-    });
 
     action
 }
@@ -324,7 +341,11 @@ fn show_monte_carlo(
 
     ui.horizontal_wrapped(|ui| {
         ui.label("Samples:");
-        ui.add(egui::DragValue::new(&mut state.mc_samples).range(50..=10_000).speed(50));
+        ui.add(
+            egui::DragValue::new(&mut state.mc_samples)
+                .range(50..=10_000)
+                .speed(50),
+        );
         ui.checkbox(&mut state.mc_lhs, "Latin Hypercube (LHS)");
         ui.label("Seed:");
         ui.add(egui::DragValue::new(&mut state.mc_seed));
@@ -454,7 +475,10 @@ fn paint_histogram(ui: &mut Ui, stats: &syssur_sim::study::OutputStats, palette:
     painter.text(
         Pos2::new(plot.left(), rect.bottom() - 2.0),
         egui::Align2::LEFT_BOTTOM,
-        format!("P5={:.2} | P50={:.2} | P95={:.2}", stats.p5, stats.p50, stats.p95),
+        format!(
+            "P5={:.2} | P50={:.2} | P95={:.2}",
+            stats.p5, stats.p50, stats.p95
+        ),
         FontId::proportional(10.5),
         palette.text_muted,
     );
@@ -469,132 +493,155 @@ fn show_solvers_and_sensors(
         state.capabilities = probe_solver_capabilities();
     }
 
-    ScrollArea::vertical().id_salt("solvers_scroll").show(ui, |ui| {
-        ui.heading("Multiphysics External Solver Bridges");
-        ui.horizontal_wrapped(|ui| {
-            for cap in &state.capabilities {
-                let col = if cap.available {
-                    Color32::from_rgb(56, 200, 120)
-                } else {
-                    palette.text_muted
-                };
-                let dot = if cap.available { "●" } else { "○" };
-                ui.label(RichText::new(format!("{dot} {} ({})", cap.backend.label(), cap.detail)).small().color(col));
-            }
-        });
-        ui.add_space(6.0);
-
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Backend:");
-            for bk in [
-                SolverBackend::OpenModelica,
-                SolverBackend::MatlabSimulink,
-                SolverBackend::Mathematica,
-                SolverBackend::HttpJson,
-            ] {
-                ui.selectable_value(&mut state.solver_backend, bk, bk.label());
-            }
-        });
-        if matches!(
-            state.solver_backend,
-            SolverBackend::HttpJson | SolverBackend::MatlabSimulink
-        ) {
-            ui.horizontal(|ui| {
-                ui.label("HTTP Endpoint:");
-                ui.add(TextEdit::singleline(&mut state.solver_endpoint).desired_width(360.0));
-            });
-        }
-        ui.add(
-            TextEdit::multiline(&mut state.solver_script)
-                .code_editor()
-                .desired_rows(4)
-                .desired_width(f32::INFINITY),
-        );
-        if ui.button("▶ Evaluate External Solver").clicked() {
-            let resp: SolverResponse = evaluate_external_solver(&SolverRequest {
-                backend: state.solver_backend,
-                script_or_expression: state.solver_script.clone(),
-                inputs: BTreeMap::new(),
-                endpoint_url: if state.solver_endpoint.trim().is_empty() {
-                    None
-                } else {
-                    Some(state.solver_endpoint.clone())
-                },
-                timeout_ms: 15_000,
-            });
-            state.status_msg = Some(if resp.success {
-                format!("{} OK ({} outputs)", resp.backend.label(), resp.outputs.len())
-            } else {
-                resp.error.clone().unwrap_or_else(|| "Solver failed".to_string())
-            });
-            state.solver_response = Some(resp);
-        }
-        if let Some(ref resp) = state.solver_response {
-            if !resp.stdout.is_empty() {
-                ui.label(RichText::new(&resp.stdout).monospace().small());
-            }
-            if let Some(ref err) = resp.error {
-                ui.label(RichText::new(err).small().color(Color32::from_rgb(235, 96, 118)));
-            }
-        }
-
-        ui.separator();
-        ui.heading("Excel (.xlsx) / CSV / Sensor Telemetry Ingestion");
-        ui.horizontal_wrapped(|ui| {
-            #[cfg(not(target_arch = "wasm32"))]
-            if ui.button("Import .xlsx / .csv File...").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Spreadsheet / Sensor CSV", &["xlsx", "csv"])
-                    .pick_file()
-                {
-                    let name = path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("sensor")
-                        .to_string();
-                    let parsed = if name.to_ascii_lowercase().ends_with(".xlsx") {
-                        std::fs::read(&path)
-                            .map_err(|e| e.to_string())
-                            .and_then(|b| parse_xlsx(&name, &b))
+    ScrollArea::vertical()
+        .id_salt("solvers_scroll")
+        .show(ui, |ui| {
+            ui.heading("Multiphysics External Solver Bridges");
+            ui.horizontal_wrapped(|ui| {
+                for cap in &state.capabilities {
+                    let col = if cap.available {
+                        Color32::from_rgb(56, 200, 120)
                     } else {
-                        std::fs::read_to_string(&path)
-                            .map_err(|e| e.to_string())
-                            .map(|txt| parse_csv(&name, &txt))
+                        palette.text_muted
                     };
-                    match parsed {
-                        Ok(ds) => {
-                            let ts = ds.to_time_series(0.1);
-                            state.status_msg = Some(format!(
-                                "Loaded '{}' ({} rows, {} signals)",
-                                ds.source_name,
-                                ds.rows.len(),
-                                ts.signals.len()
-                            ));
-                            state.sensor_series = Some(ts);
-                        }
-                        Err(e) => state.status_msg = Some(format!("Import error: {e}")),
-                    }
+                    let dot = if cap.available { "●" } else { "○" };
+                    ui.label(
+                        RichText::new(format!("{dot} {} ({})", cap.backend.label(), cap.detail))
+                            .small()
+                            .color(col),
+                    );
+                }
+            });
+            ui.add_space(6.0);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Backend:");
+                for bk in [
+                    SolverBackend::OpenModelica,
+                    SolverBackend::MatlabSimulink,
+                    SolverBackend::Mathematica,
+                    SolverBackend::HttpJson,
+                ] {
+                    ui.selectable_value(&mut state.solver_backend, bk, bk.label());
+                }
+            });
+            if matches!(
+                state.solver_backend,
+                SolverBackend::HttpJson | SolverBackend::MatlabSimulink
+            ) {
+                ui.horizontal(|ui| {
+                    ui.label("HTTP Endpoint:");
+                    ui.add(TextEdit::singleline(&mut state.solver_endpoint).desired_width(360.0));
+                });
+            }
+            ui.add(
+                TextEdit::multiline(&mut state.solver_script)
+                    .code_editor()
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY),
+            );
+            if ui.button("▶ Evaluate External Solver").clicked() {
+                let resp: SolverResponse = evaluate_external_solver(&SolverRequest {
+                    backend: state.solver_backend,
+                    script_or_expression: state.solver_script.clone(),
+                    inputs: BTreeMap::new(),
+                    endpoint_url: if state.solver_endpoint.trim().is_empty() {
+                        None
+                    } else {
+                        Some(state.solver_endpoint.clone())
+                    },
+                    timeout_ms: 15_000,
+                });
+                state.status_msg = Some(if resp.success {
+                    format!(
+                        "{} OK ({} outputs)",
+                        resp.backend.label(),
+                        resp.outputs.len()
+                    )
+                } else {
+                    resp.error
+                        .clone()
+                        .unwrap_or_else(|| "Solver failed".to_string())
+                });
+                state.solver_response = Some(resp);
+            }
+            if let Some(ref resp) = state.solver_response {
+                if !resp.stdout.is_empty() {
+                    ui.label(RichText::new(&resp.stdout).monospace().small());
+                }
+                if let Some(ref err) = resp.error {
+                    ui.label(
+                        RichText::new(err)
+                            .small()
+                            .color(Color32::from_rgb(235, 96, 118)),
+                    );
                 }
             }
-            if ui.button("Parse Pasted CSV").clicked() {
-                let ds = parse_csv("pasted.csv", &state.csv_paste);
-                let ts = ds.to_time_series(0.1);
-                state.status_msg = Some(format!(
-                    "Parsed {} rows, {} signals",
-                    ds.rows.len(),
-                    ts.signals.len()
-                ));
-                state.sensor_series = Some(ts);
+
+            ui.separator();
+            ui.heading("Excel (.xlsx) / CSV / Sensor Telemetry Ingestion");
+            ui.horizontal_wrapped(|ui| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button("Import .xlsx / .csv File...").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Spreadsheet / Sensor CSV", &["xlsx", "csv"])
+                        .pick_file()
+                    {
+                        let name = path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("sensor")
+                            .to_string();
+                        let parsed = if name.to_ascii_lowercase().ends_with(".xlsx") {
+                            std::fs::read(&path)
+                                .map_err(|e| e.to_string())
+                                .and_then(|b| parse_xlsx(&name, &b))
+                        } else {
+                            std::fs::read_to_string(&path)
+                                .map_err(|e| e.to_string())
+                                .map(|txt| parse_csv(&name, &txt))
+                        };
+                        match parsed {
+                            Ok(ds) => {
+                                let ts = ds.to_time_series(0.1);
+                                state.status_msg = Some(format!(
+                                    "Loaded '{}' ({} rows, {} signals)",
+                                    ds.source_name,
+                                    ds.rows.len(),
+                                    ts.signals.len()
+                                ));
+                                state.sensor_series = Some(ts);
+                            }
+                            Err(e) => state.status_msg = Some(format!("Import error: {e}")),
+                        }
+                    }
+                }
+                if ui.button("Parse Pasted CSV").clicked() {
+                    let ds = parse_csv("pasted.csv", &state.csv_paste);
+                    let ts = ds.to_time_series(0.1);
+                    state.status_msg = Some(format!(
+                        "Parsed {} rows, {} signals",
+                        ds.rows.len(),
+                        ts.signals.len()
+                    ));
+                    state.sensor_series = Some(ts);
+                }
+            });
+            ui.add(
+                TextEdit::multiline(&mut state.csv_paste)
+                    .code_editor()
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY),
+            );
+            if let Some(ref ts) = state.sensor_series {
+                paint_time_series_plot(
+                    ui,
+                    "Imported Sensor / Excel Signals",
+                    &ts.times_s,
+                    &ts.signals,
+                    palette,
+                    150.0,
+                );
             }
         });
-        ui.add(
-            TextEdit::multiline(&mut state.csv_paste)
-                .code_editor()
-                .desired_rows(4)
-                .desired_width(f32::INFINITY),
-        );
-        if let Some(ref ts) = state.sensor_series {
-            paint_time_series_plot(ui, "Imported Sensor / Excel Signals", &ts.times_s, &ts.signals, palette, 150.0);
-        }
-    });
 }

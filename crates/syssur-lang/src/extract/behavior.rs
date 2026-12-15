@@ -1,18 +1,18 @@
 use crate::ast_util::{
     extract_doc_from_members, extract_usage_ref_target, first_type_ref, format_expr,
-    format_param_usage, format_payload_part, target_ref_display,
-    target_ref_to_element_id, usage_name,
+    format_param_usage, format_payload_part, target_ref_display, target_ref_to_element_id,
+    usage_name,
 };
 use crate::extract::metadata::{extract_nested_metadata_from_body, extract_prefix_metadata};
 use crate::extract::structure::{build_connection_edges, build_port_usage};
+use sysmlv2_syntax::ast::{
+    FeatureSpecialization, Member, MemberKind, StateSubactionKind, TriggerKind, Usage, UsageDetail,
+    UsageKind,
+};
 use syssur_model::{
     ActionNode, ActionNodeKind, DefinitionGraph, ElementId, PortDirection, PortUsage,
     SequenceEvent, SequenceLifeline, SequenceMessage, SequenceOrder, Span, StateNode,
     SuccessionEdge, TransitionEdge,
-};
-use sysmlv2_syntax::ast::{
-    FeatureSpecialization, Member, MemberKind, StateSubactionKind, TriggerKind, Usage,
-    UsageDetail, UsageKind,
 };
 
 pub(crate) struct ExtractedStateBody {
@@ -22,7 +22,10 @@ pub(crate) struct ExtractedStateBody {
     pub(crate) exit_action: Option<String>,
 }
 
-pub(crate) fn format_state_subaction(kind: StateSubactionKind, action: Option<&Usage>) -> Option<String> {
+pub(crate) fn format_state_subaction(
+    kind: StateSubactionKind,
+    action: Option<&Usage>,
+) -> Option<String> {
     let u = action?;
     let label = usage_name(u)
         .or_else(|| first_type_ref(u).map(|(t, _)| t.short_name().to_string()))
@@ -124,7 +127,8 @@ pub(crate) fn extract_state_body(
                     if m.leading_then {
                         if let Some(ref src) = prev_state {
                             graph.transitions.push(TransitionEdge {
-                                id: owner_state.child(&format!("trans_{}", graph.transitions.len())),
+                                id: owner_state
+                                    .child(&format!("trans_{}", graph.transitions.len())),
                                 owner_scope: owner_state.clone(),
                                 name: None,
                                 source: src.clone(),
@@ -202,7 +206,10 @@ pub(crate) fn extract_state_body(
 }
 
 pub(crate) fn format_trigger_detail(detail: &UsageDetail) -> Option<String> {
-    let UsageDetail::Accept { payload, trigger, .. } = detail else {
+    let UsageDetail::Accept {
+        payload, trigger, ..
+    } = detail
+    else {
         return None;
     };
     if let Some(trig) = trigger {
@@ -220,9 +227,9 @@ pub(crate) fn format_trigger_detail(detail: &UsageDetail) -> Option<String> {
         .or(payload.id.short_name.as_ref())
         .map(|n| n.value.clone());
     let ty = payload.specializations.iter().find_map(|s| match s {
-        FeatureSpecialization::TypedBy(refs) => {
-            refs.first().and_then(|r| target_ref_to_element_id(&r.target))
-        }
+        FeatureSpecialization::TypedBy(refs) => refs
+            .first()
+            .and_then(|r| target_ref_to_element_id(&r.target)),
         _ => None,
     });
     match (name, ty) {
@@ -237,12 +244,15 @@ pub(crate) fn format_effect_usage(u: &Usage) -> Option<String> {
     usage_name(u).or_else(|| first_type_ref(u).map(|(id, _)| id.short_name().to_string()))
 }
 
-
 pub(crate) fn extract_sequence_body(
     file: &str,
     owner: &ElementId,
     body: &[Member],
-) -> (Vec<SequenceLifeline>, Vec<SequenceMessage>, Vec<SequenceOrder>) {
+) -> (
+    Vec<SequenceLifeline>,
+    Vec<SequenceMessage>,
+    Vec<SequenceOrder>,
+) {
     let mut lifelines = Vec::new();
     let mut messages = Vec::new();
     let mut orders = Vec::new();
@@ -369,7 +379,11 @@ pub(crate) fn extract_sequence_body(
 
 pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
     match &usage.detail {
-        UsageDetail::Accept { payload, trigger, via } => {
+        UsageDetail::Accept {
+            payload,
+            trigger,
+            via,
+        } => {
             let what = if let Some(trig) = trigger {
                 let kw = match trig.kind {
                     TriggerKind::At => "at",
@@ -408,9 +422,11 @@ pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
                 .unwrap_or_default();
             Some(format!("send {p}{via_s}{to_s}"))
         }
-        UsageDetail::Assign { target, value } => {
-            Some(format!("assign {} := {}", format_expr(target), format_expr(value)))
-        }
+        UsageDetail::Assign { target, value } => Some(format!(
+            "assign {} := {}",
+            format_expr(target),
+            format_expr(value)
+        )),
         UsageDetail::IfNode { cond, .. } => Some(format!("if {}", format_expr(cond))),
         UsageDetail::WhileLoop { cond, until, .. } => {
             let head = cond
@@ -563,13 +579,9 @@ pub(crate) fn extract_action_body(
                             }
                             (then_nodes, then_params, then_ret)
                         }
-                        UsageDetail::WhileLoop { body, .. }
-                        | UsageDetail::ForLoop { body, .. } => extract_action_body(
-                            file,
-                            &child_id,
-                            body.body.as_deref(),
-                            graph,
-                        ),
+                        UsageDetail::WhileLoop { body, .. } | UsageDetail::ForLoop { body, .. } => {
+                            extract_action_body(file, &child_id, body.body.as_deref(), graph)
+                        }
                         _ => extract_action_body(file, &child_id, u.body.as_deref(), graph),
                     };
                     if let Some(ref b) = u.body {
@@ -740,5 +752,3 @@ pub(crate) fn extract_action_body(
 
     (children, params, return_param)
 }
-
-

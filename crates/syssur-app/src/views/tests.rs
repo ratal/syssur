@@ -6,8 +6,8 @@ use syssur_layout::{LayoutDirection, NodeShape};
 use syssur_model::{ElementId, FeatureOrigin, InstancePath, RelationshipKind, ViewKind};
 
 fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<String, String>> {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/sysml_view_editor");
+    let base =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sysml_view_editor");
     let mut files = BTreeMap::new();
     for &(virtual_name, rel_path) in entries {
         let full_path = base.join(rel_path);
@@ -22,62 +22,65 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     Some(files)
 }
 
-    #[test]
-    fn block_auto_size_fit_grows_with_title_and_attributes() {
-        let (w_short, h_short) = fit_part_block_size(&PartBlockSizing {
-            stereotype: "«part def»",
-            label: "Wheel",
-            type_name: None,
-            specializes: None,
-            multiplicity: None,
-            origin: &FeatureOrigin::Owned,
-            attributes: &[],
-            port_count: 0,
-        });
-        let (w_long, _) = fit_part_block_size(&PartBlockSizing {
-            stereotype: "«part»",
-            label: "powerSubsystemController",
-            type_name: Some("RedundantPowerController"),
-            specializes: None,
-            multiplicity: Some(2),
-            origin: &FeatureOrigin::Owned,
-            attributes: &[],
-            port_count: 0,
-        });
-        let attrs = vec![
-            "mass : Real = 12.5".to_string(),
-            "voltage : Real = 24.0".to_string(),
-            "temperatureLimitCelsius : Real = 85.0".to_string(),
-            "efficiency : Real = 0.94".to_string(),
-        ];
-        let (w_attrs, h_attrs) = fit_part_block_size(&PartBlockSizing {
-            stereotype: "«part def»",
-            label: "Motor",
-            type_name: None,
-            specializes: None,
-            multiplicity: None,
-            origin: &FeatureOrigin::Owned,
-            attributes: &attrs,
-            port_count: 0,
-        });
+#[test]
+fn block_auto_size_fit_grows_with_title_and_attributes() {
+    let (w_short, h_short) = fit_part_block_size(&PartBlockSizing {
+        stereotype: "«part def»",
+        label: "Wheel",
+        type_name: None,
+        specializes: None,
+        multiplicity: None,
+        origin: &FeatureOrigin::Owned,
+        attributes: &[],
+        port_count: 0,
+    });
+    let (w_long, _) = fit_part_block_size(&PartBlockSizing {
+        stereotype: "«part»",
+        label: "powerSubsystemController",
+        type_name: Some("RedundantPowerController"),
+        specializes: None,
+        multiplicity: Some(2),
+        origin: &FeatureOrigin::Owned,
+        attributes: &[],
+        port_count: 0,
+    });
+    let attrs = vec![
+        "mass : Real = 12.5".to_string(),
+        "voltage : Real = 24.0".to_string(),
+        "temperatureLimitCelsius : Real = 85.0".to_string(),
+        "efficiency : Real = 0.94".to_string(),
+    ];
+    let (w_attrs, h_attrs) = fit_part_block_size(&PartBlockSizing {
+        stereotype: "«part def»",
+        label: "Motor",
+        type_name: None,
+        specializes: None,
+        multiplicity: None,
+        origin: &FeatureOrigin::Owned,
+        attributes: &attrs,
+        port_count: 0,
+    });
 
-        assert!(w_short < 160.0 && h_short < 60.0, "compact block: ({w_short}, {h_short})");
-        assert!(
-            w_long > w_short + 150.0,
-            "long title must expand width: short={w_short}, long={w_long}"
-        );
-        assert!(
+    assert!(
+        w_short < 160.0 && h_short < 60.0,
+        "compact block: ({w_short}, {h_short})"
+    );
+    assert!(
+        w_long > w_short + 150.0,
+        "long title must expand width: short={w_short}, long={w_long}"
+    );
+    assert!(
             w_attrs > 280.0 && h_attrs > h_short + 40.0,
             "attributes must grow width and height: short=({w_short}, {h_short}), attrs=({w_attrs}, {h_attrs})"
         );
-    }
+}
 
-    #[test]
-    fn part_def_vs_usage_meta_matches_sysml_v2_notation() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "notation.sysml".to_string(),
-            r#"package P {
+#[test]
+fn part_def_vs_usage_meta_matches_sysml_v2_notation() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "notation.sysml".to_string(),
+        r#"package P {
     abstract part def VehicleBase;
     part def Rover :> VehicleBase {
         part wheel : Wheel[4];
@@ -89,42 +92,42 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     }
 }
 "#
-            .to_string(),
-        );
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
-        let view_id = ElementId::new("P::V");
-        let (_, meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(view_id),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
+        .to_string(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let view_id = ElementId::new("P::V");
+    let (_, meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(view_id),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
 
-        let rover_meta = meta.get("P::Rover").expect("Rover definition NodeMeta");
-        assert!(rover_meta.is_def);
-        assert_eq!(rover_meta.stereotype, "«part def»");
-        assert_eq!(rover_meta.specializes.as_deref(), Some("VehicleBase"));
+    let rover_meta = meta.get("P::Rover").expect("Rover definition NodeMeta");
+    assert!(rover_meta.is_def);
+    assert_eq!(rover_meta.stereotype, "«part def»");
+    assert_eq!(rover_meta.specializes.as_deref(), Some("VehicleBase"));
 
-        let base_meta = meta
-            .get("P::VehicleBase")
-            .expect("VehicleBase abstract definition NodeMeta");
-        assert!(base_meta.is_def);
-        assert_eq!(base_meta.stereotype, "«abstract part def»");
+    let base_meta = meta
+        .get("P::VehicleBase")
+        .expect("VehicleBase abstract definition NodeMeta");
+    assert!(base_meta.is_def);
+    assert_eq!(base_meta.stereotype, "«abstract part def»");
 
-        let (_, wheel_meta) = meta
-            .iter()
-            .find(|(k, _)| k.contains("wheel"))
-            .expect("wheel usage NodeMeta");
-        assert!(!wheel_meta.is_def);
-        assert_eq!(wheel_meta.stereotype, "«part»");
-        assert_eq!(wheel_meta.multiplicity, Some(4));
-    }
-    #[test]
-    fn interconnection_view_exposes_nested_subsystems_ports_and_connections() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "types.sysml".into(),
-            r#"package RoverTypes {
+    let (_, wheel_meta) = meta
+        .iter()
+        .find(|(k, _)| k.contains("wheel"))
+        .expect("wheel usage NodeMeta");
+    assert!(!wheel_meta.is_def);
+    assert_eq!(wheel_meta.stereotype, "«part»");
+    assert_eq!(wheel_meta.multiplicity, Some(4));
+}
+#[test]
+fn interconnection_view_exposes_nested_subsystems_ports_and_connections() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "types.sysml".into(),
+        r#"package RoverTypes {
     item def ElectricalPower;
     item def DriveCommand;
     item def SensorFrame;
@@ -136,11 +139,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     port def ImagePort { out item image : InspectionImage; }
     port def TelemetryPort { out item report : Telemetry; }
 }"#
-            .into(),
-        );
-        files.insert(
-            "components.sysml".into(),
-            r#"package RoverComponents {
+        .into(),
+    );
+    files.insert(
+        "components.sysml".into(),
+        r#"package RoverComponents {
     private import ScalarValues::*;
     private import RoverTypes::*;
     part def Battery {
@@ -180,9 +183,9 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         in port telemetry : TelemetryPort;
     }
 }"#
-            .into(),
-        );
-        files.insert(
+        .into(),
+    );
+    files.insert(
             "system.sysml".into(),
             r#"package RoverSystem {
     private import RoverComponents::*;
@@ -218,71 +221,71 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
 }"#
             .into(),
         );
-        files.insert(
-            "views.sysml".into(),
-            r#"package RoverViews {
+    files.insert(
+        "views.sysml".into(),
+        r#"package RoverViews {
     private import StandardViewDefinitions::*;
     view architecture : InterconnectionView { expose RoverSystem::InspectionRover; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let (base_input, _) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(ElementId::new("RoverViews::architecture")),
-            ViewKind::Interconnection,
-            LayoutDirection::LeftToRight,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let (base_input, _) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(ElementId::new("RoverViews::architecture")),
+        ViewKind::Interconnection,
+        LayoutDirection::LeftToRight,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert_eq!(
-            layout.nodes.len(),
-            13,
-            "expected InspectionRover + 4 subsystems + 8 component parts, got {:?}",
-            layout.nodes.keys().collect::<Vec<_>>()
-        );
-        assert_eq!(
-            layout.edges.len(),
-            10,
-            "expected all 10 architecture connections (8 cross-subsystem + 2 internal)"
-        );
+    assert_eq!(
+        layout.nodes.len(),
+        13,
+        "expected InspectionRover + 4 subsystems + 8 component parts, got {:?}",
+        layout.nodes.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        layout.edges.len(),
+        10,
+        "expected all 10 architecture connections (8 cross-subsystem + 2 internal)"
+    );
 
-        let parent_of: BTreeMap<String, InstancePath> = base_input
-            .nodes
-            .iter()
-            .filter_map(|n| Some((n.path.canonical_key(), n.parent.clone()?)))
-            .collect();
-        let battery_key = layout
-            .nodes
-            .keys()
-            .find(|k| k.ends_with("energy::battery"))
-            .expect("battery node")
-            .clone();
-        let energy_parent = parent_of
-            .get(&battery_key)
-            .expect("battery must have energy container parent");
-        assert!(energy_parent.canonical_key().ends_with("energy"));
-        let root_parent = parent_of
-            .get(&energy_parent.canonical_key())
-            .expect("energy must have InspectionRover parent");
-        assert!(root_parent.canonical_key().ends_with("InspectionRover"));
+    let parent_of: BTreeMap<String, InstancePath> = base_input
+        .nodes
+        .iter()
+        .filter_map(|n| Some((n.path.canonical_key(), n.parent.clone()?)))
+        .collect();
+    let battery_key = layout
+        .nodes
+        .keys()
+        .find(|k| k.ends_with("energy::battery"))
+        .expect("battery node")
+        .clone();
+    let energy_parent = parent_of
+        .get(&battery_key)
+        .expect("battery must have energy container parent");
+    assert!(energy_parent.canonical_key().ends_with("energy"));
+    let root_parent = parent_of
+        .get(&energy_parent.canonical_key())
+        .expect("energy must have InspectionRover parent");
+    assert!(root_parent.canonical_key().ends_with("InspectionRover"));
 
-        let r_battery = layout.nodes[&battery_key].rect;
-        let r_energy = layout.nodes[&energy_parent.canonical_key()].rect;
-        let r_root = layout.nodes[&root_parent.canonical_key()].rect;
-        assert!(
-            r_battery.y >= r_energy.y + 38.0 && r_energy.y >= r_root.y + 38.0,
-            "3-level containers must enclose children with header clearance"
-        );
-    }
+    let r_battery = layout.nodes[&battery_key].rect;
+    let r_energy = layout.nodes[&energy_parent.canonical_key()].rect;
+    let r_root = layout.nodes[&root_parent.canonical_key()].rect;
+    assert!(
+        r_battery.y >= r_energy.y + 38.0 && r_energy.y >= r_root.y + 38.0,
+        "3-level containers must enclose children with header clearance"
+    );
+}
 
-    #[test]
-    fn state_transition_view_renders_initial_node_and_transition_labels() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "behavior.sysml".into(),
-            r#"package RoverBehavior {
+#[test]
+fn state_transition_view_renders_initial_node_and_transition_labels() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "behavior.sysml".into(),
+        r#"package RoverBehavior {
     state def OperatingMode {
         entry; then docked;
         state docked;
@@ -301,66 +304,66 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         transition pathClear first safeStop then patrolling;
     }
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package RoverViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package RoverViews {
     private import StandardViewDefinitions::*;
     view lifecycle : StateTransitionView { expose RoverBehavior::OperatingMode; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let (base_input, _) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(ElementId::new("RoverViews::lifecycle")),
-            ViewKind::StateTransition,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let (base_input, _) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(ElementId::new("RoverViews::lifecycle")),
+        ViewKind::StateTransition,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        let start_spec = base_input
-            .nodes
-            .iter()
-            .find(|n| n.shape == NodeShape::StartCircle)
-            .expect("StartCircle initial pseudo-state");
-        assert!(
-            start_spec
-                .parent
-                .as_ref()
-                .is_some_and(|p| p.canonical_key().ends_with("OperatingMode")),
-            "StartCircle should be nested under OperatingMode container"
-        );
-        let r_start = layout.nodes[&start_spec.path.canonical_key()].rect;
-        let r_mode = layout.nodes["RoverBehavior::OperatingMode"].rect;
-        assert!(
+    let start_spec = base_input
+        .nodes
+        .iter()
+        .find(|n| n.shape == NodeShape::StartCircle)
+        .expect("StartCircle initial pseudo-state");
+    assert!(
+        start_spec
+            .parent
+            .as_ref()
+            .is_some_and(|p| p.canonical_key().ends_with("OperatingMode")),
+        "StartCircle should be nested under OperatingMode container"
+    );
+    let r_start = layout.nodes[&start_spec.path.canonical_key()].rect;
+    let r_mode = layout.nodes["RoverBehavior::OperatingMode"].rect;
+    assert!(
             r_start.y >= r_mode.y + 38.0 && r_start.x >= r_mode.x + 16.0,
             "StartCircle must be enclosed inside OperatingMode container: start={r_start:?}, mode={r_mode:?}"
         );
 
-        assert_eq!(
-            layout.edges.len(),
-            9,
-            "expected 1 initial edge + 8 transitions, got {}",
-            layout.edges.len()
-        );
-        assert!(
-            layout
-                .edges
-                .iter()
-                .any(|e| e.label.as_deref() == Some("dispatch")),
-            "expected named transition label `dispatch` on routed edge"
-        );
-    }
+    assert_eq!(
+        layout.edges.len(),
+        9,
+        "expected 1 initial edge + 8 transitions, got {}",
+        layout.edges.len()
+    );
+    assert!(
+        layout
+            .edges
+            .iter()
+            .any(|e| e.label.as_deref() == Some("dispatch")),
+        "expected named transition label `dispatch` on routed edge"
+    );
+}
 
-    #[test]
-    fn requirements_view_synthesizes_related_satisfying_parts_and_edges() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "components.sysml".into(),
-            r#"package RoverComponents {
+#[test]
+fn requirements_view_synthesizes_related_satisfying_parts_and_edges() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "components.sysml".into(),
+        r#"package RoverComponents {
     private import ScalarValues::*;
     part def Battery {
         attribute reservePercent : Real default = 20.0;
@@ -375,11 +378,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         attribute resolutionMP : Real default = 12.0;
     }
 }"#
-            .into(),
-        );
-        files.insert(
-            "system.sysml".into(),
-            r#"package RoverSystem {
+        .into(),
+    );
+    files.insert(
+        "system.sysml".into(),
+        r#"package RoverSystem {
     private import RoverComponents::*;
     part def InspectionRover {
         part energy { part battery : Battery; }
@@ -389,9 +392,9 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     }
     part rover : InspectionRover;
 }"#
-            .into(),
-        );
-        files.insert(
+        .into(),
+    );
+    files.insert(
             "requirements.sysml".into(),
             r#"package RoverRequirements {
     private import RoverComponents::*;
@@ -418,9 +421,9 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
 }"#
             .into(),
         );
-        files.insert(
-            "views.sysml".into(),
-            r#"package RoverViews {
+    files.insert(
+        "views.sysml".into(),
+        r#"package RoverViews {
     private import StandardViewDefinitions::*;
     view requirements : GeneralView {
         filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
@@ -430,59 +433,59 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         expose RoverRequirements::imaging;
     }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let (base_input, meta) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(ElementId::new("RoverViews::requirements")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let (base_input, meta) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(ElementId::new("RoverViews::requirements")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert_eq!(
-            layout.nodes.len(),
-            8,
-            "expected 4 exposed requirements + 4 related satisfying part blocks, got {:?}",
-            layout.nodes.keys().collect::<Vec<_>>()
-        );
-        assert_eq!(layout.edges.len(), 4, "expected 4 satisfy edges");
-        assert!(
-            layout
-                .edges
-                .iter()
-                .all(|e| e.kind == RelationshipKind::Satisfy
-                    && e.label.as_deref() == Some("«assert satisfy»")),
-            "expected «assert satisfy» edges, got {:?}",
-            layout.edges
-        );
-
-        let reserve_meta = meta
-            .get("RoverRequirements::reserve")
-            .expect("reserve metadata");
-        assert_eq!(reserve_meta.type_name.as_deref(), Some("EnergyReserve"));
-        let reserve_rect = layout.nodes["RoverRequirements::reserve"].rect;
-        assert!(
-            reserve_rect.h > 64.0,
-            "wrapped requirement card must grow taller than 64px, got {}",
-            reserve_rect.h
-        );
-
-        let (_, bat_meta) = meta
+    assert_eq!(
+        layout.nodes.len(),
+        8,
+        "expected 4 exposed requirements + 4 related satisfying part blocks, got {:?}",
+        layout.nodes.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(layout.edges.len(), 4, "expected 4 satisfy edges");
+    assert!(
+        layout
+            .edges
             .iter()
-            .find(|(k, _)| k.contains("battery"))
-            .expect("synthesized battery context block");
-        assert_eq!(bat_meta.type_name.as_deref(), Some("Battery"));
-    }
+            .all(|e| e.kind == RelationshipKind::Satisfy
+                && e.label.as_deref() == Some("«assert satisfy»")),
+        "expected «assert satisfy» edges, got {:?}",
+        layout.edges
+    );
 
-    #[test]
-    fn definitions_view_shows_all_exposed_part_defs_even_when_instantiated_elsewhere() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "components.sysml".into(),
-            r#"package RoverComponents {
+    let reserve_meta = meta
+        .get("RoverRequirements::reserve")
+        .expect("reserve metadata");
+    assert_eq!(reserve_meta.type_name.as_deref(), Some("EnergyReserve"));
+    let reserve_rect = layout.nodes["RoverRequirements::reserve"].rect;
+    assert!(
+        reserve_rect.h > 64.0,
+        "wrapped requirement card must grow taller than 64px, got {}",
+        reserve_rect.h
+    );
+
+    let (_, bat_meta) = meta
+        .iter()
+        .find(|(k, _)| k.contains("battery"))
+        .expect("synthesized battery context block");
+    assert_eq!(bat_meta.type_name.as_deref(), Some("Battery"));
+}
+
+#[test]
+fn definitions_view_shows_all_exposed_part_defs_even_when_instantiated_elsewhere() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "components.sysml".into(),
+        r#"package RoverComponents {
     private import ScalarValues::*;
     part def Battery { attribute capacityWh : Real default = 480.0; }
     part def Distribution;
@@ -494,11 +497,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     part def Camera :> Sensor { attribute resolutionMP : Real default = 12.0; }
     part def Radio { attribute rangeM : Real default = 300.0; }
 }"#
-            .into(),
-        );
-        files.insert(
-            "system.sysml".into(),
-            r#"package RoverSystem {
+        .into(),
+    );
+    files.insert(
+        "system.sysml".into(),
+        r#"package RoverSystem {
     private import RoverComponents::*;
     part def InspectionRover {
         part energy {
@@ -519,63 +522,62 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         }
     }
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package RoverViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package RoverViews {
     private import StandardViewDefinitions::*;
     view definitions : GeneralView {
         filter @SysML::PartDefinition or @SysML::PartUsage;
         expose RoverComponents::**;
     }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let (base_input, _) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(ElementId::new("RoverViews::definitions")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let (base_input, _) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(ElementId::new("RoverViews::definitions")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert_eq!(
-            layout.nodes.len(),
-            9,
-            "expected all 9 RoverComponents part defs, got {:?}",
-            layout.nodes.keys().collect::<Vec<_>>()
-        );
-        let spec_edges = layout
-            .edges
-            .iter()
-            .filter(|e| e.kind == RelationshipKind::Specialization)
-            .count();
-        assert_eq!(
-            spec_edges, 3,
-            "expected 3 specialization edges (Drive->Actuator, Lidar->Sensor, Camera->Sensor)"
-        );
-    }
+    assert_eq!(
+        layout.nodes.len(),
+        9,
+        "expected all 9 RoverComponents part defs, got {:?}",
+        layout.nodes.keys().collect::<Vec<_>>()
+    );
+    let spec_edges = layout
+        .edges
+        .iter()
+        .filter(|e| e.kind == RelationshipKind::Specialization)
+        .count();
+    assert_eq!(
+        spec_edges, 3,
+        "expected 3 specialization edges (Drive->Actuator, Lidar->Sensor, Camera->Sensor)"
+    );
+}
 
-    #[test]
-    fn air_compressor_overview_view_inherits_interconnection_kind_and_renders_parts_and_connections()
-    {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "types.sysml".into(),
-            r#"package CompressorTypes {
+#[test]
+fn air_compressor_overview_view_inherits_interconnection_kind_and_renders_parts_and_connections() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "types.sysml".into(),
+        r#"package CompressorTypes {
     item def Power;
     item def Air;
     port def PowerOutlet { out item power : Power; }
     port def AirOutlet { out item air : Air; }
 }"#
-            .into(),
-        );
-        files.insert(
-            "components.sysml".into(),
-            r#"package CompressorComponents {
+        .into(),
+    );
+    files.insert(
+        "components.sysml".into(),
+        r#"package CompressorComponents {
     private import ScalarValues::*;
     private import CompressorTypes::*;
     part def PowerSupply {
@@ -591,11 +593,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     }
     part def ServiceConsole;
 }"#
-            .into(),
-        );
-        files.insert(
-            "system.sysml".into(),
-            r#"package CompressorSystem {
+        .into(),
+    );
+    files.insert(
+        "system.sysml".into(),
+        r#"package CompressorSystem {
     private import CompressorComponents::*;
     part def WorkshopContext {
         part mains : PowerSupply;
@@ -606,53 +608,53 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         connection usableAir connect compressor.air to tool.inlet;
     }
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package CompressorViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package CompressorViews {
     private import StandardViewDefinitions::*;
     view def Structure :> InterconnectionView;
     view overview : Structure { expose CompressorSystem::WorkshopContext; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let overview = &parsed.graph.views[&ElementId::new("CompressorViews::overview")];
-        assert_eq!(
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let overview = &parsed.graph.views[&ElementId::new("CompressorViews::overview")];
+    assert_eq!(
             overview.kind,
             ViewKind::Interconnection,
             "view overview : Structure must inherit Interconnection from `view def Structure :> InterconnectionView`"
         );
 
-        let (base_input, _) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(overview.id.clone()),
-            overview.kind,
-            LayoutDirection::LeftToRight,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let (base_input, _) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(overview.id.clone()),
+        overview.kind,
+        LayoutDirection::LeftToRight,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert_eq!(
-            layout.nodes.len(),
-            5,
-            "expected WorkshopContext + 4 nested parts, got {:?}",
-            layout.nodes.keys().collect::<Vec<_>>()
-        );
-        assert_eq!(
-            layout.edges.len(),
-            2,
-            "expected electricalSupply and usableAir connections"
-        );
-    }
+    assert_eq!(
+        layout.nodes.len(),
+        5,
+        "expected WorkshopContext + 4 nested parts, got {:?}",
+        layout.nodes.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        layout.edges.len(),
+        2,
+        "expected electricalSupply and usableAir connections"
+    );
+}
 
-    #[test]
-    fn action_flow_view_renders_action_types_pins_and_item_flows() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "behavior.sysml".into(),
-            r#"package CompressorBehavior {
+#[test]
+fn action_flow_view_renders_action_types_pins_and_item_flows() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "behavior.sysml".into(),
+        r#"package CompressorBehavior {
     item def PressureReading;
     item def TemperatureReading;
     item def ControlCommand;
@@ -679,80 +681,79 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         flow from temperature.reading to control.temperature;
     }
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package CompressorViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package CompressorViews {
     private import StandardViewDefinitions::*;
     view actions : ActionFlowView { expose CompressorBehavior::CompressAir; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let actions_view = &parsed.graph.views[&ElementId::new("CompressorViews::actions")];
-        let (base_input, meta) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(actions_view.id.clone()),
-            actions_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let actions_view = &parsed.graph.views[&ElementId::new("CompressorViews::actions")];
+    let (base_input, meta) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(actions_view.id.clone()),
+        actions_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        let compress_key = "CompressorBehavior::CompressAir";
-        assert!(meta[compress_key].is_def);
-        assert_eq!(meta[compress_key].stereotype, "«action def»");
+    let compress_key = "CompressorBehavior::CompressAir";
+    assert!(meta[compress_key].is_def);
+    assert_eq!(meta[compress_key].stereotype, "«action def»");
 
-        let sense_key = "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::sense";
-        assert!(!meta[sense_key].is_def);
-        assert_eq!(meta[sense_key].type_name.as_deref(), Some("SensePressure"));
-        assert_eq!(layout.nodes[sense_key].ports.len(), 1);
-        assert_eq!(
-            layout.nodes[sense_key].ports[0].side,
-            syssur_layout::PortSide::Right
-        );
+    let sense_key = "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::sense";
+    assert!(!meta[sense_key].is_def);
+    assert_eq!(meta[sense_key].type_name.as_deref(), Some("SensePressure"));
+    assert_eq!(layout.nodes[sense_key].ports.len(), 1);
+    assert_eq!(
+        layout.nodes[sense_key].ports[0].side,
+        syssur_layout::PortSide::Right
+    );
 
-        let control_key =
-            "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::control";
-        assert_eq!(meta[control_key].type_name.as_deref(), Some("ControlMotor"));
-        let control_ports = &layout.nodes[control_key].ports;
-        assert_eq!(control_ports.len(), 3);
-        assert_eq!(
-            control_ports
-                .iter()
-                .filter(|p| p.side == syssur_layout::PortSide::Left)
-                .count(),
-            2
-        );
-        assert_eq!(
-            control_ports
-                .iter()
-                .filter(|p| p.side == syssur_layout::PortSide::Right)
-                .count(),
-            1
-        );
-
-        let flow_edges: Vec<_> = layout
-            .edges
+    let control_key = "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::control";
+    assert_eq!(meta[control_key].type_name.as_deref(), Some("ControlMotor"));
+    let control_ports = &layout.nodes[control_key].ports;
+    assert_eq!(control_ports.len(), 3);
+    assert_eq!(
+        control_ports
             .iter()
-            .filter(|e| e.kind == RelationshipKind::Flow)
-            .collect();
-        assert_eq!(flow_edges.len(), 2);
-        assert!(flow_edges
+            .filter(|p| p.side == syssur_layout::PortSide::Left)
+            .count(),
+        2
+    );
+    assert_eq!(
+        control_ports
             .iter()
-            .any(|e| e.label.as_deref() == Some("reading to reading")));
-        assert!(flow_edges
-            .iter()
-            .any(|e| e.label.as_deref() == Some("reading to temperature")));
-    }
+            .filter(|p| p.side == syssur_layout::PortSide::Right)
+            .count(),
+        1
+    );
 
-    #[test]
-    fn air_compressor_requirements_view_shows_nested_reqs_attrs_and_trace_links() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "components.sysml".into(),
-            r#"package CompressorComponents {
+    let flow_edges: Vec<_> = layout
+        .edges
+        .iter()
+        .filter(|e| e.kind == RelationshipKind::Flow)
+        .collect();
+    assert_eq!(flow_edges.len(), 2);
+    assert!(flow_edges
+        .iter()
+        .any(|e| e.label.as_deref() == Some("reading to reading")));
+    assert!(flow_edges
+        .iter()
+        .any(|e| e.label.as_deref() == Some("reading to temperature")));
+}
+
+#[test]
+fn air_compressor_requirements_view_shows_nested_reqs_attrs_and_trace_links() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "components.sysml".into(),
+        r#"package CompressorComponents {
     private import ScalarValues::*;
     part def Controller { attribute shutdownDuration : Real = 0.5; }
     part def TemperatureSensor { attribute temperature : Real = 310.0; }
@@ -760,11 +761,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     part def CheckValve { attribute deliveryPressure : Real = 650000.0; }
     part def ReliefValve { attribute openingPressure : Real = 780000.0; }
 }"#
-            .into(),
-        );
-        files.insert(
-            "system.sysml".into(),
-            r#"package CompressorSystem {
+        .into(),
+    );
+    files.insert(
+        "system.sysml".into(),
+        r#"package CompressorSystem {
     private import CompressorComponents::*;
     part def ElectricalAssembly { part controller : Controller; }
     part def CoolingAssembly { part temperature : TemperatureSensor; }
@@ -781,9 +782,9 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     part def Workshop { part compressor : Compressor; }
     part workshop : Workshop;
 }"#
-            .into(),
-        );
-        files.insert(
+        .into(),
+    );
+    files.insert(
             "requirements.sysml".into(),
             r#"package CompressorRequirements {
     private import ScalarValues::*;
@@ -846,82 +847,85 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
 }"#
             .into(),
         );
-        files.insert(
-            "views.sysml".into(),
-            r#"package CompressorViews {
+    files.insert(
+        "views.sysml".into(),
+        r#"package CompressorViews {
     private import StandardViewDefinitions::*;
     view def Requirements :> GeneralView;
     view requirements : Requirements { expose CompressorRequirements::workshopSpecification; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let req_view = &parsed.graph.views[&ElementId::new("CompressorViews::requirements")];
-        let (base_input, meta) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(req_view.id.clone()),
-            req_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let req_view = &parsed.graph.views[&ElementId::new("CompressorViews::requirements")];
+    let (base_input, meta) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(req_view.id.clone()),
+        req_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        let req_card_count = base_input
-            .nodes
+    let req_card_count = base_input
+        .nodes
+        .iter()
+        .filter(|n| n.shape == NodeShape::RequirementCard)
+        .count();
+    assert_eq!(
+        req_card_count, 7,
+        "expected workshopSpecification + 6 nested reqs"
+    );
+    assert!(
+        !layout.nodes.contains_key("CompressorSystem::Workshop"),
+        "unrelated top-level parts must not leak into requirements view"
+    );
+
+    let pressure_key = "CompressorRequirements::workshopSpecification::pressure";
+    let pressure_meta = &meta[pressure_key];
+    assert_eq!(pressure_meta.short_id.as_deref(), Some("COMP-001"));
+    assert!(pressure_meta.doc.is_some());
+    assert!(pressure_meta
+        .attributes
+        .iter()
+        .any(|a| a.contains("maximum") && a.contains("800000")));
+    assert!(pressure_meta
+        .attributes
+        .iter()
+        .any(|a| a.starts_with("subject tank : Tank")));
+
+    assert_eq!(
+        layout
+            .edges
             .iter()
-            .filter(|n| n.shape == NodeShape::RequirementCard)
-            .count();
-        assert_eq!(req_card_count, 7, "expected workshopSpecification + 6 nested reqs");
-        assert!(
-            !layout.nodes.contains_key("CompressorSystem::Workshop"),
-            "unrelated top-level parts must not leak into requirements view"
-        );
-
-        let pressure_key = "CompressorRequirements::workshopSpecification::pressure";
-        let pressure_meta = &meta[pressure_key];
-        assert_eq!(pressure_meta.short_id.as_deref(), Some("COMP-001"));
-        assert!(pressure_meta.doc.is_some());
-        assert!(pressure_meta
-            .attributes
+            .filter(|e| e.kind == RelationshipKind::Composition)
+            .count(),
+        6
+    );
+    assert_eq!(
+        layout
+            .edges
             .iter()
-            .any(|a| a.contains("maximum") && a.contains("800000")));
-        assert!(pressure_meta
-            .attributes
+            .filter(|e| e.kind == RelationshipKind::Satisfy)
+            .count(),
+        6
+    );
+    assert_eq!(
+        layout
+            .edges
             .iter()
-            .any(|a| a.starts_with("subject tank : Tank")));
+            .filter(|e| e.kind == RelationshipKind::Verify)
+            .count(),
+        2
+    );
+}
 
-        assert_eq!(
-            layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Composition)
-                .count(),
-            6
-        );
-        assert_eq!(
-            layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Satisfy)
-                .count(),
-            6
-        );
-        assert_eq!(
-            layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Verify)
-                .count(),
-            2
-        );
-    }
-
-    #[test]
-    fn air_compressor_definitions_view_shows_all_component_defs_without_stray_duplicates() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "components.sysml".into(),
-            r#"package CompressorComponents {
+#[test]
+fn air_compressor_definitions_view_shows_all_component_defs_without_stray_duplicates() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "components.sysml".into(),
+        r#"package CompressorComponents {
     private import ScalarValues::*;
     part def PowerSupply { attribute ratedPower : Real default = 2200.0; }
     part def Controller { attribute shutdownDuration : Real default = 0.25; }
@@ -945,11 +949,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     part def Technician;
     part def AirTool;
 }"#
-            .into(),
-        );
-        files.insert(
-            "system.sysml".into(),
-            r#"package CompressorSystem {
+        .into(),
+    );
+    files.insert(
+        "system.sysml".into(),
+        r#"package CompressorSystem {
     private import CompressorComponents::*;
     part def Compressor {
         part cooling : CoolingAssembly;
@@ -960,91 +964,90 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     }
     part workshop : Workshop;
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package CompressorViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package CompressorViews {
     private import StandardViewDefinitions::*;
     view def Definitions :> GeneralView {
         filter @SysML::PartDefinition or @SysML::PartUsage;
     }
     view definitions : Definitions { expose CompressorComponents::**; }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let defs_view = &parsed.graph.views[&ElementId::new("CompressorViews::definitions")];
-        let (base_input, meta) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(defs_view.id.clone()),
-            defs_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let defs_view = &parsed.graph.views[&ElementId::new("CompressorViews::definitions")];
+    let (base_input, meta) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(defs_view.id.clone()),
+        defs_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert!(
-            layout.nodes.contains_key("CompressorComponents::CoolingFan"),
-            "explicitly exposed CoolingFan part def must be shown"
-        );
-        assert!(
-            layout
-                .nodes
-                .contains_key("CompressorComponents::TemperatureSensor"),
-            "explicitly exposed TemperatureSensor part def must be shown"
-        );
-        let fan_count = layout
+    assert!(
+        layout
             .nodes
-            .keys()
-            .filter(|k| k.ends_with("::fan"))
-            .count();
-        assert_eq!(
-            fan_count, 1,
-            "expected only CoolingAssembly::fan, no stray workshop copies; keys={:?}",
-            layout.nodes.keys().collect::<Vec<_>>()
-        );
+            .contains_key("CompressorComponents::CoolingFan"),
+        "explicitly exposed CoolingFan part def must be shown"
+    );
+    assert!(
+        layout
+            .nodes
+            .contains_key("CompressorComponents::TemperatureSensor"),
+        "explicitly exposed TemperatureSensor part def must be shown"
+    );
+    let fan_count = layout.nodes.keys().filter(|k| k.ends_with("::fan")).count();
+    assert_eq!(
+        fan_count,
+        1,
+        "expected only CoolingAssembly::fan, no stray workshop copies; keys={:?}",
+        layout.nodes.keys().collect::<Vec<_>>()
+    );
 
-        let spec_edges: Vec<_> = layout
-            .edges
-            .iter()
-            .filter(|e| e.kind == RelationshipKind::Specialization)
-            .collect();
-        assert_eq!(
+    let spec_edges: Vec<_> = layout
+        .edges
+        .iter()
+        .filter(|e| e.kind == RelationshipKind::Specialization)
+        .collect();
+    assert_eq!(
             spec_edges.len(),
             4,
             "expected 4 specialization edges (PressureSensor, TemperatureSensor, CheckValve, ReliefValve)"
         );
 
-        let top_keys: Vec<_> = base_input
-            .nodes
-            .iter()
-            .filter(|n| n.parent.is_none())
-            .map(|n| n.path.canonical_key())
-            .collect();
-        for i in 0..top_keys.len() {
-            for j in (i + 1)..top_keys.len() {
-                let a = layout.nodes[&top_keys[i]].rect;
-                let b = layout.nodes[&top_keys[j]].rect;
-                let sep_x = a.x + a.w <= b.x || b.x + b.w <= a.x;
-                let sep_y = a.y + a.h <= b.y || b.y + b.h <= a.y;
-                assert!(
-                    sep_x || sep_y,
-                    "top-level nodes {} ({a:?}) and {} ({b:?}) overlap! meta_a={:?}",
-                    top_keys[i],
-                    top_keys[j],
-                    meta.get(&top_keys[i]).map(|m| &m.stereotype)
-                );
-            }
+    let top_keys: Vec<_> = base_input
+        .nodes
+        .iter()
+        .filter(|n| n.parent.is_none())
+        .map(|n| n.path.canonical_key())
+        .collect();
+    for i in 0..top_keys.len() {
+        for j in (i + 1)..top_keys.len() {
+            let a = layout.nodes[&top_keys[i]].rect;
+            let b = layout.nodes[&top_keys[j]].rect;
+            let sep_x = a.x + a.w <= b.x || b.x + b.w <= a.x;
+            let sep_y = a.y + a.h <= b.y || b.y + b.h <= a.y;
+            assert!(
+                sep_x || sep_y,
+                "top-level nodes {} ({a:?}) and {} ({b:?}) overlap! meta_a={:?}",
+                top_keys[i],
+                top_keys[j],
+                meta.get(&top_keys[i]).map(|m| &m.stereotype)
+            );
         }
     }
+}
 
-    #[test]
-    fn requirements_view_filter_hides_unfiltered_part_defs_and_links_typed_by() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "model.sysml".into(),
-            r#"package CapacityRequirements {
+#[test]
+fn requirements_view_filter_hides_unfiltered_part_defs_and_links_typed_by() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "model.sysml".into(),
+        r#"package CapacityRequirements {
     part def Tank {
         attribute capacity : ScalarValues::Real;
     }
@@ -1058,59 +1061,58 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     requirement <'REQ-1.1'> usableCapacity : MinimumCapacity;
     satisfy usableCapacity by storage;
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package CapacityViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package CapacityViews {
     private import StandardViewDefinitions::*;
     view requirements : GeneralView {
         filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
         expose CapacityRequirements::**;
     }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let view = &parsed.graph.views[&ElementId::new("CapacityViews::requirements")];
-        let (base_input, _) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(view.id.clone()),
-            view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let view = &parsed.graph.views[&ElementId::new("CapacityViews::requirements")];
+    let (base_input, _) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(view.id.clone()),
+        view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert!(
+    assert!(
             !layout.nodes.contains_key("CapacityRequirements::Tank"),
             "part def Tank must be filtered out by @SysML::RequirementDefinition or @SysML::RequirementUsage"
         );
-        assert!(layout
-            .nodes
-            .contains_key("CapacityRequirements::MinimumCapacity"));
-        assert!(layout
-            .nodes
-            .contains_key("CapacityRequirements::usableCapacity"));
-        assert!(layout
-            .nodes
-            .contains_key("CapacityRequirements::storage"));
-        assert!(layout
-            .edges
-            .iter()
-            .any(|e| e.kind == RelationshipKind::Satisfy && e.label.as_deref() == Some("«satisfy»")));
-        assert!(layout
-            .edges
-            .iter()
-            .any(|e| e.kind == RelationshipKind::Specialization && e.label.as_deref() == Some("typed by")));
-    }
+    assert!(layout
+        .nodes
+        .contains_key("CapacityRequirements::MinimumCapacity"));
+    assert!(layout
+        .nodes
+        .contains_key("CapacityRequirements::usableCapacity"));
+    assert!(layout.nodes.contains_key("CapacityRequirements::storage"));
+    assert!(layout
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Satisfy && e.label.as_deref() == Some("«satisfy»")));
+    assert!(layout
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Specialization
+            && e.label.as_deref() == Some("typed by")));
+}
 
-    #[test]
-    fn requirements_traceability_resolves_alias_negated_satisfy_and_package_targets() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "system.sysml".into(),
-            r#"package TraceSystem {
+#[test]
+fn requirements_traceability_resolves_alias_negated_satisfy_and_package_targets() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "system.sysml".into(),
+        r#"package TraceSystem {
     part def Tank { attribute capacity : ScalarValues::Real; }
     package LeftPlant {
         part tank : Tank { attribute :>> capacity = 20.0; }
@@ -1120,11 +1122,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     }
     part spare : Tank { attribute :>> capacity = 40.0; }
 }"#
-            .into(),
-        );
-        files.insert(
-            "requirements.sysml".into(),
-            r#"package TraceRequirements {
+        .into(),
+    );
+    files.insert(
+        "requirements.sysml".into(),
+        r#"package TraceRequirements {
     private import TraceSystem::*;
     requirement def <'REQ-CAP'> MinimumCapacity {
         doc /* The storage tank shall provide at least ten units. */
@@ -1151,11 +1153,11 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     satisfy leftSpecification.leftCapacity by TraceSystem::LeftPlant::tank;
     satisfy rightSpecification.rightCapacity by TraceSystem::RightPlant::tank;
 }"#
-            .into(),
-        );
-        files.insert(
-            "views.sysml".into(),
-            r#"package TraceViews {
+        .into(),
+    );
+    files.insert(
+        "views.sysml".into(),
+        r#"package TraceViews {
     private import StandardViewDefinitions::*;
     view requirements : GeneralView {
         filter @SysML::RequirementDefinition or @SysML::RequirementUsage;
@@ -1168,453 +1170,447 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         expose TraceRequirements::rightSpecification::rightCapacity;
     }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let view = &parsed.graph.views[&ElementId::new("TraceViews::requirements")];
-        let (base_input, meta) = build_layout_input_for_view(
-            &parsed.graph,
-            &ViewScope::SysmlView(view.id.clone()),
-            view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let layout = syssur_layout::compute_deterministic_layout(&base_input);
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let view = &parsed.graph.views[&ElementId::new("TraceViews::requirements")];
+    let (base_input, meta) = build_layout_input_for_view(
+        &parsed.graph,
+        &ViewScope::SysmlView(view.id.clone()),
+        view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&base_input);
 
-        assert!(layout
-            .nodes
-            .values()
-            .any(|n| n.label == "LeftPlant::tank"));
-        assert!(layout
-            .nodes
-            .values()
-            .any(|n| n.label == "RightPlant::tank"));
-        assert!(meta
-            .values()
-            .any(|m| m.short_id.as_deref() == Some("REQ-LEFT-CAP")));
-        assert!(layout
+    assert!(layout.nodes.values().any(|n| n.label == "LeftPlant::tank"));
+    assert!(layout.nodes.values().any(|n| n.label == "RightPlant::tank"));
+    assert!(meta
+        .values()
+        .any(|m| m.short_id.as_deref() == Some("REQ-LEFT-CAP")));
+    assert!(layout
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Satisfy
+            && e.label.as_deref() == Some("«assert not satisfy»")));
+    assert_eq!(
+        layout
             .edges
             .iter()
-            .any(|e| e.kind == RelationshipKind::Satisfy
-                && e.label.as_deref() == Some("«assert not satisfy»")));
-        assert_eq!(
-            layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Composition)
-                .count(),
-            2
-        );
-        assert_eq!(
-            layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Specialization
-                    && e.label.as_deref() == Some("typed by"))
-                .count(),
-            4
-        );
-    }
-
-    #[test]
-    fn sequence_view_builds_exchange_and_startup_lifelines_and_ordered_messages() {
-        let Some(files) = load_optional_upstream_examples(&[
-            ("seq_model.sysml", "sequences/model.sysml"),
-            ("seq_views.sysml", "sequences/views.sysml"),
-            ("ac_seq.sysml", "air-compressor/sequence.sysml"),
-            ("ac_views.sysml", "air-compressor/views.sysml"),
-        ]) else {
-            return;
-        };
-
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
-        let exchange_view = &parsed.views[&ElementId::new("InteractionViews::exchange")];
-        assert_eq!(exchange_view.kind, ViewKind::Sequence);
-        let (ex_input, ex_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(exchange_view.id.clone()),
-            exchange_view.kind,
-            LayoutDirection::LeftToRight,
-        );
-        let ex_layout = syssur_layout::compute_deterministic_layout(&ex_input);
-        assert!(ex_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "Exchange" && n.shape == NodeShape::GenericElement));
-        assert!(ex_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "client" && n.shape == NodeShape::Lifeline));
-        assert!(ex_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "server" && n.shape == NodeShape::Lifeline));
-        assert_eq!(
-            ex_meta
-                .get("SequenceExample::Exchange")
-                .map(|m| m.stereotype.as_str()),
-            Some("«occurrence def»")
-        );
-        assert_eq!(ex_layout.edges.len(), 2);
-        let req_edge = ex_layout
+            .filter(|e| e.kind == RelationshipKind::Composition)
+            .count(),
+        2
+    );
+    assert_eq!(
+        layout
             .edges
             .iter()
-            .find(|e| e.label.as_deref() == Some("request : Request"))
-            .expect("request message edge");
-        let rep_edge = ex_layout
-            .edges
-            .iter()
-            .find(|e| e.label.as_deref() == Some("reply : Reply"))
-            .expect("reply message edge");
-        assert_eq!(req_edge.kind, RelationshipKind::Message);
-        assert_eq!(rep_edge.kind, RelationshipKind::Message);
+            .filter(|e| e.kind == RelationshipKind::Specialization
+                && e.label.as_deref() == Some("typed by"))
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn sequence_view_builds_exchange_and_startup_lifelines_and_ordered_messages() {
+    let Some(files) = load_optional_upstream_examples(&[
+        ("seq_model.sysml", "sequences/model.sysml"),
+        ("seq_views.sysml", "sequences/views.sysml"),
+        ("ac_seq.sysml", "air-compressor/sequence.sysml"),
+        ("ac_views.sysml", "air-compressor/views.sysml"),
+    ]) else {
+        return;
+    };
+
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let exchange_view = &parsed.views[&ElementId::new("InteractionViews::exchange")];
+    assert_eq!(exchange_view.kind, ViewKind::Sequence);
+    let (ex_input, ex_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(exchange_view.id.clone()),
+        exchange_view.kind,
+        LayoutDirection::LeftToRight,
+    );
+    let ex_layout = syssur_layout::compute_deterministic_layout(&ex_input);
+    assert!(ex_layout
+        .nodes
+        .values()
+        .any(|n| n.label == "Exchange" && n.shape == NodeShape::GenericElement));
+    assert!(ex_layout
+        .nodes
+        .values()
+        .any(|n| n.label == "client" && n.shape == NodeShape::Lifeline));
+    assert!(ex_layout
+        .nodes
+        .values()
+        .any(|n| n.label == "server" && n.shape == NodeShape::Lifeline));
+    assert_eq!(
+        ex_meta
+            .get("SequenceExample::Exchange")
+            .map(|m| m.stereotype.as_str()),
+        Some("«occurrence def»")
+    );
+    assert_eq!(ex_layout.edges.len(), 2);
+    let req_edge = ex_layout
+        .edges
+        .iter()
+        .find(|e| e.label.as_deref() == Some("request : Request"))
+        .expect("request message edge");
+    let rep_edge = ex_layout
+        .edges
+        .iter()
+        .find(|e| e.label.as_deref() == Some("reply : Reply"))
+        .expect("reply message edge");
+    assert_eq!(req_edge.kind, RelationshipKind::Message);
+    assert_eq!(rep_edge.kind, RelationshipKind::Message);
+    assert!(
+        req_edge.waypoints[0].y < rep_edge.waypoints[0].y,
+        "request must appear above reply"
+    );
+
+    let startup_view = &parsed.views[&ElementId::new("CompressorViews::startupSequence")];
+    assert_eq!(startup_view.kind, ViewKind::Sequence);
+    let (st_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(startup_view.id.clone()),
+        startup_view.kind,
+        LayoutDirection::LeftToRight,
+    );
+    let st_layout = syssur_layout::compute_deterministic_layout(&st_input);
+    let st_lifelines: Vec<_> = st_layout
+        .nodes
+        .values()
+        .filter(|n| n.shape == NodeShape::Lifeline)
+        .map(|n| n.label.as_str())
+        .collect();
+    for name in ["operator", "controller", "sensor", "motor", "pump"] {
         assert!(
-            req_edge.waypoints[0].y < rep_edge.waypoints[0].y,
-            "request must appear above reply"
+            st_lifelines.contains(&name),
+            "missing lifeline {name} in Startup sequence: {st_lifelines:?}"
         );
-
-        let startup_view = &parsed.views[&ElementId::new("CompressorViews::startupSequence")];
-        assert_eq!(startup_view.kind, ViewKind::Sequence);
-        let (st_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(startup_view.id.clone()),
-            startup_view.kind,
-            LayoutDirection::LeftToRight,
-        );
-        let st_layout = syssur_layout::compute_deterministic_layout(&st_input);
-        let st_lifelines: Vec<_> = st_layout
-            .nodes
-            .values()
-            .filter(|n| n.shape == NodeShape::Lifeline)
-            .map(|n| n.label.as_str())
-            .collect();
-        for name in ["operator", "controller", "sensor", "motor", "pump"] {
-            assert!(
-                st_lifelines.contains(&name),
-                "missing lifeline {name} in Startup sequence: {st_lifelines:?}"
-            );
-        }
-        assert_eq!(st_layout.edges.len(), 7);
     }
+    assert_eq!(st_layout.edges.len(), 7);
+}
 
-    #[test]
-    fn air_compressor_use_cases_view_renders_subject_actors_and_included_use_cases() {
-        let Some(files) = load_optional_upstream_examples(&[
-            ("use-cases.sysml", "air-compressor/use-cases.sysml"),
-            ("views.sysml", "air-compressor/views.sysml"),
-            ("ops-model.sysml", "use-cases/model.sysml"),
-            ("ops-views.sysml", "use-cases/views.sysml"),
-        ]) else {
-            return;
-        };
+#[test]
+fn air_compressor_use_cases_view_renders_subject_actors_and_included_use_cases() {
+    let Some(files) = load_optional_upstream_examples(&[
+        ("use-cases.sysml", "air-compressor/use-cases.sysml"),
+        ("views.sysml", "air-compressor/views.sysml"),
+        ("ops-model.sysml", "use-cases/model.sysml"),
+        ("ops-views.sysml", "use-cases/views.sysml"),
+    ]) else {
+        return;
+    };
 
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
 
-        let uc_view = &parsed.views[&ElementId::new("CompressorViews::useCases")];
-        assert_eq!(uc_view.kind, ViewKind::General);
-        let (uc_input, uc_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(uc_view.id.clone()),
-            uc_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
+    let uc_view = &parsed.views[&ElementId::new("CompressorViews::useCases")];
+    assert_eq!(uc_view.kind, ViewKind::General);
+    let (uc_input, uc_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(uc_view.id.clone()),
+        uc_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
 
-        let operate_key = "CompressorUseCases::operateWorkshop";
-        assert!(uc_layout.nodes.contains_key(operate_key));
-        assert_eq!(
+    let operate_key = "CompressorUseCases::operateWorkshop";
+    assert!(uc_layout.nodes.contains_key(operate_key));
+    assert_eq!(
             uc_meta[operate_key].doc.as_deref(),
             Some(
                 "Keep workshop tools supplied with air while protecting equipment and enabling maintenance."
             )
         );
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "compressor"
-                && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"));
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "operator"
-                && n.shape == NodeShape::ActorStickFigure
-                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "technician"
-                && n.shape == NodeShape::ActorStickFigure
-                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+    assert!(uc_layout
+        .nodes
+        .values()
+        .any(|n| n.label == "compressor"
+            && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"));
+    assert!(uc_layout.nodes.values().any(|n| n.label == "operator"
+        && n.shape == NodeShape::ActorStickFigure
+        && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+    assert!(uc_layout.nodes.values().any(|n| n.label == "technician"
+        && n.shape == NodeShape::ActorStickFigure
+        && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
 
-        for (inc_name, inc_type) in [
-            ("charge", "ChargeTank"),
-            ("supply", "SupplyAir"),
-            ("protect", "ProtectEquipment"),
-            ("recover", "RecoverFromFault"),
-            ("service", "MaintainEquipment"),
-        ] {
-            let key = format!("CompressorUseCases::operateWorkshop::{inc_name}");
-            let node = uc_layout
-                .nodes
-                .get(&key)
-                .unwrap_or_else(|| panic!("missing included use case node {key}"));
-            assert_eq!(node.shape, NodeShape::CaseOval);
-            assert_eq!(uc_meta[&key].type_name.as_deref(), Some(inc_type));
-        }
+    for (inc_name, inc_type) in [
+        ("charge", "ChargeTank"),
+        ("supply", "SupplyAir"),
+        ("protect", "ProtectEquipment"),
+        ("recover", "RecoverFromFault"),
+        ("service", "MaintainEquipment"),
+    ] {
+        let key = format!("CompressorUseCases::operateWorkshop::{inc_name}");
+        let node = uc_layout
+            .nodes
+            .get(&key)
+            .unwrap_or_else(|| panic!("missing included use case node {key}"));
+        assert_eq!(node.shape, NodeShape::CaseOval);
+        assert_eq!(uc_meta[&key].type_name.as_deref(), Some(inc_type));
+    }
 
-        let include_edges: Vec<_> = uc_input
+    let include_edges: Vec<_> = uc_input
+        .edges
+        .iter()
+        .filter(|e| {
+            e.kind == RelationshipKind::Include
+                && e.label.as_deref() == Some("«include»")
+                && e.source_node.canonical_key() == operate_key
+        })
+        .collect();
+    assert_eq!(include_edges.len(), 5);
+    assert_eq!(
+        uc_layout
+            .edges
+            .iter()
+            .filter(
+                |e| e.kind == RelationshipKind::Include && e.label.as_deref() == Some("«include»")
+            )
+            .count(),
+        5
+    );
+
+    assert!(uc_input.edges.iter().any(|e| {
+        e.kind == RelationshipKind::Connection
+            && e.label.is_none()
+            && e.source_node.canonical_key() == operate_key
+            && e.target_node.canonical_key() == "CompressorUseCases::operateWorkshop::compressor"
+    }));
+
+    let actor_targets = |actor: &str| -> Vec<String> {
+        let actor_key = format!("CompressorUseCases::operateWorkshop::{actor}");
+        uc_input
             .edges
             .iter()
             .filter(|e| {
-                e.kind == RelationshipKind::Include
-                    && e.label.as_deref() == Some("«include»")
-                    && e.source_node.canonical_key() == operate_key
+                e.kind == RelationshipKind::Connection && e.source_node.canonical_key() == actor_key
             })
-            .collect();
-        assert_eq!(include_edges.len(), 5);
-        assert_eq!(
-            uc_layout
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Include
-                    && e.label.as_deref() == Some("«include»"))
-                .count(),
-            5
+            .map(|e| e.target_node.canonical_key())
+            .collect()
+    };
+    let op_targets = actor_targets("operator");
+    for expected in ["operateWorkshop", "charge", "supply", "protect", "recover"] {
+        assert!(
+            op_targets.iter().any(|t| t.ends_with(expected)),
+            "operator missing connection to {expected}: {op_targets:?}"
         );
-
-        assert!(uc_input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Connection
-                && e.label.is_none()
-                && e.source_node.canonical_key() == operate_key
-                && e.target_node.canonical_key() == "CompressorUseCases::operateWorkshop::compressor"
-        }));
-
-        let actor_targets = |actor: &str| -> Vec<String> {
-            let actor_key = format!("CompressorUseCases::operateWorkshop::{actor}");
-            uc_input
-                .edges
-                .iter()
-                .filter(|e| {
-                    e.kind == RelationshipKind::Connection
-                        && e.source_node.canonical_key() == actor_key
-                })
-                .map(|e| e.target_node.canonical_key())
-                .collect()
-        };
-        let op_targets = actor_targets("operator");
-        for expected in ["operateWorkshop", "charge", "supply", "protect", "recover"] {
-            assert!(
-                op_targets.iter().any(|t| t.ends_with(expected)),
-                "operator missing connection to {expected}: {op_targets:?}"
-            );
-        }
-        let tech_targets = actor_targets("technician");
-        for expected in ["operateWorkshop", "service"] {
-            assert!(
-                tech_targets.iter().any(|t| t.ends_with(expected)),
-                "technician missing connection to {expected}: {tech_targets:?}"
-            );
-        }
-
-        let ops_view = &parsed.views[&ElementId::new("OperationViews::scenarios")];
-        let (ops_input, ops_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(ops_view.id.clone()),
-            ops_view.kind,
-            LayoutDirection::TopToBottom,
+    }
+    let tech_targets = actor_targets("technician");
+    for expected in ["operateWorkshop", "service"] {
+        assert!(
+            tech_targets.iter().any(|t| t.ends_with(expected)),
+            "technician missing connection to {expected}: {tech_targets:?}"
         );
-        let ops_layout = syssur_layout::compute_deterministic_layout(&ops_input);
-        assert!(ops_layout
-            .nodes
-            .values()
-            .any(|n| n.label.contains("Operate station") && n.shape == NodeShape::CaseOval));
-        assert!(ops_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "station"
-                && ops_meta[&n.path.canonical_key()].stereotype == "«subject»"));
-        assert!(ops_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "operator"
-                && ops_meta[&n.path.canonical_key()].stereotype == "«actor»"));
-        assert!(ops_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "inspection" && n.shape == NodeShape::CaseOval));
-        assert!(ops_layout
-            .edges
-            .iter()
-            .any(|e| e.label.as_deref() == Some("«include»")));
     }
 
-    #[test]
-    fn comment_and_package_views_follow_table2_and_table3_notation() {
-        // Locale comment + TextualRep (always runs, self-contained)
-        let mut extra_files = BTreeMap::new();
-        extra_files.insert(
-            "extra_annotations.sysml".into(),
-            r#"package ExtraAnnotations {
+    let ops_view = &parsed.views[&ElementId::new("OperationViews::scenarios")];
+    let (ops_input, ops_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(ops_view.id.clone()),
+        ops_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let ops_layout = syssur_layout::compute_deterministic_layout(&ops_input);
+    assert!(ops_layout
+        .nodes
+        .values()
+        .any(|n| n.label.contains("Operate station") && n.shape == NodeShape::CaseOval));
+    assert!(ops_layout.nodes.values().any(
+        |n| n.label == "station" && ops_meta[&n.path.canonical_key()].stereotype == "«subject»"
+    ));
+    assert!(ops_layout.nodes.values().any(
+        |n| n.label == "operator" && ops_meta[&n.path.canonical_key()].stereotype == "«actor»"
+    ));
+    assert!(ops_layout
+        .nodes
+        .values()
+        .any(|n| n.label == "inspection" && n.shape == NodeShape::CaseOval));
+    assert!(ops_layout
+        .edges
+        .iter()
+        .any(|e| e.label.as_deref() == Some("«include»")));
+}
+
+#[test]
+fn comment_and_package_views_follow_table2_and_table3_notation() {
+    // Locale comment + TextualRep (always runs, self-contained)
+    let mut extra_files = BTreeMap::new();
+    extra_files.insert(
+        "extra_annotations.sysml".into(),
+        r#"package ExtraAnnotations {
     part def Box;
     comment Note1 locale "fr_BE" /* Ceci n'est pas une pipe. */
     rep language "Python" /* def f(): return 1 */
 }"#
-            .into(),
-        );
-        let extra_parsed = SysmlEngine::parse_workspace(&extra_files).graph;
-        let extra_filter = ViewScope::AdHocRoot(ElementId::new("ExtraAnnotations"));
-        let (extra_input, extra_meta) = build_layout_input_for_view(
-            &extra_parsed,
-            &extra_filter,
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        let loc_note = extra_input
+        .into(),
+    );
+    let extra_parsed = SysmlEngine::parse_workspace(&extra_files).graph;
+    let extra_filter = ViewScope::AdHocRoot(ElementId::new("ExtraAnnotations"));
+    let (extra_input, extra_meta) = build_layout_input_for_view(
+        &extra_parsed,
+        &extra_filter,
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let loc_note = extra_input
+        .nodes
+        .iter()
+        .find(|n| n.shape == NodeShape::CommentNote && n.label.contains("fr_BE"))
+        .expect("localized comment note");
+    assert_eq!(
+        extra_meta[&loc_note.path.canonical_key()].stereotype,
+        "«comment»"
+    );
+    let rep_note = extra_input
+        .nodes
+        .iter()
+        .find(|n| {
+            n.shape == NodeShape::CommentNote
+                && extra_meta[&n.path.canonical_key()].stereotype == "«rep»"
+        })
+        .expect("textual representation note");
+    assert_eq!(
+        extra_meta[&rep_note.path.canonical_key()].attributes,
+        vec!["language=\"Python\"".to_string()]
+    );
+
+    let Some(files) = load_optional_upstream_examples(&[
+        ("comments.sysml", "comments/model.sysml"),
+        ("comments_views.sysml", "comments/views.sysml"),
+        ("packages.sysml", "packages/model.sysml"),
+        ("packages_views.sysml", "packages/views.sysml"),
+    ]) else {
+        return;
+    };
+
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+
+    let doc_view = &parsed.views[&ElementId::new("DocumentationViews::overview")];
+    let (doc_input, doc_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(doc_view.id.clone()),
+        doc_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let doc_layout = syssur_layout::compute_deterministic_layout(&doc_input);
+
+    let note_nodes: Vec<_> = doc_layout
+        .nodes
+        .values()
+        .filter(|n| n.shape == NodeShape::CommentNote)
+        .collect();
+    assert_eq!(note_nodes.len(), 2, "expected 2 CommentNote nodes");
+
+    let anon_note = note_nodes
+        .iter()
+        .find(|n| {
+            doc_meta[&n.path.canonical_key()]
+                .doc
+                .as_deref()
+                .is_some_and(|d| d.contains("block comment"))
+        })
+        .expect("anonymous block comment note");
+    let anon_meta = &doc_meta[&anon_note.path.canonical_key()];
+    assert_eq!(anon_meta.stereotype, "");
+    assert_eq!(anon_note.label, "");
+
+    let about_note = note_nodes
+        .iter()
+        .find(|n| {
+            doc_meta[&n.path.canonical_key()]
+                .doc
+                .as_deref()
+                .is_some_and(|d| d.contains("Inspect the access panel"))
+        })
+        .expect("about Pump comment note");
+    assert_eq!(
+        doc_meta[&about_note.path.canonical_key()].stereotype,
+        "«comment»"
+    );
+    assert!(doc_input.edges.iter().any(|e| {
+        e.kind == RelationshipKind::Annotation
+            && e.source_node == about_note.path
+            && e.target_node.canonical_key() == "CommentExample::Pump"
+    }));
+
+    // Packages: dependencies (nested + private imports)
+    let deps_view = &parsed.views[&ElementId::new("OrganizationViews::dependencies")];
+    let (deps_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(deps_view.id.clone()),
+        deps_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let deps_layout = syssur_layout::compute_deterministic_layout(&deps_input);
+    let org_spec = deps_input
+        .nodes
+        .iter()
+        .find(|n| n.path.canonical_key() == "Organization")
+        .expect("Organization package spec");
+    assert_eq!(org_spec.shape, NodeShape::PackageFolder);
+    assert!(org_spec.header_height > 0.0);
+    for sub in [
+        "Organization::Common",
+        "Organization::Control",
+        "Organization::Plant",
+    ] {
+        let sub_spec = deps_input
             .nodes
             .iter()
-            .find(|n| n.shape == NodeShape::CommentNote && n.label.contains("fr_BE"))
-            .expect("localized comment note");
-        assert_eq!(extra_meta[&loc_note.path.canonical_key()].stereotype, "«comment»");
-        let rep_note = extra_input
-            .nodes
-            .iter()
-            .find(|n| {
-                n.shape == NodeShape::CommentNote
-                    && extra_meta[&n.path.canonical_key()].stereotype == "«rep»"
-            })
-            .expect("textual representation note");
+            .find(|n| n.path.canonical_key() == sub)
+            .unwrap_or_else(|| panic!("missing package {sub}"));
+        assert_eq!(sub_spec.shape, NodeShape::PackageFolder);
         assert_eq!(
-            extra_meta[&rep_note.path.canonical_key()].attributes,
-            vec!["language=\"Python\"".to_string()]
+            sub_spec.parent.as_ref().map(|p| p.canonical_key()),
+            Some("Organization".to_string())
         );
+        assert!(deps_layout.nodes.contains_key(sub));
+    }
+    let imp_edges: Vec<_> = deps_input
+        .edges
+        .iter()
+        .filter(|e| {
+            e.kind == RelationshipKind::Import && e.label.as_deref() == Some("«private import» *")
+        })
+        .collect();
+    assert_eq!(imp_edges.len(), 2);
 
-        let Some(files) = load_optional_upstream_examples(&[
-            ("comments.sysml", "comments/model.sysml"),
-            ("comments_views.sysml", "comments/views.sysml"),
-            ("packages.sysml", "packages/model.sysml"),
-            ("packages_views.sysml", "packages/views.sysml"),
-        ]) else {
-            return;
-        };
-
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
-
-        let doc_view = &parsed.views[&ElementId::new("DocumentationViews::overview")];
-        let (doc_input, doc_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(doc_view.id.clone()),
-            doc_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let doc_layout = syssur_layout::compute_deterministic_layout(&doc_input);
-
-        let note_nodes: Vec<_> = doc_layout
-            .nodes
-            .values()
-            .filter(|n| n.shape == NodeShape::CommentNote)
-            .collect();
-        assert_eq!(note_nodes.len(), 2, "expected 2 CommentNote nodes");
-
-        let anon_note = note_nodes
-            .iter()
-            .find(|n| {
-                doc_meta[&n.path.canonical_key()]
-                    .doc
-                    .as_deref()
-                    .is_some_and(|d| d.contains("block comment"))
-            })
-            .expect("anonymous block comment note");
-        let anon_meta = &doc_meta[&anon_note.path.canonical_key()];
-        assert_eq!(anon_meta.stereotype, "");
-        assert_eq!(anon_note.label, "");
-
-        let about_note = note_nodes
-            .iter()
-            .find(|n| {
-                doc_meta[&n.path.canonical_key()]
-                    .doc
-                    .as_deref()
-                    .is_some_and(|d| d.contains("Inspect the access panel"))
-            })
-            .expect("about Pump comment note");
-        assert_eq!(doc_meta[&about_note.path.canonical_key()].stereotype, "«comment»");
-        assert!(doc_input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Annotation
-                && e.source_node == about_note.path
-                && e.target_node.canonical_key() == "CommentExample::Pump"
-        }));
-
-        // Packages: dependencies (nested + private imports)
-        let deps_view = &parsed.views[&ElementId::new("OrganizationViews::dependencies")];
-        let (deps_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(deps_view.id.clone()),
-            deps_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let deps_layout = syssur_layout::compute_deterministic_layout(&deps_input);
-        let org_spec = deps_input
+    // Packages: outline (child packages as PackageFolder with imports)
+    let outline_view = &parsed.views[&ElementId::new("OrganizationViews::outline")];
+    let (outline_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(outline_view.id.clone()),
+        outline_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    assert_eq!(
+        outline_input
             .nodes
             .iter()
-            .find(|n| n.path.canonical_key() == "Organization")
-            .expect("Organization package spec");
-        assert_eq!(org_spec.shape, NodeShape::PackageFolder);
-        assert!(org_spec.header_height > 0.0);
-        for sub in ["Organization::Common", "Organization::Control", "Organization::Plant"] {
-            let sub_spec = deps_input
-                .nodes
-                .iter()
-                .find(|n| n.path.canonical_key() == sub)
-                .unwrap_or_else(|| panic!("missing package {sub}"));
-            assert_eq!(sub_spec.shape, NodeShape::PackageFolder);
-            assert_eq!(
-                sub_spec.parent.as_ref().map(|p| p.canonical_key()),
-                Some("Organization".to_string())
-            );
-            assert!(deps_layout.nodes.contains_key(sub));
-        }
-        let imp_edges: Vec<_> = deps_input
+            .filter(|n| n.shape == NodeShape::PackageFolder)
+            .count(),
+        3
+    );
+    assert_eq!(
+        outline_input
             .edges
             .iter()
-            .filter(|e| {
-                e.kind == RelationshipKind::Import && e.label.as_deref() == Some("«private import» *")
-            })
-            .collect();
-        assert_eq!(imp_edges.len(), 2);
+            .filter(|e| e.kind == RelationshipKind::Import
+                && e.label.as_deref() == Some("«private import» *"))
+            .count(),
+        2
+    );
+}
 
-        // Packages: outline (child packages as PackageFolder with imports)
-        let outline_view = &parsed.views[&ElementId::new("OrganizationViews::outline")];
-        let (outline_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(outline_view.id.clone()),
-            outline_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        assert_eq!(
-            outline_input
-                .nodes
-                .iter()
-                .filter(|n| n.shape == NodeShape::PackageFolder)
-                .count(),
-            3
-        );
-        assert_eq!(
-            outline_input
-                .edges
-                .iter()
-                .filter(|e| e.kind == RelationshipKind::Import
-                    && e.label.as_deref() == Some("«private import» *"))
-                .count(),
-            2
-        );
-    }
-
-    #[test]
-    fn inline_sequence_use_case_comment_and_package_views_render() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "inline_views.sysml".into(),
-            r#"package InlineViewSuite {
+#[test]
+fn inline_sequence_use_case_comment_and_package_views_render() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "inline_views.sysml".into(),
+        r#"package InlineViewSuite {
     private import StandardViewDefinitions::*;
 
     package SeqModel {
@@ -1677,109 +1673,110 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         }
     }
 }"#
-            .into(),
-        );
+        .into(),
+    );
 
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
 
-        // 1. Sequence view: Lifeline nodes + ordered Message edges
-        let seq_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::seqView")];
-        assert_eq!(seq_view.kind, ViewKind::Sequence);
-        let (seq_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(seq_view.id.clone()),
-            seq_view.kind,
-            LayoutDirection::LeftToRight,
-        );
-        let seq_layout = syssur_layout::compute_deterministic_layout(&seq_input);
-        let lifelines: Vec<_> = seq_layout
-            .nodes
-            .values()
-            .filter(|n| n.shape == NodeShape::Lifeline)
-            .map(|n| n.label.as_str())
-            .collect();
-        assert!(lifelines.contains(&"caller"));
-        assert!(lifelines.contains(&"callee"));
-        let cmd_edge = seq_layout
-            .edges
-            .iter()
-            .find(|e| e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendCmd : Command"))
-            .expect("sendCmd message edge");
-        let ack_edge = seq_layout
-            .edges
-            .iter()
-            .find(|e| e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendAck : Ack"))
-            .expect("sendAck message edge");
-        assert!(
-            cmd_edge.waypoints[0].y < ack_edge.waypoints[0].y,
-            "sendCmd must appear above sendAck"
-        );
+    // 1. Sequence view: Lifeline nodes + ordered Message edges
+    let seq_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::seqView")];
+    assert_eq!(seq_view.kind, ViewKind::Sequence);
+    let (seq_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(seq_view.id.clone()),
+        seq_view.kind,
+        LayoutDirection::LeftToRight,
+    );
+    let seq_layout = syssur_layout::compute_deterministic_layout(&seq_input);
+    let lifelines: Vec<_> = seq_layout
+        .nodes
+        .values()
+        .filter(|n| n.shape == NodeShape::Lifeline)
+        .map(|n| n.label.as_str())
+        .collect();
+    assert!(lifelines.contains(&"caller"));
+    assert!(lifelines.contains(&"callee"));
+    let cmd_edge = seq_layout
+        .edges
+        .iter()
+        .find(|e| {
+            e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendCmd : Command")
+        })
+        .expect("sendCmd message edge");
+    let ack_edge = seq_layout
+        .edges
+        .iter()
+        .find(|e| {
+            e.kind == RelationshipKind::Message && e.label.as_deref() == Some("sendAck : Ack")
+        })
+        .expect("sendAck message edge");
+    assert!(
+        cmd_edge.waypoints[0].y < ack_edge.waypoints[0].y,
+        "sendCmd must appear above sendAck"
+    );
 
-        // 2. Use Case view: CaseOval, ActorStickFigure, «subject», «include»
-        let uc_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::ucView")];
-        let (uc_input, uc_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(uc_view.id.clone()),
-            uc_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.label.contains("Maintain terminal") && n.shape == NodeShape::CaseOval));
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.shape == NodeShape::ActorStickFigure
-                && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
-        assert!(uc_layout
-            .nodes
-            .values()
-            .any(|n| n.label == "terminal"
-                && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"));
-        assert!(uc_layout
-            .edges
-            .iter()
-            .any(|e| e.kind == RelationshipKind::Include
-                && e.label.as_deref() == Some("«include»")));
+    // 2. Use Case view: CaseOval, ActorStickFigure, «subject», «include»
+    let uc_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::ucView")];
+    let (uc_input, uc_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(uc_view.id.clone()),
+        uc_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    let uc_layout = syssur_layout::compute_deterministic_layout(&uc_input);
+    assert!(uc_layout
+        .nodes
+        .values()
+        .any(|n| n.label.contains("Maintain terminal") && n.shape == NodeShape::CaseOval));
+    assert!(uc_layout
+        .nodes
+        .values()
+        .any(|n| n.shape == NodeShape::ActorStickFigure
+            && uc_meta[&n.path.canonical_key()].stereotype == "«actor»"));
+    assert!(uc_layout.nodes.values().any(
+        |n| n.label == "terminal" && uc_meta[&n.path.canonical_key()].stereotype == "«subject»"
+    ));
+    assert!(uc_layout
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Include && e.label.as_deref() == Some("«include»")));
 
-        // 3. Package & Comment view: PackageFolder, Import, CommentNote, Annotation
-        let pkg_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::pkgView")];
-        let (pkg_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::SysmlView(pkg_view.id.clone()),
-            pkg_view.kind,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(
-            pkg_input
-                .nodes
-                .iter()
-                .filter(|n| n.shape == NodeShape::PackageFolder)
-                .count()
-                >= 2
-        );
-        assert!(pkg_input
-            .edges
-            .iter()
-            .any(|e| e.kind == RelationshipKind::Import));
-        assert!(pkg_input
+    // 3. Package & Comment view: PackageFolder, Import, CommentNote, Annotation
+    let pkg_view = &parsed.views[&ElementId::new("InlineViewSuite::InlineViews::pkgView")];
+    let (pkg_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::SysmlView(pkg_view.id.clone()),
+        pkg_view.kind,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(
+        pkg_input
             .nodes
             .iter()
-            .any(|n| n.shape == NodeShape::CommentNote));
-        assert!(pkg_input
-            .edges
-            .iter()
-            .any(|e| e.kind == RelationshipKind::Annotation));
-    }
+            .filter(|n| n.shape == NodeShape::PackageFolder)
+            .count()
+            >= 2
+    );
+    assert!(pkg_input
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Import));
+    assert!(pkg_input
+        .nodes
+        .iter()
+        .any(|n| n.shape == NodeShape::CommentNote));
+    assert!(pkg_input
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Annotation));
+}
 
-    #[test]
-    fn tables_5_to_26_stereotypes_and_shapes_match_sysml_v2_spec() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "spec_tables.sysml".into(),
-            r#"package SpecTables {
+#[test]
+fn tables_5_to_26_stereotypes_and_shapes_match_sysml_v2_spec() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "spec_tables.sysml".into(),
+        r#"package SpecTables {
     attribute def Mass;
     enum def Color { red; green; }
     item def Fuel;
@@ -1805,88 +1802,140 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         then terminate;
     }
 }"#
-            .into(),
-        );
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
-        let (gen_input, gen_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::AdHocRoot(ElementId::new("SpecTables")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    let (gen_input, gen_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::AdHocRoot(ElementId::new("SpecTables")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
 
-        let expected_defs = [
-            ("SpecTables::Mass", "«attribute def»", NodeShape::GenericElement),
-            ("SpecTables::Color", "«enumeration def»", NodeShape::GenericElement),
-            ("SpecTables::Fuel", "«item def»", NodeShape::GenericElement),
-            ("SpecTables::PowerCalc", "«calc def»", NodeShape::GenericElement),
-            ("SpecTables::FuelIf", "«interface def»", NodeShape::GenericElement),
-            ("SpecTables::MechConn", "«connection def»", NodeShape::GenericElement),
-            ("SpecTables::FuncAlloc", "«allocation def»", NodeShape::GenericElement),
-            ("SpecTables::FuelFlow", "«flow def»", NodeShape::GenericElement),
-            ("SpecTables::Limit", "«constraint def»", NodeShape::ConstraintCard),
-            ("SpecTables::SafetyConcern", "«concern def»", NodeShape::ConstraintCard),
-            ("SpecTables::MassAnalysis", "«analysis def»", NodeShape::CaseOval),
-            ("SpecTables::LoadTest", "«verification def»", NodeShape::CaseOval),
-            ("SpecTables::Drive", "«use case def»", NodeShape::CaseOval),
-            ("SpecTables::SafetyViewpoint", "«viewpoint def»", NodeShape::GenericElement),
-            ("SpecTables::SafetyMeta", "«metadata def»", NodeShape::GenericElement),
-        ];
-        for (key, expected_stereo, expected_shape) in expected_defs {
-            let node = gen_input
-                .nodes
-                .iter()
-                .find(|n| n.path.canonical_key() == key)
-                .unwrap_or_else(|| panic!("missing node {key}"));
-            assert_eq!(node.shape, expected_shape, "unexpected shape for {key}");
-            assert!(gen_meta[key].is_def, "expected is_def=true for {key}");
-            assert_eq!(gen_meta[key].stereotype, expected_stereo);
-        }
-
-        assert_eq!(gen_meta["SpecTables::safetyFocus"].stereotype, "«concern»");
-        let tag_node = gen_input
+    let expected_defs = [
+        (
+            "SpecTables::Mass",
+            "«attribute def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::Color",
+            "«enumeration def»",
+            NodeShape::GenericElement,
+        ),
+        ("SpecTables::Fuel", "«item def»", NodeShape::GenericElement),
+        (
+            "SpecTables::PowerCalc",
+            "«calc def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::FuelIf",
+            "«interface def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::MechConn",
+            "«connection def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::FuncAlloc",
+            "«allocation def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::FuelFlow",
+            "«flow def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::Limit",
+            "«constraint def»",
+            NodeShape::ConstraintCard,
+        ),
+        (
+            "SpecTables::SafetyConcern",
+            "«concern def»",
+            NodeShape::ConstraintCard,
+        ),
+        (
+            "SpecTables::MassAnalysis",
+            "«analysis def»",
+            NodeShape::CaseOval,
+        ),
+        (
+            "SpecTables::LoadTest",
+            "«verification def»",
+            NodeShape::CaseOval,
+        ),
+        ("SpecTables::Drive", "«use case def»", NodeShape::CaseOval),
+        (
+            "SpecTables::SafetyViewpoint",
+            "«viewpoint def»",
+            NodeShape::GenericElement,
+        ),
+        (
+            "SpecTables::SafetyMeta",
+            "«metadata def»",
+            NodeShape::GenericElement,
+        ),
+    ];
+    for (key, expected_stereo, expected_shape) in expected_defs {
+        let node = gen_input
             .nodes
             .iter()
-            .find(|n| n.path.canonical_key() == "SpecTables::safetyTag")
-            .expect("safetyTag node");
-        assert_eq!(tag_node.shape, NodeShape::CommentNote);
-        assert_eq!(gen_meta["SpecTables::safetyTag"].stereotype, "«metadata»");
-
-        // Viewpoint frame edge (Table 24)
-        let (vp_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::AdHocRoot(ElementId::new("SpecTables::SafetyViewpoint")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(vp_input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Frame
-                && e.label.as_deref() == Some("«frame»")
-                && e.source_node.canonical_key() == "SpecTables::SafetyViewpoint"
-        }));
-
-        // Action terminate control node (Table 15)
-        let (act_input, _) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::AdHocRoot(ElementId::new("SpecTables::RunWithTerminate")),
-            ViewKind::ActionFlow,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(
-            act_input
-                .nodes
-                .iter()
-                .any(|n| n.shape == NodeShape::TerminateCross),
-            "expected TerminateCross node in RunWithTerminate ActionFlow"
-        );
+            .find(|n| n.path.canonical_key() == key)
+            .unwrap_or_else(|| panic!("missing node {key}"));
+        assert_eq!(node.shape, expected_shape, "unexpected shape for {key}");
+        assert!(gen_meta[key].is_def, "expected is_def=true for {key}");
+        assert_eq!(gen_meta[key].stereotype, expected_stereo);
     }
 
-    #[test]
-    fn library_packages_domain_badges_edges_and_new_views_populate_cleanly() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "ch9.sysml".into(),
-            r#"library package DomainLib {
+    assert_eq!(gen_meta["SpecTables::safetyFocus"].stereotype, "«concern»");
+    let tag_node = gen_input
+        .nodes
+        .iter()
+        .find(|n| n.path.canonical_key() == "SpecTables::safetyTag")
+        .expect("safetyTag node");
+    assert_eq!(tag_node.shape, NodeShape::CommentNote);
+    assert_eq!(gen_meta["SpecTables::safetyTag"].stereotype, "«metadata»");
+
+    // Viewpoint frame edge (Table 24)
+    let (vp_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::AdHocRoot(ElementId::new("SpecTables::SafetyViewpoint")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(vp_input.edges.iter().any(|e| {
+        e.kind == RelationshipKind::Frame
+            && e.label.as_deref() == Some("«frame»")
+            && e.source_node.canonical_key() == "SpecTables::SafetyViewpoint"
+    }));
+
+    // Action terminate control node (Table 15)
+    let (act_input, _) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::AdHocRoot(ElementId::new("SpecTables::RunWithTerminate")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(
+        act_input
+            .nodes
+            .iter()
+            .any(|n| n.shape == NodeShape::TerminateCross),
+        "expected TerminateCross node in RunWithTerminate ActionFlow"
+    );
+}
+
+#[test]
+fn library_packages_domain_badges_edges_and_new_views_populate_cleanly() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ch9.sysml".into(),
+        r#"library package DomainLib {
     private import CauseAndEffect::*;
     private import RequirementDerivation::*;
     private import RiskMetadata::*;
@@ -1909,101 +1958,101 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     view grd : GridView { expose DomainLib::**; }
     view brw : BrowserView { expose DomainLib::**; }
 }"#
-            .into(),
-        );
-        let parsed = SysmlEngine::parse_workspace(&files).graph;
-        assert_eq!(
-            parsed.views[&ElementId::new("DomainLib::geo")].kind,
-            ViewKind::Geometry
-        );
-        assert_eq!(
-            parsed.views[&ElementId::new("DomainLib::grd")].kind,
-            ViewKind::Grid
-        );
-        assert_eq!(
-            parsed.views[&ElementId::new("DomainLib::brw")].kind,
-            ViewKind::Browser
-        );
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files).graph;
+    assert_eq!(
+        parsed.views[&ElementId::new("DomainLib::geo")].kind,
+        ViewKind::Geometry
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("DomainLib::grd")].kind,
+        ViewKind::Grid
+    );
+    assert_eq!(
+        parsed.views[&ElementId::new("DomainLib::brw")].kind,
+        ViewKind::Browser
+    );
 
-        let (gen_input, gen_meta) = build_layout_input_for_view(
-            &parsed,
-            &ViewScope::AdHocRoot(ElementId::new("DomainLib")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(gen_input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Derivation && e.label.as_deref() == Some("«derivation»")
-        }));
-        assert!(
-            gen_meta[&"DomainLib::Sensor".to_string()]
-                .badges
-                .iter()
-                .any(|(b, _)| b == "@Risk"),
-            "expected @Risk badge on DomainLib::Sensor NodeMeta"
-        );
-
-        let grid_rows = crate::views::grid::collect_grid_rows(
-            &parsed,
-            &ViewScope::SysmlView(ElementId::new("DomainLib::grd")),
-        );
-        assert!(grid_rows.iter().any(|r| r.name == "Sensor"));
-        assert!(grid_rows
+    let (gen_input, gen_meta) = build_layout_input_for_view(
+        &parsed,
+        &ViewScope::AdHocRoot(ElementId::new("DomainLib")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(gen_input.edges.iter().any(|e| {
+        e.kind == RelationshipKind::Derivation && e.label.as_deref() == Some("«derivation»")
+    }));
+    assert!(
+        gen_meta[&"DomainLib::Sensor".to_string()]
+            .badges
             .iter()
-            .any(|r| r.name == "DomainLib" && r.stereotype == "«library»"));
+            .any(|(b, _)| b == "@Risk"),
+        "expected @Risk badge on DomainLib::Sensor NodeMeta"
+    );
 
-        let geom_items = crate::views::geometry::collect_visible_geometry(
-            &parsed,
-            &ViewScope::SysmlView(ElementId::new("DomainLib::geo")),
-        );
-        assert!(!geom_items.is_empty());
-    }
+    let grid_rows = crate::views::grid::collect_grid_rows(
+        &parsed,
+        &ViewScope::SysmlView(ElementId::new("DomainLib::grd")),
+    );
+    assert!(grid_rows.iter().any(|r| r.name == "Sensor"));
+    assert!(grid_rows
+        .iter()
+        .any(|r| r.name == "DomainLib" && r.stereotype == "«library»"));
 
-    #[test]
-    fn vehicle_parts_tree_safety_filters_to_safety_parts_only() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "ptc-25-04-31.sysml".into(),
-            include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let safety_vid = graph
-            .views
-            .values()
-            .find(|v| v.name == "vehiclePartsTree_Safety")
-            .map(|v| v.id.clone())
-            .expect("vehiclePartsTree_Safety view");
+    let geom_items = crate::views::geometry::collect_visible_geometry(
+        &parsed,
+        &ViewScope::SysmlView(ElementId::new("DomainLib::geo")),
+    );
+    assert!(!geom_items.is_empty());
+}
 
-        let (input, _meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::SysmlView(safety_vid),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        let labels: Vec<&str> = input.nodes.iter().map(|n| n.label.as_str()).collect();
-        assert!(
-            labels.contains(&"bumper"),
-            "expected bumper in vehiclePartsTree_Safety, got {labels:?}"
-        );
-        assert!(
-            labels.iter().any(|l| l.starts_with("seatBelt")),
-            "expected seatBelt in vehiclePartsTree_Safety, got {labels:?}"
-        );
-        assert!(
-            labels.contains(&"driverAirBag"),
-            "expected driverAirBag in vehiclePartsTree_Safety, got {labels:?}"
-        );
-        assert!(
-            !labels.contains(&"keylessEntry") && !labels.contains(&"alarm"),
-            "expected security-only parts to be filtered out, got {labels:?}"
-        );
-    }
+#[test]
+fn vehicle_parts_tree_safety_filters_to_safety_parts_only() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "ptc-25-04-31.sysml".into(),
+        include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let safety_vid = graph
+        .views
+        .values()
+        .find(|v| v.name == "vehiclePartsTree_Safety")
+        .map(|v| v.id.clone())
+        .expect("vehiclePartsTree_Safety view");
 
-    #[test]
-    fn textual_notation_view_renders_filtered_elements() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "textual.sysml".into(),
-            r#"package TextualDemo {
+    let (input, _meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::SysmlView(safety_vid),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let labels: Vec<&str> = input.nodes.iter().map(|n| n.label.as_str()).collect();
+    assert!(
+        labels.contains(&"bumper"),
+        "expected bumper in vehiclePartsTree_Safety, got {labels:?}"
+    );
+    assert!(
+        labels.iter().any(|l| l.starts_with("seatBelt")),
+        "expected seatBelt in vehiclePartsTree_Safety, got {labels:?}"
+    );
+    assert!(
+        labels.contains(&"driverAirBag"),
+        "expected driverAirBag in vehiclePartsTree_Safety, got {labels:?}"
+    );
+    assert!(
+        !labels.contains(&"keylessEntry") && !labels.contains(&"alarm"),
+        "expected security-only parts to be filtered out, got {labels:?}"
+    );
+}
+
+#[test]
+fn textual_notation_view_renders_filtered_elements() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "textual.sysml".into(),
+        r#"package TextualDemo {
     private import Views::*;
     metadata def Safety;
     metadata def Security;
@@ -2015,24 +2064,27 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         render asTextualNotation;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let vid = ElementId::new("TextualDemo::safetyText");
-        let text = crate::views::textual::render_textual_view(&graph, &ViewScope::SysmlView(vid));
-        assert!(text.contains("bumper"), "expected bumper in textual output:\n{text}");
-        assert!(
-            !text.contains("part TextualDemo::alarm"),
-            "expected alarm to be excluded from textual output:\n{text}"
-        );
-    }
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let vid = ElementId::new("TextualDemo::safetyText");
+    let text = crate::views::textual::render_textual_view(&graph, &ViewScope::SysmlView(vid));
+    assert!(
+        text.contains("bumper"),
+        "expected bumper in textual output:\n{text}"
+    );
+    assert!(
+        !text.contains("part TextualDemo::alarm"),
+        "expected alarm to be excluded from textual output:\n{text}"
+    );
+}
 
-    #[test]
-    fn semantic_metadata_custom_keyword_renders_stereotype_and_specialization() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "custom_kw.sysml".into(),
-            r#"package CustomKw {
+#[test]
+fn semantic_metadata_custom_keyword_renders_stereotype_and_specialization() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "custom_kw.sysml".into(),
+        r#"package CustomKw {
     private import Metaobjects::SemanticMetadata;
     occurrence situations[*] nonunique;
     metadata def situation :> SemanticMetadata {
@@ -2041,40 +2093,34 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
     #situation def Failure;
     #situation batteryLow : Failure;
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let (input, meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("CustomKw")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert_eq!(
-            meta["CustomKw::Failure"].stereotype,
-            "«#situation def»"
-        );
-        assert_eq!(
-            meta["CustomKw::batteryLow"].stereotype,
-            "«#situation»"
-        );
-        assert!(
-            input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Specialization
-                    && e.source_node.canonical_key() == "CustomKw::batteryLow"
-                    && e.target_node.canonical_key() == "CustomKw::Failure"
-            }),
-            "expected typing/specialization edge from batteryLow to Failure, got {:?}",
-            input.edges
-        );
-    }
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("CustomKw")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert_eq!(meta["CustomKw::Failure"].stereotype, "«#situation def»");
+    assert_eq!(meta["CustomKw::batteryLow"].stereotype, "«#situation»");
+    assert!(
+        input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Specialization
+                && e.source_node.canonical_key() == "CustomKw::batteryLow"
+                && e.target_node.canonical_key() == "CustomKw::Failure"
+        }),
+        "expected typing/specialization edge from batteryLow to Failure, got {:?}",
+        input.edges
+    );
+}
 
-    #[test]
-    fn action_flow_renders_accept_send_assign_if_loop_and_succession_flow() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "af_full.sysml".into(),
-            r#"package ActionFlowRender {
+#[test]
+fn action_flow_renders_accept_send_assign_if_loop_and_succession_flow() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "af_full.sysml".into(),
+        r#"package ActionFlowRender {
     private import ScalarValues::*;
     item def Msg;
     action def Worker {
@@ -2092,35 +2138,35 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         return doneFlag : Integer;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let (input, meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("ActionFlowRender::Worker")),
-            ViewKind::ActionFlow,
-            LayoutDirection::TopToBottom,
-        );
-        let stereos: Vec<&str> = meta.values().map(|m| m.stereotype.as_str()).collect();
-        assert!(stereos.contains(&"«accept action»"), "stereos: {stereos:?}");
-        assert!(stereos.contains(&"«send action»"), "stereos: {stereos:?}");
-        assert!(stereos.contains(&"«assign»"), "stereos: {stereos:?}");
-        assert!(stereos.contains(&"«if»"), "stereos: {stereos:?}");
-        assert!(stereos.contains(&"«while»"), "stereos: {stereos:?}");
-        let worker_meta = &meta["ActionFlowRender::Worker"];
-        assert!(worker_meta
-            .attributes
-            .iter()
-            .any(|a| a.contains("return") && a.contains("doneFlag")));
-        assert!(!input.nodes.is_empty());
-    }
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ActionFlowRender::Worker")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+    );
+    let stereos: Vec<&str> = meta.values().map(|m| m.stereotype.as_str()).collect();
+    assert!(stereos.contains(&"«accept action»"), "stereos: {stereos:?}");
+    assert!(stereos.contains(&"«send action»"), "stereos: {stereos:?}");
+    assert!(stereos.contains(&"«assign»"), "stereos: {stereos:?}");
+    assert!(stereos.contains(&"«if»"), "stereos: {stereos:?}");
+    assert!(stereos.contains(&"«while»"), "stereos: {stereos:?}");
+    let worker_meta = &meta["ActionFlowRender::Worker"];
+    assert!(worker_meta
+        .attributes
+        .iter()
+        .any(|a| a.contains("return") && a.contains("doneFlag")));
+    assert!(!input.nodes.is_empty());
+}
 
-    #[test]
-    fn state_machine_renders_entry_do_exit_and_parallel_stereotype() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "sm_full.sysml".into(),
-            r#"package StateRender {
+#[test]
+fn state_machine_renders_entry_do_exit_and_parallel_stereotype() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "sm_full.sysml".into(),
+        r#"package StateRender {
     state def DeviceModes parallel {
         state ready {
             entry action initHw;
@@ -2131,35 +2177,44 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         transition first ready then fault;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let (_input, meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("StateRender::DeviceModes")),
-            ViewKind::StateTransition,
-            LayoutDirection::TopToBottom,
-        );
-        assert_eq!(
-            meta["StateRender::DeviceModes"].stereotype,
-            "«parallel state def»"
-        );
-        let ready_key = meta
-            .keys()
-            .find(|k| k.ends_with("ready"))
-            .expect("ready state key");
-        let ready_attrs = &meta[ready_key].attributes;
-        assert!(ready_attrs.iter().any(|a| a == "entry / initHw"), "{ready_attrs:?}");
-        assert!(ready_attrs.iter().any(|a| a == "do / poll"), "{ready_attrs:?}");
-        assert!(ready_attrs.iter().any(|a| a == "exit / sleepHw"), "{ready_attrs:?}");
-    }
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let (_input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("StateRender::DeviceModes")),
+        ViewKind::StateTransition,
+        LayoutDirection::TopToBottom,
+    );
+    assert_eq!(
+        meta["StateRender::DeviceModes"].stereotype,
+        "«parallel state def»"
+    );
+    let ready_key = meta
+        .keys()
+        .find(|k| k.ends_with("ready"))
+        .expect("ready state key");
+    let ready_attrs = &meta[ready_key].attributes;
+    assert!(
+        ready_attrs.iter().any(|a| a == "entry / initHw"),
+        "{ready_attrs:?}"
+    );
+    assert!(
+        ready_attrs.iter().any(|a| a == "do / poll"),
+        "{ready_attrs:?}"
+    );
+    assert!(
+        ready_attrs.iter().any(|a| a == "exit / sleepHw"),
+        "{ready_attrs:?}"
+    );
+}
 
-    #[test]
-    fn requirements_calcs_enums_and_nested_views_render_compartments_and_aliases() {
-        let mut files = std::collections::BTreeMap::new();
-        files.insert(
-            "req_enum_view.sysml".into(),
-            r#"package ViewAndComp {
+#[test]
+fn requirements_calcs_enums_and_nested_views_render_compartments_and_aliases() {
+    let mut files = std::collections::BTreeMap::new();
+    files.insert(
+        "req_enum_view.sysml".into(),
+        r#"package ViewAndComp {
     private import ScalarValues::*;
     enum def Mode { auto; manual; }
     calc def PowerCalc {
@@ -2185,51 +2240,58 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         }
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
 
-        let (gen_input, gen_meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("ViewAndComp")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(gen_meta["ViewAndComp::Mode"]
-            .attributes
-            .contains(&"auto".to_string()));
-        assert!(gen_meta["ViewAndComp::PowerCalc"]
-            .attributes
+    let (gen_input, gen_meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ViewAndComp")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(gen_meta["ViewAndComp::Mode"]
+        .attributes
+        .contains(&"auto".to_string()));
+    assert!(gen_meta["ViewAndComp::PowerCalc"]
+        .attributes
+        .iter()
+        .any(|a| a.starts_with("= v * 2")));
+    let stop_attrs = &gen_meta["ViewAndComp::StopReq"].attributes;
+    assert!(stop_attrs.iter().any(|a| a.starts_with("actor ")));
+    assert!(stop_attrs.iter().any(|a| a.starts_with("assume ")));
+    assert!(stop_attrs.iter().any(|a| a.starts_with("require ")));
+    assert!(
+        gen_input
+            .edges
             .iter()
-            .any(|a| a.starts_with("= v * 2")));
-        let stop_attrs = &gen_meta["ViewAndComp::StopReq"].attributes;
-        assert!(stop_attrs.iter().any(|a| a.starts_with("actor ")));
-        assert!(stop_attrs.iter().any(|a| a.starts_with("assume ")));
-        assert!(stop_attrs.iter().any(|a| a.starts_with("require ")));
-        assert!(
-            gen_input.edges.iter().any(|e| e.kind == RelationshipKind::Frame),
-            "expected frame edge in General view"
-        );
+            .any(|e| e.kind == RelationshipKind::Frame),
+        "expected frame edge in General view"
+    );
 
-        let (view_input, _) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::SysmlView(ElementId::new("ViewAndComp::parentView")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(
-            view_input.nodes.iter().any(|n| n.label == "Vehicle"),
-            "expected CarAlias in child view to resolve to Vehicle: {:?}",
-            view_input.nodes.iter().map(|n| &n.label).collect::<Vec<_>>()
-        );
-    }
+    let (view_input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::SysmlView(ElementId::new("ViewAndComp::parentView")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(
+        view_input.nodes.iter().any(|n| n.label == "Vehicle"),
+        "expected CarAlias in child view to resolve to Vehicle: {:?}",
+        view_input
+            .nodes
+            .iter()
+            .map(|n| &n.label)
+            .collect::<Vec<_>>()
+    );
+}
 
-    #[test]
-    fn ch8_metadata_annotation_note_renders_name_values_and_about_edge() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "ch8_note.sysml".into(),
-            r#"package Ch8Notes {
+#[test]
+fn ch8_metadata_annotation_note_renders_name_values_and_about_edge() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ch8_note.sysml".into(),
+        r#"package Ch8Notes {
     metadata def Risk {
         attribute totalRisk : Integer;
         attribute likelihood : Integer;
@@ -2244,53 +2306,59 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         totalRisk = 4;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let (input, meta) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("Ch8Notes")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("Ch8Notes")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
 
-        let anon_node = input
-            .nodes
-            .iter()
-            .find(|n| n.shape == NodeShape::CommentNote && n.label == ": Risk")
-            .expect("expected anonymous @Risk CommentNote node with `: Risk` header");
-        let anon_meta = &meta[&anon_node.path.canonical_key()];
-        assert_eq!(anon_meta.stereotype, "«metadata»");
-        assert!(anon_meta.attributes.contains(&"totalRisk = 3".to_string()));
-        assert!(anon_meta.attributes.contains(&"likelihood = 2".to_string()));
-        assert!(anon_node.height >= 64.0, "expected multi-line note height >= 64, got {}", anon_node.height);
+    let anon_node = input
+        .nodes
+        .iter()
+        .find(|n| n.shape == NodeShape::CommentNote && n.label == ": Risk")
+        .expect("expected anonymous @Risk CommentNote node with `: Risk` header");
+    let anon_meta = &meta[&anon_node.path.canonical_key()];
+    assert_eq!(anon_meta.stereotype, "«metadata»");
+    assert!(anon_meta.attributes.contains(&"totalRisk = 3".to_string()));
+    assert!(anon_meta.attributes.contains(&"likelihood = 2".to_string()));
+    assert!(
+        anon_node.height >= 64.0,
+        "expected multi-line note height >= 64, got {}",
+        anon_node.height
+    );
 
-        let named_node = input
-            .nodes
-            .iter()
-            .find(|n| n.shape == NodeShape::CommentNote && n.label == "m : Risk")
-            .expect("expected named metadata CommentNote node `m : Risk`");
-        let named_meta = &meta[&named_node.path.canonical_key()];
-        assert_eq!(named_meta.stereotype, "«metadata»");
-        assert!(named_meta.attributes.contains(&"totalRisk = 4".to_string()));
+    let named_node = input
+        .nodes
+        .iter()
+        .find(|n| n.shape == NodeShape::CommentNote && n.label == "m : Risk")
+        .expect("expected named metadata CommentNote node `m : Risk`");
+    let named_meta = &meta[&named_node.path.canonical_key()];
+    assert_eq!(named_meta.stereotype, "«metadata»");
+    assert!(named_meta.attributes.contains(&"totalRisk = 4".to_string()));
 
-        assert!(
-            input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Annotation
-                    && e.source_node == anon_node.path
-                    && e.target_node.leaf().is_some_and(|l| l.short_name() == "engine")
-            }),
-            "expected dashed Annotation edge from anonymous @Risk note to engine; edges={:?}",
-            input.edges
-        );
-    }
+    assert!(
+        input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Annotation
+                && e.source_node == anon_node.path
+                && e.target_node
+                    .leaf()
+                    .is_some_and(|l| l.short_name() == "engine")
+        }),
+        "expected dashed Annotation edge from anonymous @Risk note to engine; edges={:?}",
+        input.edges
+    );
+}
 
-    #[test]
-    fn ch8_metadata_def_renders_abstract_keywords_and_attribute_compartment() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "ch8_def.sysml".into(),
-            r#"package Ch8Def {
+#[test]
+fn ch8_metadata_def_renders_abstract_keywords_and_attribute_compartment() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ch8_def.sysml".into(),
+        r#"package Ch8Def {
     metadata def kw1;
     metadata def kw2;
     abstract #kw1 #kw2 metadata def Risk {
@@ -2302,44 +2370,48 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         totalRisk = 3;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let scope = ViewScope::AdHocRoot(ElementId::new("Ch8Def"));
-        let (input, meta) = build_layout_input_for_view(
-            &graph,
-            &scope,
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let scope = ViewScope::AdHocRoot(ElementId::new("Ch8Def"));
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &scope,
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
 
-        let risk_node = input
-            .nodes
-            .iter()
-            .find(|n| n.label == "Risk" && n.shape == NodeShape::GenericElement)
-            .expect("expected Risk metadata def GenericElement node");
-        let risk_meta = &meta[&risk_node.path.canonical_key()];
-        assert_eq!(risk_meta.stereotype, "«abstract #kw1 #kw2 metadata def»");
-        assert!(risk_meta.attributes.contains(&"totalRisk : Integer".to_string()));
-        assert!(risk_meta.attributes.contains(&"likelihood : Integer".to_string()));
+    let risk_node = input
+        .nodes
+        .iter()
+        .find(|n| n.label == "Risk" && n.shape == NodeShape::GenericElement)
+        .expect("expected Risk metadata def GenericElement node");
+    let risk_meta = &meta[&risk_node.path.canonical_key()];
+    assert_eq!(risk_meta.stereotype, "«abstract #kw1 #kw2 metadata def»");
+    assert!(risk_meta
+        .attributes
+        .contains(&"totalRisk : Integer".to_string()));
+    assert!(risk_meta
+        .attributes
+        .contains(&"likelihood : Integer".to_string()));
 
-        let text = super::textual::render_textual_view(&graph, &scope);
-        assert!(
-            text.contains("#kw1 #kw2 metadata def Ch8Def::Risk"),
-            "textual view missing multi-keyword metadata def: {text}"
-        );
-        assert!(
-            text.contains("@Risk about engine"),
-            "textual view missing `@Risk about engine`: {text}"
-        );
-    }
+    let text = super::textual::render_textual_view(&graph, &scope);
+    assert!(
+        text.contains("#kw1 #kw2 metadata def Ch8Def::Risk"),
+        "textual view missing multi-keyword metadata def: {text}"
+    );
+    assert!(
+        text.contains("@Risk about engine"),
+        "textual view missing `@Risk about engine`: {text}"
+    );
+}
 
-    #[test]
-    fn port_direction_explicit_inout_and_conjugated_effective_direction() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "ports.sysml".into(),
-            r#"package PortViewPkg {
+#[test]
+fn port_direction_explicit_inout_and_conjugated_effective_direction() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "ports.sysml".into(),
+        r#"package PortViewPkg {
     port def PowerPort { out item power; }
     part def Controller {
         inout port bi : PowerPort;
@@ -2347,57 +2419,59 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         out port supplyOut : PowerPort;
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
-        let (input, _) = build_layout_input_for_view(
-            &graph,
-            &ViewScope::AdHocRoot(ElementId::new("PortViewPkg")),
-            ViewKind::General,
-            LayoutDirection::LeftToRight,
-        );
-        let ctrl = input
-            .nodes
-            .iter()
-            .find(|n| n.label == "Controller")
-            .expect("Controller node");
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let (input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("PortViewPkg")),
+        ViewKind::General,
+        LayoutDirection::LeftToRight,
+    );
+    let ctrl = input
+        .nodes
+        .iter()
+        .find(|n| n.label == "Controller")
+        .expect("Controller node");
 
-        let bi = ctrl.ports.iter().find(|p| p.name == "bi").expect("bi port");
-        assert_eq!(
-            bi.direction.effective_direction(bi.is_conjugated),
-            syssur_model::PortDirection::InOut
-        );
+    let bi = ctrl.ports.iter().find(|p| p.name == "bi").expect("bi port");
+    assert_eq!(
+        bi.direction.effective_direction(bi.is_conjugated),
+        syssur_model::PortDirection::InOut
+    );
 
-        let supply_in = ctrl
-            .ports
-            .iter()
-            .find(|p| p.name == "supplyIn")
-            .expect("supplyIn port");
-        assert!(supply_in.is_conjugated);
-        assert_eq!(
-            supply_in.direction.effective_direction(supply_in.is_conjugated),
-            syssur_model::PortDirection::In
-        );
+    let supply_in = ctrl
+        .ports
+        .iter()
+        .find(|p| p.name == "supplyIn")
+        .expect("supplyIn port");
+    assert!(supply_in.is_conjugated);
+    assert_eq!(
+        supply_in
+            .direction
+            .effective_direction(supply_in.is_conjugated),
+        syssur_model::PortDirection::In
+    );
 
-        let supply_out = ctrl
-            .ports
-            .iter()
-            .find(|p| p.name == "supplyOut")
-            .expect("supplyOut port");
-        assert_eq!(
-            supply_out
-                .direction
-                .effective_direction(supply_out.is_conjugated),
-            syssur_model::PortDirection::Out
-        );
-    }
+    let supply_out = ctrl
+        .ports
+        .iter()
+        .find(|p| p.name == "supplyOut")
+        .expect("supplyOut port");
+    assert_eq!(
+        supply_out
+            .direction
+            .effective_direction(supply_out.is_conjugated),
+        syssur_model::PortDirection::Out
+    );
+}
 
-    #[test]
-    fn resolve_port_usage_finds_inherited_nested_portdef_and_nested_action_ports() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "resolve.sysml".into(),
-            r#"package ResolvePkg {
+#[test]
+fn resolve_port_usage_finds_inherited_nested_portdef_and_nested_action_ports() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "resolve.sysml".into(),
+        r#"package ResolvePkg {
     port def PowerPort { out item power; }
     port def BusPort {
         in port cmd : ~PowerPort;
@@ -2418,54 +2492,49 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         }
     }
 }"#
-            .into(),
-        );
-        let graph = SysmlEngine::parse_workspace(&files).graph;
+        .into(),
+    );
+    let graph = SysmlEngine::parse_workspace(&files).graph;
 
-        let (inherited, inh_owner) = super::resolve_port_usage(
-            &graph,
-            "ResolvePkg::System::ctrl",
-            None,
-            "inheritedPwr",
-        )
-        .expect("inherited port on PartUsage with local ports");
-        assert_eq!(inherited.direction, syssur_model::PortDirection::Out);
-        assert_eq!(inh_owner.as_deref(), Some("Controller"));
+    let (inherited, inh_owner) =
+        super::resolve_port_usage(&graph, "ResolvePkg::System::ctrl", None, "inheritedPwr")
+            .expect("inherited port on PartUsage with local ports");
+    assert_eq!(inherited.direction, syssur_model::PortDirection::Out);
+    assert_eq!(inh_owner.as_deref(), Some("Controller"));
 
-        let (local, local_owner) = super::resolve_port_usage(
-            &graph,
-            "ResolvePkg::System::ctrl",
-            None,
-            "localIn",
-        )
-        .expect("local port on PartUsage");
-        assert_eq!(local.direction, syssur_model::PortDirection::In);
-        assert_eq!(local.explicit_direction, Some(syssur_model::PortDirection::In));
-        assert_eq!(local_owner.as_deref(), Some("ctrl"));
+    let (local, local_owner) =
+        super::resolve_port_usage(&graph, "ResolvePkg::System::ctrl", None, "localIn")
+            .expect("local port on PartUsage");
+    assert_eq!(local.direction, syssur_model::PortDirection::In);
+    assert_eq!(
+        local.explicit_direction,
+        Some(syssur_model::PortDirection::In)
+    );
+    assert_eq!(local_owner.as_deref(), Some("ctrl"));
 
-        let (nested_pd, pd_owner) =
-            super::resolve_port_usage(&graph, "ResolvePkg::BusPort", None, "cmd")
-                .expect("nested port inside PortDef");
-        assert_eq!(nested_pd.direction, syssur_model::PortDirection::In);
-        assert_eq!(pd_owner.as_deref(), Some("BusPort"));
+    let (nested_pd, pd_owner) =
+        super::resolve_port_usage(&graph, "ResolvePkg::BusPort", None, "cmd")
+            .expect("nested port inside PortDef");
+    assert_eq!(nested_pd.direction, syssur_model::PortDirection::In);
+    assert_eq!(pd_owner.as_deref(), Some("BusPort"));
 
-        let (act_out, act_owner) = super::resolve_port_usage(
-            &graph,
-            "ResolvePkg::RootAct/ResolvePkg::RootAct::childAct",
-            None,
-            "resp",
-        )
-        .expect("pin on nested ActionNode");
-        assert_eq!(act_out.direction, syssur_model::PortDirection::Out);
-        assert_eq!(act_owner.as_deref(), Some("childAct"));
-    }
+    let (act_out, act_owner) = super::resolve_port_usage(
+        &graph,
+        "ResolvePkg::RootAct/ResolvePkg::RootAct::childAct",
+        None,
+        "resp",
+    )
+    .expect("pin on nested ActionNode");
+    assert_eq!(act_out.direction, syssur_model::PortDirection::Out);
+    assert_eq!(act_owner.as_deref(), Some("childAct"));
+}
 
-    #[test]
-    fn table24_view_and_view_def_render_compartments_and_expose_satisfy_edges() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            "views.sysml".into(),
-            r#"package Pkg {
+#[test]
+fn table24_view_and_view_def_render_compartments_and_expose_satisfy_edges() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "views.sysml".into(),
+        r#"package Pkg {
     part def Engine;
     viewpoint def SecVP;
     viewpoint secVp : SecVP;
@@ -2485,88 +2554,92 @@ fn load_optional_upstream_examples(entries: &[(&str, &str)]) -> Option<BTreeMap<
         satisfy secVp;
     }
 }"#
-            .into(),
-        );
-        let parsed = SysmlEngine::parse_workspace(&files);
-        let graph = &parsed.graph;
+        .into(),
+    );
+    let parsed = SysmlEngine::parse_workspace(&files);
+    let graph = &parsed.graph;
 
-        let (pkg_input, pkg_meta) = build_layout_input_for_view(
-            graph,
-            &ViewScope::AdHocRoot(ElementId::new("Pkg")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
+    let (pkg_input, pkg_meta) = build_layout_input_for_view(
+        graph,
+        &ViewScope::AdHocRoot(ElementId::new("Pkg")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
 
-        let base_meta = pkg_meta
-            .get("Pkg::BaseView")
-            .expect("BaseView node must appear in package layout");
-        assert!(base_meta.is_def);
-        assert_eq!(base_meta.stereotype, "«view def»");
-        assert!(base_meta.attributes.contains(&"## viewpoints".to_string()));
-        assert!(base_meta.attributes.contains(&"## filters".to_string()));
-        assert!(base_meta.attributes.contains(&"## rendering".to_string()));
+    let base_meta = pkg_meta
+        .get("Pkg::BaseView")
+        .expect("BaseView node must appear in package layout");
+    assert!(base_meta.is_def);
+    assert_eq!(base_meta.stereotype, "«view def»");
+    assert!(base_meta.attributes.contains(&"## viewpoints".to_string()));
+    assert!(base_meta.attributes.contains(&"## filters".to_string()));
+    assert!(base_meta.attributes.contains(&"## rendering".to_string()));
 
-        let eng_view_meta = pkg_meta
-            .get("Pkg::engineView")
-            .expect("engineView node must appear in package layout");
-        assert!(!eng_view_meta.is_def);
-        assert_eq!(eng_view_meta.stereotype, "«view»");
-        assert_eq!(eng_view_meta.type_name.as_deref(), Some("BaseView"));
-        assert!(eng_view_meta.attributes.contains(&"## viewpoints".to_string()));
-        assert!(eng_view_meta.attributes.contains(&"## exposes".to_string()));
-        assert!(eng_view_meta.attributes.contains(&"## filters".to_string()));
-        assert!(eng_view_meta.attributes.contains(&"## rendering".to_string()));
+    let eng_view_meta = pkg_meta
+        .get("Pkg::engineView")
+        .expect("engineView node must appear in package layout");
+    assert!(!eng_view_meta.is_def);
+    assert_eq!(eng_view_meta.stereotype, "«view»");
+    assert_eq!(eng_view_meta.type_name.as_deref(), Some("BaseView"));
+    assert!(eng_view_meta
+        .attributes
+        .contains(&"## viewpoints".to_string()));
+    assert!(eng_view_meta.attributes.contains(&"## exposes".to_string()));
+    assert!(eng_view_meta.attributes.contains(&"## filters".to_string()));
+    assert!(eng_view_meta
+        .attributes
+        .contains(&"## rendering".to_string()));
 
-        assert!(
-            pkg_input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Specialization
-                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
-                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::BaseView")
-            }),
-            "expected Specialization edge from engineView -> BaseView, got: {:?}",
-            pkg_input.edges
-        );
-        assert!(
-            pkg_input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Expose
-                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
-                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::Engine")
-                    && e.label.as_deref() == Some("«expose»")
-            }),
-            "expected «expose» edge from engineView -> Engine, got: {:?}",
-            pkg_input.edges
-        );
-        assert!(
-            pkg_input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Satisfy
-                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
-                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::secVp")
-            }),
-            "expected «satisfy» edge from engineView -> secVp, got: {:?}",
-            pkg_input.edges
-        );
-        assert!(
-            pkg_input.edges.iter().any(|e| {
-                e.kind == RelationshipKind::Dependency
-                    && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
-                    && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::myRender")
-                    && e.label.as_deref() == Some("«render»")
-            }),
-            "expected «render» edge from engineView -> myRender, got: {:?}",
-            pkg_input.edges
-        );
+    assert!(
+        pkg_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Specialization
+                && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::BaseView")
+        }),
+        "expected Specialization edge from engineView -> BaseView, got: {:?}",
+        pkg_input.edges
+    );
+    assert!(
+        pkg_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Expose
+                && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::Engine")
+                && e.label.as_deref() == Some("«expose»")
+        }),
+        "expected «expose» edge from engineView -> Engine, got: {:?}",
+        pkg_input.edges
+    );
+    assert!(
+        pkg_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Satisfy
+                && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::secVp")
+        }),
+        "expected «satisfy» edge from engineView -> secVp, got: {:?}",
+        pkg_input.edges
+    );
+    assert!(
+        pkg_input.edges.iter().any(|e| {
+            e.kind == RelationshipKind::Dependency
+                && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
+                && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::myRender")
+                && e.label.as_deref() == Some("«render»")
+        }),
+        "expected «render» edge from engineView -> myRender, got: {:?}",
+        pkg_input.edges
+    );
 
-        let (view_input, _) = build_layout_input_for_view(
-            graph,
-            &ViewScope::SysmlView(ElementId::new("Pkg::engineView")),
-            ViewKind::General,
-            LayoutDirection::TopToBottom,
-        );
-        assert!(
-            !view_input
-                .nodes
-                .iter()
-                .any(|n| n.path.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")),
-            "active SysmlView must not render itself inside its own view"
-        );
-    }
+    let (view_input, _) = build_layout_input_for_view(
+        graph,
+        &ViewScope::SysmlView(ElementId::new("Pkg::engineView")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(
+        !view_input
+            .nodes
+            .iter()
+            .any(|n| n.path.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")),
+        "active SysmlView must not render itself inside its own view"
+    );
+}

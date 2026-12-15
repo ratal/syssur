@@ -87,11 +87,7 @@ pub(crate) fn show_hara_view(
         ui.label(RichText::new(tr(locale, TextKey::TabHara)).strong());
         ui.separator();
         ui.selectable_value(&mut state.sub_view, SafetySubView::Hara, "HARA");
-        ui.selectable_value(
-            &mut state.sub_view,
-            SafetySubView::Fmea,
-            "FMEA / FMECA",
-        );
+        ui.selectable_value(&mut state.sub_view, SafetySubView::Fmea, "FMEA / FMECA");
         ui.selectable_value(&mut state.sub_view, SafetySubView::Fta, "FTA");
     });
     ui.separator();
@@ -245,10 +241,8 @@ fn show_hara_subview(
     if all_rows.is_empty() {
         ui.add_space(16.0);
         ui.label(
-            RichText::new(
-                "No ISO 26262 HazardousEvent elements found in the active workspace.",
-            )
-            .color(palette.text_muted),
+            RichText::new("No ISO 26262 HazardousEvent elements found in the active workspace.")
+                .color(palette.text_muted),
         );
         ui.add_space(6.0);
         ui.label(
@@ -294,12 +288,8 @@ fn show_hara_subview(
                     {
                         action = Some(HaraAction::SelectElement(row.event_id.clone()));
                     }
-                    ui.label(
-                        RichText::new(row.malfunction.as_deref().unwrap_or("—")).small(),
-                    );
-                    ui.label(
-                        RichText::new(row.situation.as_deref().unwrap_or("—")).small(),
-                    );
+                    ui.label(RichText::new(row.malfunction.as_deref().unwrap_or("—")).small());
+                    ui.label(RichText::new(row.situation.as_deref().unwrap_or("—")).small());
                     ui.label(RichText::new(row.severity.map_or("—", Severity::label)).small());
                     ui.label(RichText::new(row.exposure.map_or("—", Exposure::label)).small());
                     ui.label(
@@ -333,8 +323,7 @@ fn show_hara_subview(
                         }
                     }
 
-                    if let (Some(gid), Some(glbl)) = (&row.safety_goal_id, &row.safety_goal_name)
-                    {
+                    if let (Some(gid), Some(glbl)) = (&row.safety_goal_id, &row.safety_goal_name) {
                         if ui
                             .selectable_label(false, RichText::new(glbl).small())
                             .clicked()
@@ -342,14 +331,12 @@ fn show_hara_subview(
                             action = Some(HaraAction::SelectElement(gid.clone()));
                         }
                     } else {
-                        let missing_col = if row
-                            .effective_asil()
-                            .is_some_and(|l| l != AsilLevel::Qm)
-                        {
-                            palette.warning
-                        } else {
-                            palette.text_muted
-                        };
+                        let missing_col =
+                            if row.effective_asil().is_some_and(|l| l != AsilLevel::Qm) {
+                                palette.warning
+                            } else {
+                                palette.text_muted
+                            };
                         ui.label(RichText::new("—").small().color(missing_col));
                     }
 
@@ -385,7 +372,11 @@ fn show_fmea_subview(
     let report = generate_fmea(graph);
 
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("Rows: {}", report.rows.len())).small().strong());
+        ui.label(
+            RichText::new(format!("Rows: {}", report.rows.len()))
+                .small()
+                .strong(),
+        );
         ui.separator();
         for (ap, cnt) in [
             (ActionPriority::High, report.high_ap_count),
@@ -426,7 +417,10 @@ fn show_fmea_subview(
         }
         if ui.button("Copy Markdown").clicked() {
             ui.ctx().copy_text(format_fmea_markdown(&report));
-            state.status_msg = Some(format!("Copied {} FMEA row(s) as Markdown", report.rows.len()));
+            state.status_msg = Some(format!(
+                "Copied {} FMEA row(s) as Markdown",
+                report.rows.len()
+            ));
         }
         if ui.button("Copy JSON").clicked() {
             let json = serde_json::to_string_pretty(&report).unwrap_or_default();
@@ -442,8 +436,10 @@ fn show_fmea_subview(
     if report.rows.is_empty() {
         ui.add_space(12.0);
         ui.label(
-            RichText::new("No FMEA entries derived yet — add parts/actions with @Asil or @FailureMode.")
-                .color(palette.text_muted),
+            RichText::new(
+                "No FMEA entries derived yet — add parts/actions with @Asil or @FailureMode.",
+            )
+            .color(palette.text_muted),
         );
         return None;
     }
@@ -452,7 +448,11 @@ fn show_fmea_subview(
     let mut visible: Vec<_> = report
         .rows
         .iter()
-        .filter(|r| state.ap_filter.is_none_or(|ap| r.action_priority == Some(ap)))
+        .filter(|r| {
+            state
+                .ap_filter
+                .is_none_or(|ap| r.action_priority == Some(ap))
+        })
         .filter(|r| {
             q_lower.is_empty()
                 || r.element_name.to_ascii_lowercase().contains(&q_lower)
@@ -535,7 +535,9 @@ fn show_fmea_subview(
                     ui.label(
                         RichText::new(r.detection_mechanism.as_deref().unwrap_or("—")).small(),
                     );
-                    ui.label(RichText::new(r.severity.map_or("—".into(), |v| v.to_string())).small());
+                    ui.label(
+                        RichText::new(r.severity.map_or("—".into(), |v| v.to_string())).small(),
+                    );
                     ui.label(
                         RichText::new(r.occurrence.map_or("—".into(), |v| v.to_string())).small(),
                     );
@@ -614,8 +616,11 @@ fn show_fta_subview(
                     .color(asil_color32(asil)),
             );
         }
-        let pmhf_txt = match (tree.computed_pmhf_fit, tree.pmhf_target_fit, tree.pmhf_meets_target)
-        {
+        let pmhf_txt = match (
+            tree.computed_pmhf_fit,
+            tree.pmhf_target_fit,
+            tree.pmhf_meets_target,
+        ) {
             (Some(c), Some(t), Some(true)) => (
                 format!("PMHF: {c:.3} FIT (< {t:.0} FIT PASS)"),
                 palette.success,

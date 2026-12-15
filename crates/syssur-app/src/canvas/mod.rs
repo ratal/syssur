@@ -192,7 +192,11 @@ impl DiagramCanvas {
         self.selected_edge = None;
     }
 
-    pub fn toggle_node_selection(&mut self, path: syssur_model::InstancePath, layout: &LayoutOutput) {
+    pub fn toggle_node_selection(
+        &mut self,
+        path: syssur_model::InstancePath,
+        layout: &LayoutOutput,
+    ) {
         if let Some(ref sel) = self.selected {
             self.selected_nodes.insert(sel.canonical_key());
         }
@@ -225,7 +229,11 @@ impl DiagramCanvas {
         self.selected_edge = None;
     }
 
-    pub(super) fn collect_dragged_keys(&self, primary_key: &str, layout: &LayoutOutput) -> Vec<String> {
+    pub(super) fn collect_dragged_keys(
+        &self,
+        primary_key: &str,
+        layout: &LayoutOutput,
+    ) -> Vec<String> {
         let mut roots: BTreeSet<String> = BTreeSet::new();
         let primary_in_multi = (self.selected_nodes.contains(primary_key)
             || self

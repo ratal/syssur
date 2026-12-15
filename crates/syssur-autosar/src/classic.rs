@@ -139,7 +139,13 @@ pub fn build_classic_arxml(
             elems
         };
 
-        build_classic_ecu(&ecu_elems, ecu, &refs.swcs, &refs.ports, &mut connector_count)?;
+        build_classic_ecu(
+            &ecu_elems,
+            ecu,
+            &refs.swcs,
+            &refs.ports,
+            &mut connector_count,
+        )?;
     }
 
     if opts.split_by_ecu {
@@ -324,7 +330,12 @@ fn build_classic_interface(
         InterfaceKind::ClientServer => {
             let cs = if_elems
                 .create_named_sub_element(ElementName::ClientServerInterface, &iface.short_name)
-                .map_err(|e| format!("create CLIENT-SERVER-INTERFACE {} failed: {e}", iface.short_name))?;
+                .map_err(|e| {
+                    format!(
+                        "create CLIENT-SERVER-INTERFACE {} failed: {e}",
+                        iface.short_name
+                    )
+                })?;
             cs.create_sub_element(ElementName::IsService)
                 .and_then(|e| e.set_character_data(if iface.is_service { "true" } else { "false" }))
                 .map_err(|e| format!("IS-SERVICE failed: {e}"))?;
@@ -359,7 +370,12 @@ fn build_classic_interface(
         InterfaceKind::SenderReceiver | InterfaceKind::ServiceInterface => {
             let sr = if_elems
                 .create_named_sub_element(ElementName::SenderReceiverInterface, &iface.short_name)
-                .map_err(|e| format!("create SENDER-RECEIVER-INTERFACE {} failed: {e}", iface.short_name))?;
+                .map_err(|e| {
+                    format!(
+                        "create SENDER-RECEIVER-INTERFACE {} failed: {e}",
+                        iface.short_name
+                    )
+                })?;
             sr.create_sub_element(ElementName::IsService)
                 .and_then(|e| e.set_character_data(if iface.is_service { "true" } else { "false" }))
                 .map_err(|e| format!("IS-SERVICE failed: {e}"))?;
@@ -502,7 +518,10 @@ fn populate_composition(
                 .create_sub_element(ElementName::TypeTref)
                 .and_then(|r| r.set_reference_target(swc_el))
                 .map_err(|e| format!("SW-COMPONENT-PROTOTYPE TYPE-TREF failed: {e}"))?;
-            proto_elems.insert(inst.short_name.clone(), (proto, inst.swc_short_name.clone()));
+            proto_elems.insert(
+                inst.short_name.clone(),
+                (proto, inst.swc_short_name.clone()),
+            );
         }
     }
 

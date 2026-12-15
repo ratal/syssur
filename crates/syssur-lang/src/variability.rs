@@ -298,7 +298,11 @@ impl<'a> ExtractCtx<'a> {
         None
     }
 
-    fn infer_discipline(&self, id: &ElementId, default: VariationDiscipline) -> VariationDiscipline {
+    fn infer_discipline(
+        &self,
+        id: &ElementId,
+        default: VariationDiscipline,
+    ) -> VariationDiscipline {
         for ann in &self.graph.metadata_annotations {
             let tail = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
             if tail == "VariantGroup" && &ann.target == id {
@@ -312,7 +316,11 @@ impl<'a> ExtractCtx<'a> {
         let qn = id.as_str().to_ascii_lowercase();
         let has_safety_ann = self.graph.metadata_annotations.iter().any(|ann| {
             let tail = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
-            (&ann.target == id || ann.target.as_str().starts_with(&format!("{}::", id.as_str())))
+            (&ann.target == id
+                || ann
+                    .target
+                    .as_str()
+                    .starts_with(&format!("{}::", id.as_str())))
                 && matches!(
                     tail,
                     "Hazard" | "HazardousEvent" | "Risk" | "ThreatScenario" | "Asset" | "CyberRisk"
@@ -358,9 +366,7 @@ impl<'a> ExtractCtx<'a> {
         }
         // Remove duplicate variant names preserving order.
         let mut seen_v = BTreeSet::new();
-        point
-            .variants
-            .retain(|v| seen_v.insert(v.name.clone()));
+        point.variants.retain(|v| seen_v.insert(v.name.clone()));
         self.points.push(point);
     }
 
@@ -370,7 +376,8 @@ impl<'a> ExtractCtx<'a> {
             if self.is_variation(&def.id) {
                 let mut variants = Vec::new();
                 for p in &def.parts {
-                    if self.is_variant(&p.id) || def.parts.iter().all(|c| !self.is_variation(&c.id)) {
+                    if self.is_variant(&p.id) || def.parts.iter().all(|c| !self.is_variation(&c.id))
+                    {
                         variants.push(self.variant_from_part(p));
                     }
                 }
@@ -388,7 +395,11 @@ impl<'a> ExtractCtx<'a> {
                     min_select,
                     max_select,
                     variants,
-                    doc: self.graph.generic_elements.get(&def.id).and_then(|e| e.doc.clone()),
+                    doc: self
+                        .graph
+                        .generic_elements
+                        .get(&def.id)
+                        .and_then(|e| e.doc.clone()),
                     span: def.span.clone(),
                 });
             }
@@ -439,7 +450,11 @@ impl<'a> ExtractCtx<'a> {
                 min_select,
                 max_select,
                 variants,
-                doc: self.graph.generic_elements.get(&part.id).and_then(|e| e.doc.clone()),
+                doc: self
+                    .graph
+                    .generic_elements
+                    .get(&part.id)
+                    .and_then(|e| e.doc.clone()),
                 span: part.span.clone(),
             });
         }
@@ -493,7 +508,11 @@ impl<'a> ExtractCtx<'a> {
             min_select,
             max_select,
             variants,
-            doc: self.graph.generic_elements.get(&attr.id).and_then(|e| e.doc.clone()),
+            doc: self
+                .graph
+                .generic_elements
+                .get(&attr.id)
+                .and_then(|e| e.doc.clone()),
             span: attr.span.clone(),
         });
     }
@@ -610,7 +629,10 @@ impl<'a> ExtractCtx<'a> {
                         variants.push(VariantOption {
                             id: child_req.id.clone(),
                             name: child_req.name.clone(),
-                            type_name: child_req.type_def.as_ref().map(|d| d.short_name().to_string()),
+                            type_name: child_req
+                                .type_def
+                                .as_ref()
+                                .map(|d| d.short_name().to_string()),
                             value_expr: child_req.require_constraints.first().cloned(),
                             doc: child_req.doc.clone(),
                             attributes: attrs,
@@ -673,9 +695,7 @@ impl<'a> ExtractCtx<'a> {
                 SysmlElementKind::Concern
                 | SysmlElementKind::Case
                 | SysmlElementKind::UseCase
-                | SysmlElementKind::VerificationCase => {
-                    VariationDiscipline::Requirements
-                }
+                | SysmlElementKind::VerificationCase => VariationDiscipline::Requirements,
                 SysmlElementKind::Attribute | SysmlElementKind::Calc | SysmlElementKind::Enum => {
                     VariationDiscipline::Parameters
                 }
@@ -774,11 +794,9 @@ impl<'a> ExtractCtx<'a> {
                 .and_then(|m| m.value_expr.clone()),
             doc,
             attributes: attrs,
-            safety_level: self.safety_label(&part.id).or_else(|| {
-                part.type_def
-                    .as_ref()
-                    .and_then(|td| self.safety_label(td))
-            }),
+            safety_level: self
+                .safety_label(&part.id)
+                .or_else(|| part.type_def.as_ref().and_then(|td| self.safety_label(td))),
             span: part.span.clone(),
         }
     }
@@ -969,10 +987,9 @@ fn infer_target_point_variant(
 ) -> (Option<String>, Option<String>) {
     let raw = target.as_str();
     if let Some((parent, child)) = raw.rsplit_once("::") {
-        if let Some(p) = points
-            .iter()
-            .find(|p| p.qualified_name == parent || p.name == parent.rsplit("::").next().unwrap_or(parent))
-        {
+        if let Some(p) = points.iter().find(|p| {
+            p.qualified_name == parent || p.name == parent.rsplit("::").next().unwrap_or(parent)
+        }) {
             return (Some(p.name.clone()), Some(child.to_string()));
         }
     }
@@ -1008,10 +1025,9 @@ fn expr_mentions_variability(expr: &str, points: &[VariationPoint]) -> bool {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
-    points.iter().any(|p| {
-        tokens.contains(&p.name)
-            || p.variants.iter().any(|v| tokens.contains(&v.name))
-    })
+    points
+        .iter()
+        .any(|p| tokens.contains(&p.name) || p.variants.iter().any(|v| tokens.contains(&v.name)))
 }
 
 fn extract_named_configurations(
@@ -1042,7 +1058,10 @@ fn extract_named_configurations(
                 FeatureOrigin::Subsetted(orig) => orig.short_name(),
                 _ => nested.name.as_str(),
             };
-            if let Some(point) = point_by_name.get(candidate_key).or_else(|| point_by_name.get(&nested.name)) {
+            if let Some(point) = point_by_name
+                .get(candidate_key)
+                .or_else(|| point_by_name.get(&nested.name))
+            {
                 if let Some(matched) = match_variant_from_nested(graph, nested, point) {
                     selections.insert(point.name.clone(), matched);
                 }
@@ -1056,7 +1075,10 @@ fn extract_named_configurations(
                 FeatureOrigin::Subsetted(orig) => orig.short_name(),
                 _ => attr.name.as_str(),
             };
-            if let Some(point) = point_by_name.get(candidate_key).or_else(|| point_by_name.get(&attr.name)) {
+            if let Some(point) = point_by_name
+                .get(candidate_key)
+                .or_else(|| point_by_name.get(&attr.name))
+            {
                 if let Some(ref val) = attr.value_expr {
                     let cleaned = clean_value_token(val);
                     if let Some(matched) = match_variant_name(&cleaned, point) {
@@ -1071,9 +1093,7 @@ fn extract_named_configurations(
             if let Some((lhs, rhs)) = parse_redef_assignment(feat) {
                 if let Some(point) = point_by_name.get(lhs) {
                     if let Some(matched) = match_variant_name(rhs, point) {
-                        selections
-                            .entry(point.name.clone())
-                            .or_insert(matched);
+                        selections.entry(point.name.clone()).or_insert(matched);
                     }
                 }
             }
@@ -1084,7 +1104,10 @@ fn extract_named_configurations(
                 id: part.id.clone(),
                 name: part.name.clone(),
                 base_def: part.type_def.as_ref().map(|d| d.short_name().to_string()),
-                doc: graph.generic_elements.get(&part.id).and_then(|e| e.doc.clone()),
+                doc: graph
+                    .generic_elements
+                    .get(&part.id)
+                    .and_then(|e| e.doc.clone()),
                 selections,
                 span: part.span.clone(),
             });
@@ -1150,7 +1173,11 @@ fn parse_redef_assignment(raw: &str) -> Option<(&str, &str)> {
         .next()
         .map(str::trim)
         .filter(|s| !s.is_empty())?;
-    let rhs = rhs_raw.trim().trim_end_matches(';').trim().trim_matches('"');
+    let rhs = rhs_raw
+        .trim()
+        .trim_end_matches(';')
+        .trim()
+        .trim_matches('"');
     if rhs.is_empty() {
         None
     } else {
@@ -1279,9 +1306,7 @@ fn normalize_selections(
             continue;
         }
         if let Some(point) = model.points.iter().find(|p| {
-            p.name == *k
-                || p.qualified_name == *k
-                || k.rsplit("::").next() == Some(p.name.as_str())
+            p.name == *k || p.qualified_name == *k || k.rsplit("::").next() == Some(p.name.as_str())
         }) {
             let matched = match_variant_name(&trimmed_v, point).unwrap_or(trimmed_v);
             norm.insert(point.name.clone(), matched);
@@ -1497,8 +1522,7 @@ fn tokenize_expr(input: &str) -> Vec<Token> {
             c if c.is_alphanumeric() || c == '_' => {
                 let start = i;
                 while i < chars.len()
-                    && (chars[i].is_alphanumeric()
-                        || matches!(chars[i], '_' | '.' | ':'))
+                    && (chars[i].is_alphanumeric() || matches!(chars[i], '_' | '.' | ':'))
                 {
                     i += 1;
                 }
@@ -1796,13 +1820,9 @@ fn compare_vals(lhs: &ExprVal, rhs: &ExprVal, op: &Token) -> Option<bool> {
     match op {
         Token::Eq | Token::Ne => {
             let eq_opt = match (lhs, rhs) {
-                (ExprVal::Str(Some(a)), ExprVal::Str(Some(b))) => {
-                    Some(a.eq_ignore_ascii_case(b))
-                }
+                (ExprVal::Str(Some(a)), ExprVal::Str(Some(b))) => Some(a.eq_ignore_ascii_case(b)),
                 (ExprVal::Bool(Some(a)), ExprVal::Bool(Some(b))) => Some(a == b),
-                (ExprVal::Num(Some(a)), ExprVal::Num(Some(b))) => {
-                    Some((*a - *b).abs() <= 1e-9)
-                }
+                (ExprVal::Num(Some(a)), ExprVal::Num(Some(b))) => Some((*a - *b).abs() <= 1e-9),
                 _ => match (to_f64(lhs), to_f64(rhs)) {
                     (Some(a), Some(b)) => Some((a - b).abs() <= 1e-9),
                     _ => None,
@@ -1854,7 +1874,9 @@ pub fn verify_configuration_with_z3(
     if smt_violated {
         for c in &smt.constraints {
             if c.eval_status == "Violated"
-                || c.smt_status.as_deref().is_some_and(|s| s.contains("Violated"))
+                || c.smt_status
+                    .as_deref()
+                    .is_some_and(|s| s.contains("Violated"))
             {
                 unsat_reasons.push(format!("SMT violated: {}", c.name));
             }
@@ -2028,7 +2050,12 @@ pub fn materialize_configuration_sysml(
         match point.discipline {
             VariationDiscipline::Parameters => {
                 let rhs = match point.type_name.as_deref() {
-                    Some(ty) if !ty.eq_ignore_ascii_case("String") && !ty.eq_ignore_ascii_case("Real") && !ty.eq_ignore_ascii_case("Integer") && !ty.eq_ignore_ascii_case("Boolean") => {
+                    Some(ty)
+                        if !ty.eq_ignore_ascii_case("String")
+                            && !ty.eq_ignore_ascii_case("Real")
+                            && !ty.eq_ignore_ascii_case("Integer")
+                            && !ty.eq_ignore_ascii_case("Boolean") =>
+                    {
                         format!("{ty}::{chosen}")
                     }
                     _ => format!("\"{chosen}\""),
@@ -2053,10 +2080,7 @@ pub fn materialize_configuration_sysml(
             VariationDiscipline::Architecture | VariationDiscipline::SafetyCyber => {
                 if let Some(v) = variant {
                     if let Some(ref td) = v.type_name {
-                        out.push_str(&format!(
-                            "        part :>> {} : {};\n",
-                            point.name, td
-                        ));
+                        out.push_str(&format!("        part :>> {} : {};\n", point.name, td));
                     } else {
                         out.push_str(&format!(
                             "        part {}_variant = {};\n",
@@ -2082,7 +2106,8 @@ pub fn format_variability_csv(
     eval: &ConfigurationEvalResult,
     active_selections: &BTreeMap<String, String>,
 ) -> String {
-    let mut out = String::from("Discipline,VariationPoint,Variant,ActiveSelected,Status,BlockedReason");
+    let mut out =
+        String::from("Discipline,VariationPoint,Variant,ActiveSelected,Status,BlockedReason");
     for cfg in &model.configurations {
         out.push(',');
         out.push_str(&csv_escape(&cfg.name));
@@ -2104,9 +2129,7 @@ pub fn format_variability_csv(
             } else {
                 "Available"
             };
-            let reason = blocked
-                .map(|b| b.reasons.join("; "))
-                .unwrap_or_default();
+            let reason = blocked.map(|b| b.reasons.join("; ")).unwrap_or_default();
             out.push_str(&format!(
                 "{},{},{},{},{},{}",
                 csv_escape(point.discipline.label()),
@@ -2138,7 +2161,9 @@ pub fn format_variability_markdown(
     active_selections: &BTreeMap<String, String>,
 ) -> String {
     let norm = normalize_selections(model, active_selections);
-    let mut out = String::from("### MBPLE Configuration Matrix\n\n| Discipline | Variation Point | Active Selection |");
+    let mut out = String::from(
+        "### MBPLE Configuration Matrix\n\n| Discipline | Variation Point | Active Selection |",
+    );
     for cfg in &model.configurations {
         out.push_str(&format!(" {} |", cfg.name.replace('|', "\\|")));
     }

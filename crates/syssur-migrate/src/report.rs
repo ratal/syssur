@@ -111,7 +111,11 @@ impl MigrationReport {
         let _ = writeln!(out, "# SysML v1 -> v2 Migration Report\n");
         let _ = writeln!(out, "- **Source:** `{}`", self.source_filename);
         let _ = writeln!(out, "- **Detected Dialect:** `{}`", self.detected_dialect);
-        let _ = writeln!(out, "- **Generated Files:** {}", self.summary.files_generated);
+        let _ = writeln!(
+            out,
+            "- **Generated Files:** {}",
+            self.summary.files_generated
+        );
         let _ = writeln!(
             out,
             "- **Elements:** {} total ({} mapped, {} approximated, {} unmapped, {} skipped)",

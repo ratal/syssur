@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub enum Locale {
     #[default]
     En,
@@ -155,11 +157,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::En,
         files: &[
             ("common.ftl", include_str!("../../locales/en-US/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/en-US/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/en-US/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/en-US/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/en-US/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/en-US/io.ftl")),
             ("editor.ftl", include_str!("../../locales/en-US/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/en-US/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/en-US/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/en-US/ai.ftl")),
         ],
     },
@@ -167,11 +178,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::Fr,
         files: &[
             ("common.ftl", include_str!("../../locales/fr/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/fr/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/fr/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/fr/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/fr/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/fr/io.ftl")),
             ("editor.ftl", include_str!("../../locales/fr/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/fr/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/fr/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/fr/ai.ftl")),
         ],
     },
@@ -179,11 +199,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::De,
         files: &[
             ("common.ftl", include_str!("../../locales/de/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/de/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/de/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/de/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/de/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/de/io.ftl")),
             ("editor.ftl", include_str!("../../locales/de/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/de/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/de/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/de/ai.ftl")),
         ],
     },
@@ -191,11 +220,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::Es,
         files: &[
             ("common.ftl", include_str!("../../locales/es/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/es/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/es/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/es/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/es/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/es/io.ftl")),
             ("editor.ftl", include_str!("../../locales/es/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/es/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/es/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/es/ai.ftl")),
         ],
     },
@@ -203,11 +241,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::It,
         files: &[
             ("common.ftl", include_str!("../../locales/it/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/it/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/it/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/it/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/it/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/it/io.ftl")),
             ("editor.ftl", include_str!("../../locales/it/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/it/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/it/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/it/ai.ftl")),
         ],
     },
@@ -215,11 +262,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::PtBr,
         files: &[
             ("common.ftl", include_str!("../../locales/pt-BR/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/pt-BR/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/pt-BR/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/pt-BR/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/pt-BR/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/pt-BR/io.ftl")),
             ("editor.ftl", include_str!("../../locales/pt-BR/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/pt-BR/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/pt-BR/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/pt-BR/ai.ftl")),
         ],
     },
@@ -227,11 +283,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::Ja,
         files: &[
             ("common.ftl", include_str!("../../locales/ja/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/ja/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/ja/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/ja/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/ja/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/ja/io.ftl")),
             ("editor.ftl", include_str!("../../locales/ja/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/ja/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/ja/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/ja/ai.ftl")),
         ],
     },
@@ -239,11 +304,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::ZhCn,
         files: &[
             ("common.ftl", include_str!("../../locales/zh-CN/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/zh-CN/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/zh-CN/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/zh-CN/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/zh-CN/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/zh-CN/io.ftl")),
             ("editor.ftl", include_str!("../../locales/zh-CN/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/zh-CN/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/zh-CN/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/zh-CN/ai.ftl")),
         ],
     },
@@ -251,11 +325,20 @@ const EMBEDDED_LOCALES: &[EmbeddedLocaleSource] = &[
         locale: Locale::Ko,
         files: &[
             ("common.ftl", include_str!("../../locales/ko/common.ftl")),
-            ("explorer.ftl", include_str!("../../locales/ko/explorer.ftl")),
-            ("inspector.ftl", include_str!("../../locales/ko/inspector.ftl")),
+            (
+                "explorer.ftl",
+                include_str!("../../locales/ko/explorer.ftl"),
+            ),
+            (
+                "inspector.ftl",
+                include_str!("../../locales/ko/inspector.ftl"),
+            ),
             ("io.ftl", include_str!("../../locales/ko/io.ftl")),
             ("editor.ftl", include_str!("../../locales/ko/editor.ftl")),
-            ("verification.ftl", include_str!("../../locales/ko/verification.ftl")),
+            (
+                "verification.ftl",
+                include_str!("../../locales/ko/verification.ftl"),
+            ),
             ("ai.ftl", include_str!("../../locales/ko/ai.ftl")),
         ],
     },
@@ -276,12 +359,10 @@ impl I18nCatalog {
                 terms: BTreeMap::new(),
             };
             for (domain, content) in src.files {
-                let parsed = FtlBundle::parse_str(src.locale.bcp47(), content).unwrap_or_else(|e| {
-                    panic!(
-                        "Failed to parse {}/{domain}: {e}",
-                        src.locale.bcp47()
-                    )
-                });
+                let parsed =
+                    FtlBundle::parse_str(src.locale.bcp47(), content).unwrap_or_else(|e| {
+                        panic!("Failed to parse {}/{domain}: {e}", src.locale.bcp47())
+                    });
                 merged.merge(parsed).unwrap_or_else(|e| {
                     panic!("Failed to merge {}/{domain}: {e}", src.locale.bcp47())
                 });
@@ -299,9 +380,7 @@ impl I18nCatalog {
             for &key in TextKey::ALL {
                 let id = key.ftl_id();
                 let val = if loc == Locale::Pseudo {
-                    let base = en_bundle
-                        .format(id, &[])
-                        .unwrap_or_else(|| id.to_string());
+                    let base = en_bundle.format(id, &[]).unwrap_or_else(|| id.to_string());
                     pseudo_localize(&base)
                 } else {
                     bundles
@@ -458,52 +537,99 @@ mod tests {
 
         // CLDR plural rules across locales (French/Portuguese 0/1 -> one, CJK -> other)
         assert_eq!(
-            tr_args(Locale::En, "status-imported-files", &[("count", 1usize.into())]),
+            tr_args(
+                Locale::En,
+                "status-imported-files",
+                &[("count", 1usize.into())]
+            ),
             "Imported 1 model file"
         );
         assert_eq!(
-            tr_args(Locale::En, "status-imported-files", &[("count", 3usize.into())]),
+            tr_args(
+                Locale::En,
+                "status-imported-files",
+                &[("count", 3usize.into())]
+            ),
             "Imported 3 model files"
         );
         assert_eq!(
-            tr_args(Locale::Fr, "status-imported-files", &[("count", 0usize.into())]),
+            tr_args(
+                Locale::Fr,
+                "status-imported-files",
+                &[("count", 0usize.into())]
+            ),
             "0 fichier modèle importé"
         );
         assert_eq!(
-            tr_args(Locale::De, "status-saved-files", &[("count", 2usize.into()), ("target", "model/".into())]),
+            tr_args(
+                Locale::De,
+                "status-saved-files",
+                &[("count", 2usize.into()), ("target", "model/".into())]
+            ),
             "2 Dateien unter model/ gespeichert"
         );
         assert_eq!(
-            tr_args(Locale::Es, "status-saved-files", &[("count", 1usize.into()), ("target", "out.sysml".into())]),
+            tr_args(
+                Locale::Es,
+                "status-saved-files",
+                &[("count", 1usize.into()), ("target", "out.sysml".into())]
+            ),
             "Se guardó 1 archivo en out.sysml"
         );
         assert_eq!(
-            tr_args(Locale::It, "status-imported-files", &[("count", 4usize.into())]),
+            tr_args(
+                Locale::It,
+                "status-imported-files",
+                &[("count", 4usize.into())]
+            ),
             "Importati 4 file di modello"
         );
         assert_eq!(
-            tr_args(Locale::PtBr, "status-imported-files", &[("count", 0usize.into())]),
+            tr_args(
+                Locale::PtBr,
+                "status-imported-files",
+                &[("count", 0usize.into())]
+            ),
             "1 arquivo de modelo importado"
         );
         assert_eq!(
-            tr_args(Locale::PtBr, "status-imported-files", &[("count", 3usize.into())]),
+            tr_args(
+                Locale::PtBr,
+                "status-imported-files",
+                &[("count", 3usize.into())]
+            ),
             "3 arquivos de modelo importados"
         );
         assert_eq!(
-            tr_args(Locale::Ja, "status-imported-files", &[("count", 2usize.into())]),
+            tr_args(
+                Locale::Ja,
+                "status-imported-files",
+                &[("count", 2usize.into())]
+            ),
             "2 個のモデルファイルをインポートしました"
         );
         assert_eq!(
-            tr_args(Locale::ZhCn, "status-saved-files", &[("count", 2usize.into()), ("target", "demo/".into())]),
+            tr_args(
+                Locale::ZhCn,
+                "status-saved-files",
+                &[("count", 2usize.into()), ("target", "demo/".into())]
+            ),
             "已保存 2 个文件至 demo/"
         );
         assert_eq!(
-            tr_args(Locale::Ko, "status-imported-files", &[("count", 5usize.into())]),
+            tr_args(
+                Locale::Ko,
+                "status-imported-files",
+                &[("count", 5usize.into())]
+            ),
             "모델 파일 5개를 가져왔습니다"
         );
 
         // Pseudo-localization preserves placeholder variables & transforms literal text
-        assert_eq!(pseudo_localize("Hello { $name }"), "[!! Ĥêłłö { $name } !!]");
+        assert_eq!(
+            pseudo_localize("Hello { $name }"),
+            "[!! Ĥêłłö { $name } !!]"
+        );
         let pseudo_saved = tr_args(
             Locale::Pseudo,
             "status-saved-files",

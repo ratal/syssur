@@ -260,7 +260,9 @@ pub(crate) fn strip_ansi(s: &str) -> String {
 pub fn parse_stderr_status(preset: LlmProviderPreset, line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     let name = preset.display_name();
-    if lower.contains("status 503") || lower.contains("\"code\":503") || lower.contains("unavailable")
+    if lower.contains("status 503")
+        || lower.contains("\"code\":503")
+        || lower.contains("unavailable")
     {
         Some(format!("{name}: model busy (503 retrying...)"))
     } else if lower.contains("status 429")
@@ -301,10 +303,7 @@ pub fn parse_stream_line(preset: LlmProviderPreset, line: &str) -> Option<String
                 Some(format!("{name}: calling {tool}..."))
             }
             "tool_result" => {
-                let status = val
-                    .get("status")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("done");
+                let status = val.get("status").and_then(|v| v.as_str()).unwrap_or("done");
                 Some(format!("{name}: tool {status}"))
             }
             "assistant" => {
@@ -334,7 +333,10 @@ pub fn parse_stream_line(preset: LlmProviderPreset, line: &str) -> Option<String
                 }
             }
             "error" => {
-                let msg = val.get("message").and_then(|v| v.as_str()).unwrap_or("error");
+                let msg = val
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("error");
                 Some(format!("{name}: error ({msg})"))
             }
             "result" => Some(format!("{name}: finalizing...")),
@@ -570,10 +572,8 @@ pub fn parse_cli_stdout(preset: LlmProviderPreset, stdout: &str) -> (String, Opt
                         if val.get("role").and_then(|v| v.as_str()) == Some("assistant") =>
                     {
                         if let Some(chunk) = val.get("content").and_then(|v| v.as_str()) {
-                            let is_delta = val
-                                .get("delta")
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false);
+                            let is_delta =
+                                val.get("delta").and_then(|v| v.as_bool()).unwrap_or(false);
                             if is_delta {
                                 streamed.push_str(chunk);
                             } else if !chunk.trim().is_empty() {
@@ -774,10 +774,8 @@ pub fn spawn_cli_turn(
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let seq = TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-        let mirror_dir = std::env::temp_dir().join(format!(
-            "syssur-cli-agent-{}-{seq}",
-            std::process::id()
-        ));
+        let mirror_dir =
+            std::env::temp_dir().join(format!("syssur-cli-agent-{}-{seq}", std::process::id()));
 
         let result = (|| -> Result<CliAgentOutput, String> {
             std::fs::create_dir_all(&mirror_dir)
@@ -983,7 +981,9 @@ fn collect_sysml_files(
             collect_sysml_files(root, &path, out);
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             if ext == "sysml" || ext == "kerml" {
-                if let (Ok(rel), Ok(text)) = (path.strip_prefix(root), std::fs::read_to_string(&path)) {
+                if let (Ok(rel), Ok(text)) =
+                    (path.strip_prefix(root), std::fs::read_to_string(&path))
+                {
                     out.insert(rel.to_string_lossy().replace('\\', "/"), text);
                 }
             }

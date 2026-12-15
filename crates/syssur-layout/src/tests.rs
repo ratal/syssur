@@ -446,8 +446,12 @@ fn port_placement_faces_connected_neighbor_and_honors_user_override() {
 fn three_level_compound_containers_enclose_descendants_bottom_up() {
     let root = InstancePath::root(ElementId::new("RoverSystem::InspectionRover"));
     let sub = root.push(ElementId::new("RoverSystem::InspectionRover::energy"));
-    let leaf_a = sub.push(ElementId::new("RoverSystem::InspectionRover::energy::battery"));
-    let leaf_b = sub.push(ElementId::new("RoverSystem::InspectionRover::energy::distribution"));
+    let leaf_a = sub.push(ElementId::new(
+        "RoverSystem::InspectionRover::energy::battery",
+    ));
+    let leaf_b = sub.push(ElementId::new(
+        "RoverSystem::InspectionRover::energy::distribution",
+    ));
 
     let input = LayoutInput {
         direction: LayoutDirection::LeftToRight,
@@ -534,8 +538,7 @@ fn three_level_compound_containers_enclose_descendants_bottom_up() {
         "sub container must enclose leaf_a with header clearance: sub={r_sub:?}, a={r_a:?}"
     );
     assert!(
-        r_sub.x + r_sub.w >= r_b.x + r_b.w + 20.0
-            && r_sub.y + r_sub.h >= r_b.y + r_b.h + 18.0,
+        r_sub.x + r_sub.w >= r_b.x + r_b.w + 20.0 && r_sub.y + r_sub.h >= r_b.y + r_b.h + 18.0,
         "sub container must enclose leaf_b: sub={r_sub:?}, b={r_b:?}"
     );
     assert!(
@@ -1062,9 +1065,10 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
         aspect_ratio: Some(1.62),
         ..LayoutOverrides::default()
     };
-    overrides
-        .node_offsets
-        .insert("Pkg::Rover;Main/battery".into(), Point2 { x: 40.2, y: -19.8 });
+    overrides.node_offsets.insert(
+        "Pkg::Rover;Main/battery".into(),
+        Point2 { x: 40.2, y: -19.8 },
+    );
     overrides
         .node_sizes
         .insert("Pkg::Rover;Main/battery".into(), (220.4, 110.1));
@@ -1077,10 +1081,7 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
     );
     overrides.edge_waypoints.insert(
         "Pkg::Rover;Main/battery.powerOut->Pkg::Motor.powerIn".into(),
-        vec![
-            Point2 { x: 210.0, y: 80.0 },
-            Point2 { x: 210.0, y: 140.0 },
-        ],
+        vec![Point2 { x: 210.0, y: 80.0 }, Point2 { x: 210.0, y: 140.0 }],
     );
 
     let dsl = overrides
@@ -1096,10 +1097,7 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
         parsed.node_offsets["Pkg::Rover;Main/battery"],
         Point2 { x: 40.0, y: -20.0 }
     );
-    assert_eq!(
-        parsed.node_sizes["Pkg::Rover;Main/battery"],
-        (220.0, 110.0)
-    );
+    assert_eq!(parsed.node_sizes["Pkg::Rover;Main/battery"], (220.0, 110.0));
     assert_eq!(
         parsed.port_overrides[&("Pkg::Rover;Main/battery".into(), "powerOut".into())],
         PortPlacement {
@@ -1187,10 +1185,7 @@ fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
     );
     overrides.edge_waypoints.insert(
         "Pkg::A.outP->Pkg::B.inP".into(),
-        vec![
-            Point2 { x: 120.0, y: 220.0 },
-            Point2 { x: 260.0, y: 220.0 },
-        ],
+        vec![Point2 { x: 120.0, y: 220.0 }, Point2 { x: 260.0, y: 220.0 }],
     );
 
     let out = compute_layout_with_full_overrides(&input, &overrides);
@@ -1209,9 +1204,9 @@ fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
         );
     }
     assert!(
-        edge.waypoints.windows(2).any(|seg| {
-            (seg[0].y - 220.0).abs() < 0.5 && (seg[1].y - 220.0).abs() < 0.5
-        }),
+        edge.waypoints
+            .windows(2)
+            .any(|seg| { (seg[0].y - 220.0).abs() < 0.5 && (seg[1].y - 220.0).abs() < 0.5 }),
         "expected horizontal routed segment at y=220, got {:?}",
         edge.waypoints
     );

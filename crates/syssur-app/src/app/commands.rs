@@ -57,16 +57,13 @@ impl SyssurApp {
         target: PortEndpoint,
         rel_keyword: Option<String>,
     ) {
-        let common_parent = source
-            .node_path
-            .parent()
-            .and_then(|p| {
-                target
-                    .node_path
-                    .parent()
-                    .filter(|tp| *tp == p)
-                    .and_then(|_| p.leaf().cloned())
-            });
+        let common_parent = source.node_path.parent().and_then(|p| {
+            target
+                .node_path
+                .parent()
+                .filter(|tp| *tp == p)
+                .and_then(|_| p.leaf().cloned())
+        });
 
         let fallback_file = source
             .node_path
@@ -412,11 +409,10 @@ impl SyssurApp {
         target_pkg_id: &ElementId,
         mode: TransferMode,
     ) -> Result<(), String> {
-        let target_pkg = self
-            .graph
-            .packages
-            .get(target_pkg_id)
-            .ok_or_else(|| format!("Target '{}' is not a package", target_pkg_id.short_name()))?;
+        let target_pkg =
+            self.graph.packages.get(target_pkg_id).ok_or_else(|| {
+                format!("Target '{}' is not a package", target_pkg_id.short_name())
+            })?;
         if target_pkg.is_library && target_pkg.is_standard {
             return Err("Cannot modify standard library package".to_string());
         }
@@ -434,9 +430,12 @@ impl SyssurApp {
                 return Err("Cannot transfer standard library package".to_string());
             }
         }
-        let src_span = self
-            .span_for_element(source_id)
-            .ok_or_else(|| format!("Element '{}' has no editable source span", source_id.short_name()))?;
+        let src_span = self.span_for_element(source_id).ok_or_else(|| {
+            format!(
+                "Element '{}' has no editable source span",
+                source_id.short_name()
+            )
+        })?;
         if src_span.start >= src_span.end || !self.collab.files.contains_key(&src_span.file) {
             return Err(format!("Source file '{}' is not editable", src_span.file));
         }
@@ -510,11 +509,7 @@ impl SyssurApp {
             TransferMode::Move => "move",
             TransferMode::Copy => "copy",
         };
-        let summary = format!(
-            "{verb} {} -> {}",
-            source_id.short_name(),
-            target_pkg.name
-        );
+        let summary = format!("{verb} {} -> {}", source_id.short_name(), target_pkg.name);
         let Some(entry) = HistoryEntry::from_deltas(summary.clone(), deltas.clone()) else {
             return false;
         };
@@ -527,10 +522,9 @@ impl SyssurApp {
         self.apply_and_broadcast_texts(&updates);
 
         if mode == TransferMode::Move
-            && self
-                .explorer_clipboard
-                .as_ref()
-                .is_some_and(|cb| cb.mode == ExplorerClipboardMode::Cut && &cb.element_id == source_id)
+            && self.explorer_clipboard.as_ref().is_some_and(|cb| {
+                cb.mode == ExplorerClipboardMode::Cut && &cb.element_id == source_id
+            })
         {
             self.explorer_clipboard = None;
         }
@@ -550,7 +544,10 @@ impl SyssurApp {
             element_id: id.clone(),
             mode: ExplorerClipboardMode::Cut,
         });
-        self.status_line = format!("Cut '{}' (right-click target package to paste)", id.short_name());
+        self.status_line = format!(
+            "Cut '{}' (right-click target package to paste)",
+            id.short_name()
+        );
     }
 
     pub(crate) fn copy_explorer_element(&mut self, id: ElementId) {
@@ -614,7 +611,10 @@ impl SyssurApp {
     }
 
     fn target_package_for_active_view(&self, fallback_file: &str) -> (String, String) {
-        if let Some(tab) = self.active_view_tab.and_then(|tid| self.view_tabs.get(&tid)) {
+        if let Some(tab) = self
+            .active_view_tab
+            .and_then(|tid| self.view_tabs.get(&tid))
+        {
             match &tab.scope {
                 ViewScope::AdHocRoot(root_id) => {
                     if let Some(pkg) = self.graph.packages.get(root_id) {
@@ -630,7 +630,8 @@ impl SyssurApp {
                                 .unwrap_or("")
                                 .trim()
                                 .trim_matches('\'');
-                            if let Some(pkg) = self.graph.packages.values().find(|p| p.name == seg) {
+                            if let Some(pkg) = self.graph.packages.values().find(|p| p.name == seg)
+                            {
                                 return (pkg.name.clone(), pkg.span.file.clone());
                             }
                         }
@@ -719,8 +720,8 @@ impl SyssurApp {
                 });
             }
             "start" | "done" | "fork" | "join" | "decide" | "merge" => {
-                let owner = container_name
-                    .or_else(|| self.default_action_for_file(&file).map(|(n, _)| n));
+                let owner =
+                    container_name.or_else(|| self.default_action_for_file(&file).map(|(n, _)| n));
                 if let Some(act_owner) = owner {
                     self.execute_command(SyssurCommand::CreateControlNode {
                         file,
@@ -733,8 +734,8 @@ impl SyssurApp {
                 }
             }
             "port" if !item.is_def => {
-                let owner = container_name
-                    .unwrap_or_else(|| self.active_root.short_name().to_string());
+                let owner =
+                    container_name.unwrap_or_else(|| self.active_root.short_name().to_string());
                 self.execute_command(SyssurCommand::CreatePort {
                     file,
                     owner_def: owner,
@@ -744,8 +745,8 @@ impl SyssurApp {
                 });
             }
             "~port" => {
-                let owner = container_name
-                    .unwrap_or_else(|| self.active_root.short_name().to_string());
+                let owner =
+                    container_name.unwrap_or_else(|| self.active_root.short_name().to_string());
                 self.execute_command(SyssurCommand::CreatePort {
                     file,
                     owner_def: owner,
@@ -851,7 +852,10 @@ impl SyssurApp {
         let (owner_scope, file) = match rel_keyword {
             "transition" => {
                 let owner = parent_short
-                    .or_else(|| self.default_state_for_file(&self.active_file).map(|(n, _)| n))
+                    .or_else(|| {
+                        self.default_state_for_file(&self.active_file)
+                            .map(|(n, _)| n)
+                    })
                     .unwrap_or_else(|| self.default_package_for_file(&self.active_file));
                 let f = self
                     .graph
@@ -862,7 +866,10 @@ impl SyssurApp {
             }
             "succession" | "guarded_succession" => {
                 let owner = parent_short
-                    .or_else(|| self.default_action_for_file(&self.active_file).map(|(n, _)| n))
+                    .or_else(|| {
+                        self.default_action_for_file(&self.active_file)
+                            .map(|(n, _)| n)
+                    })
                     .unwrap_or_else(|| self.default_package_for_file(&self.active_file));
                 let f = self
                     .graph
@@ -897,8 +904,7 @@ impl SyssurApp {
                     .leaf()
                     .map(|id| self.file_for_element(id))
                     .unwrap_or_else(|| self.active_file.clone());
-                let owner = parent_short
-                    .unwrap_or_else(|| self.default_package_for_file(&f));
+                let owner = parent_short.unwrap_or_else(|| self.default_package_for_file(&f));
                 (owner, f)
             }
         };
@@ -919,5 +925,4 @@ impl SyssurApp {
             guard: effective_guard,
         });
     }
-
 }

@@ -5,9 +5,7 @@
 pub mod autocomplete;
 pub mod highlight;
 
-use self::autocomplete::{
-    apply_completion, handle_autocomplete_keys, show_autocomplete_popup,
-};
+use self::autocomplete::{apply_completion, handle_autocomplete_keys, show_autocomplete_popup};
 use self::highlight::{build_code_layout_job, find_code_matches, severity_color, CodeMatch};
 use crate::app::EditorSettings;
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
@@ -270,8 +268,12 @@ pub fn show_code_tab(
                                     ),
                                 ],
                             );
-                            ui.label(RichText::new(format!("● {}", peer.display_name)).small().color(col))
-                                .on_hover_text(peer_tip);
+                            ui.label(
+                                RichText::new(format!("● {}", peer.display_name))
+                                    .small()
+                                    .color(col),
+                            )
+                            .on_hover_text(peer_tip);
                         });
                 }
             }
@@ -330,8 +332,7 @@ pub fn show_code_tab(
         .unwrap_or_default();
     if !matches.is_empty() {
         if f3_prev {
-            draft.code_search_index =
-                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_index = (draft.code_search_index + matches.len() - 1) % matches.len();
             draft.code_search_scroll_pending = true;
         } else if f3_next {
             draft.code_search_index = (draft.code_search_index + 1) % matches.len();
@@ -408,8 +409,7 @@ pub fn show_code_tab(
             .on_hover_text(tr(locale, TextKey::EditorPrevMatch))
             .clicked()
         {
-            draft.code_search_index =
-                (draft.code_search_index + matches.len() - 1) % matches.len();
+            draft.code_search_index = (draft.code_search_index + matches.len() - 1) % matches.len();
             draft.code_search_scroll_pending = true;
         }
         if ui
@@ -605,11 +605,14 @@ pub fn show_code_tab(
                         let painter = ui.painter().with_clip_rect(gutter_rect);
                         for line_no in 1..=line_count {
                             let y = gutter_rect.top() + top_pad + (line_no - 1) as f32 * row_h;
-                            if y > ui.clip_rect().bottom() + row_h || y + row_h < ui.clip_rect().top() {
+                            if y > ui.clip_rect().bottom() + row_h
+                                || y + row_h < ui.clip_rect().top()
+                            {
                                 continue;
                             }
                             if let Some(&sev) = line_sevs.get(&line_no) {
-                                let dot_center = egui::pos2(gutter_rect.left() + 7.0, y + row_h * 0.5);
+                                let dot_center =
+                                    egui::pos2(gutter_rect.left() + 7.0, y + row_h * 0.5);
                                 painter.circle_filled(
                                     dot_center,
                                     3.2,
@@ -643,7 +646,11 @@ pub fn show_code_tab(
                                 None
                             };
                         let effective_spans = spans.or(owned_fallback.as_deref());
-                        let eff_wrap = if use_nowrap { f32::INFINITY } else { wrap_width };
+                        let eff_wrap = if use_nowrap {
+                            f32::INFINITY
+                        } else {
+                            wrap_width
+                        };
                         let job = build_code_layout_job(
                             s,
                             effective_spans,
@@ -676,9 +683,11 @@ pub fn show_code_tab(
                         editor_text_changed = true;
                         if editor_settings.auto_indent && !is_read_only && !key_ev.consumed_enter {
                             if let Some(cur_range) = output.state.cursor.char_range() {
-                                if let Some(indented_char) =
-                                    try_auto_indent(&mut text, prev_len, cur_range.primary.index.into())
-                                {
+                                if let Some(indented_char) = try_auto_indent(
+                                    &mut text,
+                                    prev_len,
+                                    cur_range.primary.index.into(),
+                                ) {
                                     new_cursor_char = Some(indented_char);
                                 }
                             }
@@ -686,14 +695,18 @@ pub fn show_code_tab(
                     }
 
                     if let Some(c_idx) = new_cursor_char {
-                        output.state.cursor.set_char_range(Some(
-                            egui::text::CCursorRange::one(egui::text::CCursor::new(c_idx)),
-                        ));
+                        output
+                            .state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::one(
+                                egui::text::CCursor::new(c_idx),
+                            )));
                         output.state.clone().store(ui.ctx(), output.response.id);
                     }
 
                     // Pending jump from search bar, Details "Open in .sysml Code", or clicking a diagnostic row.
-                    if let Some((ref jfile, jstart, jend)) = draft.code_editor.pending_jump.clone() {
+                    if let Some((ref jfile, jstart, jend)) = draft.code_editor.pending_jump.clone()
+                    {
                         if jfile == &display_file {
                             let (cstart, cend) =
                                 clamp_jump_selection_to_header_line(&text, jstart, jend);
@@ -748,28 +761,28 @@ pub fn show_code_tab(
                             if !hovered_diags.is_empty() {
                                 <egui::Response as Clone>::clone(&output.response)
                                     .on_hover_ui_at_pointer(|ui| {
-                                    for d in hovered_diags {
-                                        let rule_str = d
-                                            .rule
-                                            .as_deref()
-                                            .map(|r| format!(" · {r}"))
-                                            .unwrap_or_default();
-                                        let sev_tag = match d.severity {
-                                            DiagnosticSeverity::Error => "ERR",
-                                            DiagnosticSeverity::Warning => "WARN",
-                                            DiagnosticSeverity::Info => "INFO",
-                                            DiagnosticSeverity::Hint => "HINT",
-                                        };
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "[{sev_tag}{rule_str}] {}",
-                                                d.message
-                                            ))
-                                            .color(severity_color(d.severity, dark_mode))
-                                            .small(),
-                                        );
-                                    }
-                                });
+                                        for d in hovered_diags {
+                                            let rule_str = d
+                                                .rule
+                                                .as_deref()
+                                                .map(|r| format!(" · {r}"))
+                                                .unwrap_or_default();
+                                            let sev_tag = match d.severity {
+                                                DiagnosticSeverity::Error => "ERR",
+                                                DiagnosticSeverity::Warning => "WARN",
+                                                DiagnosticSeverity::Info => "INFO",
+                                                DiagnosticSeverity::Hint => "HINT",
+                                            };
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "[{sev_tag}{rule_str}] {}",
+                                                    d.message
+                                                ))
+                                                .color(severity_color(d.severity, dark_mode))
+                                                .small(),
+                                            );
+                                        }
+                                    });
                             }
                         }
                     }
@@ -796,7 +809,8 @@ pub fn show_code_tab(
                 draft.code_editor.ac_last_cursor_byte = Some(cbyte);
                 let should_query = key_ev.trigger_manual
                     || (editor_text_changed && editor_settings.autocomplete_auto_trigger)
-                    || (draft.code_editor.ac_open && cbyte != draft.code_editor.ac_dismissed_cursor.unwrap_or(usize::MAX));
+                    || (draft.code_editor.ac_open
+                        && cbyte != draft.code_editor.ac_dismissed_cursor.unwrap_or(usize::MAX));
                 if should_query {
                     let res = complete_at(
                         &text,
@@ -808,7 +822,8 @@ pub fn show_code_tab(
                     if res.items.is_empty() {
                         draft.code_editor.ac_open = false;
                         draft.code_editor.ac_items.clear();
-                    } else if key_ev.trigger_manual || res.trigger_auto || draft.code_editor.ac_open {
+                    } else if key_ev.trigger_manual || res.trigger_auto || draft.code_editor.ac_open
+                    {
                         draft.code_editor.ac_open = true;
                         draft.code_editor.ac_items = res.items;
                         draft.code_editor.ac_replace_start = res.replace_start;
@@ -828,7 +843,8 @@ pub fn show_code_tab(
 
         if let (Some(anchor), true) = (caret_anchor, draft.code_editor.ac_open) {
             if let Some(clicked_idx) = show_autocomplete_popup(ui, anchor, &mut draft.code_editor) {
-                if let Some(new_c) = apply_completion(&mut text, &mut draft.code_editor, clicked_idx)
+                if let Some(new_c) =
+                    apply_completion(&mut text, &mut draft.code_editor, clicked_idx)
                 {
                     changed = true;
                     draft.code_editor.pending_jump = Some((
@@ -1022,13 +1038,11 @@ pub fn show_code_tab(
                                 "editor-quick-fix",
                                 &[("label", FluentValue::from(fix.label.as_str()))],
                             );
-                            let btn_text = RichText::new(fix_lbl)
-                                .small()
-                                .color(if fix.deletes {
-                                    Color32::from_rgb(245, 165, 105)
-                                } else {
-                                    Color32::from_rgb(125, 220, 165)
-                                });
+                            let btn_text = RichText::new(fix_lbl).small().color(if fix.deletes {
+                                Color32::from_rgb(245, 165, 105)
+                            } else {
+                                Color32::from_rgb(125, 220, 165)
+                            });
                             let tip = if fix.deletes {
                                 tr(locale, TextKey::EditorQuickFixDeleteTip)
                             } else {

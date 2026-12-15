@@ -131,7 +131,11 @@ pub fn show_ai_tab(
                                 .weak(),
                         );
                         ui.add_space(4.0);
-                        for key in [TextKey::AiStarter1, TextKey::AiStarter2, TextKey::AiStarter3] {
+                        for key in [
+                            TextKey::AiStarter1,
+                            TextKey::AiStarter2,
+                            TextKey::AiStarter3,
+                        ] {
                             let starter = tr(locale, key);
                             if ui
                                 .add(
@@ -240,19 +244,17 @@ pub fn show_ai_tab(
                             "ai-cli-debug-log",
                             &[("count", FluentValue::from(state.live_cli_log.len()))],
                         );
-                        egui::CollapsingHeader::new(
-                            RichText::new(log_title).small().weak(),
-                        )
-                        .id_salt("ai_live_cli_debug_log")
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            ui.add(
-                                TextEdit::multiline(&mut log_text.as_str())
-                                    .font(egui::TextStyle::Monospace)
-                                    .desired_rows(6)
-                                    .desired_width(ui.available_width()),
-                            );
-                        });
+                        egui::CollapsingHeader::new(RichText::new(log_title).small().weak())
+                            .id_salt("ai_live_cli_debug_log")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    TextEdit::multiline(&mut log_text.as_str())
+                                        .font(egui::TextStyle::Monospace)
+                                        .desired_rows(6)
+                                        .desired_width(ui.available_width()),
+                                );
+                            });
                     }
                 });
         });
@@ -312,9 +314,7 @@ pub fn show_ai_settings_panel(
                             tr(locale, TextKey::AiUse)
                         };
                         if ui
-                            .push_id(idx, |ui| {
-                                ui.selectable_label(is_active, btn_text)
-                            })
+                            .push_id(idx, |ui| ui.selectable_label(is_active, btn_text))
                             .inner
                             .clicked()
                         {

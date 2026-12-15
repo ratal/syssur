@@ -130,7 +130,8 @@ fn anthropic_protocol_groups_tool_results_and_parses_tool_use() {
         },
     ];
 
-    let req = build_http_request(&cfg, "sys", &messages, &sysml_tool_specs()).expect("anthropic req");
+    let req =
+        build_http_request(&cfg, "sys", &messages, &sysml_tool_specs()).expect("anthropic req");
     assert_eq!(req.url, "https://api.anthropic.com/v1/messages");
     assert_eq!(req.headers.get("x-api-key"), Some("sk-ant-test"));
     assert_eq!(req.headers.get("anthropic-version"), Some("2023-06-01"));
@@ -188,11 +189,13 @@ fn gemini_protocol_formats_function_declarations_and_parses_calls() {
     );
     assert_eq!(req.headers.get("x-goog-api-key"), Some("AIza-test"));
     let body: Value = serde_json::from_slice(&req.body).unwrap();
-    assert!(body["tools"][0]["functionDeclarations"]
-        .as_array()
-        .unwrap()
-        .len()
-        >= 8);
+    assert!(
+        body["tools"][0]["functionDeclarations"]
+            .as_array()
+            .unwrap()
+            .len()
+            >= 8
+    );
 
     let parsed = parse_http_response(
         WireProtocol::Gemini,
@@ -318,8 +321,10 @@ fn llm_tools_mutate_model_report_diagnostics_and_undo_last_ai_turn() {
     assert!(!verify_out.is_error);
 
     // 5. Undo entire AI turn (4 mutating tool calls)
-    app.llm.last_turn_undo_steps =
-        cmd_out.undo_steps_added + bad_edit.undo_steps_added + fix_edit.undo_steps_added + new_file.undo_steps_added;
+    app.llm.last_turn_undo_steps = cmd_out.undo_steps_added
+        + bad_edit.undo_steps_added
+        + fix_edit.undo_steps_added
+        + new_file.undo_steps_added;
     app.undo_last_ai_turn();
     assert_eq!(app.llm.last_turn_undo_steps, 0);
     assert!(!app
@@ -343,10 +348,9 @@ fn ai_tab_composer_and_send_button_stay_above_bottom_bar() {
     ] {
         let ctx = egui::Context::default();
         ctx.global_style_mut(|style| {
-            style.text_styles.insert(
-                egui::TextStyle::Body,
-                egui::FontId::proportional(font_size),
-            );
+            style
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(font_size));
             style.text_styles.insert(
                 egui::TextStyle::Button,
                 egui::FontId::proportional(font_size),
@@ -433,7 +437,10 @@ fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
     );
     assert_eq!(
         ollama_models,
-        vec!["qwen2.5-coder:14b".to_string(), "llama3.2:latest".to_string()]
+        vec![
+            "qwen2.5-coder:14b".to_string(),
+            "llama3.2:latest".to_string()
+        ]
     );
 
     let lms_models = parse_openai_models_json(
@@ -579,11 +586,20 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     cfg.apply_preset(LlmProviderPreset::AntigravityCli);
     cfg.cli_command = "/home/user/.local/bin/agy".into();
     cfg.model = "gemini-3.7-flash-high".into();
-    let inv_agy = build_cli_invocation(&cfg, "Create vehicle model", "/tmp/w0", Some("conv_1")).unwrap();
+    let inv_agy =
+        build_cli_invocation(&cfg, "Create vehicle model", "/tmp/w0", Some("conv_1")).unwrap();
     assert_eq!(inv_agy.program, "/home/user/.local/bin/agy");
-    assert!(inv_agy.args.contains(&"--dangerously-skip-permissions".to_string()));
-    assert!(inv_agy.args.windows(2).any(|w| w == ["--mode", "accept-edits"]));
-    assert!(inv_agy.args.windows(2).any(|w| w == ["--model", "gemini-3.7-flash-high"]));
+    assert!(inv_agy
+        .args
+        .contains(&"--dangerously-skip-permissions".to_string()));
+    assert!(inv_agy
+        .args
+        .windows(2)
+        .any(|w| w == ["--mode", "accept-edits"]));
+    assert!(inv_agy
+        .args
+        .windows(2)
+        .any(|w| w == ["--model", "gemini-3.7-flash-high"]));
     assert!(inv_agy.args.windows(2).any(|w| w == ["--resume", "conv_1"]));
     let (agy_text, agy_sid) = parse_cli_stdout(
         LlmProviderPreset::AntigravityCli,
@@ -615,7 +631,10 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     let inv = build_cli_invocation(&cfg, "Add Radar part", "/tmp/w1", Some("sess_42")).unwrap();
     assert_eq!(inv.program, "/opt/bin/claude");
     assert!(inv.args.windows(2).any(|w| w == ["--resume", "sess_42"]));
-    assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
+    assert!(inv
+        .args
+        .windows(2)
+        .any(|w| w == ["--output-format", "stream-json"]));
 
     let (text, sid) = parse_cli_stdout(
         LlmProviderPreset::ClaudeCli,
@@ -701,12 +720,27 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     let inv_cp =
         build_cli_invocation(&cfg, "Add LidarSensor", "/tmp/w_copilot", Some("cp_sess_1")).unwrap();
     assert_eq!(inv_cp.program, "/home/user/.copilot/bin/copilot");
-    assert!(inv_cp.args.windows(2).any(|w| w == ["-p", "Add LidarSensor"]));
-    assert!(inv_cp.args.windows(2).any(|w| w == ["--output-format", "json"]));
+    assert!(inv_cp
+        .args
+        .windows(2)
+        .any(|w| w == ["-p", "Add LidarSensor"]));
+    assert!(inv_cp
+        .args
+        .windows(2)
+        .any(|w| w == ["--output-format", "json"]));
     assert!(inv_cp.args.contains(&"--allow-all-tools".to_string()));
-    assert!(inv_cp.args.windows(2).any(|w| w == ["--add-dir", "/tmp/w_copilot"]));
-    assert!(inv_cp.args.windows(2).any(|w| w == ["--model", "claude-sonnet-4.5"]));
-    assert!(inv_cp.args.windows(2).any(|w| w == ["--resume", "cp_sess_1"]));
+    assert!(inv_cp
+        .args
+        .windows(2)
+        .any(|w| w == ["--add-dir", "/tmp/w_copilot"]));
+    assert!(inv_cp
+        .args
+        .windows(2)
+        .any(|w| w == ["--model", "claude-sonnet-4.5"]));
+    assert!(inv_cp
+        .args
+        .windows(2)
+        .any(|w| w == ["--resume", "cp_sess_1"]));
     assert!(inv_cp.args.contains(&"--no-alt-screen".to_string()));
 
     assert_eq!(
@@ -807,7 +841,10 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
             "package V { part def Radar; }".to_string(),
         ),
         ("unchanged.sysml".to_string(), "package U {}".to_string()),
-        ("sensors.sysml".to_string(), "package Sensors {}".to_string()),
+        (
+            "sensors.sysml".to_string(),
+            "package Sensors {}".to_string(),
+        ),
         ("scratch.txt".to_string(), "ignore me".to_string()),
     ]);
     let (modified, created) = diff_workspace_files(&before, &after);
@@ -820,7 +857,10 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     );
     assert_eq!(
         created,
-        vec![("sensors.sysml".to_string(), "package Sensors {}".to_string())]
+        vec![(
+            "sensors.sysml".to_string(),
+            "package Sensors {}".to_string()
+        )]
     );
 }
 
@@ -941,18 +981,13 @@ fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
     assert_eq!(app.llm.config.model, "copilot-gpt-4o");
 
     let ctx = egui::Context::default();
-    app.llm.wire_messages.push(LlmMessage::User("Check files".into()));
+    app.llm
+        .wire_messages
+        .push(LlmMessage::User("Check files".into()));
     app.llm.next_gen = 1;
     app.llm.vscode_in_flight_req = Some((77, 1));
     assert!(app.llm.is_busy());
-    app.handle_vscode_lm_turn_result(
-        77,
-        true,
-        Some("All good.".into()),
-        Vec::new(),
-        None,
-        &ctx,
-    );
+    app.handle_vscode_lm_turn_result(77, true, Some("All good.".into()), Vec::new(), None, &ctx);
     assert!(!app.llm.is_busy());
     assert!(app
         .llm

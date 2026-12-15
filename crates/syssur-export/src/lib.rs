@@ -4,9 +4,7 @@ pub mod plantuml;
 pub mod png;
 pub mod svg;
 
-pub use diagram::{
-    build_layout_input_for_view, default_direction_for_view, NodeMeta, ViewScope,
-};
+pub use diagram::{build_layout_input_for_view, default_direction_for_view, NodeMeta, ViewScope};
 pub use mermaid::export_mermaid;
 pub use plantuml::export_plantuml;
 pub use png::{export_png, PngOptions};
@@ -36,7 +34,10 @@ pub struct DiagramScene {
     pub meta: BTreeMap<String, NodeMeta>,
 }
 
-pub fn saved_layout_for_scope(graph: &DefinitionGraph, scope: &ViewScope) -> Option<LayoutOverrides> {
+pub fn saved_layout_for_scope(
+    graph: &DefinitionGraph,
+    scope: &ViewScope,
+) -> Option<LayoutOverrides> {
     match scope {
         ViewScope::SysmlView(vid) => graph
             .views
@@ -128,11 +129,7 @@ pub fn resolve_view_scope(
                 .values()
                 .find(|v| v.name == q_raw || v.id.short_name() == q_raw)
         }) {
-            return Ok((
-                ViewScope::SysmlView(v.id.clone()),
-                v.kind,
-                v.name.clone(),
-            ));
+            return Ok((ViewScope::SysmlView(v.id.clone()), v.kind, v.name.clone()));
         }
         if let Some(p) = graph.packages.get(&qid).or_else(|| {
             graph

@@ -7,7 +7,13 @@ use syssur_model::{PortDirection, RelationshipKind, ViewKind};
 fn sanitize_puml_id(raw: &str, idx: usize, used: &mut BTreeSet<String>) -> String {
     let mut base: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if base.is_empty() || !base.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
         base = format!("el_{idx}_{base}");
@@ -260,7 +266,11 @@ fn export_action_flow(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<Str
             let meta = scene.meta.get(&key);
             if children_by_parent.contains_key(&Some(key.clone())) {
                 let title = format_node_title(node, meta);
-                let _ = writeln!(out, r#"{pad}rectangle "{}" as {id} {{"#, escape_puml(&title));
+                let _ = writeln!(
+                    out,
+                    r#"{pad}rectangle "{}" as {id} {{"#,
+                    escape_puml(&title)
+                );
                 emit_action_scope(out, Some(&key), indent + 2, scene, ids, children_by_parent);
                 let _ = writeln!(out, "{pad}}}");
             } else {
@@ -397,11 +407,8 @@ fn export_structural(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<Stri
                                     (Some(t), false) => format!(" : {t}"),
                                     (None, _) => String::new(),
                                 };
-                                let _ = writeln!(
-                                    out,
-                                    "{pad}  +{dir}port {}{ty}",
-                                    escape_puml(&p.name)
-                                );
+                                let _ =
+                                    writeln!(out, "{pad}  +{dir}port {}{ty}", escape_puml(&p.name));
                             }
                             if let Some(m) = meta {
                                 for item in &m.attributes {

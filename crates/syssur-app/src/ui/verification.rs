@@ -150,10 +150,8 @@ impl SyssurApp {
 
         ehttp::fetch(req, move |res| {
             let outcome = match res {
-                Ok(resp) if resp.ok => {
-                    serde_json::from_slice::<SmtVerifyResponse>(&resp.bytes)
-                        .map_err(|e| format!("Invalid verify JSON: {e}"))
-                }
+                Ok(resp) if resp.ok => serde_json::from_slice::<SmtVerifyResponse>(&resp.bytes)
+                    .map_err(|e| format!("Invalid verify JSON: {e}")),
                 Ok(resp) => {
                     let body_txt = String::from_utf8_lossy(&resp.bytes);
                     Err(format!("HTTP {}: {body_txt}", resp.status))

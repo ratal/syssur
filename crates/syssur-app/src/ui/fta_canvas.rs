@@ -102,10 +102,7 @@ pub(crate) fn show_fta_canvas(
         let fit_x = (rect.width() - 32.0) / tree_w.max(1.0);
         let fit_y = (rect.height() - 32.0) / max_y.max(1.0);
         state.zoom = fit_x.min(fit_y).clamp(0.45, 1.15);
-        state.pan = Vec2::new(
-            (rect.width() - tree_w * state.zoom) * 0.5,
-            18.0,
-        );
+        state.pan = Vec2::new((rect.width() - tree_w * state.zoom) * 0.5, 18.0);
         state.initialized_for_tree = Some(tree_key);
     }
 
@@ -157,7 +154,10 @@ pub(crate) fn show_fta_canvas(
     }
 
     let mut clicked_elem: Option<ElementId> = None;
-    let click_pos = response.clicked().then(|| response.interact_pointer_pos()).flatten();
+    let click_pos = response
+        .clicked()
+        .then(|| response.interact_pointer_pos())
+        .flatten();
 
     for p in &placed {
         let sp = to_screen(p.world_pos);

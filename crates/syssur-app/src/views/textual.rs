@@ -8,9 +8,7 @@ use super::{
     view_filter_for_scope, ViewScope,
 };
 use egui::{Color32, FontId, RichText, ScrollArea, Ui};
-use syssur_model::{
-    DefinitionGraph, ElementId, PartUsage, SysmlElementKind, ViewFilter,
-};
+use syssur_model::{DefinitionGraph, ElementId, PartUsage, SysmlElementKind, ViewFilter};
 
 fn scope_matches_element(
     graph: &DefinitionGraph,
@@ -81,10 +79,7 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
 
     if let ViewScope::SysmlView(vid) = scope {
         if let Some(v) = graph.views.get(vid) {
-            let mut hdr = format!(
-                "// View {} ({:?})",
-                v.id, v.kind
-            );
+            let mut hdr = format!("// View {} ({:?})", v.id, v.kind);
             if let Some(r) = &v.rendering {
                 hdr.push_str(&format!(" — render {r}"));
             }
@@ -118,7 +113,13 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
                 let ty = port
                     .port_def
                     .as_ref()
-                    .map(|t| format!(" : {}{}", if port.is_conjugated { "~" } else { "" }, t.short_name()))
+                    .map(|t| {
+                        format!(
+                            " : {}{}",
+                            if port.is_conjugated { "~" } else { "" },
+                            t.short_name()
+                        )
+                    })
                     .unwrap_or_default();
                 lines.push(format!("    port {}{ty};", port.name));
             }
@@ -343,8 +344,7 @@ pub(crate) fn render_textual_view(graph: &DefinitionGraph, scope: &ViewScope) ->
         } else {
             String::new()
         };
-        let header = if elem.is_anonymous && elem.kind == syssur_model::SysmlElementKind::Metadata
-        {
+        let header = if elem.is_anonymous && elem.kind == syssur_model::SysmlElementKind::Metadata {
             let type_name = elem
                 .type_ref
                 .as_ref()

@@ -1,9 +1,9 @@
 //! Workspace integration for `sysmlv2-lint` and undoable Quick Fix application.
 
 use std::collections::BTreeMap;
-use syssur_model::{DiagnosticFix, DiagnosticItem, DiagnosticSeverity, DiagnosticTextEdit, Span};
 use sysmlv2_lint::{Config, Fix, Severity, RULES};
 use sysmlv2_model::json::ResolvedModel;
+use syssur_model::{DiagnosticFix, DiagnosticItem, DiagnosticSeverity, DiagnosticTextEdit, Span};
 
 /// Options controlling `sysmlv2-lint` execution during workspace parsing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,11 +242,7 @@ mod tests {
             },
         );
         assert!(
-            without_lint
-                .graph
-                .diagnostics
-                .iter()
-                .all(|d| !d.is_lint),
+            without_lint.graph.diagnostics.iter().all(|d| !d.is_lint),
             "linter disabled should emit zero lint findings"
         );
     }

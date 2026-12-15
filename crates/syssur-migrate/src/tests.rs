@@ -141,7 +141,10 @@ fn omg_xmi_fixture_migrates_with_zero_validation_errors() {
     assert!(structure.contains("@MigrationSource"), "{structure}");
 
     let reqs = &res.files["requirements.sysml"];
-    assert!(reqs.contains("requirement <'REQ-001'> RoverMassReq"), "{reqs}");
+    assert!(
+        reqs.contains("requirement <'REQ-001'> RoverMassReq"),
+        "{reqs}"
+    );
     assert!(reqs.contains("verification def VerifyMassTest"), "{reqs}");
     assert!(reqs.contains("verify Requirements::RoverMassReq"), "{reqs}");
 
@@ -161,13 +164,20 @@ fn papyrus_cameo_mdzip_and_ea_fixtures_all_validate_cleanly() {
     assert_eq!(pap.detected_dialect, SourceDialect::Papyrus);
     let drone = pap.files.values().next().unwrap();
     assert!(drone.contains("part def 'Flight Controller'"), "{drone}");
-    assert!(drone.contains("requirement <'DR-10'> LatencyRequirement"), "{drone}");
+    assert!(
+        drone.contains("requirement <'DR-10'> LatencyRequirement"),
+        "{drone}"
+    );
     assert!(pap
         .report
         .entries
         .iter()
         .any(|e| e.verdict == MigrationVerdict::Skipped && e.source_name == "StandardProfile"));
-    assert_eq!(pap.report.summary.validation_errors, 0, "{:?}", pap.report.diagnostics);
+    assert_eq!(
+        pap.report.summary.validation_errors, 0,
+        "{:?}",
+        pap.report.diagnostics
+    );
 
     // Cameo .mdzip (ZIP archive containing com.nomagic.magicdraw.uml_model.model)
     let mdzip_bytes = write_zip(&[(
@@ -184,7 +194,11 @@ fn papyrus_cameo_mdzip_and_ea_fixtures_all_validate_cleanly() {
         .entries
         .iter()
         .any(|e| e.verdict == MigrationVerdict::Skipped && e.source_name == "DSL_Customization"));
-    assert_eq!(cameo.report.summary.validation_errors, 0, "{:?}", cameo.report.diagnostics);
+    assert_eq!(
+        cameo.report.summary.validation_errors, 0,
+        "{:?}",
+        cameo.report.diagnostics
+    );
 
     // Enterprise Architect XMI
     let ea = migrate_xml("brakes.xml", EA_XMI_FIXTURE, &opts).expect("ea");
@@ -192,7 +206,11 @@ fn papyrus_cameo_mdzip_and_ea_fixtures_all_validate_cleanly() {
     let brk = ea.files.values().next().unwrap();
     assert!(brk.contains("part def BrakeCaliper"), "{brk}");
     assert!(brk.contains("requirement <'BRK-01'> StopDistance"), "{brk}");
-    assert_eq!(ea.report.summary.validation_errors, 0, "{:?}", ea.report.diagnostics);
+    assert_eq!(
+        ea.report.summary.validation_errors, 0,
+        "{:?}",
+        ea.report.diagnostics
+    );
 
     let md = ea.report.to_markdown();
     assert!(md.contains("# SysML v1 -> v2 Migration Report"));
@@ -210,7 +228,11 @@ fn single_file_option_and_workspace_collision_strategies_work() {
     assert_eq!(res.files.len(), 1);
     let only = res.files.values().next().unwrap();
     assert!(!only.contains("@MigrationSource"));
-    assert_eq!(res.report.summary.validation_errors, 0, "{:?}", res.report.diagnostics);
+    assert_eq!(
+        res.report.summary.validation_errors, 0,
+        "{:?}",
+        res.report.diagnostics
+    );
 
     let mut existing = BTreeMap::new();
     existing.insert(
@@ -240,8 +262,12 @@ fn single_file_option_and_workspace_collision_strategies_work() {
 
 #[test]
 fn sysml_extension_accepts_xmi_and_explains_textual_sysml_v2() {
-    let res = migrate_xml("legacy_v1.sysml", OMG_XMI_FIXTURE, &MigrateOptions::default())
-        .expect("XMI saved with .sysml extension should migrate");
+    let res = migrate_xml(
+        "legacy_v1.sysml",
+        OMG_XMI_FIXTURE,
+        &MigrateOptions::default(),
+    )
+    .expect("XMI saved with .sysml extension should migrate");
     assert_eq!(res.report.summary.validation_errors, 0);
 
     let err = migrate_xml(

@@ -1,11 +1,13 @@
 use crate::diagram::sizing::{
-    MAX_VISIBLE_BLOCK_ATTRS, PACKAGE_TAB_H, PART_ATTR_HEADER_H, PART_ATTR_ROW_H,
-    PART_NAME_COMP_H, PART_NAME_COMP_SUB_H, PART_PARTS_DIV_PAD,
+    MAX_VISIBLE_BLOCK_ATTRS, PACKAGE_TAB_H, PART_ATTR_HEADER_H, PART_ATTR_ROW_H, PART_NAME_COMP_H,
+    PART_NAME_COMP_SUB_H, PART_PARTS_DIV_PAD,
 };
 use crate::{DiagramScene, ExportTheme, NodeMeta};
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use syssur_layout::{LayoutDirection, NodeShape, PortSide, PositionedNode, PositionedPort, Rect2, RoutedEdge};
+use syssur_layout::{
+    LayoutDirection, NodeShape, PortSide, PositionedNode, PositionedPort, Rect2, RoutedEdge,
+};
 use syssur_model::{FeatureOrigin, PortDirection, RelationshipKind};
 
 #[derive(Clone, Copy, Debug)]
@@ -323,12 +325,26 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
     out.push_str("  <g id=\"containers\">\n");
     for node in &containers {
         let key = node.path.canonical_key();
-        render_node(&mut out, node, scene.meta.get(&key), true, scene.direction, &pal);
+        render_node(
+            &mut out,
+            node,
+            scene.meta.get(&key),
+            true,
+            scene.direction,
+            &pal,
+        );
     }
     out.push_str("  </g>\n  <g id=\"lifelines\">\n");
     for node in &lifelines {
         let key = node.path.canonical_key();
-        render_node(&mut out, node, scene.meta.get(&key), false, scene.direction, &pal);
+        render_node(
+            &mut out,
+            node,
+            scene.meta.get(&key),
+            false,
+            scene.direction,
+            &pal,
+        );
     }
     out.push_str("  </g>\n  <g id=\"edges\">\n");
     for edge in &scene.layout.edges {
@@ -337,7 +353,14 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
     out.push_str("  </g>\n  <g id=\"nodes\">\n");
     for node in &leaves {
         let key = node.path.canonical_key();
-        render_node(&mut out, node, scene.meta.get(&key), false, scene.direction, &pal);
+        render_node(
+            &mut out,
+            node,
+            scene.meta.get(&key),
+            false,
+            scene.direction,
+            &pal,
+        );
     }
     out.push_str("  </g>\n  <g id=\"ports\">\n");
     for node in containers.iter().chain(leaves.iter()) {
@@ -400,7 +423,9 @@ fn svg_text(out: &mut String, x: f32, y_top: f32, style: SvgTextStyle<'_>, txt: 
         class,
     } = style;
     let baseline_y = y_top + size * 0.86;
-    let class_attr = class.map(|c| format!(r#" class="{c}""#)).unwrap_or_default();
+    let class_attr = class
+        .map(|c| format!(r#" class="{c}""#))
+        .unwrap_or_default();
     let weight_attr = if weight == "normal" {
         String::new()
     } else {
@@ -682,7 +707,10 @@ fn render_node(
             let _ = writeln!(
                 out,
                 r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{hdr_h:.1}" rx="3" fill="{fill}" stroke="{b}" stroke-width="1.4" />"#,
-                r.x, r.y, r.w, b = pal.border
+                r.x,
+                r.y,
+                r.w,
+                b = pal.border
             );
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
@@ -785,7 +813,9 @@ fn render_node(
                     SvgTextStyle::bold(12.5, pal.title, "middle"),
                     &title,
                 );
-                if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
                 {
                     render_compartments(out, r, 38.0, attrs, 8, pal);
                 }
@@ -841,7 +871,10 @@ fn render_node(
                 );
                 y_off += 24.0;
             }
-            if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty()) {
+            if let Some(attrs) = meta
+                .map(|m| m.attributes.as_slice())
+                .filter(|a| !a.is_empty())
+            {
                 render_compartments(out, r, y_off, attrs, 8, pal);
             }
         }
@@ -882,7 +915,9 @@ fn render_node(
                     SvgTextStyle::bold(12.5, pal.title, "middle"),
                     &title,
                 );
-                if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
                 {
                     render_compartments(out, r, 39.0, attrs, 18, pal);
                 }
@@ -892,7 +927,11 @@ fn render_node(
             let is_def = meta.is_some_and(|m| m.is_def);
             let is_ref = meta.is_some_and(|m| matches!(m.origin, FeatureOrigin::Inherited(_)));
             let rx = if is_def { 0.0 } else { 10.0 };
-            let dash = if is_ref { r#" stroke-dasharray="5 3""# } else { "" };
+            let dash = if is_ref {
+                r#" stroke-dasharray="5 3""#
+            } else {
+                ""
+            };
             let (part_fill, part_border, part_stereo) = match (is_def, is_container) {
                 (true, true) => (
                     pal.part_def_container_fill,
@@ -932,9 +971,7 @@ fn render_node(
             } else {
                 let cx = r.x + r.w * 0.5;
                 let has_sub = meta.is_some_and(|m| {
-                    m.specializes.is_some()
-                        || m.origin != FeatureOrigin::Owned
-                        || m.doc.is_some()
+                    m.specializes.is_some() || m.origin != FeatureOrigin::Owned || m.doc.is_some()
                 });
                 svg_text(
                     out,
@@ -959,7 +996,9 @@ fn render_node(
                         &format!(":> {sp}"),
                     );
                 }
-                if let Some(attrs) = meta.map(|m| m.attributes.as_slice()).filter(|a| !a.is_empty())
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
                 {
                     let name_comp_h = if has_sub {
                         PART_NAME_COMP_SUB_H
@@ -1138,7 +1177,13 @@ fn render_port(out: &mut String, port: &PositionedPort, pal: &Palette) {
         PortSide::Top => (px, py - 18.0, "middle"),
         PortSide::Bottom => (px, py + 8.0, "middle"),
     };
-    svg_text(out, lx, ly, SvgTextStyle::mono(9.5, pal.muted, anchor), &lbl);
+    svg_text(
+        out,
+        lx,
+        ly,
+        SvgTextStyle::mono(9.5, pal.muted, anchor),
+        &lbl,
+    );
 }
 
 fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
@@ -1208,8 +1253,14 @@ fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
                 let py = ux;
                 let tip = (p_start.x, p_start.y);
                 let back = (p_start.x - ux * 12.0, p_start.y - uy * 12.0);
-                let mid_l = (p_start.x - ux * 6.0 + px * 4.5, p_start.y - uy * 6.0 + py * 4.5);
-                let mid_r = (p_start.x - ux * 6.0 - px * 4.5, p_start.y - uy * 6.0 - py * 4.5);
+                let mid_l = (
+                    p_start.x - ux * 6.0 + px * 4.5,
+                    p_start.y - uy * 6.0 + py * 4.5,
+                );
+                let mid_r = (
+                    p_start.x - ux * 6.0 - px * 4.5,
+                    p_start.y - uy * 6.0 - py * 4.5,
+                );
                 let _ = writeln!(
                     out,
                     r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{color}" />"#,
@@ -1265,8 +1316,14 @@ fn arrowhead_wings(
     let uy = dy / len;
     let px = -uy;
     let py = ux;
-    let a = (to.x - ux * len_back + px * half_width, to.y - uy * len_back + py * half_width);
-    let b = (to.x - ux * len_back - px * half_width, to.y - uy * len_back - py * half_width);
+    let a = (
+        to.x - ux * len_back + px * half_width,
+        to.y - uy * len_back + py * half_width,
+    );
+    let b = (
+        to.x - ux * len_back - px * half_width,
+        to.y - uy * len_back - py * half_width,
+    );
     Some((a, b))
 }
 

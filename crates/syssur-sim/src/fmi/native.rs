@@ -6,10 +6,15 @@ use crate::fmi::archive::{inspect_fmu_bytes, FmiMode, FmiStandardVersion};
 use crate::fmi::ode::{integrate_step, OdeMethod};
 use crate::fmi::FmuInstance;
 use fmi::fmi2::import::Fmi2Import;
-use fmi::fmi2::instance::{CoSimulation as Fmi2Cs, Common as Fmi2Common, Instance as Fmi2Inst, ModelExchange as Fmi2Me};
+use fmi::fmi2::instance::{
+    CoSimulation as Fmi2Cs, Common as Fmi2Common, Instance as Fmi2Inst, ModelExchange as Fmi2Me,
+};
 use fmi::fmi3::import::Fmi3Import;
 use fmi::fmi3::instance::{InstanceCS as Fmi3CsInst, InstanceME as Fmi3MeInst};
-use fmi::fmi3::{CoSimulation as Fmi3Cs, Common as Fmi3Common, Fmi3Model, GetSet as Fmi3GetSet, ModelExchange as Fmi3Me};
+use fmi::fmi3::{
+    CoSimulation as Fmi3Cs, Common as Fmi3Common, Fmi3Model, GetSet as Fmi3GetSet,
+    ModelExchange as Fmi3Me,
+};
 use fmi::traits::FmiImport;
 use fmi::{EventFlags, CS, ME};
 use std::collections::BTreeMap;
@@ -70,7 +75,12 @@ impl NativeFmu {
             FmiMode::ModelExchange if manifest.supports_model_exchange => FmiMode::ModelExchange,
             _ if manifest.supports_co_simulation => FmiMode::CoSimulation,
             _ if manifest.supports_model_exchange => FmiMode::ModelExchange,
-            _ => return Err(format!("FMU '{}' supports neither CS nor ME", manifest.model_name)),
+            _ => {
+                return Err(format!(
+                    "FMU '{}' supports neither CS nor ME",
+                    manifest.model_name
+                ))
+            }
         };
 
         let inner = match (manifest.fmi_version, effective_mode) {
@@ -91,7 +101,12 @@ impl NativeFmu {
             (FmiStandardVersion::Fmi2, FmiMode::ModelExchange) => {
                 let imp: Fmi2Import = fmi::import::new(Cursor::new(archive_bytes.to_vec()))
                     .map_err(|e| format!("FMI 2.0 import failed: {e}"))?;
-                let nx = imp.model_description().model_structure.derivatives.unknowns.len();
+                let nx = imp
+                    .model_description()
+                    .model_structure
+                    .derivatives
+                    .unknowns
+                    .len();
                 let ni = imp
                     .model_description()
                     .number_of_event_indicators
@@ -274,8 +289,16 @@ impl FmuInstance for NativeFmu {
                 let mut terminate = false;
                 let mut early = false;
                 let mut last_t = t0;
-                inst.do_step(t0, dt, true, &mut event_needed, &mut terminate, &mut early, &mut last_t)
-                    .map_err(|e| format!("FMI3 do_step failed: {e}"))?;
+                inst.do_step(
+                    t0,
+                    dt,
+                    true,
+                    &mut event_needed,
+                    &mut terminate,
+                    &mut early,
+                    &mut last_t,
+                )
+                .map_err(|e| format!("FMI3 do_step failed: {e}"))?;
                 self.time_s = if early { last_t } else { t0 + dt };
             }
             NativeFmuInner::Fmi2Me { inst, nx, ni, .. } => {
@@ -294,7 +317,8 @@ impl FmuInstance for NativeFmu {
                     dt,
                     1e-5,
                     |t, y, dy| {
-                        inst.set_time(t).map_err(|e| format!("FMI2 set_time: {e}"))?;
+                        inst.set_time(t)
+                            .map_err(|e| format!("FMI2 set_time: {e}"))?;
                         inst.set_continuous_states(y)
                             .map_err(|e| format!("FMI2 set_continuous_states: {e}"))?;
                         inst.get_derivatives(dy)
@@ -341,7 +365,8 @@ impl FmuInstance for NativeFmu {
                     dt,
                     1e-5,
                     |t, y, dy| {
-                        inst.set_time(t).map_err(|e| format!("FMI3 set_time: {e}"))?;
+                        inst.set_time(t)
+                            .map_err(|e| format!("FMI3 set_time: {e}"))?;
                         inst.set_continuous_states(y)
                             .map_err(|e| format!("FMI3 set_continuous_states: {e}"))?;
                         inst.get_continuous_state_derivatives(dy)

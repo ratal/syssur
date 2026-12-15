@@ -255,8 +255,8 @@ fn astar_grid(
 
             let step = (a.x - b.x).abs() + (a.y - b.y).abs();
             let turn_penalty = if let Some(prev) = prev_pos {
-                let same_axis = (prev.0 == pos.0 && pos.0 == next.0)
-                    || (prev.1 == pos.1 && pos.1 == next.1);
+                let same_axis =
+                    (prev.0 == pos.0 && pos.0 == next.0) || (prev.1 == pos.1 && pos.1 == next.1);
                 if same_axis {
                     0.0
                 } else {
@@ -359,11 +359,7 @@ pub(crate) fn route_manual_orthogonal(
         }
     };
     let p_start = pick_manual_stub(start, start_dir, interior_bends[0]);
-    let p_end = pick_manual_stub(
-        end,
-        end_dir,
-        interior_bends[interior_bends.len() - 1],
-    );
+    let p_end = pick_manual_stub(end, end_dir, interior_bends[interior_bends.len() - 1]);
 
     let mut pts = vec![start, p_start];
     let first_horiz = start_dir.x.abs() >= start_dir.y.abs();

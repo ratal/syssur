@@ -86,7 +86,10 @@ pub(crate) fn verify_hmac_sha256(secret: &str, body: &[u8], signature_header: &s
     ring::hmac::verify(&key, body, &sig_bytes).is_ok()
 }
 
-fn apply_edits_to_files(files: &BTreeMap<String, String>, edits: &[TextEdit]) -> Vec<(String, String)> {
+fn apply_edits_to_files(
+    files: &BTreeMap<String, String>,
+    edits: &[TextEdit],
+) -> Vec<(String, String)> {
     let mut by_file: BTreeMap<String, Vec<&TextEdit>> = BTreeMap::new();
     for edit in edits {
         by_file.entry(edit.file.clone()).or_default().push(edit);
@@ -203,8 +206,9 @@ pub(crate) async fn run_project_alm_sync(
                     .iter()
                     .filter(|i| i.action == SyncActionKind::Conflict)
                     .count();
-                let report = execute_sync(conn.as_ref(), &working_files, &parsed.graph, mapping, &plan)
-                    .map_err(|e| e.to_string())?;
+                let report =
+                    execute_sync(conn.as_ref(), &working_files, &parsed.graph, mapping, &plan)
+                        .map_err(|e| e.to_string())?;
 
                 total_pulled += report.pulled_created + report.pulled_updated;
                 total_pushed += report.pushed_created + report.pushed_updated;
@@ -330,7 +334,9 @@ pub(crate) async fn api_alm_webhook(
             return with_cors_and_identity(
                 (
                     StatusCode::UNAUTHORIZED,
-                    Json(json!({ "error": "Invalid or missing ALM webhook HMAC-SHA256 signature" })),
+                    Json(
+                        json!({ "error": "Invalid or missing ALM webhook HMAC-SHA256 signature" }),
+                    ),
                 )
                     .into_response(),
                 &user,
@@ -338,17 +344,15 @@ pub(crate) async fn api_alm_webhook(
         }
     }
 
-    let tracker_filter = serde_json::from_slice::<Value>(&body)
-        .ok()
-        .and_then(|v| {
-            v.get("trackerId")
-                .or_else(|| v.get("tracker_id"))
-                .and_then(|t| {
-                    t.as_str()
-                        .map(str::to_string)
-                        .or_else(|| t.as_u64().map(|n| n.to_string()))
-                })
-        });
+    let tracker_filter = serde_json::from_slice::<Value>(&body).ok().and_then(|v| {
+        v.get("trackerId")
+            .or_else(|| v.get("tracker_id"))
+            .and_then(|t| {
+                t.as_str()
+                    .map(str::to_string)
+                    .or_else(|| t.as_u64().map(|n| n.to_string()))
+            })
+    });
 
     match run_project_alm_sync(
         &state,
@@ -495,7 +499,10 @@ pub(crate) fn spawn_alm_scheduler(state: AppState) {
                 )
                 .await
                 {
-                    warn!("Scheduled ALM sync failed for '{}': {err}", entry.project_id);
+                    warn!(
+                        "Scheduled ALM sync failed for '{}': {err}",
+                        entry.project_id
+                    );
                 }
             }
         }

@@ -31,8 +31,7 @@ impl WorkspaceSession {
         external_libraries: BTreeMap<String, String>,
     ) -> Result<Self, String> {
         let (collab, files) = load_source(&source).await?;
-        let graph =
-            SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
+        let graph = SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
         Ok(Self {
             source,
             collab,
@@ -48,8 +47,7 @@ impl WorkspaceSession {
             let _ = collab.open_file(path, text);
         }
         let external_libraries = BTreeMap::new();
-        let graph =
-            SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
+        let graph = SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
         Self {
             source: WorkspaceSource::InMemory(files.clone()),
             collab,
@@ -63,11 +61,9 @@ impl WorkspaceSession {
         let (collab, files) = load_source(&self.source).await?;
         self.collab = collab;
         self.files = files;
-        self.graph = SysmlEngine::parse_workspace_with_libraries(
-            &self.files,
-            &self.external_libraries,
-        )
-        .graph;
+        self.graph =
+            SysmlEngine::parse_workspace_with_libraries(&self.files, &self.external_libraries)
+                .graph;
         Ok(())
     }
 
@@ -128,9 +124,8 @@ impl WorkspaceSession {
             WorkspaceSource::DiskFile(file_path) => {
                 if let Some(target_name) = changed_files.first() {
                     if let Some(content) = next_files.get(target_name) {
-                        std::fs::write(&*file_path, content).map_err(|e| {
-                            format!("Failed to write {}: {e}", file_path.display())
-                        })?;
+                        std::fs::write(&*file_path, content)
+                            .map_err(|e| format!("Failed to write {}: {e}", file_path.display()))?;
                     }
                 }
             }
@@ -194,11 +189,7 @@ pub fn sanitize_relative_path(name: &str) -> PathBuf {
 }
 
 pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
-    fn visit(
-        root: &Path,
-        cur: &Path,
-        out: &mut BTreeMap<String, String>,
-    ) -> Result<(), String> {
+    fn visit(root: &Path, cur: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
         let entries = std::fs::read_dir(cur)
             .map_err(|e| format!("Failed to read directory {}: {e}", cur.display()))?;
         for entry in entries {
@@ -242,7 +233,10 @@ async fn load_source(
     match source {
         WorkspaceSource::DiskDir(dir) => {
             if !dir.exists() {
-                return Err(format!("Workspace directory does not exist: {}", dir.display()));
+                return Err(format!(
+                    "Workspace directory does not exist: {}",
+                    dir.display()
+                ));
             }
             let files = read_folder_model_files(dir)?;
             let mut collab = ProjectCollab::default();
@@ -298,7 +292,9 @@ async fn load_source(
     }
 }
 
-async fn load_ws_workspace(ws_url: &str) -> Result<(ProjectCollab, BTreeMap<String, String>), String> {
+async fn load_ws_workspace(
+    ws_url: &str,
+) -> Result<(ProjectCollab, BTreeMap<String, String>), String> {
     let (mut ws, _) = connect_async(ws_url)
         .await
         .map_err(|e| format!("WebSocket connect error ({ws_url}): {e}"))?;

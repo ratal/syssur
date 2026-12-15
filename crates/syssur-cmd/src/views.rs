@@ -240,7 +240,11 @@ pub(crate) fn remove_view_satisfy_viewpoint_edit(
         .trim_start_matches("satisfy ")
         .trim_end_matches(';')
         .trim();
-    let short = clean.rsplit("::").next().unwrap_or(clean).trim_matches('\'');
+    let short = clean
+        .rsplit("::")
+        .next()
+        .unwrap_or(clean)
+        .trim_matches('\'');
     remove_matching_line_in_view_body(file, text, view_name, |trimmed| {
         if let Some(rest) = trimmed
             .strip_prefix("satisfy ")

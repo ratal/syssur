@@ -77,10 +77,9 @@ pub fn build_font_definitions_with_cjk(
     let mono_key = match mono_index.filter(|&idx| idx != face_index) {
         Some(idx) => {
             let name = "syssur_cjk_mono".to_owned();
-            fonts.font_data.insert(
-                name.clone(),
-                Arc::new(FontData::from_blob(blob, idx)),
-            );
+            fonts
+                .font_data
+                .insert(name.clone(), Arc::new(FontData::from_blob(blob, idx)));
             name
         }
         None => prop_name,
@@ -399,8 +398,7 @@ mod tests {
             CjkScript::Korean,
         ] {
             if let Ok((bytes, face_idx, mono_idx)) = probe_and_read_native_cjk(script) {
-                let defs =
-                    build_font_definitions_with_cjk(Arc::new(bytes), face_idx, mono_idx);
+                let defs = build_font_definitions_with_cjk(Arc::new(bytes), face_idx, mono_idx);
                 ctx.set_fonts(defs);
                 let raw = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(

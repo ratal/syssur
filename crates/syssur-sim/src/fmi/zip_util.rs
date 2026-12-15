@@ -19,25 +19,32 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
 
 /// Extracts all files from a ZIP archive (`.fmu`, `.xlsx`, etc.) into an in-memory map.
 pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let eocd_pos = find_eocd(archive)
-        .ok_or_else(|| "Invalid ZIP archive: End-Of-Central-Directory record not found".to_string())?;
+    let eocd_pos = find_eocd(archive).ok_or_else(|| {
+        "Invalid ZIP archive: End-Of-Central-Directory record not found".to_string()
+    })?;
     let total_entries = read_u16_le(archive, eocd_pos + 10)
-        .ok_or_else(|| "Truncated ZIP EOCD entry count".to_string())? as usize;
+        .ok_or_else(|| "Truncated ZIP EOCD entry count".to_string())?
+        as usize;
     let cd_offset = read_u32_le(archive, eocd_pos + 16)
-        .ok_or_else(|| "Truncated ZIP EOCD central directory offset".to_string())? as usize;
+        .ok_or_else(|| "Truncated ZIP EOCD central directory offset".to_string())?
+        as usize;
 
     let mut pos = cd_offset;
     let mut entries = BTreeMap::new();
     for _ in 0..total_entries {
         if read_u32_le(archive, pos) != Some(0x0201_4b50) {
-            return Err(format!("Invalid ZIP central directory signature at offset {pos}"));
+            return Err(format!(
+                "Invalid ZIP central directory signature at offset {pos}"
+            ));
         }
         let method = read_u16_le(archive, pos + 10).ok_or("Truncated ZIP method")?;
         let comp_size = read_u32_le(archive, pos + 20).ok_or("Truncated ZIP comp_size")? as usize;
         let name_len = read_u16_le(archive, pos + 28).ok_or("Truncated ZIP name_len")? as usize;
         let extra_len = read_u16_le(archive, pos + 30).ok_or("Truncated ZIP extra_len")? as usize;
-        let comment_len = read_u16_le(archive, pos + 32).ok_or("Truncated ZIP comment_len")? as usize;
-        let lfh_offset = read_u32_le(archive, pos + 42).ok_or("Truncated ZIP local header offset")? as usize;
+        let comment_len =
+            read_u16_le(archive, pos + 32).ok_or("Truncated ZIP comment_len")? as usize;
+        let lfh_offset =
+            read_u32_le(archive, pos + 42).ok_or("Truncated ZIP local header offset")? as usize;
 
         let name_bytes = archive
             .get(pos + 46..pos + 46 + name_len)
@@ -51,8 +58,10 @@ pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Str
         if read_u32_le(archive, lfh_offset) != Some(0x0403_4b50) {
             return Err(format!("Invalid ZIP local file header for '{name}'"));
         }
-        let l_name_len = read_u16_le(archive, lfh_offset + 26).ok_or("Truncated LFH name_len")? as usize;
-        let l_extra_len = read_u16_le(archive, lfh_offset + 28).ok_or("Truncated LFH extra_len")? as usize;
+        let l_name_len =
+            read_u16_le(archive, lfh_offset + 26).ok_or("Truncated LFH name_len")? as usize;
+        let l_extra_len =
+            read_u16_le(archive, lfh_offset + 28).ok_or("Truncated LFH extra_len")? as usize;
         let data_start = lfh_offset + 30 + l_name_len + l_extra_len;
         let comp_slice = archive
             .get(data_start..data_start + comp_size)
@@ -68,7 +77,9 @@ pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Str
                 buf
             }
             other => {
-                return Err(format!("Unsupported ZIP compression method {other} for '{name}'"));
+                return Err(format!(
+                    "Unsupported ZIP compression method {other} for '{name}'"
+                ));
             }
         };
         entries.insert(name, raw);

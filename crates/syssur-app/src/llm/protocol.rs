@@ -73,7 +73,9 @@ pub fn build_http_request(
 
     let (url, mut headers, body_json) = match cfg.preset.protocol() {
         WireProtocol::VsCodeLm => {
-            return Err("VS Code Copilot uses the VS Code Language Model bridge, not HTTP".to_string());
+            return Err(
+                "VS Code Copilot uses the VS Code Language Model bridge, not HTTP".to_string(),
+            );
         }
         WireProtocol::CliAgent => {
             return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
@@ -127,8 +129,8 @@ pub fn build_http_request(
         }
     };
 
-    let payload =
-        serde_json::to_vec(&body_json).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+    let payload = serde_json::to_vec(&body_json)
+        .map_err(|e| format!("Failed to encode request JSON: {e}"))?;
     let mut req = ehttp::Request::new(
         ehttp::Method::POST,
         url,
@@ -409,11 +411,7 @@ fn encode_anthropic_body(
     body
 }
 
-fn encode_gemini_body(
-    system_prompt: &str,
-    messages: &[LlmMessage],
-    tools: &[ToolSpec],
-) -> Value {
+fn encode_gemini_body(system_prompt: &str, messages: &[LlmMessage], tools: &[ToolSpec]) -> Value {
     let mut contents: Vec<Value> = Vec::new();
     let mut pending_tool_parts: Vec<Value> = Vec::new();
 
@@ -517,7 +515,11 @@ pub fn parse_http_response(
     if !(200..300).contains(&status) {
         let api_msg = parsed
             .get("error")
-            .and_then(|e| e.get("message").and_then(Value::as_str).or_else(|| e.as_str()))
+            .and_then(|e| {
+                e.get("message")
+                    .and_then(Value::as_str)
+                    .or_else(|| e.as_str())
+            })
             .or_else(|| parsed.get("message").and_then(Value::as_str))
             .unwrap_or(body);
         let short: String = api_msg.chars().take(360).collect();

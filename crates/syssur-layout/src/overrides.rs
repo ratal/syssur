@@ -120,7 +120,10 @@ impl LayoutOverrides {
             return Err("Empty @DiagramLayout DSL".to_string());
         };
         if ver.trim() != "v1" {
-            return Err(format!("Unsupported @DiagramLayout version '{}'", ver.trim()));
+            return Err(format!(
+                "Unsupported @DiagramLayout version '{}'",
+                ver.trim()
+            ));
         }
 
         let mut out = Self::default();
@@ -153,7 +156,8 @@ impl LayoutOverrides {
                 let node_key = unescape_token(esc_key);
                 if let Some(pos) = pos_part {
                     if let Some((xs, ys)) = pos.split_once(',') {
-                        if let (Ok(dx), Ok(dy)) = (xs.trim().parse::<f32>(), ys.trim().parse::<f32>())
+                        if let (Ok(dx), Ok(dy)) =
+                            (xs.trim().parse::<f32>(), ys.trim().parse::<f32>())
                         {
                             out.node_offsets
                                 .insert(node_key.clone(), Point2 { x: dx, y: dy });
@@ -220,7 +224,18 @@ fn escape_token(s: &str) -> String {
     for b in s.bytes() {
         let needs_escape = matches!(
             b,
-            b'%' | b';' | b'@' | b'[' | b']' | b'=' | b'|' | b',' | b'"' | b'\\' | b'\n' | b'\r' | b'\t'
+            b'%' | b';'
+                | b'@'
+                | b'['
+                | b']'
+                | b'='
+                | b'|'
+                | b','
+                | b'"'
+                | b'\\'
+                | b'\n'
+                | b'\r'
+                | b'\t'
         );
         if needs_escape {
             out.push_str(&format!("%{b:02X}"));

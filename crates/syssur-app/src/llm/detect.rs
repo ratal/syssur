@@ -141,15 +141,12 @@ pub fn parse_copilot_help_models(raw: &str) -> Vec<String> {
         return Vec::new();
     }
 
-    let Some(choices_start) = block
-        .char_indices()
-        .find_map(|(i, _)| {
-            block[i..]
-                .get(.."(choices:".len())
-                .filter(|s| s.eq_ignore_ascii_case("(choices:"))
-                .map(|_| i + "(choices:".len())
-        })
-    else {
+    let Some(choices_start) = block.char_indices().find_map(|(i, _)| {
+        block[i..]
+            .get(.."(choices:".len())
+            .filter(|s| s.eq_ignore_ascii_case("(choices:"))
+            .map(|_| i + "(choices:".len())
+    }) else {
         return Vec::new();
     };
     let rest = &block[choices_start..];
@@ -253,9 +250,9 @@ pub fn parse_cli_models_output(raw: &str) -> Vec<String> {
         }
         let looks_like_model = tok.len() >= 3
             && tok.len() <= 80
-            && tok
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b':' | b'/'))
+            && tok.bytes().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b':' | b'/')
+            })
             && tok.bytes().any(|c| c.is_ascii_alphabetic())
             && tok
                 .bytes()
@@ -279,13 +276,21 @@ pub fn pick_preferred_backend(detected: &[DetectedBackend]) -> Option<&DetectedB
     detected
         .iter()
         .find(|b| b.kind == DetectedSourceKind::HostBridge)
-        .or_else(|| detected.iter().find(|b| b.kind == DetectedSourceKind::CliAgent))
+        .or_else(|| {
+            detected
+                .iter()
+                .find(|b| b.kind == DetectedSourceKind::CliAgent)
+        })
         .or_else(|| {
             detected
                 .iter()
                 .find(|b| b.kind == DetectedSourceKind::LocalServer)
         })
-        .or_else(|| detected.iter().find(|b| b.kind == DetectedSourceKind::EnvVar))
+        .or_else(|| {
+            detected
+                .iter()
+                .find(|b| b.kind == DetectedSourceKind::EnvVar)
+        })
 }
 
 /// Applies a detected backend to `cfg` cleanly.

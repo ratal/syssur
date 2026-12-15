@@ -5,12 +5,12 @@
 use crate::i18n::{tr, Locale, TextKey};
 use egui::{RichText, ScrollArea, TextEdit};
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use syssur_lang::interchange::import_kpar;
 use syssur_lang::interchange::{
     export_compact_json, export_full_json, export_json_ld, export_kpar, export_rdf_turtle,
     export_xmi, import_interchange_json,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use syssur_lang::interchange::import_kpar;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectPreset {
@@ -1553,7 +1553,10 @@ pub fn pick_model_files_with_target_native() -> (Vec<(String, String)>, Option<S
     let mut plain_paths: Vec<(String, std::path::PathBuf)> = Vec::new();
     let mut has_archive = false;
     if let Some(paths) = rfd::FileDialog::new()
-        .add_filter("SysML v2 / Interchange", &["sysml", "kerml", "json", "kpar"])
+        .add_filter(
+            "SysML v2 / Interchange",
+            &["sysml", "kerml", "json", "kpar"],
+        )
         .pick_files()
     {
         for path in paths {
@@ -1753,8 +1756,9 @@ pub fn write_workspace_to_target(
             let mut count = 0usize;
             if let Some(content) = primary_content {
                 if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!("Failed to create directory {}: {e}", parent.display())
+                    })?;
                 }
                 std::fs::write(&*path, content)
                     .map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
@@ -2010,8 +2014,8 @@ fn trigger_browser_download(filename: &str, content: &str) -> Result<(), String>
     parts.push(&wasm_bindgen::JsValue::from_str(content));
     let opts = BlobPropertyBag::new();
     opts.set_type("text/plain;charset=utf-8");
-    let blob = Blob::new_with_str_sequence_and_options(&parts, &opts)
-        .map_err(|e| format!("{e:?}"))?;
+    let blob =
+        Blob::new_with_str_sequence_and_options(&parts, &opts).map_err(|e| format!("{e:?}"))?;
     let url = Url::create_object_url_with_blob(&blob).map_err(|e| format!("{e:?}"))?;
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;

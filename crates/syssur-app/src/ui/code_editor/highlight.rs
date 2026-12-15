@@ -255,7 +255,10 @@ pub fn build_code_layout_job(
         };
 
         let mut bg = Color32::TRANSPARENT;
-        if let Some(m_idx) = matches.iter().position(|m| m.byte_start < b && m.byte_end > a) {
+        if let Some(m_idx) = matches
+            .iter()
+            .position(|m| m.byte_start < b && m.byte_end > a)
+        {
             if Some(m_idx) == cur_match {
                 fg = Color32::from_rgb(15, 18, 24);
                 bg = Color32::from_rgb(225, 155, 45);
@@ -317,8 +320,14 @@ mod tests {
         );
         assert_eq!(job.text, src);
         assert!(!job.sections.is_empty());
-        assert_eq!(job.sections.first().unwrap().byte_range.start, egui::text::ByteIndex(0));
-        assert_eq!(job.sections.last().unwrap().byte_range.end, egui::text::ByteIndex(src.len()));
+        assert_eq!(
+            job.sections.first().unwrap().byte_range.start,
+            egui::text::ByteIndex(0)
+        );
+        assert_eq!(
+            job.sections.last().unwrap().byte_range.end,
+            egui::text::ByteIndex(src.len())
+        );
         assert!(job
             .sections
             .iter()
@@ -331,7 +340,8 @@ mod tests {
 
     #[test]
     fn code_search_finds_utf8_matches_case_modes_and_lines() {
-        let src = "package Demo {\n  part def Pump; // température ≤ 80 °C\n  part pump1 : Pump;\n}\n";
+        let src =
+            "package Demo {\n  part def Pump; // température ≤ 80 °C\n  part pump1 : Pump;\n}\n";
         assert!(find_code_matches(src, "", false).is_empty());
         assert!(find_code_matches(src, "MissingToken", false).is_empty());
 

@@ -64,8 +64,16 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             let a = c + vec2(-r * 0.55, -r * 0.45);
             let b = c + vec2(r * 0.55, r * 0.45);
             painter.line_segment([a, b], stroke);
-            painter.rect_filled(Rect::from_center_size(a, vec2(r * 0.72, r * 0.52)), 2.0, color);
-            painter.rect_filled(Rect::from_center_size(b, vec2(r * 0.72, r * 0.52)), 2.0, color);
+            painter.rect_filled(
+                Rect::from_center_size(a, vec2(r * 0.72, r * 0.52)),
+                2.0,
+                color,
+            );
+            painter.rect_filled(
+                Rect::from_center_size(b, vec2(r * 0.72, r * 0.52)),
+                2.0,
+                color,
+            );
         }
         UiIcon::Verification => {
             // Shield / badge with checkmark
@@ -105,7 +113,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             let center = c - vec2(r * 0.15, r * 0.15);
             painter.circle_stroke(center, r * 0.62, stroke);
             painter.line_segment(
-                [center + vec2(r * 0.44, r * 0.44), c + vec2(r * 0.85, r * 0.85)],
+                [
+                    center + vec2(r * 0.44, r * 0.44),
+                    c + vec2(r * 0.85, r * 0.85),
+                ],
                 stroke,
             );
         }
@@ -156,7 +167,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             let r_box = Rect::from_center_size(c, vec2(r * 1.8, r * 1.55));
             painter.rect_stroke(r_box, CornerRadius::same(2), stroke, StrokeKind::Inside);
             let split_x = r_box.right() - r * 0.65;
-            painter.line_segment([pos2(split_x, r_box.top()), pos2(split_x, r_box.bottom())], stroke);
+            painter.line_segment(
+                [pos2(split_x, r_box.top()), pos2(split_x, r_box.bottom())],
+                stroke,
+            );
         }
         UiIcon::Fit => {
             let b = r * 0.78;
@@ -200,31 +214,44 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
                 painter.line_segment([w[0], w[1]], stroke);
             }
             painter.line_segment(
-                [pos2(c.x - r * 0.26, c.y), pos2(c.x - r * 0.04, c.y + r * 0.24)],
+                [
+                    pos2(c.x - r * 0.26, c.y),
+                    pos2(c.x - r * 0.04, c.y + r * 0.24),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [pos2(c.x - r * 0.04, c.y + r * 0.24), pos2(c.x + r * 0.34, c.y - r * 0.24)],
+                [
+                    pos2(c.x - r * 0.04, c.y + r * 0.24),
+                    pos2(c.x + r * 0.34, c.y - r * 0.24),
+                ],
                 stroke,
             );
         }
         UiIcon::Cyber => {
             // Padlock + circuit keyway representing ISO 21434 cybersecurity.
-            let body = egui::Rect::from_center_size(
-                pos2(c.x, c.y + r * 0.24),
-                vec2(r * 1.18, r * 0.92),
-            );
+            let body =
+                egui::Rect::from_center_size(pos2(c.x, c.y + r * 0.24), vec2(r * 1.18, r * 0.92));
             painter.rect_stroke(body, 2.0, stroke, egui::StrokeKind::Inside);
             painter.line_segment(
-                [pos2(c.x - r * 0.34, c.y - r * 0.22), pos2(c.x - r * 0.34, c.y - r * 0.65)],
+                [
+                    pos2(c.x - r * 0.34, c.y - r * 0.22),
+                    pos2(c.x - r * 0.34, c.y - r * 0.65),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [pos2(c.x - r * 0.34, c.y - r * 0.65), pos2(c.x + r * 0.34, c.y - r * 0.65)],
+                [
+                    pos2(c.x - r * 0.34, c.y - r * 0.65),
+                    pos2(c.x + r * 0.34, c.y - r * 0.65),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [pos2(c.x + r * 0.34, c.y - r * 0.65), pos2(c.x + r * 0.34, c.y - r * 0.22)],
+                [
+                    pos2(c.x + r * 0.34, c.y - r * 0.65),
+                    pos2(c.x + r * 0.34, c.y - r * 0.22),
+                ],
                 stroke,
             );
             painter.circle_filled(pos2(c.x, c.y + r * 0.24), r * 0.14, color);
@@ -298,9 +325,15 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
         }
         UiIcon::Trash => {
             let lid_y = c.y - r * 0.52;
-            painter.line_segment([pos2(c.x - r * 0.68, lid_y), pos2(c.x + r * 0.68, lid_y)], stroke);
             painter.line_segment(
-                [pos2(c.x - r * 0.28, lid_y - r * 0.25), pos2(c.x + r * 0.28, lid_y - r * 0.25)],
+                [pos2(c.x - r * 0.68, lid_y), pos2(c.x + r * 0.68, lid_y)],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    pos2(c.x - r * 0.28, lid_y - r * 0.25),
+                    pos2(c.x + r * 0.28, lid_y - r * 0.25),
+                ],
                 stroke,
             );
             let body = Rect::from_min_max(
@@ -309,11 +342,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             );
             painter.rect_stroke(body, CornerRadius::same(1), stroke, StrokeKind::Inside);
             painter.line_segment(
-                [pos2(c.x - r * 0.16, lid_y + r * 0.26), pos2(c.x - r * 0.16, c.y + r * 0.48)],
+                [
+                    pos2(c.x - r * 0.16, lid_y + r * 0.26),
+                    pos2(c.x - r * 0.16, c.y + r * 0.48),
+                ],
                 stroke,
             );
             painter.line_segment(
-                [pos2(c.x + r * 0.16, lid_y + r * 0.26), pos2(c.x + r * 0.16, c.y + r * 0.48)],
+                [
+                    pos2(c.x + r * 0.16, lid_y + r * 0.26),
+                    pos2(c.x + r * 0.16, c.y + r * 0.48),
+                ],
                 stroke,
             );
         }
@@ -322,21 +361,51 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             let rx = c.x + r * 0.7;
             let head = r * 0.28;
             painter.line_segment([pos2(lx, c.y - r * 0.28), pos2(rx, c.y - r * 0.28)], stroke);
-            painter.line_segment([pos2(rx - head, c.y - r * 0.54), pos2(rx, c.y - r * 0.28)], stroke);
+            painter.line_segment(
+                [pos2(rx - head, c.y - r * 0.54), pos2(rx, c.y - r * 0.28)],
+                stroke,
+            );
             painter.line_segment([pos2(lx, c.y + r * 0.28), pos2(rx, c.y + r * 0.28)], stroke);
-            painter.line_segment([pos2(lx + head, c.y + r * 0.54), pos2(lx, c.y + r * 0.28)], stroke);
+            painter.line_segment(
+                [pos2(lx + head, c.y + r * 0.54), pos2(lx, c.y + r * 0.28)],
+                stroke,
+            );
         }
         UiIcon::Plus => {
-            painter.line_segment([pos2(c.x - r * 0.65, c.y), pos2(c.x + r * 0.65, c.y)], stroke);
-            painter.line_segment([pos2(c.x, c.y - r * 0.65), pos2(c.x, c.y + r * 0.65)], stroke);
+            painter.line_segment(
+                [pos2(c.x - r * 0.65, c.y), pos2(c.x + r * 0.65, c.y)],
+                stroke,
+            );
+            painter.line_segment(
+                [pos2(c.x, c.y - r * 0.65), pos2(c.x, c.y + r * 0.65)],
+                stroke,
+            );
         }
         UiIcon::Edit => {
             let p1 = pos2(c.x - r * 0.58, c.y + r * 0.58);
             let p2 = pos2(c.x + r * 0.42, c.y - r * 0.42);
             painter.line_segment([p1, p2], stroke);
-            painter.line_segment([pos2(p1.x, p1.y - r * 0.22), pos2(p1.x - r * 0.12, p1.y + r * 0.12)], stroke);
-            painter.line_segment([pos2(p1.x + r * 0.22, p1.y), pos2(p1.x - r * 0.12, p1.y + r * 0.12)], stroke);
-            painter.line_segment([pos2(p2.x - r * 0.18, p2.y - r * 0.18), pos2(p2.x + r * 0.18, p2.y + r * 0.18)], stroke);
+            painter.line_segment(
+                [
+                    pos2(p1.x, p1.y - r * 0.22),
+                    pos2(p1.x - r * 0.12, p1.y + r * 0.12),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    pos2(p1.x + r * 0.22, p1.y),
+                    pos2(p1.x - r * 0.12, p1.y + r * 0.12),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    pos2(p2.x - r * 0.18, p2.y - r * 0.18),
+                    pos2(p2.x + r * 0.18, p2.y + r * 0.18),
+                ],
+                stroke,
+            );
         }
         UiIcon::Check => {
             let p1 = pos2(c.x - r * 0.62, c.y + r * 0.05);

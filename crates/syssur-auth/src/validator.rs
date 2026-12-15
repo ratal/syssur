@@ -400,8 +400,7 @@ impl TokenValidator {
         }
 
         // 2. Try cached or fetched remote JWKS if issuer or jwks_uri is configured.
-        let has_remote =
-            self.inner.config.jwks_uri.is_some() || self.inner.config.issuer.is_some();
+        let has_remote = self.inner.config.jwks_uri.is_some() || self.inner.config.issuer.is_some();
         if !has_remote {
             return Err(AuthError::KeyNotFound(
                 kid.unwrap_or("<no kid>").to_string(),
@@ -430,7 +429,9 @@ impl TokenValidator {
             let guard = self.inner.cache.read().await;
             if let (Some(keys), Some(fetched_at)) = (&guard.keys, guard.fetched_at) {
                 let elapsed = fetched_at.elapsed();
-                if (!force_refresh && elapsed < ttl) || (force_refresh && elapsed < Duration::from_secs(1)) {
+                if (!force_refresh && elapsed < ttl)
+                    || (force_refresh && elapsed < Duration::from_secs(1))
+                {
                     return Ok(keys.clone());
                 }
             }
@@ -439,7 +440,9 @@ impl TokenValidator {
         let mut guard = self.inner.cache.write().await;
         if let (Some(keys), Some(fetched_at)) = (&guard.keys, guard.fetched_at) {
             let elapsed = fetched_at.elapsed();
-            if (!force_refresh && elapsed < ttl) || (force_refresh && elapsed < Duration::from_secs(1)) {
+            if (!force_refresh && elapsed < ttl)
+                || (force_refresh && elapsed < Duration::from_secs(1))
+            {
                 return Ok(keys.clone());
             }
         }

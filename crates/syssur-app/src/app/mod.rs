@@ -7,7 +7,9 @@ pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 
-use self::settings_store::{load_app_settings, record_recent_entry, save_app_settings, PersistedAppSettings};
+use self::settings_store::{
+    load_app_settings, record_recent_entry, save_app_settings, PersistedAppSettings,
+};
 pub(crate) use self::settings_store::{RecentWorkspaceEntry, RecentWorkspaceKind};
 use self::sync::{ConnStatus, WsClient};
 use crate::canvas::{DiagramCanvas, NodeMeta};
@@ -15,11 +17,13 @@ use crate::catalog::SysmlCatalogItem;
 use crate::i18n::{tr_args, Locale, LocalePreference};
 use crate::io::{show_io_modal, IoAction, IoModalState, ProjectPreset, SaveTarget};
 use crate::ui::alm::{show_alm_modal, AlmModalState, AlmUiAction};
-use crate::ui::migrate::{show_migrate_modal, MigrateModalState, MigrateUiAction};
-use crate::ui::command_palette::{show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome};
+use crate::ui::command_palette::{
+    show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome,
+};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
+use crate::ui::migrate::{show_migrate_modal, MigrateModalState, MigrateUiAction};
 use crate::ui::theme::{dock_style, paint_modal_backdrop, save_theme_mode, ThemeMode};
 use crate::views::{
     browser::BrowserViewState, default_direction_for_view, geometry::GeometryViewState,
@@ -495,7 +499,6 @@ fn shift_orthogonal_endpoint(waypoints: &mut Vec<Point2>, is_start: bool, dx: f3
     }
 }
 
-
 pub struct SyssurApp {
     pub(crate) project_name: String,
     pub(crate) collab: ProjectCollab,
@@ -815,15 +818,9 @@ impl SyssurApp {
                 PaletteCommand::OpenTraceability => self.focus_center_tab(CenterTab::Traceability),
                 PaletteCommand::OpenHara => self.focus_center_tab(CenterTab::Hara),
                 PaletteCommand::OpenTara => self.focus_center_tab(CenterTab::Tara),
-                PaletteCommand::OpenVariability => {
-                    self.focus_center_tab(CenterTab::Variability)
-                }
-                PaletteCommand::OpenSimulation => {
-                    self.focus_center_tab(CenterTab::Simulation)
-                }
-                PaletteCommand::OpenTradeStudies => {
-                    self.focus_center_tab(CenterTab::TradeStudies)
-                }
+                PaletteCommand::OpenVariability => self.focus_center_tab(CenterTab::Variability),
+                PaletteCommand::OpenSimulation => self.focus_center_tab(CenterTab::Simulation),
+                PaletteCommand::OpenTradeStudies => self.focus_center_tab(CenterTab::TradeStudies),
                 PaletteCommand::OpenAi => {
                     self.inspector_open = true;
                     self.inspector_tab = InspectorTab::Ai;
@@ -947,8 +944,7 @@ impl SyssurApp {
                     }
                 }
                 if !deltas.is_empty() {
-                    if let Some(entry) =
-                        HistoryEntry::from_deltas(summary.clone(), deltas.clone())
+                    if let Some(entry) = HistoryEntry::from_deltas(summary.clone(), deltas.clone())
                     {
                         self.history.record(entry);
                     }
@@ -1000,7 +996,10 @@ impl eframe::App for SyssurApp {
         }
         self.cjk_fonts
             .poll_and_ensure(&ctx, self.settings.locale, self.settings.settings_open);
-        if self.conn_status != ConnStatus::Offline || self.auto_reconnect || self.simulation_state.playing {
+        if self.conn_status != ConnStatus::Offline
+            || self.auto_reconnect
+            || self.simulation_state.playing
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         } else if self.llm.is_busy()
             || self.llm.detection_in_progress
@@ -1187,8 +1186,7 @@ impl SyssurApp {
                     self.status_line = format!("VS Code save failed: {err}");
                 } else {
                     self.has_unsaved_changes = false;
-                    self.status_line =
-                        format!("Saved {} file(s) in VS Code", saved_files.len());
+                    self.status_line = format!("Saved {} file(s) in VS Code", saved_files.len());
                 }
             }
             crate::vscode::HostToAppMessage::AlmHttpResult { .. } => {}

@@ -52,7 +52,9 @@ fn scope_matches_geom(
             id == root_id
                 || owner == root_id
                 || id.as_str().starts_with(&format!("{}::", root_id.as_str()))
-                || owner.as_str().starts_with(&format!("{}::", root_id.as_str()))
+                || owner
+                    .as_str()
+                    .starts_with(&format!("{}::", root_id.as_str()))
         }
     }
 }
@@ -180,7 +182,8 @@ pub(crate) fn show_geometry_view(
         state.pitch = (state.pitch + d.y * 0.01).clamp(-1.5, 1.5);
     }
     let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-    if rect.contains(ui.input(|i| i.pointer.hover_pos().unwrap_or_default())) && scroll_y.abs() > 0.1
+    if rect.contains(ui.input(|i| i.pointer.hover_pos().unwrap_or_default()))
+        && scroll_y.abs() > 0.1
     {
         state.zoom = (state.zoom * (1.0 + scroll_y * 0.002)).clamp(0.2, 8.0);
     }
@@ -199,8 +202,12 @@ pub(crate) fn show_geometry_view(
     let mut max_span = 0.5f32;
     for it in &items {
         let lx = it.length_m().unwrap_or(1.0) as f32;
-        let wy = it.width_m().unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32;
-        let hz = it.height_m().unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32;
+        let wy = it
+            .width_m()
+            .unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32;
+        let hz = it
+            .height_m()
+            .unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32;
         let p = it.position_m();
         max_span = max_span
             .max((p[0] as f32).abs() + lx)
@@ -212,7 +219,10 @@ pub(crate) fn show_geometry_view(
 
     let to_screen = |pt: [f32; 3]| -> (Pos2, f32) {
         let (sx, sy, depth) = project_pt(pt, state.yaw, state.pitch);
-        (Pos2::new(center.x + sx * scale, center.y + sy * scale), depth)
+        (
+            Pos2::new(center.x + sx * scale, center.y + sy * scale),
+            depth,
+        )
     };
 
     // Sort shapes back-to-front by center depth
@@ -221,7 +231,11 @@ pub(crate) fn show_geometry_view(
         .enumerate()
         .map(|(i, it)| {
             let p = it.position_m();
-            let (_, _, depth) = project_pt([p[0] as f32, p[1] as f32, p[2] as f32], state.yaw, state.pitch);
+            let (_, _, depth) = project_pt(
+                [p[0] as f32, p[1] as f32, p[2] as f32],
+                state.yaw,
+                state.pitch,
+            );
             (depth, i)
         })
         .collect();
@@ -240,8 +254,14 @@ pub(crate) fn show_geometry_view(
         let py = p[1] as f32;
         let pz = p[2] as f32;
         let hx = (it.length_m().unwrap_or(1.0) as f32) * 0.5;
-        let hy = (it.width_m().unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32) * 0.5;
-        let hz = (it.height_m().unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32) * 0.5;
+        let hy = (it
+            .width_m()
+            .unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32)
+            * 0.5;
+        let hz = (it
+            .height_m()
+            .unwrap_or(it.radius_m().map(|r| r * 2.0).unwrap_or(1.0)) as f32)
+            * 0.5;
         let base_col = shape_color(it.shape_kind);
 
         let verts = [
@@ -301,14 +321,20 @@ pub(crate) fn show_geometry_view(
                     ));
                 } else {
                     for k in 0..4 {
-                        painter.line_segment([pts[k], pts[(k + 1) % 4]], Stroke::new(1.3, base_col));
+                        painter
+                            .line_segment([pts[k], pts[(k + 1) % 4]], Stroke::new(1.3, base_col));
                     }
                 }
             }
         }
 
         let (min_x, max_x, min_y, max_y) = proj.iter().fold(
-            (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY),
+            (
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+            ),
             |(ax, bx, ay, by), (p2, _)| (ax.min(p2.x), bx.max(p2.x), ay.min(p2.y), by.max(p2.y)),
         );
         let hit_rect = Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y));
@@ -342,7 +368,13 @@ pub(crate) fn show_geometry_view(
         let (dx, dy, _) = project_pt(vec, state.yaw, state.pitch);
         let tip = Pos2::new(triad_origin.x + dx * 24.0, triad_origin.y + dy * 24.0);
         painter.line_segment([triad_origin, tip], Stroke::new(2.0, col));
-        painter.text(tip, Align2::CENTER_CENTER, lbl, FontId::proportional(11.0), col);
+        painter.text(
+            tip,
+            Align2::CENTER_CENTER,
+            lbl,
+            FontId::proportional(11.0),
+            col,
+        );
     }
 
     painter.rect_stroke(

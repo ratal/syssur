@@ -2,8 +2,8 @@ use crate::elements::{
     ActionNode, AttributeUsage, ConnectionEdge, ConstraintVerdictItem, DiagnosticItem,
     ElementModifiers, FeatureOrigin, GeometryItem, MetadataAnnotation, PackageNode, PartDef,
     PartUsage, PortDef, PortDirection, PortUsage, RequirementNode, SemanticMetadataDef,
-    SequenceNode, StateNode, SuccessionEdge, SuspectImpact, SysmlElement, SysmlElementKind, TraceLink,
-    TradeStudyNode, TransitionEdge, ViewDef,
+    SequenceNode, StateNode, SuccessionEdge, SuspectImpact, SysmlElement, SysmlElementKind,
+    TraceLink, TradeStudyNode, TransitionEdge, ViewDef,
 };
 use crate::ids::ElementId;
 use serde::{Deserialize, Serialize};
@@ -268,11 +268,11 @@ impl DefinitionGraph {
         }
         for local in &def.ports {
             let mut resolved = local.clone();
-            if resolved.explicit_direction.is_none() && resolved.direction == PortDirection::InOut
-            {
+            if resolved.explicit_direction.is_none() && resolved.direction == PortDirection::InOut {
                 if let Some(ref pd_id) = resolved.port_def {
                     if let Some(pd) = self.resolve_port_def(pd_id) {
-                        resolved.direction = pd.direction.effective_direction(resolved.is_conjugated);
+                        resolved.direction =
+                            pd.direction.effective_direction(resolved.is_conjugated);
                     }
                 }
             }

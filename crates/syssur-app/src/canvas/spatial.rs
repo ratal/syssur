@@ -34,7 +34,6 @@ impl RTreeObject for IndexedEdge {
     }
 }
 
-
 impl DiagramCanvas {
     pub fn rebuild_spatial_index(&mut self, layout: &LayoutOutput) {
         let mut container_keys = BTreeSet::new();
@@ -52,7 +51,10 @@ impl DiagramCanvas {
                 key: key.clone(),
                 envelope: AABB::from_corners(
                     [node.rect.x - 18.0, node.rect.y - 18.0],
-                    [node.rect.x + node.rect.w + 18.0, node.rect.y + node.rect.h + 18.0],
+                    [
+                        node.rect.x + node.rect.w + 18.0,
+                        node.rect.y + node.rect.h + 18.0,
+                    ],
                 ),
             })
             .collect();
@@ -92,7 +94,11 @@ impl DiagramCanvas {
         self.container_keys.contains(&node.path.canonical_key())
     }
 
-    pub(super) fn selection_handle_positions(&self, node: &PositionedNode, origin: Pos2) -> [Pos2; 4] {
+    pub(super) fn selection_handle_positions(
+        &self,
+        node: &PositionedNode,
+        origin: Pos2,
+    ) -> [Pos2; 4] {
         let rect = Rect::from_min_size(
             self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
             Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
@@ -158,7 +164,6 @@ impl DiagramCanvas {
             .find(|(_, pos)| pos.distance(screen_pos) <= 8.0)
             .map(|(corner, _)| (node, corner))
     }
-
 
     pub(super) fn hit_test_selection_handle<'a>(
         &self,
@@ -306,7 +311,6 @@ impl DiagramCanvas {
         }
         None
     }
-
 }
 
 pub(super) fn project_point_to_border(p: Pos2, rect: Rect2) -> PortPlacement {
@@ -351,4 +355,3 @@ pub(super) fn point_segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let proj = a + ab * t;
     p.distance(proj)
 }
-

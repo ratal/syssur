@@ -22,9 +22,9 @@ pub use config::{
     AlmAuthConfig, AlmAutomationConfig, AlmConnectionProfile, AlmCredentials, AlmSecretStore,
     AlmWorkspaceConfig, TrackerMapping,
 };
-pub use connector::{build_auth_header, AlmConnector};
 #[cfg(not(target_arch = "wasm32"))]
 pub use connector::build_connector;
+pub use connector::{build_auth_header, AlmConnector};
 pub use model::{
     compute_sync_hash, AlmError, AlmFieldInfo, AlmItemKind, AlmItemMeta, AlmProviderKind,
     AlmRecord, AlmTraceKind, AlmTraceRef, AlmTrackerInfo,
@@ -37,10 +37,10 @@ pub use oauth::{
 };
 pub use oauth::{build_authorize_url, now_unix_secs};
 pub use reqif::{export_reqif_bytes, parse_reqif_bytes, ReqIfConnector};
+#[cfg(not(target_arch = "wasm32"))]
+pub use sync::execute_sync;
 pub use sync::{
     compute_sync_plan, extract_local_alm_records, plan_sysml_edits, AppliedItemUpdate,
     ConflictResolution, LocalAlmElement, SyncActionKind, SyncDirection, SyncExecutionReport,
     SyncPlan, SyncPlanItem,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use sync::execute_sync;

@@ -29,9 +29,7 @@ fn main() {
 
     let git_sha = non_empty_env("SYSSUR_GIT_SHA")
         .map(|s| s.chars().take(7).collect::<String>())
-        .or_else(|| {
-            non_empty_env("GITHUB_SHA").map(|s| s.chars().take(7).collect::<String>())
-        })
+        .or_else(|| non_empty_env("GITHUB_SHA").map(|s| s.chars().take(7).collect::<String>()))
         .or_else(|| run_git(&["rev-parse", "--short=7", "HEAD"]))
         .unwrap_or_else(|| "unknown".to_string());
 

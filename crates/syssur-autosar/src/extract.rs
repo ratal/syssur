@@ -353,8 +353,13 @@ pub fn extract_autosar_model(graph: &DefinitionGraph) -> ExtractedAutosarModel {
 
     for (def_id, swc) in &mut swc_by_id {
         if let Some(def) = graph.part_defs.get(def_id) {
-            let (nested, conns) =
-                extract_composition_parts_and_connectors(graph, def_id, &def.parts, &swc_name_lookup, &port_dir_lookup);
+            let (nested, conns) = extract_composition_parts_and_connectors(
+                graph,
+                def_id,
+                &def.parts,
+                &swc_name_lookup,
+                &port_dir_lookup,
+            );
             swc.nested_swcs = nested;
             swc.connectors = conns;
         }
@@ -538,7 +543,10 @@ fn parse_port_feature_data_element(feat: &str) -> Option<DataElementSpec> {
         }
     }
     let (name_part, ty_part) = match rest.split_once(':') {
-        Some((n, t)) => (n.trim(), Some(t.trim().split('=').next().unwrap_or(t).trim())),
+        Some((n, t)) => (
+            n.trim(),
+            Some(t.trim().split('=').next().unwrap_or(t).trim()),
+        ),
         None => (rest.split('=').next().unwrap_or(rest).trim(), None),
     };
     if name_part.is_empty() {
@@ -569,10 +577,9 @@ fn extract_ports_for_def(
         };
         let resolved_pdef = graph.port_defs.get(pdef_id).or_else(|| {
             let short = pdef_id.short_name();
-            graph
-                .port_defs
-                .values()
-                .find(|cand| cand.name == short || cand.id.as_str().ends_with(&format!("::{short}")))
+            graph.port_defs.values().find(|cand| {
+                cand.name == short || cand.id.as_str().ends_with(&format!("::{short}"))
+            })
         });
         let iface_name = if let Some(pdef) = resolved_pdef {
             if !iface_by_id.contains_key(&pdef.id) {
@@ -587,19 +594,21 @@ fn extract_ports_for_def(
         } else {
             let synth_id = pdef_id.clone();
             let sname = sanitize_short_name(pdef_id.short_name());
-            iface_by_id.entry(synth_id).or_insert_with(|| InterfaceSpec {
-                short_name: sname.clone(),
-                kind: InterfaceKind::SenderReceiver,
-                is_service: false,
-                service_id: None,
-                major_version: 1,
-                minor_version: 0,
-                data_elements: vec![DataElementSpec {
-                    short_name: sanitize_short_name(&format!("{sname}Data")),
-                    data_type: "float64".to_string(),
-                    direction: PortDirection::Out,
-                }],
-            });
+            iface_by_id
+                .entry(synth_id)
+                .or_insert_with(|| InterfaceSpec {
+                    short_name: sname.clone(),
+                    kind: InterfaceKind::SenderReceiver,
+                    is_service: false,
+                    service_id: None,
+                    major_version: 1,
+                    minor_version: 0,
+                    data_elements: vec![DataElementSpec {
+                        short_name: sanitize_short_name(&format!("{sname}Data")),
+                        data_type: "float64".to_string(),
+                        direction: PortDirection::Out,
+                    }],
+                });
             sname
         };
 
@@ -726,7 +735,9 @@ fn extract_composition_parts_and_connectors(
             .name
             .as_deref()
             .map(sanitize_short_name)
-            .unwrap_or_else(|| sanitize_short_name(&format!("Conn_{idx}_{provider_comp}_{requester_comp}")));
+            .unwrap_or_else(|| {
+                sanitize_short_name(&format!("Conn_{idx}_{provider_comp}_{requester_comp}"))
+            });
         connectors.push(ConnectorSpec {
             short_name: cname,
             provider_comp,
@@ -741,7 +752,9 @@ fn extract_composition_parts_and_connectors(
 
 fn split_endpoint(raw: &str) -> Option<(&str, &str)> {
     let trimmed = raw.trim();
-    let (comp_full, port) = trimmed.rsplit_once('.').or_else(|| trimmed.rsplit_once("::"))?;
+    let (comp_full, port) = trimmed
+        .rsplit_once('.')
+        .or_else(|| trimmed.rsplit_once("::"))?;
     let comp = comp_full
         .rsplit("::")
         .next()

@@ -17,7 +17,9 @@ mod tests {
     use crate::fmi::archive::{
         build_fmi3_virtual_archive, inspect_fmu_bytes, FmiMode, FmiStandardVersion,
     };
-    use crate::fmi::bus::{decode_ls_bus_operations, encode_ls_bus_operations, BusFrame, BusProtocol};
+    use crate::fmi::bus::{
+        decode_ls_bus_operations, encode_ls_bus_operations, BusFrame, BusProtocol,
+    };
     use crate::fmi::ode::{integrate_step, OdeMethod};
     use crate::fmi::virtual_fmu::{VirtualFmu, VirtualFmuSpec};
     use crate::fmi::zip_util::write_zip_entries;
@@ -240,27 +242,39 @@ package EvThermalCruise {
             .cloned()
             .expect("expected StateMachine target");
         let mut eng = SysmlBehaviorEngine::new(&graph, sm_target);
-        assert!(eng.active_nodes.iter().any(|id| id.short_name() == "Standby"));
+        assert!(eng
+            .active_nodes
+            .iter()
+            .any(|id| id.short_name() == "Standby"));
 
         // Inject engageCruise -> transitions to Cruising
         eng.inject_signal("engageCruise");
         eng.step_forward(&graph, 0.5);
-        assert!(eng.active_nodes.iter().any(|id| id.short_name() == "Cruising"));
+        assert!(eng
+            .active_nodes
+            .iter()
+            .any(|id| id.short_name() == "Cruising"));
 
         // Set breakpoint on ThermalDerate & trigger overheat guard
-        let derate_id = eng
-            .target
-            .element_id()
-            .child("ThermalDerate");
+        let derate_id = eng.target.element_id().child("ThermalDerate");
         eng.toggle_breakpoint(&derate_id);
         eng.set_variable("batteryTempC", expr::SimValue::Real(48.0));
         eng.step_forward(&graph, 0.5);
-        assert!(eng.active_nodes.iter().any(|id| id.short_name() == "ThermalDerate"));
-        assert_eq!(eng.hit_breakpoint.as_ref().map(|i| i.short_name()), Some("ThermalDerate"));
+        assert!(eng
+            .active_nodes
+            .iter()
+            .any(|id| id.short_name() == "ThermalDerate"));
+        assert_eq!(
+            eng.hit_breakpoint.as_ref().map(|i| i.short_name()),
+            Some("ThermalDerate")
+        );
 
         // Step back reverts cleanly to Cruising!
         assert!(eng.step_back());
-        assert!(eng.active_nodes.iter().any(|id| id.short_name() == "Cruising"));
+        assert!(eng
+            .active_nodes
+            .iter()
+            .any(|id| id.short_name() == "Cruising"));
 
         // Native SysML v2 snapshot export (no SCXML!)
         let snap_sysml = eng.export_sysml_snapshots();
@@ -269,9 +283,18 @@ package EvThermalCruise {
 
         // Auto-generated UI Mock-up without any `@UiWidget` metadata
         let mockup = derive_auto_mockup(&graph);
-        assert!(mockup.controls.iter().any(|w| w.variable_key == "targetSpeedKph"));
-        assert!(mockup.controls.iter().any(|w| w.variable_key == "coolingActive"));
-        assert!(mockup.triggers.iter().any(|w| w.variable_key == "engageCruise"));
+        assert!(mockup
+            .controls
+            .iter()
+            .any(|w| w.variable_key == "targetSpeedKph"));
+        assert!(mockup
+            .controls
+            .iter()
+            .any(|w| w.variable_key == "coolingActive"));
+        assert!(mockup
+            .triggers
+            .iter()
+            .any(|w| w.variable_key == "engageCruise"));
     }
 
     #[test]
@@ -321,7 +344,10 @@ package EvThermalCruise {
         assert!(mc_custom.overall_pass_rate_pct > 90.0);
 
         // 4. CSV + minimal pure-Rust XLSX import
-        let csv_ds = parse_csv("sensor.csv", "time,speed,temp\n0.0,10.0,25.0\n0.5,20.0,26.5\n");
+        let csv_ds = parse_csv(
+            "sensor.csv",
+            "time,speed,temp\n0.0,10.0,25.0\n0.5,20.0,26.5\n",
+        );
         let csv_ts = csv_ds.to_time_series(0.1);
         assert_eq!(csv_ts.times_s.len(), 2);
 

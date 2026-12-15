@@ -68,7 +68,11 @@ impl TradeStudyReport {
                 alt.name,
                 alt.weighted_score,
                 if alt.pareto_optimal { "Yes" } else { "-" },
-                if alt.constraints_satisfied { "PASS" } else { "FAIL" },
+                if alt.constraints_satisfied {
+                    "PASS"
+                } else {
+                    "FAIL"
+                },
             ));
             for c in &self.criteria {
                 let v = alt.values.get(&c.attribute).copied().unwrap_or(0.0);
@@ -80,7 +84,8 @@ impl TradeStudyReport {
     }
 
     pub fn to_csv(&self) -> String {
-        let mut out = String::from("rank,alternative,weighted_score,pareto_optimal,constraints_satisfied");
+        let mut out =
+            String::from("rank,alternative,weighted_score,pareto_optimal,constraints_satisfied");
         for c in &self.criteria {
             out.push(',');
             out.push_str(&c.attribute);
@@ -120,65 +125,64 @@ pub fn run_trade_study(
         })
     });
 
-    let (study_name, mut raw_alts): (String, Vec<NamedMetrics>) =
-        if let Some(ts) = selected_study {
-            let alts = ts
-                .alternatives
-                .iter()
-                .map(|a| {
-                    let mut m = BTreeMap::new();
-                    for (k, v) in &a.attributes {
-                        if let Some(num) = SimValue::parse_literal(v).as_f64() {
-                            m.insert(k.clone(), num);
-                        }
+    let (study_name, mut raw_alts): (String, Vec<NamedMetrics>) = if let Some(ts) = selected_study {
+        let alts = ts
+            .alternatives
+            .iter()
+            .map(|a| {
+                let mut m = BTreeMap::new();
+                for (k, v) in &a.attributes {
+                    if let Some(num) = SimValue::parse_literal(v).as_f64() {
+                        m.insert(k.clone(), num);
                     }
-                    // Also inherit numeric attributes from a matching PartDef if alternative has none
-                    if m.is_empty() {
-                        let alt_low = a.name.to_ascii_lowercase();
-                        if let Some(pd) = graph.part_defs.values().find(|d| {
-                            let dl = d.name.to_ascii_lowercase();
-                            dl == alt_low || dl.starts_with(&alt_low) || alt_low.contains(&dl)
-                        }) {
-                            for au in &pd.attribute_usages {
-                                if let Some(num) = au
-                                    .value_expr
-                                    .as_deref()
-                                    .and_then(|e| SimValue::parse_literal(e).as_f64())
-                                {
-                                    m.insert(au.name.clone(), num);
-                                }
+                }
+                // Also inherit numeric attributes from a matching PartDef if alternative has none
+                if m.is_empty() {
+                    let alt_low = a.name.to_ascii_lowercase();
+                    if let Some(pd) = graph.part_defs.values().find(|d| {
+                        let dl = d.name.to_ascii_lowercase();
+                        dl == alt_low || dl.starts_with(&alt_low) || alt_low.contains(&dl)
+                    }) {
+                        for au in &pd.attribute_usages {
+                            if let Some(num) = au
+                                .value_expr
+                                .as_deref()
+                                .and_then(|e| SimValue::parse_literal(e).as_f64())
+                            {
+                                m.insert(au.name.clone(), num);
                             }
                         }
                     }
-                    (a.name.clone(), m)
-                })
-                .collect();
-            (ts.name.clone(), alts)
-        } else {
-            // Fall back to numeric PartDefs in the workspace
-            let alts = graph
-                .part_defs
-                .values()
-                .filter_map(|d| {
-                    let mut m = BTreeMap::new();
-                    for au in &d.attribute_usages {
-                        if let Some(num) = au
-                            .value_expr
-                            .as_deref()
-                            .and_then(|e| SimValue::parse_literal(e).as_f64())
-                        {
-                            m.insert(au.name.clone(), num);
-                        }
+                }
+                (a.name.clone(), m)
+            })
+            .collect();
+        (ts.name.clone(), alts)
+    } else {
+        // Fall back to numeric PartDefs in the workspace
+        let alts = graph
+            .part_defs
+            .values()
+            .filter_map(|d| {
+                let mut m = BTreeMap::new();
+                for au in &d.attribute_usages {
+                    if let Some(num) = au
+                        .value_expr
+                        .as_deref()
+                        .and_then(|e| SimValue::parse_literal(e).as_f64())
+                    {
+                        m.insert(au.name.clone(), num);
                     }
-                    if m.is_empty() {
-                        None
-                    } else {
-                        Some((d.name.clone(), m))
-                    }
-                })
-                .collect();
-            ("WorkspaceTradeStudy".to_string(), alts)
-        };
+                }
+                if m.is_empty() {
+                    None
+                } else {
+                    Some((d.name.clone(), m))
+                }
+            })
+            .collect();
+        ("WorkspaceTradeStudy".to_string(), alts)
+    };
 
     // Apply What-If overrides (multiplicative or direct override by attribute name)
     for (_, vals) in &mut raw_alts {
@@ -244,7 +248,11 @@ pub fn run_trade_study(
         .flat_map(|r| r.require_constraints.iter().cloned())
         .collect();
 
-    let weight_sum: f64 = criteria.iter().map(|c| c.weight.max(0.0)).sum::<f64>().max(1e-9);
+    let weight_sum: f64 = criteria
+        .iter()
+        .map(|c| c.weight.max(0.0))
+        .sum::<f64>()
+        .max(1e-9);
     let mut scored: Vec<TradeAlternativeScore> = raw_alts
         .into_iter()
         .map(|(name, values)| {
@@ -293,8 +301,16 @@ pub fn run_trade_study(
             for c in &criteria {
                 let vi = scored[i].values.get(&c.attribute).copied().unwrap_or(0.0);
                 let vj = scored[j].values.get(&c.attribute).copied().unwrap_or(0.0);
-                let better_j = if c.maximize { vj > vi + 1e-9 } else { vj + 1e-9 < vi };
-                let worse_j = if c.maximize { vj + 1e-9 < vi } else { vj > vi + 1e-9 };
+                let better_j = if c.maximize {
+                    vj > vi + 1e-9
+                } else {
+                    vj + 1e-9 < vi
+                };
+                let worse_j = if c.maximize {
+                    vj + 1e-9 < vi
+                } else {
+                    vj > vi + 1e-9
+                };
                 if worse_j {
                     all_ge = false;
                     break;
@@ -623,10 +639,7 @@ pub fn default_monte_carlo_from_graph(graph: &DefinitionGraph) -> MonteCarloConf
                 let std_dev = (val.abs() * 0.08).max(0.5);
                 cfg.inputs.push(MonteCarloInput {
                     name: au.name.clone(),
-                    distribution: Distribution::Normal {
-                        mean: val,
-                        std_dev,
-                    },
+                    distribution: Distribution::Normal { mean: val, std_dev },
                 });
             }
         }
@@ -676,11 +689,8 @@ pub fn run_monte_carlo(cfg: &MonteCarloConfig) -> Result<MonteCarloReport, Strin
         input_columns.push(col);
     }
 
-    let mut out_samples: Vec<Vec<f64>> = cfg
-        .outputs
-        .iter()
-        .map(|_| Vec::with_capacity(n))
-        .collect();
+    let mut out_samples: Vec<Vec<f64>> =
+        cfg.outputs.iter().map(|_| Vec::with_capacity(n)).collect();
     let mut req_pass_counts = vec![0usize; cfg.constraints.len()];
     let mut all_pass_count = 0usize;
 

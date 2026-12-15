@@ -410,10 +410,7 @@ fn parse_command_value(val: Value) -> Result<SyssurCommand, String> {
 }
 
 fn exec_apply_command(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
-    let cmd_val = args
-        .get("command")
-        .cloned()
-        .unwrap_or_else(|| args.clone());
+    let cmd_val = args.get("command").cloned().unwrap_or_else(|| args.clone());
     let cmd = match parse_command_value(cmd_val) {
         Ok(c) => c,
         Err(e) => return err_outcome(e),
@@ -444,7 +441,10 @@ fn exec_apply_command(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     }
     let texts = app.collab.snapshot_texts();
     let file_diags = diagnostics_json(app, &texts, Some(&file));
-    let errs = file_diags.iter().filter(|d| d["severity"] == "error").count();
+    let errs = file_diags
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .count();
     ToolExecOutcome {
         summary: format!("{summary} ({errs} error)"),
         result_json: serde_json::to_string_pretty(&json!({
@@ -508,7 +508,10 @@ fn exec_edit_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     }
     let texts = app.collab.snapshot_texts();
     let file_diags = diagnostics_json(app, &texts, Some(file));
-    let errs = file_diags.iter().filter(|d| d["severity"] == "error").count();
+    let errs = file_diags
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .count();
     ToolExecOutcome {
         summary: format!("Edited {file} ({errs} error)"),
         result_json: serde_json::to_string_pretty(&json!({
@@ -556,7 +559,10 @@ fn exec_create_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
 
     let texts = app.collab.snapshot_texts();
     let file_diags = diagnostics_json(app, &texts, Some(file));
-    let errs = file_diags.iter().filter(|d| d["severity"] == "error").count();
+    let errs = file_diags
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .count();
     ToolExecOutcome {
         summary: format!("Created {file} ({errs} error)"),
         result_json: serde_json::to_string_pretty(&json!({
@@ -771,7 +777,11 @@ pub(crate) fn diagnostics_json(
         .collect()
 }
 
-fn span_line_col(texts: &BTreeMap<String, String>, file: &str, byte_offset: usize) -> (usize, usize) {
+fn span_line_col(
+    texts: &BTreeMap<String, String>,
+    file: &str,
+    byte_offset: usize,
+) -> (usize, usize) {
     let Some(src) = texts.get(file) else {
         return (1, 1);
     };

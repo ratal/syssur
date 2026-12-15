@@ -4,7 +4,10 @@
 
 use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::theme::ThemePalette;
-use egui::{Color32, CornerRadius, FontId, Pos2, RichText, ScrollArea, Stroke, StrokeKind, TextEdit, Ui, Vec2};
+use egui::{
+    Color32, CornerRadius, FontId, Pos2, RichText, ScrollArea, Stroke, StrokeKind, TextEdit, Ui,
+    Vec2,
+};
 use std::collections::BTreeMap;
 use syssur_model::{DefinitionGraph, ElementId};
 use syssur_sim::behavior::{
@@ -109,8 +112,7 @@ impl SimulationViewState {
                 if !cont || eng.hit_breakpoint.is_some() {
                     self.playing = false;
                     if let Some(ref bp) = eng.hit_breakpoint {
-                        self.status_msg =
-                            Some(format!("Breakpoint hit at {}", bp.short_name()));
+                        self.status_msg = Some(format!("Breakpoint hit at {}", bp.short_name()));
                     }
                 }
             }
@@ -122,7 +124,11 @@ impl SimulationViewState {
 
 pub(crate) enum SimulationAction {
     SelectElement(ElementId),
-    ExportText { filename: String, ext: String, content: String },
+    ExportText {
+        filename: String,
+        ext: String,
+        content: String,
+    },
 }
 
 pub(crate) fn show_simulation_view(
@@ -169,7 +175,9 @@ fn show_execution_and_mockup(
     let targets = list_executable_behaviors(graph);
 
     if targets.is_empty() {
-        ui.label("No executable SysML v2 Action, State, or Sequence found in the current workspace.");
+        ui.label(
+            "No executable SysML v2 Action, State, or Sequence found in the current workspace.",
+        );
         return None;
     }
 
@@ -185,7 +193,10 @@ fn show_execution_and_mockup(
             .show_ui(ui, |ui| {
                 for t in &targets {
                     if ui
-                        .selectable_label(state.selected_target.as_ref() == Some(t), t.display_label())
+                        .selectable_label(
+                            state.selected_target.as_ref() == Some(t),
+                            t.display_label(),
+                        )
                         .clicked()
                     {
                         state.selected_target = Some(t.clone());
@@ -223,9 +234,17 @@ fn show_execution_and_mockup(
 
         ui.separator();
         ui.label("dt (s):");
-        ui.add(egui::DragValue::new(&mut state.dt_s).range(0.05..=10.0).speed(0.05));
+        ui.add(
+            egui::DragValue::new(&mut state.dt_s)
+                .range(0.05..=10.0)
+                .speed(0.05),
+        );
         ui.label("Hz:");
-        ui.add(egui::DragValue::new(&mut state.speed_hz).range(0.25..=10.0).speed(0.25));
+        ui.add(
+            egui::DragValue::new(&mut state.speed_hz)
+                .range(0.25..=10.0)
+                .speed(0.25),
+        );
 
         if let Some(ref eng) = state.engine {
             ui.separator();
@@ -497,8 +516,16 @@ fn show_fmi_and_rhai_sil(
 
     ui.horizontal_wrapped(|ui| {
         ui.label("FMI Mode:");
-        ui.selectable_value(&mut state.fmi_mode, FmiMode::CoSimulation, "Co-Simulation (CS)");
-        ui.selectable_value(&mut state.fmi_mode, FmiMode::ModelExchange, "Model Exchange (ME)");
+        ui.selectable_value(
+            &mut state.fmi_mode,
+            FmiMode::CoSimulation,
+            "Co-Simulation (CS)",
+        );
+        ui.selectable_value(
+            &mut state.fmi_mode,
+            FmiMode::ModelExchange,
+            "Model Exchange (ME)",
+        );
         ui.separator();
         ui.label("ODE:");
         for m in [OdeMethod::Euler, OdeMethod::Rk4, OdeMethod::Rk45Adaptive] {
@@ -506,9 +533,17 @@ fn show_fmi_and_rhai_sil(
         }
         ui.separator();
         ui.label("Duration (s):");
-        ui.add(egui::DragValue::new(&mut state.duration_s).range(0.5..=300.0).speed(0.5));
+        ui.add(
+            egui::DragValue::new(&mut state.duration_s)
+                .range(0.5..=300.0)
+                .speed(0.5),
+        );
         ui.label("dt (s):");
-        ui.add(egui::DragValue::new(&mut state.step_size_s).range(0.01..=5.0).speed(0.02));
+        ui.add(
+            egui::DragValue::new(&mut state.step_size_s)
+                .range(0.01..=5.0)
+                .speed(0.02),
+        );
     });
 
     ui.horizontal_wrapped(|ui| {
@@ -587,7 +622,8 @@ fn show_fmi_and_rhai_sil(
                     Err(e) => state.status_msg = Some(format!("FMU run failed: {e}")),
                 }
             } else {
-                state.status_msg = Some("Load an .fmu archive or the Built-in FMI 3.0 EV Plant first".to_string());
+                state.status_msg =
+                    Some("Load an .fmu archive or the Built-in FMI 3.0 EV Plant first".to_string());
             }
         }
 
@@ -600,7 +636,10 @@ fn show_fmi_and_rhai_sil(
                     res.bus_frames.len()
                 )
             } else {
-                format!("Rhai SIL error: {}", res.error.as_deref().unwrap_or("unknown"))
+                format!(
+                    "Rhai SIL error: {}",
+                    res.error.as_deref().unwrap_or("unknown")
+                )
             });
             state.sil_result = Some(res);
         }
@@ -617,93 +656,99 @@ fn show_fmi_and_rhai_sil(
     });
     ui.separator();
 
-    ScrollArea::vertical().id_salt("sim_fmi_scroll").show(ui, |ui| {
-        if let Some(ref m) = state.loaded_fmu_manifest {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("FMU: {}", m.model_name)).strong());
-                ui.label(format!("[{}]", m.fmi_version.label()));
-                if m.supports_co_simulation {
-                    ui.label(RichText::new("CS").color(Color32::from_rgb(72, 196, 132)));
-                }
-                if m.supports_model_exchange {
-                    ui.label(RichText::new("ME").color(Color32::from_rgb(96, 175, 255)));
-                }
-                if m.has_ls_bus {
-                    ui.label(RichText::new("FMI-LS-BUS").color(Color32::from_rgb(245, 180, 65)));
-                }
-                if m.has_ls_wasm {
-                    ui.label(RichText::new("FMI-LS-WASM").color(Color32::from_rgb(196, 128, 255)));
-                }
-                ui.label(format!("({} variables)", m.variables.len()));
-            });
-            ui.add_space(4.0);
-        }
-
-        ui.label(RichText::new("Rhai SIL Co-Simulation Script").strong());
-        ui.add(
-            TextEdit::multiline(&mut state.rhai_script)
-                .code_editor()
-                .desired_rows(10)
-                .desired_width(f32::INFINITY),
-        );
-
-        // Plot latest result (Rhai SIL or direct FMU run)
-        if let Some(ref res) = state.sil_result {
-            if !res.series.times_s.is_empty() {
-                ui.add_space(6.0);
-                paint_time_series_plot(
-                    ui,
-                    "Rhai SIL Co-Simulation Signals",
-                    &res.series.times_s,
-                    &res.series.signals,
-                    palette,
-                    180.0,
-                );
+    ScrollArea::vertical()
+        .id_salt("sim_fmi_scroll")
+        .show(ui, |ui| {
+            if let Some(ref m) = state.loaded_fmu_manifest {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("FMU: {}", m.model_name)).strong());
+                    ui.label(format!("[{}]", m.fmi_version.label()));
+                    if m.supports_co_simulation {
+                        ui.label(RichText::new("CS").color(Color32::from_rgb(72, 196, 132)));
+                    }
+                    if m.supports_model_exchange {
+                        ui.label(RichText::new("ME").color(Color32::from_rgb(96, 175, 255)));
+                    }
+                    if m.has_ls_bus {
+                        ui.label(
+                            RichText::new("FMI-LS-BUS").color(Color32::from_rgb(245, 180, 65)),
+                        );
+                    }
+                    if m.has_ls_wasm {
+                        ui.label(
+                            RichText::new("FMI-LS-WASM").color(Color32::from_rgb(196, 128, 255)),
+                        );
+                    }
+                    ui.label(format!("({} variables)", m.variables.len()));
+                });
+                ui.add_space(4.0);
             }
-            if !res.bus_frames.is_empty() {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!(
-                        "FMI-LS-BUS Monitor ({} CAN/CAN-FD frames)",
-                        res.bus_frames.len()
-                    ))
-                    .strong(),
-                );
-                for fr in res.bus_frames.iter().rev().take(12) {
+
+            ui.label(RichText::new("Rhai SIL Co-Simulation Script").strong());
+            ui.add(
+                TextEdit::multiline(&mut state.rhai_script)
+                    .code_editor()
+                    .desired_rows(10)
+                    .desired_width(f32::INFINITY),
+            );
+
+            // Plot latest result (Rhai SIL or direct FMU run)
+            if let Some(ref res) = state.sil_result {
+                if !res.series.times_s.is_empty() {
+                    ui.add_space(6.0);
+                    paint_time_series_plot(
+                        ui,
+                        "Rhai SIL Co-Simulation Signals",
+                        &res.series.times_s,
+                        &res.series.signals,
+                        palette,
+                        180.0,
+                    );
+                }
+                if !res.bus_frames.is_empty() {
+                    ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!(
-                            "[{:>6} ms] {:<8} {:<10} ID=0x{:03X}  {}",
-                            fr.sim_time_ms,
-                            fr.protocol.label(),
-                            fr.sender,
-                            fr.arb_id,
-                            fr.hex_payload()
+                            "FMI-LS-BUS Monitor ({} CAN/CAN-FD frames)",
+                            res.bus_frames.len()
                         ))
-                        .monospace()
-                        .small(),
+                        .strong(),
+                    );
+                    for fr in res.bus_frames.iter().rev().take(12) {
+                        ui.label(
+                            RichText::new(format!(
+                                "[{:>6} ms] {:<8} {:<10} ID=0x{:03X}  {}",
+                                fr.sim_time_ms,
+                                fr.protocol.label(),
+                                fr.sender,
+                                fr.arb_id,
+                                fr.hex_payload()
+                            ))
+                            .monospace()
+                            .small(),
+                        );
+                    }
+                }
+                if !res.logs.is_empty() {
+                    ui.add_space(4.0);
+                    for l in &res.logs {
+                        ui.label(RichText::new(l).small().color(palette.text_muted));
+                    }
+                }
+            } else if let Some(ref res) = state.fmu_result {
+                if !res.series.times_s.is_empty() {
+                    ui.add_space(6.0);
+                    paint_time_series_plot(
+                        ui,
+                        &format!("FMU Signals ({})", res.manifest.model_name),
+                        &res.series.times_s,
+                        &res.series.signals,
+                        palette,
+                        180.0,
                     );
                 }
             }
-            if !res.logs.is_empty() {
-                ui.add_space(4.0);
-                for l in &res.logs {
-                    ui.label(RichText::new(l).small().color(palette.text_muted));
-                }
-            }
-        } else if let Some(ref res) = state.fmu_result {
-            if !res.series.times_s.is_empty() {
-                ui.add_space(6.0);
-                paint_time_series_plot(
-                    ui,
-                    &format!("FMU Signals ({})", res.manifest.model_name),
-                    &res.series.times_s,
-                    &res.series.signals,
-                    palette,
-                    180.0,
-                );
-            }
-        }
-    });
+        });
 
     action
 }
@@ -799,7 +844,11 @@ pub(crate) fn paint_time_series_plot(
         for (s_idx, (name, vals)) in signals.iter().take(6).enumerate() {
             let col = colors[s_idx % colors.len()];
             let last = vals.last().copied().unwrap_or(0.0);
-            ui.label(RichText::new(format!("■ {name}: {last:.2}")).small().color(col));
+            ui.label(
+                RichText::new(format!("■ {name}: {last:.2}"))
+                    .small()
+                    .color(col),
+            );
         }
     });
 }
