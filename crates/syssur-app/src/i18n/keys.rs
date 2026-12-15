@@ -472,6 +472,18 @@ pub enum TextKey {
     TraceActionFormalize,
     PresetAutosarVehicleEcu,
     ExportArxml,
+    PresetEvThermalCruiseSil,
+    TabSimulation,
+    RailSimulation,
+    CmdPalActOpenSimulation,
+    SimSubExecutionMockup,
+    SimSubFmiRhai,
+    TabTradeStudies,
+    RailTradeStudies,
+    CmdPalActOpenTradeStudies,
+    TradeSubWhatIf,
+    TradeSubMonteCarlo,
+    TradeSubSolvers,
 }
 
 impl TextKey {
@@ -932,6 +944,18 @@ impl TextKey {
         Self::TraceActionFormalize,
         Self::PresetAutosarVehicleEcu,
         Self::ExportArxml,
+        Self::PresetEvThermalCruiseSil,
+        Self::TabSimulation,
+        Self::RailSimulation,
+        Self::CmdPalActOpenSimulation,
+        Self::SimSubExecutionMockup,
+        Self::SimSubFmiRhai,
+        Self::TabTradeStudies,
+        Self::RailTradeStudies,
+        Self::CmdPalActOpenTradeStudies,
+        Self::TradeSubWhatIf,
+        Self::TradeSubMonteCarlo,
+        Self::TradeSubSolvers,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1393,6 +1417,18 @@ impl TextKey {
             Self::TraceActionFormalize => "trace-action-formalize",
             Self::PresetAutosarVehicleEcu => "preset-autosar-vehicle-ecu",
             Self::ExportArxml => "export-arxml",
+            Self::PresetEvThermalCruiseSil => "preset-ev-thermal-cruise-sil",
+            Self::TabSimulation => "tab-simulation",
+            Self::RailSimulation => "rail-simulation",
+            Self::CmdPalActOpenSimulation => "cmd-pal-act-open-simulation",
+            Self::SimSubExecutionMockup => "sim-sub-execution-mockup",
+            Self::SimSubFmiRhai => "sim-sub-fmi-rhai",
+            Self::TabTradeStudies => "tab-trade-studies",
+            Self::RailTradeStudies => "rail-trade-studies",
+            Self::CmdPalActOpenTradeStudies => "cmd-pal-act-open-trade-studies",
+            Self::TradeSubWhatIf => "trade-sub-what-if",
+            Self::TradeSubMonteCarlo => "trade-sub-monte-carlo",
+            Self::TradeSubSolvers => "trade-sub-solvers",
         }
     }
 }

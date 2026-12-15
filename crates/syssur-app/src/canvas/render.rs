@@ -33,6 +33,7 @@ pub(super) struct RenderFrameCtx<'a> {
     pub view_title: &'a str,
     pub locale: Locale,
     pub palette: &'a ThemePalette,
+    pub sim_animation: Option<&'a syssur_sim::behavior::CanvasAnimationState>,
 }
 
 impl DiagramCanvas {
@@ -466,6 +467,97 @@ impl DiagramCanvas {
                             Color32::from_rgb(16, 20, 26),
                         );
                     }
+                }
+            }
+        }
+
+        // Live SysML v2 behavioral animation overlay (active performances, visited trace, breakpoints, fired edges)
+        if let Some(anim) = frame.sim_animation.filter(|a| a.active) {
+            let active_stroke = Stroke::new(2.8, Color32::from_rgb(48, 214, 136));
+            let active_fill = Color32::from_rgba_unmultiplied(48, 214, 136, 36);
+            let visited_stroke = Stroke::new(1.5, Color32::from_rgba_unmultiplied(76, 175, 255, 160));
+            let edge_stroke = Stroke::new(2.6, Color32::from_rgb(255, 196, 64));
+
+            // Highlight recently fired edges/transitions/messages
+            for edge in &layout.edges {
+                let fired = anim.recent_edges.iter().any(|(s, d)| {
+                    let s_tail = s.rsplit("::").next().unwrap_or(s);
+                    let d_tail = d.rsplit("::").next().unwrap_or(d);
+                    edge.canonical_key.contains(s_tail) && edge.canonical_key.contains(d_tail)
+                });
+                if fired && edge.waypoints.len() >= 2 {
+                    let pts: Vec<Pos2> = edge
+                        .waypoints
+                        .iter()
+                        .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
+                        .collect();
+                    for seg in pts.windows(2) {
+                        clipped.line_segment([seg[0], seg[1]], edge_stroke);
+                    }
+                }
+            }
+
+            // Highlight active / visited nodes, live badges, and breakpoints
+            for &node in visible_nodes {
+                let key = node.path.canonical_key();
+                let tail = key.rsplit("::").next().unwrap_or(&key);
+                let srect = Rect::from_min_size(
+                    self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
+                    Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
+                );
+                let is_active = anim
+                    .active_nodes
+                    .iter()
+                    .any(|id| id.as_str() == key || id.short_name() == tail);
+                let is_visited = anim
+                    .visited_nodes
+                    .iter()
+                    .any(|id| id.as_str() == key || id.short_name() == tail);
+                let has_bp = anim
+                    .breakpoints
+                    .iter()
+                    .any(|id| id.as_str() == key || id.short_name() == tail);
+
+                if is_active {
+                    let halo = srect.expand(4.0);
+                    clipped.rect_filled(halo, CornerRadius::same(7), active_fill);
+                    clipped.rect_stroke(halo, CornerRadius::same(7), active_stroke, StrokeKind::Outside);
+                    let badge = anim
+                        .live_badges
+                        .iter()
+                        .find(|(id, _)| id.as_str() == key || id.short_name() == tail)
+                        .map(|(_, b)| b.as_str())
+                        .unwrap_or("ACTIVE");
+                    let gal = clipped.layout_no_wrap(
+                        badge.to_string(),
+                        FontId::proportional(10.0),
+                        Color32::from_rgb(16, 20, 26),
+                    );
+                    let pill = Rect::from_min_size(
+                        Pos2::new(srect.left(), srect.top() - gal.size().y - 6.0),
+                        gal.size() + Vec2::new(8.0, 3.0),
+                    );
+                    clipped.rect_filled(pill, 3.0, Color32::from_rgb(48, 214, 136));
+                    clipped.galley(
+                        pill.min + Vec2::new(4.0, 1.5),
+                        gal,
+                        Color32::from_rgb(16, 20, 26),
+                    );
+                } else if is_visited {
+                    clipped.rect_stroke(
+                        srect.expand(2.0),
+                        CornerRadius::same(5),
+                        visited_stroke,
+                        StrokeKind::Outside,
+                    );
+                }
+
+                if has_bp {
+                    clipped.circle_filled(
+                        Pos2::new(srect.right() - 4.0, srect.top() + 4.0),
+                        5.5,
+                        Color32::from_rgb(235, 64, 80),
+                    );
                 }
             }
         }

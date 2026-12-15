@@ -42,6 +42,8 @@ pub(crate) enum PaletteCommand {
     OpenHara,
     OpenTara,
     OpenVariability,
+    OpenSimulation,
+    OpenTradeStudies,
     OpenAi,
     OpenSettings,
     OpenAlm,
@@ -160,6 +162,16 @@ pub(crate) fn build_palette_entries(
         (
             PaletteCommand::OpenVariability,
             TextKey::CmdPalActOpenVariability,
+            "",
+        ),
+        (
+            PaletteCommand::OpenSimulation,
+            TextKey::CmdPalActOpenSimulation,
+            "",
+        ),
+        (
+            PaletteCommand::OpenTradeStudies,
+            TextKey::CmdPalActOpenTradeStudies,
             "",
         ),
         (PaletteCommand::OpenAi, TextKey::CmdPalActOpenAi, ""),

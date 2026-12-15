@@ -765,7 +765,8 @@ pub async fn execute_script(
         state: tx_state.clone(),
     };
     let logs = Arc::new(Mutex::new(Vec::<String>::new()));
-    let engine = build_sandboxed_rhai_engine(limits, baseline_files.clone(), logs.clone());
+    let mut engine = build_sandboxed_rhai_engine(limits, baseline_files.clone(), logs.clone());
+    let _sil_cap = syssur_sim::rhai_sil::register_sil_functions(&mut engine, before_graph.clone());
 
     let mut scope = Scope::new();
     scope.push("syssur", api_handle);

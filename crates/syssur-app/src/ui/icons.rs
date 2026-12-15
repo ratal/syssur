@@ -34,6 +34,8 @@ pub enum UiIcon {
     Safety,
     Cyber,
     Variability,
+    Simulation,
+    TradeStudies,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Color32) {
@@ -353,6 +355,24 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             painter.line_segment([pos2(c.x, bot), pos2(rx, bot)], stroke);
             painter.line_segment([pos2(lx + r * 0.28, top - r * 0.28), pos2(lx, top)], stroke);
             painter.line_segment([pos2(lx + r * 0.28, top + r * 0.28), pos2(lx, top)], stroke);
+        }
+        UiIcon::Simulation => {
+            // Play triangle inside circle
+            painter.circle_stroke(c, r, stroke);
+            let tri = vec![
+                pos2(c.x - r * 0.30, c.y - r * 0.48),
+                pos2(c.x + r * 0.55, c.y),
+                pos2(c.x - r * 0.30, c.y + r * 0.48),
+            ];
+            painter.add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
+        }
+        UiIcon::TradeStudies => {
+            // Axes + Pareto scatter dots
+            painter.line_segment([pos2(c.x - r, c.y - r), pos2(c.x - r, c.y + r)], stroke);
+            painter.line_segment([pos2(c.x - r, c.y + r), pos2(c.x + r, c.y + r)], stroke);
+            for &(dx, dy) in &[(-0.45, 0.35), (0.05, -0.05), (0.55, -0.55)] {
+                painter.circle_filled(pos2(c.x + r * dx, c.y + r * dy), (r * 0.22).max(1.5), color);
+            }
         }
     }
 }

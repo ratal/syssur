@@ -2176,3 +2176,98 @@ package System {
             out.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studies() {
+        let mut app = SyssurApp::default();
+        app.load_preset(ProjectPreset::EvThermalCruiseSil);
+
+        let err_or_warn: Vec<_> = app
+            .graph
+            .diagnostics
+            .iter()
+            .filter(|d| !matches!(d.severity, syssur_model::DiagnosticSeverity::Info))
+            .collect();
+        assert!(
+            err_or_warn.is_empty(),
+            "EvThermalCruiseSil preset must load with 0 errors/warnings, got: {err_or_warn:?}"
+        );
+
+        // Ensure Simulation & TradeStudies tabs are opened on load
+        assert!(app
+            .center_dock
+            .iter_all_tabs()
+            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Simulation)));
+        assert!(app
+            .center_dock
+            .iter_all_tabs()
+            .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::TradeStudies)));
+
+        // Step native SysML v2 behavior & produce live canvas animation state
+        app.simulation_state.ensure_engine(&app.graph);
+        let eng = app
+            .simulation_state
+            .engine
+            .as_mut()
+            .expect("behavior engine initialized");
+        eng.inject_signal("EngageCruiseSignal");
+        eng.step_forward(&app.graph, 0.5);
+        assert!(eng.active_nodes.iter().any(|i| i.short_name() == "Cruising"));
+        let anim = app
+            .simulation_state
+            .canvas_animation()
+            .expect("canvas animation active");
+        assert!(anim.active);
+
+        // Run Rhai SIL co-simulation + Monte-Carlo
+        let sil = syssur_sim::rhai_sil::run_rhai_sil_script(
+            &app.graph,
+            syssur_sim::rhai_sil::DEFAULT_EV_SIL_RHAI_SCRIPT,
+        );
+        assert!(sil.success, "Rhai SIL failed: {:?}", sil.error);
+        app.simulation_state.sil_result = Some(sil);
+
+        // Render both Simulation and TradeStudies views (all subviews) in Dark & Light themes
+        let ctx = egui::Context::default();
+        for theme in [
+            crate::ui::theme::ThemeMode::Dark,
+            crate::ui::theme::ThemeMode::Light,
+        ] {
+            crate::ui::theme::apply_theme(&ctx, theme);
+            for sub in [
+                crate::ui::simulation::SimulationSubView::ExecutionMockup,
+                crate::ui::simulation::SimulationSubView::FmiRhaiSil,
+            ] {
+                app.simulation_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::simulation::show_simulation_view(
+                            ui,
+                            &app.graph,
+                            &mut app.simulation_state,
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+            for sub in [
+                crate::ui::trade_studies::TradeStudiesSubView::TradeAndWhatIf,
+                crate::ui::trade_studies::TradeStudiesSubView::MonteCarlo,
+                crate::ui::trade_studies::TradeStudiesSubView::SolversAndSensors,
+            ] {
+                app.trade_studies_state.sub_view = sub;
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = crate::ui::trade_studies::show_trade_studies_view(
+                            ui,
+                            &app.graph,
+                            &mut app.trade_studies_state,
+                            crate::i18n::Locale::En,
+                        );
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }

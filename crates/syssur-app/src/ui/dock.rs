@@ -19,6 +19,8 @@ pub(crate) enum CenterTab {
     Hara,
     Tara,
     Variability,
+    Simulation,
+    TradeStudies,
 }
 
 pub(crate) struct CenterTabViewer<'a> {
@@ -57,6 +59,8 @@ impl TabViewer for CenterTabViewer<'_> {
             CenterTab::Hara => tr(locale, TextKey::TabHara).into(),
             CenterTab::Tara => tr(locale, TextKey::TabTara).into(),
             CenterTab::Variability => tr(locale, TextKey::TabVariability).into(),
+            CenterTab::Simulation => tr(locale, TextKey::TabSimulation).into(),
+            CenterTab::TradeStudies => tr(locale, TextKey::TabTradeStudies).into(),
         }
     }
 
@@ -436,6 +440,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             vtab.needs_fit = false;
                         }
                     }
+                    let sim_anim = self.app.simulation_state.canvas_animation();
                     vtab.canvas.show(
                         ui,
                         &crate::canvas::CanvasViewInput {
@@ -448,6 +453,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             remote_presences: &remote_presences,
                             view_title: &vtab.title,
                             locale,
+                            sim_animation: sim_anim.as_ref(),
                         },
                         vtab.palette_open,
                         &mut vtab.palette_search,
@@ -736,6 +742,49 @@ impl TabViewer for CenterTabViewer<'_> {
                                 self.app.variability_state.status_msg =
                                     Some(format!("Materialized `{name}` into {target_file}"));
                             }
+                        }
+                    }
+                }
+            }
+            CenterTab::Simulation => {
+                if let Some(action) = crate::ui::simulation::show_simulation_view(
+                    ui,
+                    &self.app.graph,
+                    &mut self.app.simulation_state,
+                    locale,
+                ) {
+                    match action {
+                        crate::ui::simulation::SimulationAction::SelectElement(elem_id) => {
+                            self.app.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector_draft.invalidate();
+                            self.app.inspector_open = true;
+                        }
+                        crate::ui::simulation::SimulationAction::ExportText {
+                            filename,
+                            ext,
+                            content,
+                        } => {
+                            let msg = crate::io::export_text_ext(&filename, &ext, &content);
+                            self.app.simulation_state.status_msg = Some(msg);
+                        }
+                    }
+                }
+            }
+            CenterTab::TradeStudies => {
+                if let Some(action) = crate::ui::trade_studies::show_trade_studies_view(
+                    ui,
+                    &self.app.graph,
+                    &mut self.app.trade_studies_state,
+                    locale,
+                ) {
+                    match action {
+                        crate::ui::trade_studies::TradeStudiesAction::ExportText {
+                            filename,
+                            ext,
+                            content,
+                        } => {
+                            let msg = crate::io::export_text_ext(&filename, &ext, &content);
+                            self.app.trade_studies_state.status_msg = Some(msg);
                         }
                     }
                 }

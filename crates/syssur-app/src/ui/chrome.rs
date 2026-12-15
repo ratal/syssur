@@ -663,6 +663,8 @@ impl SyssurApp {
         let hara_active = matches!(active_center, Some(CenterTab::Hara));
         let tara_active = matches!(active_center, Some(CenterTab::Tara));
         let variability_active = matches!(active_center, Some(CenterTab::Variability));
+        let simulation_active = matches!(active_center, Some(CenterTab::Simulation));
+        let trade_studies_active = matches!(active_center, Some(CenterTab::TradeStudies));
         let ai_active = self.inspector_open && self.inspector_tab == InspectorTab::Ai;
 
         egui::Panel::left("syssur_activity_rail")
@@ -753,6 +755,32 @@ impl SyssurApp {
                     {
                         self.active_view_tab = None;
                         self.focus_center_tab(CenterTab::Variability);
+                    }
+
+                    if rail_button(
+                        ui,
+                        UiIcon::Simulation,
+                        simulation_active,
+                        tr(locale, TextKey::RailSimulation),
+                        &palette,
+                    )
+                    .clicked()
+                    {
+                        self.active_view_tab = None;
+                        self.focus_center_tab(CenterTab::Simulation);
+                    }
+
+                    if rail_button(
+                        ui,
+                        UiIcon::TradeStudies,
+                        trade_studies_active,
+                        tr(locale, TextKey::RailTradeStudies),
+                        &palette,
+                    )
+                    .clicked()
+                    {
+                        self.active_view_tab = None;
+                        self.focus_center_tab(CenterTab::TradeStudies);
                     }
 
                     if rail_button(
@@ -951,6 +979,17 @@ impl SyssurApp {
                                     crate::app::RecentWorkspaceEntry {
                                         label: "AUTOSAR Vehicle ECU (ARXML)".to_string(),
                                         path: "autosar-vehicle-ecu".to_string(),
+                                        kind: crate::app::RecentWorkspaceKind::Preset,
+                                    },
+                                );
+                                ui.close();
+                            }
+                            if ui.button(tr(locale, TextKey::PresetEvThermalCruiseSil)).clicked() {
+                                self.load_preset(ProjectPreset::EvThermalCruiseSil);
+                                self.settings.record_recent_workspace(
+                                    crate::app::RecentWorkspaceEntry {
+                                        label: "EV Thermal & Cruise SIL (FMI / Trade Study)".to_string(),
+                                        path: "ev-thermal-cruise-sil".to_string(),
                                         kind: crate::app::RecentWorkspaceKind::Preset,
                                     },
                                 );

@@ -41,6 +41,7 @@ pub struct CanvasViewInput<'a> {
     pub remote_presences: &'a [syssur_collab::UserPresence],
     pub view_title: &'a str,
     pub locale: Locale,
+    pub sim_animation: Option<&'a syssur_sim::behavior::CanvasAnimationState>,
 }
 
 pub struct DiagramCanvas {
@@ -353,6 +354,7 @@ impl DiagramCanvas {
             remote_presences,
             view_title,
             locale,
+            sim_animation,
         } = *input;
         let mut action = None;
         let palette = ThemePalette::from_visuals(ui.visuals());
@@ -427,6 +429,7 @@ impl DiagramCanvas {
             view_title,
             locale,
             palette: &palette,
+            sim_animation,
         };
         let hits = self.paint_layers(&frame, click_pos, action.is_some());
 

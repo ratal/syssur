@@ -29,6 +29,8 @@ impl SyssurApp {
         self.selected_target = SelectedTarget::None;
         self.traceability_state = Default::default();
         self.variability_state = Default::default();
+        self.simulation_state = Default::default();
+        self.trade_studies_state = Default::default();
         self.inspector_draft.invalidate();
         self.view_tabs.clear();
         self.next_tab_id = 1;
@@ -106,6 +108,10 @@ impl SyssurApp {
         {
             initial_tabs.push(CenterTab::Variability);
         }
+        if preset == ProjectPreset::EvThermalCruiseSil {
+            initial_tabs.push(CenterTab::Simulation);
+            initial_tabs.push(CenterTab::TradeStudies);
+        }
         self.center_dock = DockState::new(initial_tabs);
         self.active_view_tab = self.view_tabs.keys().next().copied();
         self.save_target = None;
@@ -126,6 +132,7 @@ impl SyssurApp {
                     "connected-vehicle-tara" => ProjectPreset::ConnectedVehicleTara,
                     "vehicle-product-line" => ProjectPreset::VehicleProductLine,
                     "autosar-vehicle-ecu" => ProjectPreset::AutosarVehicleEcu,
+                    "ev-thermal-cruise-sil" => ProjectPreset::EvThermalCruiseSil,
                     "blank-project" => ProjectPreset::BlankProject,
                     _ => ProjectPreset::RoverSystem,
                 };
@@ -197,6 +204,8 @@ impl SyssurApp {
             self.selected_target = SelectedTarget::None;
         self.traceability_state = Default::default();
         self.variability_state = Default::default();
+        self.simulation_state = Default::default();
+        self.trade_studies_state = Default::default();
             self.inspector_draft.invalidate();
             self.view_tabs.clear();
             self.next_tab_id = 1;

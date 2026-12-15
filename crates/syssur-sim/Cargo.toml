@@ -1,0 +1,27 @@
+[package]
+name = "syssur-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["native-fmi"]
+native-fmi = ["dep:fmi"]
+
+[dependencies]
+syssur-model = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+roxmltree = { workspace = true }
+flate2 = { workspace = true }
+fmi-schema = { workspace = true }
+rhai = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fmi = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+rhai = { version = "1.21", features = ["sync", "serde", "wasm-bindgen"] }
+
+[dev-dependencies]
+syssur-lang = { workspace = true }

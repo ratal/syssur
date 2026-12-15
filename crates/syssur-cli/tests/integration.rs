@@ -422,7 +422,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         .await
         .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
-    assert_eq!(hyb_tools.len(), 30);
+    assert_eq!(hyb_tools.len(), 35);
     assert!(hyb_tools
         .iter()
         .any(|t| t["name"] == "verify_asil_decompositions"));
@@ -441,6 +441,11 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     assert!(hyb_tools.iter().any(|t| t["name"] == "assign_requirement_ids"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "formalize_requirement"));
     assert!(hyb_tools.iter().any(|t| t["name"] == "export_arxml"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_execute_behavior"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_fmu"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_trade_study"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_run_monte_carlo"));
+    assert!(hyb_tools.iter().any(|t| t["name"] == "sim_eval_solver"));
 
     for (req_id, tool_name, tool_args) in [
         (6, "generate_fmea", json!({ "format": "csv" })),
@@ -458,6 +463,11 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         (18, "assign_requirement_ids", json!({ "fix_duplicates": true, "dry_run": true })),
         (19, "formalize_requirement", json!({ "requirement": "PowerBudgetReq" })),
         (20, "export_arxml", json!({ "platform": "classic", "version": "R23-11" })),
+        (21, "sim_execute_behavior", json!({ "steps": 3 })),
+        (22, "sim_run_fmu", json!({})),
+        (23, "sim_run_trade_study", json!({ "format": "markdown" })),
+        (24, "sim_run_monte_carlo", json!({ "samples": 50, "lhs": true })),
+        (25, "sim_eval_solver", json!({ "probe_only": true })),
     ] {
         let resp = handle_jsonrpc(
             &state_hybrid,
@@ -1451,6 +1461,108 @@ package CliAutosarTest {
     assert!(ap_xml.contains("ADAPTIVE-APPLICATION-SW-COMPONENT-TYPE"));
     assert!(ap_xml.contains("MACHINE"));
     assert!(ap_xml.contains("EXECUTABLE"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_sim_behavior_fmu_trade_study_and_monte_carlo() {
+    let root = temp_workspace_dir("sim_cli");
+    let sysml = r#"
+package CliSimPkg {
+    private import ScalarValues::*;
+    private import TradeStudies::*;
+
+    part def BatteryPack {
+        attribute batteryTempC : Real = 30.0;
+        attribute massKg : Real = 400.0;
+    }
+
+    state def ThermalSm {
+        state Normal;
+        state Cooling;
+        transition tCool first Normal accept overheat then Cooling;
+    }
+
+    requirement def MaxTempReq {
+        require constraint { batteryTempC <= 50.0 }
+    }
+}
+"#;
+    std::fs::write(root.join("sim.sysml"), sysml).unwrap();
+
+    // 1. syssur sim run --triggers overheat --format sysml
+    let out1 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "sim",
+            "run",
+            "--target",
+            "ThermalSm",
+            "--triggers",
+            "overheat",
+            "--steps",
+            "2",
+            "--format",
+            "sysml",
+        ])
+        .output()
+        .unwrap();
+    assert!(out1.status.success(), "{}", String::from_utf8_lossy(&out1.stderr));
+    let s1 = String::from_utf8_lossy(&out1.stdout);
+    assert!(s1.contains("occurrence simExecution"));
+    assert!(s1.contains("Cooling"));
+
+    // 2. syssur sim fmu (built-in EV Rhai SIL) -> CSV
+    let csv_out = root.join("sil.csv");
+    let out2 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "sim",
+            "fmu",
+            "--out",
+            csv_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out2.status.success(), "{}", String::from_utf8_lossy(&out2.stderr));
+    let csv_text = std::fs::read_to_string(&csv_out).unwrap();
+    assert!(csv_text.contains("vehicleSpeedKph"));
+
+    // 3. syssur sim monte-carlo
+    let out3 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "sim",
+            "monte-carlo",
+            "--samples",
+            "60",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out3.status.success(), "{}", String::from_utf8_lossy(&out3.stderr));
+    let s3 = String::from_utf8_lossy(&out3.stdout);
+    assert!(s3.contains("overall_pass_rate_pct"));
+
+    // 4. syssur sim trade-study
+    let out4 = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "sim",
+            "trade-study",
+            "--format",
+            "markdown",
+        ])
+        .output()
+        .unwrap();
+    assert!(out4.status.success(), "{}", String::from_utf8_lossy(&out4.stderr));
+    assert!(String::from_utf8_lossy(&out4.stdout).contains("Trade Study"));
 
     let _ = std::fs::remove_dir_all(&root);
 }

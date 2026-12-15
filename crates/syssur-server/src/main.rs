@@ -263,6 +263,22 @@ fn build_router_with_auth(
         )
         .route("/api/v1/verify", post(api_verify).options(cors_preflight))
         .route("/api/v1/eval", post(api_eval).options(cors_preflight))
+        .route(
+            "/api/v1/sim/capabilities",
+            get(api_sim_capabilities).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/sim/fmu/inspect",
+            post(api_sim_fmu_inspect).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/sim/fmu/run",
+            post(api_sim_fmu_run).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/sim/solver/eval",
+            post(api_sim_solver_eval).options(cors_preflight),
+        )
         .route("/api/v1/deps/resolve", post(api_deps_resolve).options(cors_preflight))
         .route(
             "/api/v1/forge/sync-permissions",
@@ -438,6 +454,94 @@ async fn api_eval(
     })
     .await
     {
+        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct FmuInspectHttpRequest {
+    fmu_base64: String,
+}
+
+#[derive(Deserialize)]
+struct FmuRunHttpRequest {
+    fmu_base64: String,
+    #[serde(default)]
+    config: syssur_sim::fmi::FmuRunConfig,
+}
+
+async fn api_sim_capabilities(AuthenticatedUser(user): AuthenticatedUser) -> Response {
+    info!(subject = %user.subject, "GET /api/v1/sim/capabilities");
+    match tokio::task::spawn_blocking(|| {
+        serde_json::json!({
+            "native_fmi": true,
+            "solvers": syssur_sim::solvers::probe_solver_capabilities(),
+        })
+    })
+    .await
+    {
+        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
+    }
+}
+
+async fn api_sim_fmu_inspect(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<FmuInspectHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, "POST /api/v1/sim/fmu/inspect");
+    use base64::Engine as _;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
+        return with_cors_and_identity(
+            (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
+            &user,
+        );
+    };
+    match tokio::task::spawn_blocking(move || syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)).await {
+        Ok(Ok(manifest)) => with_cors_and_identity(Json(manifest).into_response(), &user),
+        Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
+    }
+}
+
+async fn api_sim_fmu_run(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<FmuRunHttpRequest>,
+) -> Response {
+    info!(subject = %user.subject, "POST /api/v1/sim/fmu/run");
+    use base64::Engine as _;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
+        return with_cors_and_identity(
+            (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
+            &user,
+        );
+    };
+    match tokio::task::spawn_blocking(move || syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config)).await {
+        Ok(Ok(res)) => with_cors_and_identity(Json(res).into_response(), &user),
+        Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
+        Err(err) => with_cors_and_identity(
+            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+            &user,
+        ),
+    }
+}
+
+async fn api_sim_solver_eval(
+    AuthenticatedUser(user): AuthenticatedUser,
+    Json(req): Json<syssur_sim::solvers::SolverRequest>,
+) -> Response {
+    info!(subject = %user.subject, backend = ?req.backend, "POST /api/v1/sim/solver/eval");
+    match tokio::task::spawn_blocking(move || syssur_sim::solvers::evaluate_external_solver(&req)).await {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
         Err(err) => with_cors_and_identity(
             (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
@@ -1857,6 +1961,49 @@ mod tests {
 
         std::env::remove_var("SYSSUR_TEST_CB_WH_SECRET");
         cb_srv.abort();
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn api_v1_sim_capabilities_fmu_inspect_and_run_work() {
+        let root = std::env::temp_dir().join(format!("syssur_srv_sim_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let store = SqliteStore::connect(&format!("sqlite://{}", root.join("sim.db").display()))
+            .await
+            .unwrap();
+        let app = build_router(store, root.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let (st_cap, _, cap_body) = http_get(addr, "/api/v1/sim/capabilities").await;
+        assert_eq!(st_cap, 200);
+        assert!(cap_body.contains("OpenModelica"));
+
+        let fmu = syssur_sim::fmi::archive::build_fmi3_virtual_archive(
+            "SrvTestPlant",
+            &[("throttleCmd", "input", 0.5), ("vehicleSpeedKph", "output", 0.0)],
+            true,
+        )
+        .unwrap();
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&fmu);
+        let insp_req = serde_json::json!({ "fmu_base64": b64 }).to_string();
+        let (st_i, _, insp_body) = http_post_json(addr, "/api/v1/sim/fmu/inspect", &insp_req).await;
+        assert_eq!(st_i, 200);
+        assert!(insp_body.contains("SrvTestPlant"));
+
+        let run_req = serde_json::json!({
+            "fmu_base64": b64,
+            "config": { "mode": "ModelExchange", "ode_method": "Rk4", "duration_s": 1.0, "step_size_s": 0.25, "parameters": {} }
+        })
+        .to_string();
+        let (st_r, _, run_body) = http_post_json(addr, "/api/v1/sim/fmu/run", &run_req).await;
+        assert_eq!(st_r, 200);
+        assert!(run_body.contains("vehicleSpeedKph"));
+
         srv.abort();
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -12,7 +12,9 @@ syssur-store = { workspace = true }
 syssur-auth = { workspace = true }
 syssur-alm = { workspace = true }
 syssur-cmd = { workspace = true }
+syssur-sim = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 futures-util = { workspace = true }
 ring = { workspace = true }
 serde = { workspace = true }
@@ -23,5 +25,4 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
-base64 = { workspace = true }
 ehttp = { workspace = true }

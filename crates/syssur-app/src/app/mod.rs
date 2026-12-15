@@ -541,6 +541,8 @@ pub struct SyssurApp {
     pub(crate) tara_state: crate::ui::tara::TaraViewState,
     pub(crate) traceability_state: crate::ui::traceability::TraceabilityViewState,
     pub(crate) variability_state: crate::ui::variability::VariabilityViewState,
+    pub(crate) simulation_state: crate::ui::simulation::SimulationViewState,
+    pub(crate) trade_studies_state: crate::ui::trade_studies::TradeStudiesViewState,
     pub(crate) local_user_id: String,
     pub(crate) local_display_name: String,
     pub(crate) local_user_color: [u8; 3],
@@ -624,6 +626,8 @@ impl SyssurApp {
             tara_state: crate::ui::tara::TaraViewState::default(),
             traceability_state: crate::ui::traceability::TraceabilityViewState::default(),
             variability_state: crate::ui::variability::VariabilityViewState::default(),
+            simulation_state: crate::ui::simulation::SimulationViewState::default(),
+            trade_studies_state: crate::ui::trade_studies::TradeStudiesViewState::default(),
             local_user_id,
             local_display_name,
             local_user_color,
@@ -814,6 +818,12 @@ impl SyssurApp {
                 PaletteCommand::OpenVariability => {
                     self.focus_center_tab(CenterTab::Variability)
                 }
+                PaletteCommand::OpenSimulation => {
+                    self.focus_center_tab(CenterTab::Simulation)
+                }
+                PaletteCommand::OpenTradeStudies => {
+                    self.focus_center_tab(CenterTab::TradeStudies)
+                }
                 PaletteCommand::OpenAi => {
                     self.inspector_open = true;
                     self.inspector_tab = InspectorTab::Ai;
@@ -984,13 +994,14 @@ impl eframe::App for SyssurApp {
         self.poll_ws(now);
         self.poll_llm(&ctx);
         self.poll_server_verify();
+        self.simulation_state.tick_playback(&self.graph, now);
         if let Some(alm_act) = self.alm_modal.poll() {
             self.apply_alm_ui_action(alm_act);
         }
         self.cjk_fonts
             .poll_and_ensure(&ctx, self.settings.locale, self.settings.settings_open);
-        if self.conn_status != ConnStatus::Offline || self.auto_reconnect {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        if self.conn_status != ConnStatus::Offline || self.auto_reconnect || self.simulation_state.playing {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
         } else if self.llm.is_busy()
             || self.llm.detection_in_progress
             || self.llm.models_fetch_in_progress

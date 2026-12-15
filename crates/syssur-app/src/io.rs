@@ -20,6 +20,7 @@ pub enum ProjectPreset {
     ConnectedVehicleTara,
     VehicleProductLine,
     AutosarVehicleEcu,
+    EvThermalCruiseSil,
     BlankProject,
 }
 
@@ -907,6 +908,102 @@ package ConnectedVehicleSecurityAndSafety {
 
     view ecuArchitecture : GeneralView {
         expose VehicleAutosar::**;
+    }
+}
+"#,
+                    ),
+                ],
+            ),
+            Self::EvThermalCruiseSil => (
+                "ev-thermal-cruise-sil",
+                vec![
+                    (
+                        "ev_thermal_cruise.sysml",
+                        r#"package EvThermalCruise {
+    private import ScalarValues::*;
+    private import TradeStudies::*;
+
+    enum def CoolingMode {
+        enum Eco;
+        enum Balanced;
+        enum Performance;
+    }
+
+    item def EngageCruiseSignal;
+    item def ResetThermalSignal;
+
+    part def EvCruiseController {
+        attribute targetSpeedKph : Real = 90.0;
+        attribute batteryTempC : Real = 28.0;
+        attribute batterySocPct : Real = 85.0;
+        attribute coolingPumpActive : Boolean = false;
+        attribute mode : CoolingMode = CoolingMode::Balanced;
+    }
+
+    state def CruiseThermalStateMachine {
+        attribute batteryTempC : Real = 28.0;
+        state Standby;
+        state Cruising;
+        state ThermalDerate;
+
+        transition tEngage first Standby accept EngageCruiseSignal then Cruising;
+        transition tOverheat first Cruising if batteryTempC > 45.0 then ThermalDerate;
+        transition tCoolDown first ThermalDerate accept ResetThermalSignal then Standby;
+    }
+
+    action def ThermalControlLoop {
+        action samplePackTemp;
+        action computePumpDuty;
+        action commandPump;
+        first samplePackTemp then computePumpDuty;
+        first computePumpDuty then commandPump;
+    }
+
+    requirement def BatteryTempLimitReq {
+        doc /* Battery pack temperature shall remain at or below 50 degC under cruise load. */
+        subject ctrl : EvCruiseController;
+        require constraint { ctrl.batteryTempC <= 50.0 }
+    }
+
+    part def AirCooledPack {
+        attribute massKg : Real = 380.0;
+        attribute costUsd : Real = 4200.0;
+        attribute coolingPowerKw : Real = 4.5;
+    }
+
+    part def LiquidCooledPack {
+        attribute massKg : Real = 415.0;
+        attribute costUsd : Real = 5400.0;
+        attribute coolingPowerKw : Real = 12.0;
+    }
+
+    part def ImmersionCooledPack {
+        attribute massKg : Real = 440.0;
+        attribute costUsd : Real = 7100.0;
+        attribute coolingPowerKw : Real = 22.0;
+    }
+
+    analysis thermalArchitectureTrade : TradeStudy {
+        subject : EvCruiseController;
+        part air : AirCooledPack;
+        part liquid : LiquidCooledPack;
+        part immersion : ImmersionCooledPack;
+    }
+}
+"#,
+                    ),
+                    (
+                        "views.sysml",
+                        r#"package EvThermalCruiseViews {
+    private import StandardViewDefinitions::*;
+    private import EvThermalCruise::*;
+
+    view stateOverview : StateTransitionView {
+        expose EvThermalCruise::CruiseThermalStateMachine::**;
+    }
+
+    view actionOverview : ActionFlowView {
+        expose EvThermalCruise::ThermalControlLoop::**;
     }
 }
 "#,

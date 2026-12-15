@@ -328,6 +328,11 @@ enum Command {
         #[command(subcommand)]
         action: ReqSubcommand,
     },
+    /// Simulation: native SysML v2 behavioral execution, FMI 2.0/3.0 CS+ME & Rhai SIL, Trade Studies, Monte-Carlo, and multiphysics solvers
+    Sim {
+        #[command(subcommand)]
+        action: SimSubcommand,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1535,6 +1540,7 @@ async fn main() -> ExitCode {
         Command::Mbple { action } => run_mbple_command(&session.graph, action),
         Command::Suspect { action } => run_suspect_command(&mut session, action).await,
         Command::Req { action } => run_req_command(&mut session, action).await,
+        Command::Sim { action } => run_sim_command(&session.graph, action),
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }
@@ -2136,6 +2142,276 @@ async fn run_req_command(
                 return apply_cli_suspect_updates(session, updates, dry_run).await;
             }
             ExitCode::SUCCESS
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum SimSubcommand {
+    /// Step-by-step native SysML v2 / KerML behavioral execution (Actions, States, Sequences)
+    Run {
+        /// Target Action, State, or Sequence name (defaults to first executable behavior)
+        #[arg(long)]
+        target: Option<String>,
+        #[arg(long, default_value_t = 10)]
+        steps: usize,
+        #[arg(long, default_value_t = 0.5)]
+        dt: f64,
+        /// Comma-separated signals to inject before stepping
+        #[arg(long)]
+        triggers: Option<String>,
+        /// Output format: human, json, csv, sysml
+        #[arg(long, default_value = "human")]
+        format: String,
+    },
+    /// Run FMI 2.0/3.0 Co-Simulation or Model Exchange FMU or a Rhai SIL script
+    Fmu {
+        /// Path to an `.fmu` archive
+        #[arg(long)]
+        fmu: Option<PathBuf>,
+        /// Path to a `.rhai` SIL script (uses built-in EV Thermal Cruise SIL script if neither --fmu nor --script is provided)
+        #[arg(long)]
+        script: Option<PathBuf>,
+        /// FMI mode: cs | me
+        #[arg(long, default_value = "me")]
+        mode: String,
+        /// ODE integrator for Model Exchange: euler | rk4 | rk45
+        #[arg(long, default_value = "rk4")]
+        ode: String,
+        #[arg(long, default_value_t = 5.0)]
+        duration: f64,
+        #[arg(long, default_value_t = 0.25)]
+        dt: f64,
+        /// Output CSV path (or prints JSON summary to stdout)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Evaluate SysML v2 TradeStudy alternatives, Pareto frontier, and Tornado sensitivity
+    TradeStudy {
+        #[arg(long)]
+        study: Option<String>,
+        /// Output format: human, json, markdown, csv
+        #[arg(long, default_value = "human")]
+        format: String,
+    },
+    /// Run deterministic Monte-Carlo uncertainty & requirement pass-rate analysis
+    MonteCarlo {
+        #[arg(long, default_value_t = 500)]
+        samples: usize,
+        #[arg(long, default_value_t = 42)]
+        seed: u64,
+        #[arg(long, default_value_t = true)]
+        lhs: bool,
+        /// Output format: human, json, markdown, csv
+        #[arg(long, default_value = "human")]
+        format: String,
+    },
+    /// Evaluate an external multiphysics solver backend (openmodelica, matlab, mathematica, http)
+    Solver {
+        #[arg(long)]
+        backend: String,
+        #[arg(long)]
+        script: String,
+        #[arg(long)]
+        endpoint: Option<String>,
+    },
+}
+
+fn run_sim_command(graph: &syssur_model::DefinitionGraph, action: SimSubcommand) -> ExitCode {
+    match action {
+        SimSubcommand::Run {
+            target,
+            steps,
+            dt,
+            triggers,
+            format,
+        } => {
+            let targets = syssur_sim::behavior::list_executable_behaviors(graph);
+            let chosen = if let Some(ref q) = target {
+                targets.into_iter().find(|t| {
+                    t.element_id().short_name().eq_ignore_ascii_case(q)
+                        || t.element_id().as_str().eq_ignore_ascii_case(q)
+                })
+            } else {
+                targets.into_iter().next()
+            };
+            let Some(chosen) = chosen else {
+                eprintln!("No executable Action, State, or Sequence behavior found in workspace.");
+                return ExitCode::from(2);
+            };
+            let mut eng = syssur_sim::behavior::SysmlBehaviorEngine::new(graph, chosen);
+            if let Some(trig_csv) = triggers {
+                for s in trig_csv.split(',') {
+                    eng.inject_signal(s);
+                }
+            }
+            eng.run_until_breakpoint(graph, steps, dt);
+            match format.to_ascii_lowercase().as_str() {
+                "json" => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&eng.snapshots).unwrap_or_default()
+                ),
+                "csv" => println!("{}", eng.export_csv()),
+                "sysml" => println!("{}", eng.export_sysml_snapshots()),
+                _ => {
+                    println!(
+                        "Behavior {}: {} step(s), t={:.2}s, active=[{}]",
+                        eng.target.display_label(),
+                        eng.step,
+                        eng.sim_time_s,
+                        eng.active_nodes
+                            .iter()
+                            .map(|id| id.short_name())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        SimSubcommand::Fmu {
+            fmu,
+            script,
+            mode,
+            ode,
+            duration,
+            dt,
+            out,
+        } => {
+            if let Some(fmu_path) = fmu {
+                let bytes = match std::fs::read(&fmu_path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("Failed to read FMU {}: {e}", fmu_path.display());
+                        return ExitCode::from(2);
+                    }
+                };
+                let cfg = syssur_sim::fmi::FmuRunConfig {
+                    mode: syssur_sim::fmi::archive::FmiMode::parse_str(&mode)
+                        .unwrap_or(syssur_sim::fmi::archive::FmiMode::CoSimulation),
+                    ode_method: syssur_sim::fmi::ode::OdeMethod::parse_str(&ode)
+                        .unwrap_or(syssur_sim::fmi::ode::OdeMethod::Rk4),
+                    duration_s: duration,
+                    step_size_s: dt,
+                    parameters: BTreeMap::new(),
+                };
+                match syssur_sim::fmi::run_fmu_bytes(&bytes, &cfg) {
+                    Ok(res) => {
+                        if let Some(dest) = out {
+                            if let Err(e) = std::fs::write(&dest, res.series.to_csv()) {
+                                eprintln!("Write error: {e}");
+                                return ExitCode::from(2);
+                            }
+                            println!("Wrote {} steps to {}", res.steps, dest.display());
+                        } else {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&res).unwrap_or_default()
+                            );
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("FMU run failed: {e}");
+                        ExitCode::from(2)
+                    }
+                }
+            } else {
+                let src = if let Some(sp) = script {
+                    match std::fs::read_to_string(&sp) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("Failed to read Rhai script {}: {e}", sp.display());
+                            return ExitCode::from(2);
+                        }
+                    }
+                } else {
+                    syssur_sim::rhai_sil::DEFAULT_EV_SIL_RHAI_SCRIPT.to_string()
+                };
+                let res = syssur_sim::rhai_sil::run_rhai_sil_script(graph, &src);
+                if !res.success {
+                    eprintln!("Rhai SIL failed: {}", res.error.unwrap_or_default());
+                    return ExitCode::from(2);
+                }
+                if let Some(dest) = out {
+                    if let Err(e) = std::fs::write(&dest, res.series.to_csv()) {
+                        eprintln!("Write error: {e}");
+                        return ExitCode::from(2);
+                    }
+                    println!("Wrote SIL time series to {}", dest.display());
+                } else {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&res).unwrap_or_default()
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+        }
+        SimSubcommand::TradeStudy { study, format } => {
+            let rep = syssur_sim::study::run_trade_study(
+                graph,
+                study.as_deref(),
+                &[],
+                &BTreeMap::new(),
+            );
+            match format.to_ascii_lowercase().as_str() {
+                "json" => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+                "markdown" | "md" => println!("{}", rep.to_markdown()),
+                "csv" => println!("{}", rep.to_csv()),
+                _ => println!("{}", rep.to_markdown()),
+            }
+            ExitCode::SUCCESS
+        }
+        SimSubcommand::MonteCarlo {
+            samples,
+            seed,
+            lhs,
+            format,
+        } => {
+            let mut cfg = syssur_sim::study::default_monte_carlo_from_graph(graph);
+            cfg.samples = samples;
+            cfg.seed = seed;
+            cfg.latin_hypercube = lhs;
+            match syssur_sim::study::run_monte_carlo(&cfg) {
+                Ok(rep) => {
+                    match format.to_ascii_lowercase().as_str() {
+                        "json" => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+                        "csv" => println!("{}", rep.to_csv()),
+                        _ => println!("{}", rep.to_markdown()),
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("Monte-Carlo failed: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        SimSubcommand::Solver {
+            backend,
+            script,
+            endpoint,
+        } => {
+            let Some(bk) = syssur_sim::solvers::SolverBackend::parse_str(&backend) else {
+                eprintln!("Unknown solver backend '{backend}'");
+                return ExitCode::from(2);
+            };
+            let resp = syssur_sim::solvers::evaluate_external_solver(
+                &syssur_sim::solvers::SolverRequest {
+                    backend: bk,
+                    script_or_expression: script,
+                    inputs: BTreeMap::new(),
+                    endpoint_url: endpoint,
+                    timeout_ms: 15_000,
+                },
+            );
+            println!("{}", serde_json::to_string_pretty(&resp).unwrap_or_default());
+            if resp.success {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
         }
     }
 }
