@@ -3,7 +3,7 @@
 //! Def<->Usage transformation, deletion, and live `.sysml` text editing.
 
 use crate::i18n::{tr, Locale, TextKey};
-use crate::ui::icons::{mini_icon_button, UiIcon};
+use crate::ui::icons::{header_icon_button, mini_icon_button, UiIcon};
 use crate::ui::theme::ThemePalette;
 use egui::{CornerRadius, Margin, RichText, ScrollArea, Stroke, Ui};
 use std::collections::BTreeMap;
@@ -469,8 +469,9 @@ fn show_details_tab(
                             badge_col.gamma_multiply(0.16),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
                             if let Some(sp) = span {
-                                if mini_icon_button(
+                                if header_icon_button(
                                     ui,
                                     UiIcon::Trash,
                                     Some(palette.danger),
@@ -489,7 +490,7 @@ fn show_details_tab(
                                     ));
                                 }
                             }
-                            if mini_icon_button(
+                            if header_icon_button(
                                 ui,
                                 UiIcon::Code,
                                 None,
@@ -770,7 +771,8 @@ fn show_details_tab(
                             port_col.gamma_multiply(0.16),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if mini_icon_button(
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if header_icon_button(
                                 ui,
                                 UiIcon::Trash,
                                 Some(palette.danger),
@@ -787,7 +789,7 @@ fn show_details_tab(
                                     },
                                 ));
                             }
-                            if mini_icon_button(
+                            if header_icon_button(
                                 ui,
                                 UiIcon::Code,
                                 None,
@@ -1087,7 +1089,8 @@ fn show_details_tab(
                             palette.info.gamma_multiply(0.16),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if mini_icon_button(
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if header_icon_button(
                                 ui,
                                 UiIcon::Copy,
                                 None,
@@ -1098,7 +1101,7 @@ fn show_details_tab(
                             {
                                 ui.ctx().copy_text(uuid_str.clone());
                             }
-                            if mini_icon_button(
+                            if header_icon_button(
                                 ui,
                                 UiIcon::Code,
                                 None,

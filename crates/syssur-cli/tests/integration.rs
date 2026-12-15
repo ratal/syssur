@@ -1345,6 +1345,7 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
     // 1. CLI run_migrate_command writes .sysml + Markdown report
     let code = syssur_cli::migrate::run_migrate_command(&syssur_cli::migrate::MigrateCommandArgs {
         input: xmi_path.clone(),
+        notation: None,
         out: Some(out_dir.clone()),
         mode: syssur_cli::migrate::CliMigrateMode::New,
         collision: syssur_cli::migrate::CliCollisionStrategy::Rename,
@@ -1354,6 +1355,8 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
         strict: true,
         no_validate: false,
         include_tool_profiles: false,
+        no_diagrams: false,
+        no_layouts: false,
         report: Some(rep_path.clone()),
         format: syssur_cli::migrate::CliMigrateFormat::Json,
     })
@@ -1363,6 +1366,61 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
     assert!(std::fs::read_to_string(&rep_path)
         .unwrap()
         .contains("# SysML v1 -> v2 Migration Report"));
+
+    // 1b. Papyrus .uml automatically discovers sibling .notation on disk and emits views.sysml
+    let pap_uml = root.join("papyrus_model.uml");
+    let pap_not = root.join("papyrus_model.notation");
+    let pap_out = root.join("pap_out");
+    std::fs::write(
+        &pap_uml,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+         xmlns:uml="http://www.eclipse.org/uml2/5.0.0/UML"
+         xmlns:Blocks="http://www.eclipse.org/papyrus/sysml/1.6/SysML/Blocks">
+  <uml:Model xmi:id="_m" name="PapCli">
+    <packagedElement xmi:type="uml:Class" xmi:id="_c1" name="UnitA"/>
+  </uml:Model>
+  <Blocks:Block xmi:id="_b1" base_Class="_c1"/>
+</xmi:XMI>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &pap_not,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/XMI" xmlns:notation="http://www.eclipse.org/gmf/runtime/1.0.3/notation">
+  <notation:Diagram xmi:id="_d" type="BlockDefinition" name="MainBDD">
+    <element href="papyrus_model.uml#_m"/>
+    <children xmi:id="_v1" type="Class_Shape">
+      <element href="papyrus_model.uml#_c1"/>
+      <layoutConstraint x="40" y="60" width="160" height="70"/>
+    </children>
+  </notation:Diagram>
+</xmi:XMI>"#,
+    )
+    .unwrap();
+    let pap_code =
+        syssur_cli::migrate::run_migrate_command(&syssur_cli::migrate::MigrateCommandArgs {
+            input: pap_uml,
+            notation: None,
+            out: Some(pap_out.clone()),
+            mode: syssur_cli::migrate::CliMigrateMode::New,
+            collision: syssur_cli::migrate::CliCollisionStrategy::Rename,
+            dialect: syssur_cli::migrate::CliSourceDialect::Auto,
+            single_file: false,
+            trace_ids: false,
+            strict: true,
+            no_validate: false,
+            include_tool_profiles: false,
+            no_diagrams: false,
+            no_layouts: false,
+            report: None,
+            format: syssur_cli::migrate::CliMigrateFormat::Human,
+        })
+        .expect("papyrus auto-sibling migrate");
+    assert_eq!(pap_code, std::process::ExitCode::SUCCESS);
+    let pap_views = std::fs::read_to_string(pap_out.join("views.sysml")).expect("views.sysml");
+    assert!(pap_views.contains("view MainBDD : GeneralView"));
+    assert!(pap_views.contains("@DiagramLayout { data = \"v2;"));
 
     // 2. MCP Viewer policy denies non-dry-run migrate_sysml_v1
     let viewer_session =

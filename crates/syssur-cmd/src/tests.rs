@@ -424,18 +424,18 @@ fn edits_view_type_expose_filter_rendering_and_viewpoints() {
     let set_lay1 = SyssurCommand::SetViewLayout {
         file: "v.sysml".into(),
         view_name: "myView".into(),
-        layout_data: Some("v1;dir=TB;n:V::A@10,20".into()),
+        layout_data: Some("v2;dir=TB;n:V::A@10,20".into()),
     };
     let l1 = apply_text_edit(bodyless, &plan_text_edit(&set_lay1, bodyless).unwrap());
     assert!(
-        l1.contains(r#"@DiagramLayout { data = "v1;dir=TB;n:V::A@10,20"; }"#),
+        l1.contains(r#"@DiagramLayout { data = "v2;dir=TB;n:V::A@10,20"; }"#),
         "got:\n{l1}"
     );
 
     let set_lay2 = SyssurCommand::SetViewLayout {
         file: "v.sysml".into(),
         view_name: "myView".into(),
-        layout_data: Some("v1;dir=LR;n:V::B@-5,12[180x80]".into()),
+        layout_data: Some("v2;dir=LR;n:V::B@-5,12[180x80]".into()),
     };
     let l2 = apply_text_edit(&l1, &plan_text_edit(&set_lay2, &l1).unwrap());
     assert!(
@@ -443,7 +443,7 @@ fn edits_view_type_expose_filter_rendering_and_viewpoints() {
         "old layout should be replaced:\n{l2}"
     );
     assert!(
-        l2.contains(r#"@DiagramLayout { data = "v1;dir=LR;n:V::B@-5,12[180x80]"; }"#),
+        l2.contains(r#"@DiagramLayout { data = "v2;dir=LR;n:V::B@-5,12[180x80]"; }"#),
         "got:\n{l2}"
     );
 

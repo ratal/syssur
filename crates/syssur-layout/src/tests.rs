@@ -224,15 +224,21 @@ fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
 }
 
 #[test]
-fn node_offsets_move_node_and_reroute_orthogonally_then_reset() {
+fn node_positions_move_node_and_reroute_orthogonally_then_reset() {
     let input = sample_input();
     let baseline = compute_deterministic_layout(&input);
     let key = "Power::battery".to_string();
     let base_rect = baseline.nodes.get(&key).unwrap().rect;
 
-    let mut offsets = BTreeMap::new();
-    offsets.insert(key.clone(), Point2 { x: 80.0, y: 40.0 });
-    let moved = compute_layout_with_overrides(&input, &offsets);
+    let mut positions = BTreeMap::new();
+    positions.insert(
+        key.clone(),
+        Point2 {
+            x: base_rect.x + 80.0,
+            y: base_rect.y + 40.0,
+        },
+    );
+    let moved = compute_layout_with_overrides(&input, &positions);
     let moved_rect = moved.nodes.get(&key).unwrap().rect;
 
     assert!((moved_rect.x - (base_rect.x + 80.0)).abs() < 0.01);
@@ -321,13 +327,12 @@ fn routed_edge_never_crosses_source_target_or_intermediate_blocks() {
     let mut base = compute_deterministic_layout(&input);
     let src_r = base.nodes[&p_src.canonical_key()].rect;
     let dst_r = base.nodes[&p_dst.canonical_key()].rect;
-    let mid_r = base.nodes[&p_mid.canonical_key()].rect;
-    let mut node_offsets = BTreeMap::new();
-    node_offsets.insert(
+    let mut node_positions = BTreeMap::new();
+    node_positions.insert(
         p_mid.canonical_key(),
         Point2 {
-            x: (src_r.x + dst_r.x) * 0.5 - mid_r.x,
-            y: (src_r.y + dst_r.y) * 0.5 - mid_r.y,
+            x: (src_r.x + dst_r.x) * 0.5,
+            y: (src_r.y + dst_r.y) * 0.5,
         },
     );
     let mut port_overrides = BTreeMap::new();
@@ -346,7 +351,7 @@ fn routed_edge_never_crosses_source_target_or_intermediate_blocks() {
         },
     );
 
-    base = compute_layout_with_port_overrides(&input, &node_offsets, &port_overrides);
+    base = compute_layout_with_port_overrides(&input, &node_positions, &port_overrides);
     let wps = &base.edges[0].waypoints;
     assert!(wps.len() >= 4);
     for seg in wps[1..wps.len() - 1].windows(2) {
@@ -1065,9 +1070,9 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
         aspect_ratio: Some(1.62),
         ..LayoutOverrides::default()
     };
-    overrides.node_offsets.insert(
+    overrides.node_positions.insert(
         "Pkg::Rover;Main/battery".into(),
-        Point2 { x: 40.2, y: -19.8 },
+        Point2 { x: 40.2, y: 0.0 },
     );
     overrides
         .node_sizes
@@ -1087,15 +1092,15 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
     let dsl = overrides
         .to_dsl(LayoutDirection::LeftToRight)
         .expect("non-empty DSL");
-    assert!(dsl.starts_with("v1;dir=TB;ar=1.62;"), "got {dsl}");
+    assert!(dsl.starts_with("v2;dir=TB;ar=1.62;"), "got {dsl}");
     assert!(!dsl.contains('\n') && !dsl.contains('"'));
 
     let parsed = LayoutOverrides::parse_dsl(&dsl).expect("parse DSL");
     assert_eq!(parsed.direction, Some(LayoutDirection::TopToBottom));
     assert!((parsed.aspect_ratio.unwrap() - 1.62).abs() < 0.01);
     assert_eq!(
-        parsed.node_offsets["Pkg::Rover;Main/battery"],
-        Point2 { x: 40.0, y: -20.0 }
+        parsed.node_positions["Pkg::Rover;Main/battery"],
+        Point2 { x: 40.0, y: 0.0 }
     );
     assert_eq!(parsed.node_sizes["Pkg::Rover;Main/battery"], (220.0, 110.0));
     assert_eq!(
@@ -1174,8 +1179,8 @@ fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
     let mut overrides = LayoutOverrides::default();
     overrides.node_sizes.insert("Pkg::A".into(), (210.0, 95.0));
     overrides
-        .node_offsets
-        .insert("Pkg::B".into(), Point2 { x: 40.0, y: 20.0 });
+        .node_positions
+        .insert("Pkg::B".into(), Point2 { x: 340.0, y: 80.0 });
     overrides.port_overrides.insert(
         ("Pkg::A".into(), "outP".into()),
         PortPlacement {
@@ -1217,4 +1222,63 @@ fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
     let keys2 = compute_canonical_edge_keys(&[input.edges[0].clone(), e1]);
     assert_eq!(keys2.len(), 2);
     assert_ne!(keys2[0], keys2[1]);
+}
+
+#[test]
+fn v2_absolute_anchoring_pins_exact_coords_rejects_v1_and_avoids_overlap_for_new_nodes() {
+    assert!(LayoutOverrides::parse_dsl("v1;dir=TB;n:Pkg::A@10,20").is_err());
+
+    let a = InstancePath::root(ElementId::new("Pkg::A"));
+    let b = InstancePath::root(ElementId::new("Pkg::B"));
+    let c = InstancePath::root(ElementId::new("Pkg::C"));
+    let mk_node = |path: InstancePath, label: &str, start: usize| LayoutNodeSpec {
+        path,
+        parent: None,
+        label: label.into(),
+        shape: NodeShape::PartBlock,
+        width: 140.0,
+        height: 70.0,
+        header_height: 0.0,
+        ports: Vec::new(),
+        span: Span::new("m.sysml", start, start + 5),
+    };
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            mk_node(a.clone(), "A", 1),
+            mk_node(b.clone(), "B", 10),
+            mk_node(c.clone(), "C", 20),
+        ],
+        edges: Vec::new(),
+    };
+
+    // Pin A at (0, 0) and B at (24, 24) (right where dagre's default shelf starts),
+    // leaving C unpinned as a newly added element.
+    let mut ov = LayoutOverrides::default();
+    ov.node_positions
+        .insert("Pkg::A".into(), Point2 { x: 0.0, y: 0.0 });
+    ov.node_positions
+        .insert("Pkg::B".into(), Point2 { x: 24.0, y: 24.0 });
+    let dsl = ov
+        .to_dsl(LayoutDirection::TopToBottom)
+        .expect("origin pin (0,0) must produce v2 DSL");
+    assert!(dsl.starts_with("v2;"), "expected v2 header: {dsl}");
+    assert!(dsl.contains("n:Pkg::A@0,0"), "got {dsl}");
+
+    let parsed = LayoutOverrides::parse_dsl(&dsl).expect("parse v2");
+    let out = compute_layout_with_full_overrides(&input, &parsed);
+    let ra = out.nodes["Pkg::A"].rect;
+    let rb = out.nodes["Pkg::B"].rect;
+    let rc = out.nodes["Pkg::C"].rect;
+    assert_eq!((ra.x, ra.y), (0.0, 0.0));
+    assert_eq!((rb.x, rb.y), (24.0, 24.0));
+
+    let overlaps = |u: Rect2, v: Rect2| {
+        u.x < v.x + v.w && u.x + u.w > v.x && u.y < v.y + v.h && u.y + u.h > v.y
+    };
+    assert!(
+        !overlaps(rc, ra) && !overlaps(rc, rb),
+        "unpinned node C {rc:?} must not overlap pinned A {ra:?} or B {rb:?}"
+    );
 }

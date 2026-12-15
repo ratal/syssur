@@ -376,7 +376,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 let avail_for_layout = ui.available_size();
                 if auto_layout_clicked {
                     if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
-                        vtab.node_offsets.clear();
+                        vtab.node_positions.clear();
                         vtab.node_size_overrides.clear();
                         vtab.port_overrides.clear();
                         vtab.edge_overrides.clear();
@@ -415,14 +415,14 @@ impl TabViewer for CenterTabViewer<'_> {
                     if avail.x > 64.0 && avail.y > 64.0 {
                         if vtab.startup_autolayout_pending {
                             let has_overrides = vtab.saved_layout_snapshot.is_some()
-                                || !vtab.node_offsets.is_empty()
+                                || !vtab.node_positions.is_empty()
                                 || !vtab.node_size_overrides.is_empty()
                                 || !vtab.port_overrides.is_empty()
                                 || !vtab.edge_overrides.is_empty();
                             if has_overrides {
                                 vtab.startup_autolayout_pending = false;
                             } else if (avail - vtab.last_fit_viewport).length() > 4.0 {
-                                vtab.node_offsets.clear();
+                                vtab.node_positions.clear();
                                 vtab.node_size_overrides.clear();
                                 vtab.port_overrides.clear();
                                 vtab.edge_overrides.clear();

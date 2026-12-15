@@ -228,3 +228,7 @@ cmd-pal-act-open-trade-studies = トレードスタディとモンテカルロ�
 trade-sub-what-if = トレードスタディ & What-If
 trade-sub-monte-carlo = モンテカルロ
 trade-sub-solvers = マルチフィジックスソルバ & センサ
+
+migrate-include-diagrams = 図を含める (views.sysml)
+migrate-include-layouts = 図レイアウトを保持 (@DiagramLayout)
+migrate-pick-notation = + .notation (Papyrus)...

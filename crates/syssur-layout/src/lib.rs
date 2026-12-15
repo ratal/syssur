@@ -77,25 +77,25 @@ pub fn compute_deterministic_layout(input: &LayoutInput) -> LayoutOutput {
 }
 
 /// Computes a deterministic baseline layout from `LayoutInput`, then applies optional
-/// per-node `(dx, dy)` drag overrides (expanding parent containers and re-routing all
-/// connected edges orthogonally via A* around the moved node boxes).
+/// per-node absolute `(x, y)` position overrides (expanding parent containers and re-routing all
+/// connected edges orthogonally via A* around the positioned node boxes).
 pub fn compute_layout_with_overrides(
     input: &LayoutInput,
-    node_offsets: &BTreeMap<String, Point2>,
+    node_positions: &BTreeMap<String, Point2>,
 ) -> LayoutOutput {
-    compute_layout_with_port_overrides(input, node_offsets, &BTreeMap::new())
+    compute_layout_with_port_overrides(input, node_positions, &BTreeMap::new())
 }
 
-/// Computes deterministic baseline + node drag offsets + interactive per-port border placement
-/// overrides (`(node_canonical_key, port_name) -> PortPlacement`), then routes all edges
+/// Computes deterministic baseline + absolute node positions + interactive per-port border
+/// placement overrides (`(node_canonical_key, port_name) -> PortPlacement`), then routes all edges
 /// orthogonally around every non-enclosing node obstacle.
 pub fn compute_layout_with_port_overrides(
     input: &LayoutInput,
-    node_offsets: &BTreeMap<String, Point2>,
+    node_positions: &BTreeMap<String, Point2>,
     port_overrides: &BTreeMap<(String, String), PortPlacement>,
 ) -> LayoutOutput {
     let overrides = LayoutOverrides {
-        node_offsets: node_offsets.clone(),
+        node_positions: node_positions.clone(),
         port_overrides: port_overrides.clone(),
         ..LayoutOverrides::default()
     };
@@ -103,7 +103,7 @@ pub fn compute_layout_with_port_overrides(
 }
 
 /// Computes deterministic layout applying full persisted/interactive `LayoutOverrides`
-/// (node sizes, aspect ratio, node offsets, port border placements, and manual edge bend points).
+/// (node sizes, aspect ratio, absolute node positions, port border placements, and manual edge bend points).
 pub fn compute_layout_with_full_overrides(
     input: &LayoutInput,
     overrides: &LayoutOverrides,
@@ -137,7 +137,7 @@ pub fn compute_layout_with_full_overrides(
             &nodes,
             &edges,
             &canonical_edge_keys,
-            &overrides.node_offsets,
+            &overrides.node_positions,
         );
     }
 
@@ -161,8 +161,9 @@ pub fn compute_layout_with_full_overrides(
 
     let has_compound = nodes.iter().any(|n| n.parent.is_some());
 
-    // 3. Apply interactive/persisted node offsets.
+    // 3. Apply absolute v2 node positions; unpinned nodes fall back to Dagre baseline.
     let mut positioned_nodes = BTreeMap::new();
+    let mut pinned_keys = std::collections::BTreeSet::new();
     for (node, key) in nodes.iter().zip(node_keys.iter()) {
         let base = base_rects.get(key).copied().unwrap_or(Rect2 {
             x: 0.0,
@@ -170,16 +171,16 @@ pub fn compute_layout_with_full_overrides(
             w: node.width,
             h: node.height,
         });
-        let off = overrides
-            .node_offsets
-            .get(key)
-            .copied()
-            .unwrap_or(Point2 { x: 0.0, y: 0.0 });
-        let rect = Rect2 {
-            x: base.x + off.x,
-            y: base.y + off.y,
-            w: base.w,
-            h: base.h,
+        let rect = if let Some(pos) = overrides.node_positions.get(key) {
+            pinned_keys.insert(key.clone());
+            Rect2 {
+                x: pos.x,
+                y: pos.y,
+                w: base.w,
+                h: base.h,
+            }
+        } else {
+            base
         };
 
         positioned_nodes.insert(
@@ -192,6 +193,10 @@ pub fn compute_layout_with_full_overrides(
                 ports: Vec::new(),
             },
         );
+    }
+
+    if pinned_keys.len() >= 2 && pinned_keys.len() < node_keys.len() {
+        offset_colliding_unpinned_nodes(&nodes, &node_keys, &pinned_keys, &mut positioned_nodes);
     }
 
     // Expand compound parent containers bottom-up so multi-level parents enclose all children
@@ -330,5 +335,100 @@ pub fn compute_layout_with_full_overrides(
         nodes: positioned_nodes,
         edges: routed_edges,
         bounds,
+    }
+}
+
+fn offset_colliding_unpinned_nodes(
+    nodes: &[LayoutNodeSpec],
+    node_keys: &[String],
+    pinned_keys: &std::collections::BTreeSet<String>,
+    positioned_nodes: &mut BTreeMap<String, PositionedNode>,
+) {
+    let mut parent_of: BTreeMap<String, String> = BTreeMap::new();
+    let mut has_pinned_descendant: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+    for (node, key) in nodes.iter().zip(node_keys.iter()) {
+        if let Some(ref p) = node.parent {
+            let pkey = p.canonical_key();
+            parent_of.insert(key.clone(), pkey);
+        }
+    }
+    for pk in pinned_keys {
+        let mut cur = parent_of.get(pk);
+        while let Some(anc) = cur {
+            has_pinned_descendant.insert(anc.clone());
+            cur = parent_of.get(anc);
+        }
+    }
+
+    let is_related = |a: &str, b: &str| -> bool {
+        if a == b {
+            return true;
+        }
+        let mut cur = parent_of.get(a);
+        while let Some(anc) = cur {
+            if anc == b {
+                return true;
+            }
+            cur = parent_of.get(anc);
+        }
+        let mut cur = parent_of.get(b);
+        while let Some(anc) = cur {
+            if anc == a {
+                return true;
+            }
+            cur = parent_of.get(anc);
+        }
+        false
+    };
+
+    let rects_overlap = |a: Rect2, b: Rect2| -> bool {
+        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+    };
+
+    let pinned_max_y = pinned_keys
+        .iter()
+        .filter_map(|k| positioned_nodes.get(k))
+        .map(|n| n.rect.y + n.rect.h)
+        .fold(f32::MIN, f32::max);
+    if !pinned_max_y.is_finite() {
+        return;
+    }
+
+    let mut colliding_unpinned: Vec<String> = Vec::new();
+    for key in node_keys {
+        if pinned_keys.contains(key) || has_pinned_descendant.contains(key) {
+            continue;
+        }
+        let Some(rect) = positioned_nodes.get(key).map(|n| n.rect) else {
+            continue;
+        };
+        let collides = pinned_keys.iter().any(|pk| {
+            !is_related(key, pk)
+                && positioned_nodes
+                    .get(pk)
+                    .is_some_and(|pn| rects_overlap(rect, pn.rect))
+        });
+        if collides {
+            colliding_unpinned.push(key.clone());
+        }
+    }
+
+    if colliding_unpinned.is_empty() || colliding_unpinned.len() > pinned_keys.len() {
+        return;
+    }
+
+    let min_col_y = colliding_unpinned
+        .iter()
+        .filter_map(|k| positioned_nodes.get(k))
+        .map(|n| n.rect.y)
+        .fold(f32::MAX, f32::min);
+    let dy = (pinned_max_y + 48.0) - min_col_y;
+    if dy > 0.0 {
+        for key in colliding_unpinned {
+            if let Some(pnode) = positioned_nodes.get_mut(&key) {
+                pnode.rect.y += dy;
+            }
+        }
     }
 }

@@ -1908,11 +1908,11 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
     let src = r#"package LayoutPkg {
     part def Battery;
     view def CustomView {
-        @DiagramLayout { data = "v1;dir=TB;n:LayoutPkg::Battery@10,20"; }
+        @DiagramLayout { data = "v2;dir=TB;n:LayoutPkg::Battery@10,20"; }
     }
     view mainView : CustomView {
         expose LayoutPkg::*;
-        @DiagramLayout { data = "v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]"; }
+        @DiagramLayout { data = "v2;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]"; }
     }
 }
 "#;
@@ -1934,12 +1934,12 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
     let vdef = &parsed.graph.views[&ElementId::new("LayoutPkg::CustomView")];
     assert_eq!(
         vdef.layout_data.as_deref(),
-        Some("v1;dir=TB;n:LayoutPkg::Battery@10,20")
+        Some("v2;dir=TB;n:LayoutPkg::Battery@10,20")
     );
     let vusage = &parsed.graph.views[&ElementId::new("LayoutPkg::mainView")];
     assert_eq!(
         vusage.layout_data.as_deref(),
-        Some("v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
+        Some("v2;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
     );
     assert!(
         !parsed
@@ -1958,7 +1958,7 @@ fn extracts_view_diagram_layout_without_polluting_metadata_or_formatter() {
         reparsed.graph.views[&ElementId::new("LayoutPkg::mainView")]
             .layout_data
             .as_deref(),
-        Some("v1;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
+        Some("v2;dir=LR;n:LayoutPkg::Battery@40,-15[180x85]")
     );
 }
 

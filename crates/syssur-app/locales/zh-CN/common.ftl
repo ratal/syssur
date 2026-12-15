@@ -228,3 +228,7 @@ cmd-pal-act-open-trade-studies = 打开权衡研究与蒙特卡洛
 trade-sub-what-if = 权衡研究与 What-If
 trade-sub-monte-carlo = 蒙特卡洛
 trade-sub-solvers = 多物理场求解器与传感器
+
+migrate-include-diagrams = 包含图表 (views.sysml)
+migrate-include-layouts = 保留图表布局 (@DiagramLayout)
+migrate-pick-notation = + .notation (Papyrus)...

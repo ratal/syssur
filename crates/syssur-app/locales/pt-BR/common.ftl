@@ -230,3 +230,7 @@ cmd-pal-act-open-trade-studies = Abrir Estudos de compromisso e Monte-Carlo
 trade-sub-what-if = Trade Study e What-If
 trade-sub-monte-carlo = Monte-Carlo
 trade-sub-solvers = Solvers multifísicos e Sensores
+
+migrate-include-diagrams = Incluir diagramas (views.sysml)
+migrate-include-layouts = Preservar layouts de diagramas (@DiagramLayout)
+migrate-pick-notation = + .notation (Papyrus)...

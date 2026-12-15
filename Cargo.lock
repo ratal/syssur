@@ -5720,6 +5720,7 @@ dependencies = [
  "serde",
  "serde_json",
  "syssur-lang",
+ "syssur-layout",
  "syssur-model",
  "thiserror 2.0.21",
 ]

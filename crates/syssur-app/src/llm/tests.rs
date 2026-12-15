@@ -967,7 +967,11 @@ fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
     let host_tools = encode_tools_for_host(&sysml_tool_specs());
     assert!(!host_tools.is_empty());
 
-    let mut app = SyssurApp::default();
+    // Keep test hermetic from any developer `~/.config/syssur/llm.json` on disk.
+    let mut app = SyssurApp {
+        llm: super::LlmAssistantState::default(),
+        ..Default::default()
+    };
     app.handle_vscode_lm_models(
         vec![HostLmModelInfo {
             id: "copilot-gpt-4o".into(),
@@ -979,6 +983,26 @@ fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
     );
     assert_eq!(app.llm.config.preset, LlmProviderPreset::VsCodeCopilot);
     assert_eq!(app.llm.config.model, "copilot-gpt-4o");
+
+    // When a saved user config exists, handle_vscode_lm_models must preserve it.
+    let mut saved_cfg = LlmConfig::default();
+    saved_cfg.apply_preset(LlmProviderPreset::OpenAi);
+    app.llm = super::LlmAssistantState::new_with_source(saved_cfg, true);
+    app.handle_vscode_lm_models(
+        vec![HostLmModelInfo {
+            id: "copilot-gpt-4o".into(),
+            name: "GPT-4o".into(),
+            vendor: "copilot".into(),
+            family: "gpt-4o".into(),
+        }],
+        None,
+    );
+    assert_eq!(app.llm.config.preset, LlmProviderPreset::OpenAi);
+
+    // Restore VsCodeCopilot state for turn-result handling check.
+    app.llm = super::LlmAssistantState::default();
+    app.llm.config.apply_preset(LlmProviderPreset::VsCodeCopilot);
+    app.llm.config.model = "copilot-gpt-4o".into();
 
     let ctx = egui::Context::default();
     app.llm

@@ -30,10 +30,47 @@ pub enum V1Kind {
     Operation,
     Parameter,
     StateMachine,
+    Region,
+    State,
+    FinalState,
+    Pseudostate,
+    Transition,
+    Trigger,
+    CallEvent,
+    SignalEvent,
+    TimeEvent,
+    ChangeEvent,
+    OpaqueBehavior,
     Activity,
+    InitialNode,
+    ActivityFinalNode,
+    FlowFinalNode,
+    DecisionNode,
+    MergeNode,
+    ForkNode,
+    JoinNode,
+    CallBehaviorAction,
+    CallOperationAction,
+    OpaqueAction,
+    AcceptEventAction,
+    SendSignalAction,
+    ActivityParameterNode,
+    InputPin,
+    OutputPin,
+    ControlFlow,
+    ObjectFlow,
+    ActivityPartition,
     Interaction,
+    Lifeline,
+    Message,
+    MessageOccurrenceSpecification,
+    BehaviorExecutionSpecification,
+    CombinedFragment,
+    InteractionOperand,
     UseCase,
     Actor,
+    Include,
+    Extend,
     Profile,
     Unknown,
 }
@@ -74,11 +111,52 @@ impl V1Kind {
             "Comment" => Self::Comment,
             "Operation" => Self::Operation,
             "Parameter" => Self::Parameter,
-            "StateMachine" => Self::StateMachine,
+            "StateMachine" | "ProtocolStateMachine" => Self::StateMachine,
+            "Region" => Self::Region,
+            "State" => Self::State,
+            "FinalState" => Self::FinalState,
+            "Pseudostate" => Self::Pseudostate,
+            "Transition" | "ProtocolTransition" => Self::Transition,
+            "Trigger" => Self::Trigger,
+            "CallEvent" => Self::CallEvent,
+            "SignalEvent" => Self::SignalEvent,
+            "TimeEvent" => Self::TimeEvent,
+            "ChangeEvent" => Self::ChangeEvent,
+            "OpaqueBehavior" | "FunctionBehavior" => Self::OpaqueBehavior,
             "Activity" => Self::Activity,
+            "InitialNode" => Self::InitialNode,
+            "ActivityFinalNode" => Self::ActivityFinalNode,
+            "FlowFinalNode" => Self::FlowFinalNode,
+            "DecisionNode" => Self::DecisionNode,
+            "MergeNode" => Self::MergeNode,
+            "ForkNode" => Self::ForkNode,
+            "JoinNode" => Self::JoinNode,
+            "CallBehaviorAction" => Self::CallBehaviorAction,
+            "CallOperationAction" => Self::CallOperationAction,
+            "OpaqueAction" => Self::OpaqueAction,
+            "AcceptEventAction" | "AcceptCallAction" => Self::AcceptEventAction,
+            "SendSignalAction" | "BroadcastSignalAction" => Self::SendSignalAction,
+            "ActivityParameterNode" => Self::ActivityParameterNode,
+            "InputPin" | "ValuePin" | "ActionInputPin" => Self::InputPin,
+            "OutputPin" => Self::OutputPin,
+            "ControlFlow" => Self::ControlFlow,
+            "ObjectFlow" => Self::ObjectFlow,
+            "ActivityPartition" => Self::ActivityPartition,
             "Interaction" => Self::Interaction,
+            "Lifeline" => Self::Lifeline,
+            "Message" => Self::Message,
+            "MessageOccurrenceSpecification" | "OccurrenceSpecification" => {
+                Self::MessageOccurrenceSpecification
+            }
+            "BehaviorExecutionSpecification"
+            | "ActionExecutionSpecification"
+            | "ExecutionOccurrenceSpecification" => Self::BehaviorExecutionSpecification,
+            "CombinedFragment" => Self::CombinedFragment,
+            "InteractionOperand" => Self::InteractionOperand,
             "UseCase" => Self::UseCase,
             "Actor" => Self::Actor,
+            "Include" => Self::Include,
+            "Extend" => Self::Extend,
             "Profile" => Self::Profile,
             _ => Self::Unknown,
         }
@@ -112,10 +190,47 @@ impl V1Kind {
             Self::Operation => "uml:Operation",
             Self::Parameter => "uml:Parameter",
             Self::StateMachine => "uml:StateMachine",
+            Self::Region => "uml:Region",
+            Self::State => "uml:State",
+            Self::FinalState => "uml:FinalState",
+            Self::Pseudostate => "uml:Pseudostate",
+            Self::Transition => "uml:Transition",
+            Self::Trigger => "uml:Trigger",
+            Self::CallEvent => "uml:CallEvent",
+            Self::SignalEvent => "uml:SignalEvent",
+            Self::TimeEvent => "uml:TimeEvent",
+            Self::ChangeEvent => "uml:ChangeEvent",
+            Self::OpaqueBehavior => "uml:OpaqueBehavior",
             Self::Activity => "uml:Activity",
+            Self::InitialNode => "uml:InitialNode",
+            Self::ActivityFinalNode => "uml:ActivityFinalNode",
+            Self::FlowFinalNode => "uml:FlowFinalNode",
+            Self::DecisionNode => "uml:DecisionNode",
+            Self::MergeNode => "uml:MergeNode",
+            Self::ForkNode => "uml:ForkNode",
+            Self::JoinNode => "uml:JoinNode",
+            Self::CallBehaviorAction => "uml:CallBehaviorAction",
+            Self::CallOperationAction => "uml:CallOperationAction",
+            Self::OpaqueAction => "uml:OpaqueAction",
+            Self::AcceptEventAction => "uml:AcceptEventAction",
+            Self::SendSignalAction => "uml:SendSignalAction",
+            Self::ActivityParameterNode => "uml:ActivityParameterNode",
+            Self::InputPin => "uml:InputPin",
+            Self::OutputPin => "uml:OutputPin",
+            Self::ControlFlow => "uml:ControlFlow",
+            Self::ObjectFlow => "uml:ObjectFlow",
+            Self::ActivityPartition => "uml:ActivityPartition",
             Self::Interaction => "uml:Interaction",
+            Self::Lifeline => "uml:Lifeline",
+            Self::Message => "uml:Message",
+            Self::MessageOccurrenceSpecification => "uml:MessageOccurrenceSpecification",
+            Self::BehaviorExecutionSpecification => "uml:BehaviorExecutionSpecification",
+            Self::CombinedFragment => "uml:CombinedFragment",
+            Self::InteractionOperand => "uml:InteractionOperand",
             Self::UseCase => "uml:UseCase",
             Self::Actor => "uml:Actor",
+            Self::Include => "uml:Include",
+            Self::Extend => "uml:Extend",
             Self::Profile => "uml:Profile",
             Self::Unknown => "uml:Element",
         }
@@ -187,6 +302,27 @@ pub struct V1Element {
     pub classifier_ids: Vec<String>,
     pub defining_feature_id: Option<String>,
     pub slot_values: Vec<V1SlotValue>,
+    // --- Phase 5B behavioral fields ---
+    pub pseudostate_kind: Option<String>,
+    pub source_id: Option<String>,
+    pub target_id: Option<String>,
+    pub guard_expr: Option<String>,
+    pub trigger_text: Option<String>,
+    pub trigger_event_id: Option<String>,
+    pub effect_text: Option<String>,
+    pub entry_behavior: Option<String>,
+    pub do_behavior: Option<String>,
+    pub exit_behavior: Option<String>,
+    pub behavior_ref_id: Option<String>,
+    pub signal_ref_id: Option<String>,
+    pub represents_id: Option<String>,
+    pub covered_ids: Vec<String>,
+    pub send_event_id: Option<String>,
+    pub receive_event_id: Option<String>,
+    pub message_sort: Option<String>,
+    pub interaction_operator: Option<String>,
+    pub body_text: Option<String>,
+    pub parameter_ref_id: Option<String>,
     pub stereotypes: Vec<V1StereotypeApp>,
 }
 
@@ -209,6 +345,110 @@ impl V1Element {
     }
 }
 
+/// Normalized SysML v1 diagram kinds mapped onto SysML v2 StandardViewDefinitions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V1DiagramKind {
+    BlockDefinition,
+    InternalBlock,
+    Parametric,
+    Requirement,
+    Activity,
+    StateMachine,
+    Sequence,
+    UseCase,
+    Package,
+    Other,
+}
+
+impl V1DiagramKind {
+    pub fn from_tool_type(raw: &str) -> Self {
+        let lower = raw.trim().to_ascii_lowercase();
+        if lower.contains("internal block")
+            || lower.contains("internalblock")
+            || lower.contains("ibd")
+            || lower.contains("compositestructure")
+        {
+            Self::InternalBlock
+        } else if lower.contains("parametric") || lower.contains("::par") {
+            Self::Parametric
+        } else if lower.contains("state") {
+            Self::StateMachine
+        } else if lower.contains("activity") || lower.contains("actdiagram") {
+            Self::Activity
+        } else if lower.contains("sequence") || lower.contains("interaction") {
+            Self::Sequence
+        } else if lower.contains("requirement") || lower.contains("table") || lower.contains("matrix")
+        {
+            Self::Requirement
+        } else if lower.contains("use case") || lower.contains("usecase") {
+            Self::UseCase
+        } else if lower.contains("package") {
+            Self::Package
+        } else if lower.contains("block")
+            || lower.contains("bdd")
+            || lower.contains("class")
+            || lower == "logical"
+        {
+            Self::BlockDefinition
+        } else {
+            Self::Other
+        }
+    }
+
+    pub fn v2_standard_view(self) -> &'static str {
+        match self {
+            Self::BlockDefinition | Self::UseCase | Self::Package | Self::Other => "GeneralView",
+            Self::InternalBlock | Self::Parametric => "InterconnectionView",
+            Self::Activity => "ActionFlowView",
+            Self::StateMachine => "StateTransitionView",
+            Self::Sequence => "SequenceView",
+            Self::Requirement => "GridView",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BlockDefinition => "BDD",
+            Self::InternalBlock => "IBD",
+            Self::Parametric => "PAR",
+            Self::Requirement => "REQ",
+            Self::Activity => "ACT",
+            Self::StateMachine => "STM",
+            Self::Sequence => "SEQ",
+            Self::UseCase => "UC",
+            Self::Package => "PKG",
+            Self::Other => "Diagram",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct V1DiagramNode {
+    pub element_id: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct V1DiagramEdge {
+    pub element_id: String,
+    pub source_element_id: Option<String>,
+    pub target_element_id: Option<String>,
+    pub waypoints: Vec<(f32, f32)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct V1Diagram {
+    pub id: String,
+    pub name: String,
+    pub kind: V1DiagramKind,
+    pub owner_id: Option<String>,
+    pub nodes: Vec<V1DiagramNode>,
+    pub edges: Vec<V1DiagramEdge>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkippedEntry {
     pub xmi_id: String,
@@ -223,6 +463,7 @@ pub struct V1Model {
     pub detected_dialect: SourceDialect,
     pub root_ids: Vec<String>,
     pub elements: BTreeMap<String, V1Element>,
+    pub diagrams: Vec<V1Diagram>,
     pub skipped: Vec<SkippedEntry>,
 }
 

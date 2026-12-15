@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 #[cfg(target_arch = "wasm32")]
 use std::sync::mpsc;
 use syssur_migrate::{
-    migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
-    MigrationResult, MigrationVerdict, SourceDialect, WorkspaceMergePlan,
+    migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode,
+    MigrateOptions, MigrationResult, MigrationVerdict, SourceDialect, WorkspaceMergePlan,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -38,12 +38,16 @@ pub(crate) struct MigrateModalState {
     pub(crate) open: bool,
     pub(crate) source_filename: String,
     pub(crate) source_bytes: Vec<u8>,
+    pub(crate) notation_filename: String,
+    pub(crate) notation_xml: Option<String>,
     pub(crate) mode: ImportMode,
     pub(crate) collision: CollisionStrategy,
     pub(crate) dialect: SourceDialect,
     pub(crate) single_file: bool,
     pub(crate) trace_ids: bool,
     pub(crate) skip_tool_profiles: bool,
+    pub(crate) include_diagrams: bool,
+    pub(crate) include_layouts: bool,
     pub(crate) verdict_filter: Option<MigrationVerdict>,
     pub(crate) search_query: String,
     pub(crate) preview_tab: MigratePreviewTab,
@@ -53,6 +57,8 @@ pub(crate) struct MigrateModalState {
     pub(crate) error: Option<String>,
     #[cfg(target_arch = "wasm32")]
     upload_rx: Option<mpsc::Receiver<UploadResult>>,
+    #[cfg(target_arch = "wasm32")]
+    notation_upload_rx: Option<mpsc::Receiver<UploadResult>>,
 }
 
 impl Default for MigrateModalState {
@@ -61,12 +67,16 @@ impl Default for MigrateModalState {
             open: false,
             source_filename: String::new(),
             source_bytes: Vec::new(),
+            notation_filename: String::new(),
+            notation_xml: None,
             mode: ImportMode::NewWorkspace,
             collision: CollisionStrategy::Rename,
             dialect: SourceDialect::Auto,
             single_file: false,
             trace_ids: false,
             skip_tool_profiles: true,
+            include_diagrams: true,
+            include_layouts: true,
             verdict_filter: None,
             search_query: String::new(),
             preview_tab: MigratePreviewTab::Report,
@@ -76,6 +86,8 @@ impl Default for MigrateModalState {
             error: None,
             #[cfg(target_arch = "wasm32")]
             upload_rx: None,
+            #[cfg(target_arch = "wasm32")]
+            notation_upload_rx: None,
         }
     }
 }
@@ -95,9 +107,16 @@ impl MigrateModalState {
             strict: false,
             skip_tool_profiles: self.skip_tool_profiles,
             validate: true,
+            include_diagrams: self.include_diagrams,
+            include_layouts: self.include_layouts,
             root_package_override: None,
         };
-        match migrate_bytes(&self.source_filename, &self.source_bytes, &opts) {
+        match migrate_bytes_with_notation(
+            &self.source_filename,
+            &self.source_bytes,
+            self.notation_xml.as_deref(),
+            &opts,
+        ) {
             Ok(res) => {
                 if self
                     .selected_preview_file
@@ -154,6 +173,23 @@ pub(crate) fn show_migrate_modal(
             Err(mpsc::TryRecvError::Disconnected) => {}
         }
     }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(rx) = state.notation_upload_rx.take() {
+        match rx.try_recv() {
+            Ok(Ok((fname, bytes))) => {
+                state.notation_filename = fname;
+                state.notation_xml = Some(String::from_utf8_lossy(&bytes).to_string());
+                state.recompute(existing_files);
+            }
+            Ok(Err(err)) => {
+                state.error = Some(err);
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                state.notation_upload_rx = Some(rx);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {}
+        }
+    }
 
     paint_modal_backdrop(ctx, theme);
     let palette = ThemePalette::for_mode(theme);
@@ -187,10 +223,51 @@ pub(crate) fn show_migrate_modal(
                                     .unwrap_or("model.xmi")
                                     .to_string();
                                 state.source_bytes = bytes;
+                                // Auto-detect sibling Papyrus .notation file alongside .uml
+                                state.notation_filename.clear();
+                                state.notation_xml = None;
+                                if path
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("uml"))
+                                {
+                                    let sibling = path.with_extension("notation");
+                                    if let Ok(nxml) = std::fs::read_to_string(&sibling) {
+                                        state.notation_filename = sibling
+                                            .file_name()
+                                            .and_then(|s| s.to_str())
+                                            .unwrap_or("model.notation")
+                                            .to_string();
+                                        state.notation_xml = Some(nxml);
+                                    }
+                                }
                                 needs_recompute = true;
                             }
                             Err(e) => {
                                 state.error = Some(format!("Failed to read file: {e}"));
+                            }
+                        }
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ui.button(tr(locale, TextKey::MigratePickNotation)).clicked() {
+                    if let Some(npath) = rfd::FileDialog::new()
+                        .add_filter("Papyrus Notation", &["notation", "xml"])
+                        .add_filter("All Files", &["*"])
+                        .pick_file()
+                    {
+                        match std::fs::read_to_string(&npath) {
+                            Ok(nxml) => {
+                                state.notation_filename = npath
+                                    .file_name()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("model.notation")
+                                    .to_string();
+                                state.notation_xml = Some(nxml);
+                                needs_recompute = true;
+                            }
+                            Err(e) => {
+                                state.error = Some(format!("Failed to read notation file: {e}"));
                             }
                         }
                     }
@@ -211,15 +288,43 @@ pub(crate) fn show_migrate_modal(
                         state.error = Some(err);
                     }
                 }
+                #[cfg(target_arch = "wasm32")]
+                if ui.button(tr(locale, TextKey::MigratePickNotation)).clicked() {
+                    let (tx, rx) = mpsc::channel();
+                    state.notation_upload_rx = Some(rx);
+                    let ctx_c = ctx.clone();
+                    if let Err(err) = crate::io::trigger_browser_file_upload_bytes(
+                        ".notation,.xml",
+                        move |res| {
+                            let _ = tx.send(res);
+                            ctx_c.request_repaint();
+                        },
+                    ) {
+                        state.notation_upload_rx = None;
+                        state.error = Some(err);
+                    }
+                }
 
                 if state.source_filename.is_empty() {
                     ui.label(
-                        RichText::new("No file selected (.xmi, .uml, .mdzip, .xml, .sysml — OMG XMI, Papyrus, Cameo, EA)")
+                        RichText::new("No file selected (.xmi, .uml, .mdzip, .zip, .xml, .sysml — OMG XMI, Papyrus, Cameo, EA)")
                             .small()
                             .color(palette.text_muted),
                     );
                 } else {
                     ui.label(RichText::new(&state.source_filename).strong());
+                    if !state.notation_filename.is_empty() {
+                        ui.label(
+                            RichText::new(format!("+ {}", state.notation_filename))
+                                .small()
+                                .color(palette.accent),
+                        );
+                        if ui.small_button("x").clicked() {
+                            state.notation_filename.clear();
+                            state.notation_xml = None;
+                            needs_recompute = true;
+                        }
+                    }
                     if let Some(ref prev) = state.preview {
                         ui.label(
                             RichText::new(format!("[{}]", prev.detected_dialect.display_name()))
@@ -300,6 +405,29 @@ pub(crate) fn show_migrate_modal(
                 if ui.checkbox(&mut state.skip_tool_profiles, "Skip tool profiles").changed() {
                     needs_recompute = true;
                 }
+            });
+
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(
+                        &mut state.include_diagrams,
+                        tr(locale, TextKey::MigrateIncludeDiagrams),
+                    )
+                    .changed()
+                {
+                    needs_recompute = true;
+                }
+                ui.add_enabled_ui(state.include_diagrams, |ui| {
+                    if ui
+                        .checkbox(
+                            &mut state.include_layouts,
+                            tr(locale, TextKey::MigrateIncludeLayouts),
+                        )
+                        .changed()
+                    {
+                        needs_recompute = true;
+                    }
+                });
             });
 
             if needs_recompute {

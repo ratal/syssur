@@ -9,7 +9,7 @@ pub(crate) fn layout_sequence_diagram(
     nodes: &[LayoutNodeSpec],
     edges: &[LayoutEdgeSpec],
     canonical_edge_keys: &[String],
-    node_offsets: &BTreeMap<String, Point2>,
+    node_positions: &BTreeMap<String, Point2>,
 ) -> LayoutOutput {
     const HEADER_H: f32 = 46.0;
     const FIRST_ROW_OFFSET: f32 = 36.0;
@@ -209,13 +209,14 @@ pub(crate) fn layout_sequence_diagram(
 
         for (i, ll) in lifelines.iter().enumerate() {
             let ll_key = ll.path.canonical_key();
-            let off = node_offsets
-                .get(&ll_key)
-                .copied()
-                .unwrap_or(Point2 { x: 0.0, y: 0.0 });
+            let (x, y) = if let Some(pos) = node_positions.get(&ll_key) {
+                (pos.x, pos.y)
+            } else {
+                (cur_x, base_y)
+            };
             let rect = Rect2 {
-                x: cur_x + off.x,
-                y: base_y + off.y,
+                x,
+                y,
                 w: ll.width,
                 h: lifeline_h,
             };
@@ -284,13 +285,14 @@ pub(crate) fn layout_sequence_diagram(
                     h: rh,
                 }
             } else {
-                let off = node_offsets
-                    .get(&fkey)
-                    .copied()
-                    .unwrap_or(Point2 { x: 0.0, y: 0.0 });
+                let (x, y) = if let Some(pos) = node_positions.get(&fkey) {
+                    (pos.x, pos.y)
+                } else {
+                    (32.0, cursor_y)
+                };
                 Rect2 {
-                    x: 32.0 + off.x,
-                    y: cursor_y + off.y,
+                    x,
+                    y,
                     w: frame.width,
                     h: frame.height,
                 }

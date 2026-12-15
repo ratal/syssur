@@ -1,6 +1,7 @@
+use crate::diagrams::{extract_cameo_diagrams, extract_ea_diagrams, extract_papyrus_notation};
 use crate::v1_ir::{
-    AggregationKind, SkippedEntry, V1ConnectorEnd, V1Element, V1Kind, V1Model, V1SlotValue,
-    V1StereotypeApp,
+    AggregationKind, SkippedEntry, V1ConnectorEnd, V1Diagram, V1Element, V1Kind, V1Model,
+    V1SlotValue, V1StereotypeApp,
 };
 use crate::{MigrateError, MigrateOptions, SourceDialect};
 use roxmltree::{Document, Node};
@@ -13,6 +14,15 @@ const XSI_NS: &str = "http://www.w3.org/2001/XMLSchema-instance";
 pub fn load_v1_bytes(
     filename: &str,
     bytes: &[u8],
+    options: &MigrateOptions,
+) -> Result<V1Model, MigrateError> {
+    load_v1_bytes_with_notation(filename, bytes, None, options)
+}
+
+pub fn load_v1_bytes_with_notation(
+    filename: &str,
+    bytes: &[u8],
+    external_notation_xml: Option<&str>,
     options: &MigrateOptions,
 ) -> Result<V1Model, MigrateError> {
     let is_zip = bytes.starts_with(b"PK\x03\x04")
@@ -46,12 +56,32 @@ pub fn load_v1_bytes(
                 filename: filename.to_string(),
                 message: "No UML/XMI model entry found inside ZIP/.mdzip archive".to_string(),
             })?;
+        let selected_name = selected.0.to_ascii_lowercase();
+        let is_mdzip_model = selected_name.ends_with("com.nomagic.magicdraw.uml_model.model")
+            || filename.to_ascii_lowercase().ends_with(".mdzip");
         let xml = String::from_utf8_lossy(&selected.1).to_string();
-        return load_v1_xml(filename, &xml, options, true);
+        let mut extra_notations: Vec<String> = entries
+            .iter()
+            .filter(|(name, _)| name.to_ascii_lowercase().ends_with(".notation"))
+            .map(|(_, data)| String::from_utf8_lossy(data).to_string())
+            .collect();
+        if let Some(ext) = external_notation_xml {
+            extra_notations.push(ext.to_string());
+        }
+        return load_v1_xml_with_notations(
+            filename,
+            &xml,
+            &extra_notations,
+            options,
+            is_mdzip_model,
+        );
     }
 
     let xml = String::from_utf8_lossy(bytes).to_string();
-    load_v1_xml(filename, &xml, options, false)
+    let notations: Vec<String> = external_notation_xml
+        .map(|s| vec![s.to_string()])
+        .unwrap_or_default();
+    load_v1_xml_with_notations(filename, &xml, &notations, options, false)
 }
 
 pub fn load_v1_xml(
@@ -59,6 +89,29 @@ pub fn load_v1_xml(
     xml_raw: &str,
     options: &MigrateOptions,
     from_zip: bool,
+) -> Result<V1Model, MigrateError> {
+    load_v1_xml_with_notations(filename, xml_raw, &[], options, from_zip)
+}
+
+pub fn load_v1_xml_with_notation(
+    filename: &str,
+    xml_raw: &str,
+    notation_xml: Option<&str>,
+    options: &MigrateOptions,
+    from_zip: bool,
+) -> Result<V1Model, MigrateError> {
+    let notations: Vec<String> = notation_xml
+        .map(|s| vec![s.to_string()])
+        .unwrap_or_default();
+    load_v1_xml_with_notations(filename, xml_raw, &notations, options, from_zip)
+}
+
+fn load_v1_xml_with_notations(
+    filename: &str,
+    xml_raw: &str,
+    notations: &[String],
+    options: &MigrateOptions,
+    from_mdzip: bool,
 ) -> Result<V1Model, MigrateError> {
     let xml = xml_raw.trim_start_matches('\u{feff}').trim();
     if !xml.starts_with('<') {
@@ -75,8 +128,15 @@ pub fn load_v1_xml(
     let root = doc.root_element();
     let detected = if options.dialect != SourceDialect::Auto {
         options.dialect
+    } else if !notations.is_empty() && !from_mdzip {
+        let d = detect_dialect(&doc, root, false);
+        if d == SourceDialect::OmgXmi {
+            SourceDialect::Papyrus
+        } else {
+            d
+        }
     } else {
-        detect_dialect(&doc, root, from_zip)
+        detect_dialect(&doc, root, from_mdzip)
     };
 
     let mut elements: BTreeMap<String, V1Element> = BTreeMap::new();
@@ -134,11 +194,19 @@ pub fn load_v1_xml(
         return Err(MigrateError::NoModelFound(filename.to_string()));
     }
 
+    let mut diagrams: Vec<V1Diagram> = Vec::new();
+    extract_cameo_diagrams(&doc, &mut diagrams);
+    extract_ea_diagrams(&doc, &mut diagrams);
+    for notation_xml in notations {
+        extract_papyrus_notation(notation_xml, &mut diagrams);
+    }
+
     Ok(V1Model {
         source_filename: filename.to_string(),
         detected_dialect: detected,
         root_ids,
         elements,
+        diagrams,
         skipped,
     })
 }
@@ -570,6 +638,74 @@ fn walk_uml_element(
         }
     }
 
+    let pseudostate_kind = if kind == V1Kind::Pseudostate {
+        Some(
+            attr_any(node, &["kind"])
+                .unwrap_or("initial")
+                .trim()
+                .to_string(),
+        )
+    } else {
+        None
+    };
+
+    let source_id = collect_refs_for_child_tag(node, "source")
+        .into_iter()
+        .next();
+    let target_id = collect_refs_for_child_tag(node, "target")
+        .into_iter()
+        .next();
+
+    let guard_expr = extract_guard_expr(node);
+    let (trigger_text, trigger_event_id) = extract_trigger_info(node);
+    let effect_text = extract_inline_behavior_text(node, "effect");
+    let entry_behavior = extract_inline_behavior_text(node, "entry");
+    let do_behavior = extract_inline_behavior_text(node, "doActivity");
+    let exit_behavior = extract_inline_behavior_text(node, "exit");
+
+    let behavior_ref_id = collect_refs_for_child_tag(node, "behavior")
+        .into_iter()
+        .next()
+        .or_else(|| collect_refs_for_child_tag(node, "operation").into_iter().next())
+        .or_else(|| collect_refs_for_child_tag(node, "addition").into_iter().next())
+        .or_else(|| {
+            collect_refs_for_child_tag(node, "extendedCase")
+                .into_iter()
+                .next()
+        });
+    let signal_ref_id = collect_refs_for_child_tag(node, "signal")
+        .into_iter()
+        .next();
+    let represents_id = collect_refs_for_child_tag(node, "represents")
+        .into_iter()
+        .next();
+    let mut covered_ids = collect_refs_for_child_tag(node, "covered");
+    if kind == V1Kind::ActivityPartition {
+        covered_ids.extend(collect_refs_for_child_tag(node, "node"));
+    }
+    let send_event_id = collect_refs_for_child_tag(node, "sendEvent")
+        .into_iter()
+        .next();
+    let receive_event_id = collect_refs_for_child_tag(node, "receiveEvent")
+        .into_iter()
+        .next();
+    let message_sort = attr_any(node, &["messageSort"]).map(str::to_string);
+    let interaction_operator = attr_any(node, &["interactionOperator"]).map(str::to_string);
+    let body_text = if matches!(kind, V1Kind::OpaqueAction | V1Kind::OpaqueBehavior) {
+        attr_any(node, &["body"]).map(str::to_string).or_else(|| {
+            node.children()
+                .find(|c| c.is_element() && c.tag_name().name() == "body")
+                .and_then(|b| b.text())
+                .map(|t| t.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+    } else {
+        None
+    };
+    let parameter_ref_id = collect_refs_for_child_tag(node, "parameter")
+        .into_iter()
+        .next();
+
     let mut children_ids = Vec::new();
     for child in node.children().filter(|c| c.is_element()) {
         let ctag = child.tag_name().name();
@@ -587,9 +723,31 @@ fn walk_uml_element(
                 | "ownedOperation"
                 | "ownedParameter"
                 | "ownedBehavior"
+                | "ownedEnd"
                 | "slot"
+                | "region"
+                | "subvertex"
+                | "transition"
+                | "node"
+                | "edge"
+                | "group"
+                | "partition"
+                | "lifeline"
+                | "fragment"
+                | "message"
+                | "include"
+                | "extend"
+                | "operand"
+                | "argument"
+                | "result"
+                | "input"
+                | "output"
         );
-        if is_owned_member {
+        // Avoid treating `<node xmi:idref="..."/>` reference stubs inside ActivityPartition as owned elements.
+        let is_ref_only = ctag == "node"
+            && attr_any(child, &["xmi:type", "xsi:type"]).is_none()
+            && attr_any(child, &["xmi:idref", "idref", "href"]).is_some();
+        if is_owned_member && !is_ref_only {
             if let Some(cid) = walk_uml_element(
                 child,
                 Some(&xmi_id),
@@ -602,7 +760,7 @@ fn walk_uml_element(
                 children_ids.push(cid);
             }
         } else if ctag == "Extension" {
-            // Ignore nested UML extensions at element level (handled at root).
+            // Ignore nested UML extensions at element level (handled at root & diagram extractor).
         }
     }
 
@@ -641,11 +799,87 @@ fn walk_uml_element(
             classifier_ids,
             defining_feature_id,
             slot_values,
+            pseudostate_kind,
+            source_id,
+            target_id,
+            guard_expr,
+            trigger_text,
+            trigger_event_id,
+            effect_text,
+            entry_behavior,
+            do_behavior,
+            exit_behavior,
+            behavior_ref_id,
+            signal_ref_id,
+            represents_id,
+            covered_ids,
+            send_event_id,
+            receive_event_id,
+            message_sort,
+            interaction_operator,
+            body_text,
+            parameter_ref_id,
             stereotypes: Vec::new(),
         },
     );
 
     Some(xmi_id)
+}
+
+fn extract_guard_expr(node: Node<'_, '_>) -> Option<String> {
+    let guard = node
+        .children()
+        .find(|c| c.is_element() && c.tag_name().name() == "guard")?;
+    extract_default_or_spec_value(guard, "specification")
+        .or_else(|| attr_any(guard, &["value"]).map(str::to_string))
+        .or_else(|| {
+            guard
+                .children()
+                .find(|c| c.is_element() && c.tag_name().name() == "body")
+                .and_then(|b| b.text())
+                .map(|t| t.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            attr_any(guard, &["name"])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+}
+
+fn extract_trigger_info(node: Node<'_, '_>) -> (Option<String>, Option<String>) {
+    let Some(trig) = node
+        .children()
+        .find(|c| c.is_element() && c.tag_name().name() == "trigger")
+    else {
+        return (None, None);
+    };
+    let name = attr_any(trig, &["name"])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let event_id = collect_refs_for_child_tag(trig, "event").into_iter().next();
+    (name, event_id)
+}
+
+fn extract_inline_behavior_text(node: Node<'_, '_>, tag: &str) -> Option<String> {
+    let child = node
+        .children()
+        .find(|c| c.is_element() && c.tag_name().name() == tag)?;
+    if let Some(body) = child
+        .children()
+        .find(|c| c.is_element() && c.tag_name().name() == "body")
+        .and_then(|b| b.text())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(body.to_string());
+    }
+    attr_any(child, &["name"])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 fn collect_stereotype_app(node: Node<'_, '_>, out: &mut BTreeMap<String, Vec<V1StereotypeApp>>) {

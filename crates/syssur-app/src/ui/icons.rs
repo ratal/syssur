@@ -102,11 +102,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             }
         }
         UiIcon::Settings => {
-            painter.circle_stroke(c, r * 0.48, stroke);
+            // Distinct mechanical gear: hollow hub, outer rim, and 6 thick stubby teeth.
+            painter.circle_stroke(c, r * 0.30, stroke);
+            painter.circle_stroke(c, r * 0.64, stroke);
+            let tooth_stroke = Stroke::new((stroke.width * 1.45).clamp(1.8, 2.8), color);
             for i in 0..6 {
                 let ang = (i as f32) * std::f32::consts::FRAC_PI_3;
                 let dir = vec2(ang.cos(), ang.sin());
-                painter.line_segment([c + dir * (r * 0.58), c + dir * (r * 0.92)], stroke);
+                painter.line_segment(
+                    [c + dir * (r * 0.68), c + dir * (r * 0.98)],
+                    tooth_stroke,
+                );
             }
         }
         UiIcon::Search => {
@@ -152,16 +158,68 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             painter.line_segment([p_tip, p_tip + vec2(-r * 0.36, r * 0.32)], stroke);
         }
         UiIcon::Sun => {
-            painter.circle_stroke(c, r * 0.45, stroke);
+            // Solid bright solar disc + 8 long detached rays (clearly distinct from Settings gear).
+            painter.circle_filled(c, r * 0.44, color);
             for i in 0..8 {
                 let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
                 let dir = vec2(ang.cos(), ang.sin());
-                painter.line_segment([c + dir * (r * 0.65), c + dir * (r * 0.95)], stroke);
+                painter.line_segment([c + dir * (r * 0.70), c + dir * (r * 1.06)], stroke);
             }
         }
         UiIcon::Moon => {
-            painter.circle_stroke(c - vec2(r * 0.1, 0.0), r * 0.72, stroke);
-            painter.circle_filled(c + vec2(r * 0.38, -r * 0.25), r * 0.2, color);
+            // Crisp geometric crescent moon (intersection of outer disc and offset cutout disc).
+            let r_out = r * 0.92;
+            let r_in = r * 0.78;
+            let dx = r * 0.48;
+            let dy = -r * 0.36;
+            let dist = dx.hypot(dy);
+            let ux = dx / dist;
+            let uy = dy / dist;
+            let vx = -uy;
+            let vy = ux;
+            let a = (r_out * r_out - r_in * r_in + dist * dist) / (2.0 * dist);
+            let h = (r_out * r_out - a * a).max(0.0).sqrt();
+            let tip1 = pos2(c.x + ux * a + vx * h, c.y + uy * a + vy * h);
+            let tip2 = pos2(c.x + ux * a - vx * h, c.y + uy * a - vy * h);
+            let c_in = pos2(c.x + dx, c.y + dy);
+
+            let mut pts = Vec::with_capacity(28);
+            let a1_out = (tip1.y - c.y).atan2(tip1.x - c.x);
+            let a2_out = (tip2.y - c.y).atan2(tip2.x - c.x);
+            let mut sweep_out = a2_out - a1_out;
+            if sweep_out <= 0.0 {
+                sweep_out += std::f32::consts::TAU;
+            }
+            const STEPS: usize = 14;
+            for i in 0..=STEPS {
+                let t = i as f32 / STEPS as f32;
+                let ang = a1_out + sweep_out * t;
+                pts.push(pos2(c.x + ang.cos() * r_out, c.y + ang.sin() * r_out));
+            }
+            let a2_in = (tip2.y - c_in.y).atan2(tip2.x - c_in.x);
+            let a1_in = (tip1.y - c_in.y).atan2(tip1.x - c_in.x);
+            let mut sweep_in = a1_in - a2_in;
+            if sweep_in >= 0.0 {
+                sweep_in -= std::f32::consts::TAU;
+            }
+            for i in 1..STEPS {
+                let t = i as f32 / STEPS as f32;
+                let ang = a2_in + sweep_in * t;
+                pts.push(pos2(c_in.x + ang.cos() * r_in, c_in.y + ang.sin() * r_in));
+            }
+            painter.add(egui::epaint::PathShape::closed_line(pts, stroke));
+
+            // Tiny 4-point sparkle in the crescent's hollow for instant night-mode recognition.
+            let star_c = pos2(c.x + r * 0.48, c.y - r * 0.42);
+            let sr = r * 0.22;
+            painter.line_segment(
+                [pos2(star_c.x - sr, star_c.y), pos2(star_c.x + sr, star_c.y)],
+                Stroke::new((stroke.width * 0.8).max(1.0), color),
+            );
+            painter.line_segment(
+                [pos2(star_c.x, star_c.y - sr), pos2(star_c.x, star_c.y + sr)],
+                Stroke::new((stroke.width * 0.8).max(1.0), color),
+            );
         }
         UiIcon::Inspector => {
             let r_box = Rect::from_center_size(c, vec2(r * 1.8, r * 1.55));
@@ -300,15 +358,19 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             );
         }
         UiIcon::Code => {
-            // < > angle brackets
-            let w = r * 0.45;
-            let h = r * 0.55;
-            let lx = c.x - r * 0.55;
-            let rx = c.x + r * 0.55;
+            // Crisp `< / >` code brackets with generous separation.
+            let w = r * 0.42;
+            let h = r * 0.56;
+            let lx = c.x - r * 0.96;
+            let rx = c.x + r * 0.96;
             painter.line_segment([pos2(lx + w, c.y - h), pos2(lx, c.y)], stroke);
             painter.line_segment([pos2(lx, c.y), pos2(lx + w, c.y + h)], stroke);
             painter.line_segment([pos2(rx - w, c.y - h), pos2(rx, c.y)], stroke);
             painter.line_segment([pos2(rx, c.y), pos2(rx - w, c.y + h)], stroke);
+            painter.line_segment(
+                [pos2(c.x + r * 0.18, c.y - r * 0.66), pos2(c.x - r * 0.18, c.y + r * 0.66)],
+                stroke,
+            );
         }
         UiIcon::Copy => {
             let back = Rect::from_min_max(
@@ -357,19 +419,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             );
         }
         UiIcon::Swap => {
-            let lx = c.x - r * 0.7;
-            let rx = c.x + r * 0.7;
-            let head = r * 0.28;
-            painter.line_segment([pos2(lx, c.y - r * 0.28), pos2(rx, c.y - r * 0.28)], stroke);
-            painter.line_segment(
-                [pos2(rx - head, c.y - r * 0.54), pos2(rx, c.y - r * 0.28)],
-                stroke,
-            );
-            painter.line_segment([pos2(lx, c.y + r * 0.28), pos2(rx, c.y + r * 0.28)], stroke);
-            painter.line_segment(
-                [pos2(lx + head, c.y + r * 0.54), pos2(lx, c.y + r * 0.28)],
-                stroke,
-            );
+            let lx = c.x - r * 0.82;
+            let rx = c.x + r * 0.82;
+            let head = r * 0.30;
+            let top_y = c.y - r * 0.34;
+            let bot_y = c.y + r * 0.34;
+            painter.line_segment([pos2(lx, top_y), pos2(rx, top_y)], stroke);
+            painter.line_segment([pos2(rx - head, top_y - head), pos2(rx, top_y)], stroke);
+            painter.line_segment([pos2(rx - head, top_y + head), pos2(rx, top_y)], stroke);
+            painter.line_segment([pos2(lx, bot_y), pos2(rx, bot_y)], stroke);
+            painter.line_segment([pos2(lx + head, bot_y - head), pos2(lx, bot_y)], stroke);
+            painter.line_segment([pos2(lx + head, bot_y + head), pos2(lx, bot_y)], stroke);
         }
         UiIcon::Plus => {
             painter.line_segment(
@@ -491,7 +551,7 @@ pub fn icon_button(
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 24.0), sense);
     if ui.is_rect_visible(rect) {
         if active && enabled {
             ui.painter().rect_filled(rect, 4.0, palette.accent_soft);
@@ -507,6 +567,46 @@ pub fn icon_button(
         } else {
             palette.text_muted
         };
+        paint_icon(ui.painter(), rect.shrink(3.0), icon, color);
+    }
+    resp.on_hover_text(tooltip)
+}
+
+/// Prominent icon button for inspector header action toolbars (Def<->Usage, Code, Copy, Delete).
+pub fn header_icon_button(
+    ui: &mut Ui,
+    icon: UiIcon,
+    tint: Option<Color32>,
+    tooltip: &str,
+    palette: &ThemePalette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 26.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.hovered() {
+            match tint {
+                Some(c) if c == palette.danger => palette.danger.gamma_multiply(0.22),
+                _ => palette.accent_soft.gamma_multiply(0.75),
+            }
+        } else {
+            palette.panel_bg.gamma_multiply(0.7)
+        };
+        let border = if resp.hovered() {
+            tint.unwrap_or(palette.accent).gamma_multiply(0.6)
+        } else {
+            palette.border_hairline
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(5),
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let color = if resp.hovered() {
+            tint.unwrap_or(palette.text_primary)
+        } else {
+            tint.unwrap_or(palette.text_primary.gamma_multiply(0.85))
+        };
         paint_icon(ui.painter(), rect.shrink(3.5), icon, color);
     }
     resp.on_hover_text(tooltip)
@@ -519,7 +619,7 @@ pub fn mini_icon_button(
     tooltip: &str,
     palette: &ThemePalette,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
     if ui.is_rect_visible(rect) {
         if resp.hovered() {
             let hover_fill = match tint {
@@ -534,7 +634,7 @@ pub fn mini_icon_button(
             tint.map(|c| c.gamma_multiply(0.88))
                 .unwrap_or(palette.text_muted)
         };
-        paint_icon(ui.painter(), rect.shrink(3.5), icon, color);
+        paint_icon(ui.painter(), rect.shrink(3.0), icon, color);
     }
     resp.on_hover_text(tooltip)
 }

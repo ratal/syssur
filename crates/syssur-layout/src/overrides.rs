@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct LayoutOverrides {
     pub direction: Option<LayoutDirection>,
     pub aspect_ratio: Option<f32>,
-    pub node_offsets: BTreeMap<String, Point2>,
+    pub node_positions: BTreeMap<String, Point2>,
     pub node_sizes: BTreeMap<String, (f32, f32)>,
     pub port_overrides: BTreeMap<(String, String), PortPlacement>,
     pub edge_waypoints: BTreeMap<String, Vec<Point2>>,
@@ -15,13 +15,10 @@ pub struct LayoutOverrides {
 impl LayoutOverrides {
     pub fn is_empty_for_default(&self, default_dir: LayoutDirection) -> bool {
         let dir_diff = self.direction.is_some_and(|d| d != default_dir);
-        let has_offsets = self
-            .node_offsets
-            .values()
-            .any(|p| p.x.abs() >= 0.5 || p.y.abs() >= 0.5);
+        let has_positions = !self.node_positions.is_empty();
         let has_edges = self.edge_waypoints.values().any(|w| !w.is_empty());
         !dir_diff
-            && !has_offsets
+            && !has_positions
             && self.node_sizes.is_empty()
             && self.port_overrides.is_empty()
             && !has_edges
@@ -33,16 +30,13 @@ impl LayoutOverrides {
         }
         let dir = self.direction.unwrap_or(default_dir);
         let mut parts = Vec::new();
-        parts.push("v1".to_string());
+        parts.push("v2".to_string());
         parts.push(match dir {
             LayoutDirection::LeftToRight => "dir=LR".to_string(),
             LayoutDirection::TopToBottom => "dir=TB".to_string(),
         });
 
-        let has_spatial = self
-            .node_offsets
-            .values()
-            .any(|p| p.x.abs() >= 0.5 || p.y.abs() >= 0.5)
+        let has_spatial = !self.node_positions.is_empty()
             || self.edge_waypoints.values().any(|w| !w.is_empty());
         if has_spatial {
             if let Some(ar) = self.aspect_ratio {
@@ -54,24 +48,18 @@ impl LayoutOverrides {
         }
 
         let mut node_keys = BTreeSet::new();
-        for (k, p) in &self.node_offsets {
-            if p.x.abs() >= 0.5 || p.y.abs() >= 0.5 {
-                node_keys.insert(k.as_str());
-            }
+        for k in self.node_positions.keys() {
+            node_keys.insert(k.as_str());
         }
         for k in self.node_sizes.keys() {
             node_keys.insert(k.as_str());
         }
         for key in node_keys {
             let mut item = format!("n:{}", escape_token(key));
-            if let Some(p) = self
-                .node_offsets
-                .get(key)
-                .filter(|p| p.x.abs() >= 0.5 || p.y.abs() >= 0.5)
-            {
-                let dx = p.x.round() as i32;
-                let dy = p.y.round() as i32;
-                item.push_str(&format!("@{dx},{dy}"));
+            if let Some(p) = self.node_positions.get(key) {
+                let x = p.x.round() as i32;
+                let y = p.y.round() as i32;
+                item.push_str(&format!("@{x},{y}"));
             }
             if let Some(&(w, h)) = self.node_sizes.get(key) {
                 let wi = w.round().max(1.0) as i32;
@@ -119,7 +107,7 @@ impl LayoutOverrides {
         let Some(ver) = tokens.next() else {
             return Err("Empty @DiagramLayout DSL".to_string());
         };
-        if ver.trim() != "v1" {
+        if ver.trim() != "v2" {
             return Err(format!(
                 "Unsupported @DiagramLayout version '{}'",
                 ver.trim()
@@ -156,11 +144,11 @@ impl LayoutOverrides {
                 let node_key = unescape_token(esc_key);
                 if let Some(pos) = pos_part {
                     if let Some((xs, ys)) = pos.split_once(',') {
-                        if let (Ok(dx), Ok(dy)) =
+                        if let (Ok(x), Ok(y)) =
                             (xs.trim().parse::<f32>(), ys.trim().parse::<f32>())
                         {
-                            out.node_offsets
-                                .insert(node_key.clone(), Point2 { x: dx, y: dy });
+                            out.node_positions
+                                .insert(node_key.clone(), Point2 { x, y });
                         }
                     }
                 }

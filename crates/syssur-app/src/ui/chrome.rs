@@ -809,17 +809,6 @@ impl SyssurApp {
                             self.inspector_tab = InspectorTab::Ai;
                         }
                     }
-                    if rail_button(
-                        ui,
-                        UiIcon::AlmSync,
-                        self.alm_modal.open,
-                        tr(locale, TextKey::AlmSyncTip),
-                        &palette,
-                    )
-                    .clicked()
-                    {
-                        self.alm_modal.open = !self.alm_modal.open;
-                    }
 
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         if rail_button(
@@ -832,6 +821,17 @@ impl SyssurApp {
                         .clicked()
                         {
                             self.settings.settings_open = !self.settings.settings_open;
+                        }
+                        if rail_button(
+                            ui,
+                            UiIcon::AlmSync,
+                            self.alm_modal.open,
+                            tr(locale, TextKey::AlmSyncTip),
+                            &palette,
+                        )
+                        .clicked()
+                        {
+                            self.alm_modal.open = !self.alm_modal.open;
                         }
                     });
                 });

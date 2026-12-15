@@ -91,14 +91,13 @@ impl SyssurApp {
                             .collect();
                         if let Some((_, first_path, _)) = new_nodes.first().cloned() {
                             for (key, _, rect) in new_nodes {
-                                let dx = drop_world.x - (rect.x + rect.w * 0.5);
-                                let dy = drop_world.y - (rect.y + rect.h * 0.5);
-                                let entry = tab
-                                    .node_offsets
-                                    .entry(key)
-                                    .or_insert(Point2 { x: 0.0, y: 0.0 });
-                                entry.x += dx;
-                                entry.y += dy;
+                                tab.node_positions.insert(
+                                    key,
+                                    Point2 {
+                                        x: drop_world.x - rect.w * 0.5,
+                                        y: drop_world.y - rect.h * 0.5,
+                                    },
+                                );
                             }
                             tab.canvas.select_single_node(first_path);
                             tab.startup_autolayout_pending = false;
@@ -162,12 +161,13 @@ impl SyssurApp {
                         let adj_x = anchor_x - cur_ax;
                         let adj_y = anchor_y - cur_ay;
                         if adj_x.abs() > 0.05 || adj_y.abs() > 0.05 {
-                            let entry = tab
-                                .node_offsets
-                                .entry(node_key)
-                                .or_insert(Point2 { x: 0.0, y: 0.0 });
-                            entry.x += adj_x;
-                            entry.y += adj_y;
+                            tab.node_positions.insert(
+                                node_key,
+                                Point2 {
+                                    x: new_rect.x + adj_x,
+                                    y: new_rect.y + adj_y,
+                                },
+                            );
                             tab.recompute_layout_only();
                         }
                     }
@@ -412,7 +412,7 @@ impl SyssurApp {
             }
             CanvasAction::AutoLayout => {
                 if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
-                    tab.node_offsets.clear();
+                    tab.node_positions.clear();
                     tab.node_size_overrides.clear();
                     tab.port_overrides.clear();
                     tab.edge_overrides.clear();

@@ -213,7 +213,7 @@ pub(crate) struct ViewTabState {
     pub(crate) palette_search: String,
     pub(crate) active_tool: Option<&'static SysmlCatalogItem>,
     pub(crate) base_input: LayoutInput,
-    pub(crate) node_offsets: BTreeMap<String, Point2>,
+    pub(crate) node_positions: BTreeMap<String, Point2>,
     pub(crate) node_size_overrides: BTreeMap<String, (f32, f32)>,
     pub(crate) port_overrides: BTreeMap<(String, String), PortPlacement>,
     pub(crate) edge_overrides: BTreeMap<String, Vec<Point2>>,
@@ -246,7 +246,7 @@ impl ViewTabState {
             palette_search: String::new(),
             active_tool: None,
             base_input: LayoutInput::default(),
-            node_offsets: BTreeMap::new(),
+            node_positions: BTreeMap::new(),
             node_size_overrides: BTreeMap::new(),
             port_overrides: BTreeMap::new(),
             edge_overrides: BTreeMap::new(),
@@ -282,7 +282,7 @@ impl ViewTabState {
         LayoutOverrides {
             direction: Some(self.direction),
             aspect_ratio: Some(self.effective_aspect_ratio()),
-            node_offsets: self.node_offsets.clone(),
+            node_positions: self.node_positions.clone(),
             node_sizes: self.node_size_overrides.clone(),
             port_overrides: self.port_overrides.clone(),
             edge_waypoints: self.edge_overrides.clone(),
@@ -296,7 +296,7 @@ impl ViewTabState {
 
     pub(crate) fn hydrate_from_saved_layout(&mut self, raw_dsl: Option<&str>) {
         self.source_layout_raw = raw_dsl.map(str::to_string);
-        self.node_offsets.clear();
+        self.node_positions.clear();
         self.node_size_overrides.clear();
         self.port_overrides.clear();
         self.edge_overrides.clear();
@@ -308,7 +308,7 @@ impl ViewTabState {
                     self.direction = dir;
                 }
                 self.saved_aspect_ratio = ov.aspect_ratio;
-                self.node_offsets = ov.node_offsets;
+                self.node_positions = ov.node_positions;
                 self.node_size_overrides = ov.node_sizes;
                 self.port_overrides = ov.port_overrides;
                 self.edge_overrides = ov.edge_waypoints;
@@ -336,19 +336,27 @@ impl ViewTabState {
     pub(crate) fn apply_fast_node_move(&mut self, deltas: &[(String, f32, f32)]) {
         let mut delta_by_key: BTreeMap<&str, (f32, f32)> = BTreeMap::new();
         for &(ref key, dx, dy) in deltas {
-            let entry = self
-                .node_offsets
-                .entry(key.clone())
-                .or_insert(Point2 { x: 0.0, y: 0.0 });
-            entry.x += dx;
-            entry.y += dy;
             if let Some(node) = self.layout.nodes.get_mut(key) {
                 node.rect.x += dx;
                 node.rect.y += dy;
+                self.node_positions.insert(
+                    key.clone(),
+                    Point2 {
+                        x: node.rect.x,
+                        y: node.rect.y,
+                    },
+                );
                 for port in &mut node.ports {
                     port.anchor.x += dx;
                     port.anchor.y += dy;
                 }
+            } else {
+                let entry = self
+                    .node_positions
+                    .entry(key.clone())
+                    .or_insert(Point2 { x: 0.0, y: 0.0 });
+                entry.x += dx;
+                entry.y += dy;
             }
             delta_by_key.insert(key.as_str(), (dx, dy));
         }
@@ -790,7 +798,7 @@ impl SyssurApp {
                     if let Some(tid) = self.active_view_tab {
                         if let Some(tab) = self.view_tabs.get_mut(&tid) {
                             tab.startup_autolayout_pending = false;
-                            tab.node_offsets.clear();
+                            tab.node_positions.clear();
                             tab.node_size_overrides.clear();
                             tab.port_overrides.clear();
                             tab.edge_overrides.clear();

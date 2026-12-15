@@ -14,43 +14,43 @@ pub fn show_ai_tab(
     let mut action: Option<LlmUiAction> = None;
     let busy = state.is_busy();
 
-    // 1. Header bar
+    // 1. Header bar (two clean rows so long provider/model names never collide with actions)
+    let model_trimmed = state.config.model.trim();
+    let header_title = if model_trimmed.is_empty() {
+        state.config.preset.display_name().to_string()
+    } else {
+        format!("{} • {}", state.config.preset.display_name(), model_trimmed)
+    };
+    ui.add(egui::Label::new(RichText::new(&header_title).small().strong()).truncate())
+        .on_hover_text(&header_title);
+    ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        let model_trimmed = state.config.model.trim();
-        let header_title = if model_trimmed.is_empty() {
-            state.config.preset.display_name().to_string()
-        } else {
-            format!("{} • {}", state.config.preset.display_name(), model_trimmed)
-        };
-        ui.label(RichText::new(header_title).small().strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add_enabled(
-                    !busy && !state.chat_log.is_empty(),
-                    egui::Button::new(tr(locale, TextKey::AiClear)),
-                )
-                .clicked()
-            {
-                action = Some(LlmUiAction::ClearChat);
-            }
-            if ui
-                .add_enabled(
-                    can_undo_ai && !busy,
-                    egui::Button::new(tr(locale, TextKey::AiUndo)),
-                )
-                .on_hover_text(tr(locale, TextKey::AiUndoTip))
-                .clicked()
-            {
-                action = Some(LlmUiAction::UndoLastTurn);
-            }
-            if ui
-                .button(tr(locale, TextKey::Settings))
-                .on_hover_text(tr(locale, TextKey::AiSettingsTip))
-                .clicked()
-            {
-                action = Some(LlmUiAction::OpenSettings);
-            }
-        });
+        if ui
+            .button(tr(locale, TextKey::Settings))
+            .on_hover_text(tr(locale, TextKey::AiSettingsTip))
+            .clicked()
+        {
+            action = Some(LlmUiAction::OpenSettings);
+        }
+        if ui
+            .add_enabled(
+                can_undo_ai && !busy,
+                egui::Button::new(tr(locale, TextKey::AiUndo)),
+            )
+            .on_hover_text(tr(locale, TextKey::AiUndoTip))
+            .clicked()
+        {
+            action = Some(LlmUiAction::UndoLastTurn);
+        }
+        if ui
+            .add_enabled(
+                !busy && !state.chat_log.is_empty(),
+                egui::Button::new(tr(locale, TextKey::AiClear)),
+            )
+            .clicked()
+        {
+            action = Some(LlmUiAction::ClearChat);
+        }
     });
 
     ui.separator();

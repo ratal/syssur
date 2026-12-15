@@ -228,3 +228,7 @@ cmd-pal-act-open-trade-studies = 트레이드 스터디 및 몬테카를로 열�
 trade-sub-what-if = 트레이드 스터디 및 What-If
 trade-sub-monte-carlo = 몬테카를로
 trade-sub-solvers = 멀티피직스 솔버 및 센서
+
+migrate-include-diagrams = 다이어그램 포함 (views.sysml)
+migrate-include-layouts = 다이어그램 레이아웃 유지 (@DiagramLayout)
+migrate-pick-notation = + .notation (Papyrus)...

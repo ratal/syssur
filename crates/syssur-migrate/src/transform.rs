@@ -189,7 +189,7 @@ fn offset_to_line_col(src: &str, byte_offset: usize) -> (usize, usize) {
     (line, col)
 }
 
-fn escape_block_comment(raw: &str) -> String {
+pub(crate) fn escape_block_comment(raw: &str) -> String {
     raw.replace("*/", "* /").trim().to_string()
 }
 
@@ -233,7 +233,7 @@ fn is_constraint_block_el(el: &V1Element) -> bool {
     el.kind == V1Kind::Class && el.has_stereotype("constraintblock")
 }
 
-fn is_testcase_el(el: &V1Element) -> bool {
+pub(crate) fn is_testcase_el(el: &V1Element) -> bool {
     el.has_stereotype("testcase")
 }
 
@@ -242,15 +242,15 @@ fn is_value_type_el(el: &V1Element) -> bool {
 }
 
 #[derive(Default)]
-struct NamingTable {
+pub(crate) struct NamingTable {
     /// xmi_id -> unquoted unique display name in owner scope
-    local_raw: HashMap<String, String>,
+    pub(crate) local_raw: HashMap<String, String>,
     /// xmi_id -> formatted v2 qualified name (`Pkg::Sub::Element`)
-    qname: HashMap<String, String>,
+    pub(crate) qname: HashMap<String, String>,
     /// xmi_id -> top-level emitted file name
-    target_file: HashMap<String, String>,
+    pub(crate) target_file: HashMap<String, String>,
     /// xmi_id -> top-level package raw name
-    top_package: HashMap<String, String>,
+    pub(crate) top_package: HashMap<String, String>,
 }
 
 fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
@@ -315,6 +315,15 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
                 | V1Kind::UseCase
                 | V1Kind::StateMachine
                 | V1Kind::Activity
+                | V1Kind::Interaction
+                | V1Kind::Operation
+                | V1Kind::State
+                | V1Kind::Lifeline
+                | V1Kind::CallBehaviorAction
+                | V1Kind::CallOperationAction
+                | V1Kind::OpaqueAction
+                | V1Kind::AcceptEventAction
+                | V1Kind::SendSignalAction
         );
         if needs_unique {
             let mut candidate = base.clone();
@@ -326,10 +335,26 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
             base = candidate;
         }
 
+        // Single Region inside a StateMachine/State is flattened in SysML v2,
+        // so its children inherit the parent's qualified name directly.
+        let is_flattened_single_region = el.kind == V1Kind::Region
+            && el.owner_id.as_deref().and_then(|oid| v1.get(oid)).is_some_and(|owner| {
+                owner
+                    .children_ids
+                    .iter()
+                    .filter(|cid| v1.get(cid).is_some_and(|c| c.kind == V1Kind::Region))
+                    .count()
+                    == 1
+            });
+
         let formatted = format_v2_name(&base);
-        let qn = match parent_qname {
-            Some(p) => format!("{p}::{formatted}"),
-            None => formatted,
+        let qn = if is_flattened_single_region {
+            parent_qname.unwrap_or(&formatted).to_string()
+        } else {
+            match parent_qname {
+                Some(p) => format!("{p}::{formatted}"),
+                None => formatted,
+            }
         };
         table.local_raw.insert(id.to_string(), base);
         table.qname.insert(id.to_string(), qn.clone());
@@ -448,20 +473,20 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
     table
 }
 
-struct EmitCtx<'a> {
-    v1: &'a V1Model,
-    options: &'a MigrateOptions,
-    names: &'a NamingTable,
-    entries: Vec<MigrationEntry>,
-    used_imports_per_file: BTreeMap<String, BTreeSet<String>>,
+pub(crate) struct EmitCtx<'a> {
+    pub(crate) v1: &'a V1Model,
+    pub(crate) options: &'a MigrateOptions,
+    pub(crate) names: &'a NamingTable,
+    pub(crate) entries: Vec<MigrationEntry>,
+    pub(crate) used_imports_per_file: BTreeMap<String, BTreeSet<String>>,
     /// Map client verification def xmi_id -> verified requirement qnames to embed inside `objective { verify ...; }`
-    verify_objectives: HashMap<String, Vec<(String, String)>>,
+    pub(crate) verify_objectives: HashMap<String, Vec<(String, String)>>,
     /// Stereotype/dependency relationships already embedded into a verification def
-    embedded_verify_ids: HashSet<String>,
+    pub(crate) embedded_verify_ids: HashSet<String>,
 }
 
 impl<'a> EmitCtx<'a> {
-    fn record_cross_pkg_import(&mut self, id: &str, current_file: &str) {
+    pub(crate) fn record_cross_pkg_import(&mut self, id: &str, current_file: &str) {
         if let (Some(pkg), Some(target_file)) = (
             self.names.top_package.get(id),
             self.names.target_file.get(id),
@@ -475,7 +500,7 @@ impl<'a> EmitCtx<'a> {
         }
     }
 
-    fn type_expr(&mut self, el: &V1Element, current_file: &str) -> Option<String> {
+    pub(crate) fn type_expr(&mut self, el: &V1Element, current_file: &str) -> Option<String> {
         if let Some(prim) = &el.type_primitive {
             return Some(format!("ScalarValues::{prim}"));
         }
@@ -488,7 +513,7 @@ impl<'a> EmitCtx<'a> {
         None
     }
 
-    fn emit_migration_source(&self, out: &mut String, indent: &str, el: &V1Element) {
+    pub(crate) fn emit_migration_source(&self, out: &mut String, indent: &str, el: &V1Element) {
         if !self.options.trace_ids {
             return;
         }
@@ -508,7 +533,7 @@ impl<'a> EmitCtx<'a> {
         let _ = writeln!(out, "{indent}}}");
     }
 
-    fn push_entry(
+    pub(crate) fn push_entry(
         &mut self,
         el: &V1Element,
         verdict: MigrationVerdict,
@@ -735,6 +760,39 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
             let _ = writeln!(out, "}}");
         }
         files.insert(fname, out);
+    }
+
+    // Emit migrated SysML v1 diagrams into dedicated `views.sysml` (or append in `--single-file` mode).
+    let primary_root_raw = v1
+        .root_ids
+        .first()
+        .and_then(|id| names.local_raw.get(id))
+        .cloned()
+        .unwrap_or_else(|| sanitize_filename_stem(&v1.source_filename));
+    let target_views_file = if options.single_file {
+        files
+            .keys()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| "views.sysml".to_string())
+    } else if !files.contains_key("views.sysml") {
+        "views.sysml".to_string()
+    } else {
+        "migrated_views.sysml".to_string()
+    };
+    if let Some((_views_pkg, views_src)) =
+        crate::views_emit::emit_migrated_views_package(&mut ctx, &primary_root_raw, &target_views_file)
+    {
+        if options.single_file {
+            if let Some(existing) = files.get_mut(&target_views_file) {
+                existing.push('\n');
+                existing.push_str(&views_src);
+            } else {
+                files.insert(target_views_file, views_src);
+            }
+        } else {
+            files.insert(target_views_file, views_src);
+        }
     }
 
     // Post-migration validation against bundled OMG 2026-10 stdlib via `syssur-lang`.
@@ -1058,73 +1116,38 @@ fn emit_member(
         }
 
         V1Kind::Operation => {
-            let _ = writeln!(out, "{indent}perform action {local_v2};");
-            ctx.push_entry(
-                &el,
-                MigrationVerdict::Approximated,
-                qn,
-                Some(current_file.to_string()),
-                "Operation stubbed as `perform action` (full behavior parameters deferred to Phase 5B)",
-            );
+            crate::behavior_emit::emit_operation(ctx, &el, &local_v2, qn, indent, current_file, out);
         }
 
         V1Kind::StateMachine => {
-            let _ = writeln!(out, "{indent}state def {local_v2} {{");
-            let next_indent = format!("{indent}    ");
-            ctx.emit_migration_source(out, &next_indent, &el);
-            let _ = writeln!(
-                out,
-                "{next_indent}doc /* Migrated stub; StateMachine internals deferred to Phase 5B */"
-            );
-            let _ = writeln!(out, "{indent}}}");
-            ctx.push_entry(
+            crate::behavior_emit::emit_state_machine(
+                ctx,
                 &el,
-                MigrationVerdict::Approximated,
+                &local_v2,
                 qn,
-                Some(current_file.to_string()),
-                "StateMachine stubbed as `state def` (states/transitions deferred to Phase 5B)",
+                indent,
+                current_file,
+                out,
             );
         }
 
         V1Kind::Activity => {
-            let _ = writeln!(out, "{indent}action def {local_v2} {{");
-            let next_indent = format!("{indent}    ");
-            ctx.emit_migration_source(out, &next_indent, &el);
-            let _ = writeln!(
-                out,
-                "{next_indent}doc /* Migrated stub; Activity nodes/flows deferred to Phase 5B */"
-            );
-            let _ = writeln!(out, "{indent}}}");
-            ctx.push_entry(
-                &el,
-                MigrationVerdict::Approximated,
-                qn,
-                Some(current_file.to_string()),
-                "Activity stubbed as `action def` (action nodes/flows deferred to Phase 5B)",
-            );
+            crate::behavior_emit::emit_activity(ctx, &el, &local_v2, qn, indent, current_file, out);
         }
 
         V1Kind::UseCase => {
-            let _ = writeln!(out, "{indent}use case def {local_v2} {{");
-            let next_indent = format!("{indent}    ");
-            ctx.emit_migration_source(out, &next_indent, &el);
-            let _ = writeln!(out, "{indent}}}");
-            ctx.push_entry(
-                &el,
-                MigrationVerdict::Approximated,
-                qn,
-                Some(current_file.to_string()),
-                "UseCase stubbed as `use case def` (includes/extends deferred to Phase 5B)",
-            );
+            crate::behavior_emit::emit_use_case(ctx, &el, &local_v2, qn, indent, current_file, out);
         }
 
         V1Kind::Interaction => {
-            ctx.push_entry(
+            crate::behavior_emit::emit_interaction(
+                ctx,
                 &el,
-                MigrationVerdict::Unmapped,
-                None,
-                Some(current_file.to_string()),
-                "Interaction / sequence diagram elements are scheduled for Phase 5B",
+                &local_v2,
+                qn,
+                indent,
+                current_file,
+                out,
             );
         }
 
@@ -1138,8 +1161,54 @@ fn emit_member(
             );
         }
 
-        V1Kind::Profile | V1Kind::EnumerationLiteral | V1Kind::Slot | V1Kind::Parameter => {
-            // Handled within parent emitters or skipped profiles.
+        V1Kind::CallEvent | V1Kind::SignalEvent | V1Kind::TimeEvent | V1Kind::ChangeEvent => {
+            ctx.push_entry(
+                &el,
+                MigrationVerdict::Skipped,
+                None,
+                Some(current_file.to_string()),
+                "UML Event wrapper resolved directly on referencing state transitions / actions",
+            );
+        }
+
+        V1Kind::Profile
+        | V1Kind::EnumerationLiteral
+        | V1Kind::Slot
+        | V1Kind::Parameter
+        | V1Kind::Region
+        | V1Kind::State
+        | V1Kind::FinalState
+        | V1Kind::Pseudostate
+        | V1Kind::Transition
+        | V1Kind::Trigger
+        | V1Kind::OpaqueBehavior
+        | V1Kind::InitialNode
+        | V1Kind::ActivityFinalNode
+        | V1Kind::FlowFinalNode
+        | V1Kind::DecisionNode
+        | V1Kind::MergeNode
+        | V1Kind::ForkNode
+        | V1Kind::JoinNode
+        | V1Kind::CallBehaviorAction
+        | V1Kind::CallOperationAction
+        | V1Kind::OpaqueAction
+        | V1Kind::AcceptEventAction
+        | V1Kind::SendSignalAction
+        | V1Kind::ActivityParameterNode
+        | V1Kind::InputPin
+        | V1Kind::OutputPin
+        | V1Kind::ControlFlow
+        | V1Kind::ObjectFlow
+        | V1Kind::ActivityPartition
+        | V1Kind::Lifeline
+        | V1Kind::Message
+        | V1Kind::MessageOccurrenceSpecification
+        | V1Kind::BehaviorExecutionSpecification
+        | V1Kind::CombinedFragment
+        | V1Kind::InteractionOperand
+        | V1Kind::Include
+        | V1Kind::Extend => {
+            // Handled within parent behavioral emitters or skipped profiles.
         }
 
         V1Kind::Unknown => {

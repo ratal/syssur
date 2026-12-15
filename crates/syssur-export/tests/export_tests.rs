@@ -306,7 +306,7 @@ package SavedPkg {
     }
     view sysView : InterconnectionView {
         expose SavedPkg::Sys;
-        @DiagramLayout { data = "v1;dir=TB;n:SavedPkg::Sys/SavedPkg::Sys::a@0,0[240x110];p:SavedPkg::Sys/SavedPkg::Sys::a.pOut@B:0.50;e:SavedPkg::Sys/SavedPkg::Sys::a.pOut->SavedPkg::Sys/SavedPkg::Sys::b.pIn=140,260|300,260"; }
+        @DiagramLayout { data = "v2;dir=TB;n:SavedPkg::Sys/SavedPkg::Sys::a@0,0[240x110];p:SavedPkg::Sys/SavedPkg::Sys::a.pOut@B:0.50;e:SavedPkg::Sys/SavedPkg::Sys::a.pOut->SavedPkg::Sys/SavedPkg::Sys::b.pIn=140,260|300,260"; }
     }
 }
 "#

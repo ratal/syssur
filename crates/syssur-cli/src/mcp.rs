@@ -31,7 +31,7 @@ use syssur_alm::{
 };
 use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_migrate::{
-    migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
+    migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
     SourceDialect,
 };
 use syssur_model::DiagnosticSeverity;
@@ -265,15 +265,19 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Path to .xmi, .uml, .mdzip, or .xml file." },
+                        "path": { "type": "string", "description": "Path to .xmi, .uml, .mdzip, .zip, or .xml file." },
+                        "notation_path": { "type": "string", "description": "Optional path to a Papyrus .notation file (auto-detected alongside .uml when omitted)." },
+                        "notation_xml": { "type": "string", "description": "Optional inline Papyrus .notation XML string." },
                         "content_xml": { "type": "string", "description": "Inline SysML v1 XMI/XML string (alternative to path)." },
-                        "content_base64": { "type": "string", "description": "Base64-encoded .mdzip or XMI bytes (alternative to path)." },
+                        "content_base64": { "type": "string", "description": "Base64-encoded .mdzip, .zip, or XMI bytes (alternative to path)." },
                         "filename": { "type": "string", "default": "model.xmi" },
                         "mode": { "type": "string", "enum": ["extend", "new"], "default": "extend" },
                         "collision": { "type": "string", "enum": ["rename", "merge", "skip"], "default": "rename" },
                         "dialect": { "type": "string", "enum": ["auto", "omg-xmi", "papyrus", "cameo", "ea"], "default": "auto" },
                         "single_file": { "type": "boolean", "default": false },
                         "trace_ids": { "type": "boolean", "default": false },
+                        "include_diagrams": { "type": "boolean", "default": true },
+                        "include_layouts": { "type": "boolean", "default": true },
                         "dry_run": { "type": "boolean", "default": true }
                     }
                 }
@@ -990,12 +994,21 @@ async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
         .get("trace_ids")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let include_diagrams = args
+        .get("include_diagrams")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let include_layouts = args
+        .get("include_layouts")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
 
     let default_name = args
         .get("filename")
         .and_then(Value::as_str)
         .unwrap_or("model.xmi");
+    let mut resolved_input_path: Option<PathBuf> = None;
     let (filename, bytes): (String, Vec<u8>) = if let Some(xml) =
         args.get("content_xml").and_then(Value::as_str)
     {
@@ -1020,20 +1033,71 @@ async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
             .unwrap_or(default_name)
             .to_string();
         match std::fs::read(&resolved) {
-            Ok(b) => (fname, b),
+            Ok(b) => {
+                resolved_input_path = Some(resolved);
+                (fname, b)
+            }
             Err(e) => return tool_err(format!("Failed to read {}: {e}", resolved.display())),
         }
     } else {
         return tool_err("migrate_sysml_v1 requires 'path', 'content_xml', or 'content_base64'");
     };
 
+    let notation_xml: Option<String> = if let Some(nx) =
+        args.get("notation_xml").and_then(Value::as_str)
+    {
+        Some(nx.to_string())
+    } else if let Some(np_str) = args.get("notation_path").and_then(Value::as_str) {
+        let np = PathBuf::from(np_str);
+        let resolved_np = if np.is_absolute() {
+            np
+        } else if let Some(root) = workspace_root_from_source(&session.source) {
+            root.join(np)
+        } else {
+            np
+        };
+        match std::fs::read_to_string(&resolved_np) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                return tool_err(format!(
+                    "Failed to read notation file {}: {e}",
+                    resolved_np.display()
+                ));
+            }
+        }
+    } else if let Some(ref inp) = resolved_input_path {
+        if inp
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("uml"))
+        {
+            let sibling = inp.with_extension("notation");
+            if sibling.is_file() {
+                std::fs::read_to_string(&sibling).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     let opts = MigrateOptions {
         dialect,
         single_file,
         trace_ids,
+        include_diagrams,
+        include_layouts,
         ..Default::default()
     };
-    let result = match migrate_bytes(&filename, &bytes, &opts) {
+    let result = match migrate_bytes_with_notation(
+        &filename,
+        &bytes,
+        notation_xml.as_deref(),
+        &opts,
+    ) {
         Ok(r) => r,
         Err(e) => return tool_err(e.to_string()),
     };

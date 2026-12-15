@@ -6,7 +6,7 @@ use super::widgets::{
 };
 use super::{wrapped_label, InspectorAction, InspectorDraft};
 use crate::i18n::{tr, tr_args, Locale, TextKey};
-use crate::ui::icons::{mini_icon_button, UiIcon};
+use crate::ui::icons::{header_icon_button, mini_icon_button, UiIcon};
 use crate::ui::theme::ThemePalette;
 use crate::views::annotations_for_element;
 use egui::{Color32, CornerRadius, Key, Margin, RichText, ScrollArea, Stroke, TextEdit, Ui};
@@ -114,11 +114,9 @@ pub(super) fn render_element_details(
                     badge_col,
                     badge_col.gamma_multiply(0.16),
                 );
-                if let Some(ref sid) = info.short_id {
-                    pill_badge(ui, &format!("<{sid}>"), palette.info, palette.panel_bg);
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if mini_icon_button(
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if header_icon_button(
                         ui,
                         UiIcon::Trash,
                         Some(palette.danger),
@@ -135,7 +133,7 @@ pub(super) fn render_element_details(
                             },
                         ));
                     }
-                    if mini_icon_button(
+                    if header_icon_button(
                         ui,
                         UiIcon::Copy,
                         None,
@@ -147,7 +145,7 @@ pub(super) fn render_element_details(
                         ui.ctx().copy_text(info.qualified_name.clone());
                     }
                     if !info.source_file.is_empty()
-                        && mini_icon_button(
+                        && header_icon_button(
                             ui,
                             UiIcon::Code,
                             None,
@@ -166,7 +164,7 @@ pub(super) fn render_element_details(
                         });
                     }
                     if info.supports_def_usage
-                        && mini_icon_button(
+                        && header_icon_button(
                             ui,
                             UiIcon::Swap,
                             Some(palette.accent),
@@ -185,31 +183,38 @@ pub(super) fn render_element_details(
                 });
             });
 
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(&info.short_name)
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.horizontal(|ui| {
-                wrapped_label(
-                    ui,
-                    RichText::new(info.qualified_name.replace("::", " › "))
-                        .small()
-                        .monospace()
-                        .color(palette.text_muted),
+            ui.add_space(5.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(&info.short_name)
+                        .size(15.5)
+                        .strong()
+                        .color(palette.text_primary),
                 );
-                if !info.source_file.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(&info.source_file)
-                                .small()
-                                .color(palette.text_muted),
-                        );
-                    });
+                if let Some(ref sid) = info.short_id {
+                    pill_badge(ui, &format!("<{sid}>"), palette.info, palette.panel_bg);
                 }
             });
+            ui.add_space(2.0);
+            wrapped_label(
+                ui,
+                RichText::new(info.qualified_name.replace("::", " › "))
+                    .small()
+                    .monospace()
+                    .color(palette.text_muted),
+            );
+            if !info.source_file.is_empty() {
+                ui.add_space(2.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&info.source_file)
+                            .small()
+                            .color(palette.text_muted.gamma_multiply(0.85)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&info.source_file);
+            }
             if let Some(ref origin) = info.origin_label {
                 ui.add_space(3.0);
                 pill_badge(ui, origin, palette.info, palette.info.gamma_multiply(0.14));

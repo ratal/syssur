@@ -482,15 +482,15 @@ fn fast_node_move_updates_rect_and_finish_reroutes_orthogonally() {
     assert!((moved_rect.w - init_rect.w).abs() < 1e-3);
     assert!((moved_rect.h - init_rect.h).abs() < 1e-3);
 
-    let offset = app.view_tabs[&tab_id].node_offsets[&node_key];
-    assert!((offset.x - dx).abs() < 1e-3);
-    assert!((offset.y - dy).abs() < 1e-3);
+    let pos = app.view_tabs[&tab_id].node_positions[&node_key];
+    assert!((pos.x - (init_rect.x + dx)).abs() < 1e-3);
+    assert!((pos.y - (init_rect.y + dy)).abs() < 1e-3);
 
     app.handle_canvas_action(tab_id, CanvasAction::FinishNodeMove, &ctx);
 
-    let final_offset = app.view_tabs[&tab_id].node_offsets[&node_key];
-    assert!((final_offset.x - dx).abs() < 1e-3);
-    assert!((final_offset.y - dy).abs() < 1e-3);
+    let final_pos = app.view_tabs[&tab_id].node_positions[&node_key];
+    assert!((final_pos.x - (init_rect.x + dx)).abs() < 1e-3);
+    assert!((final_pos.y - (init_rect.y + dy)).abs() < 1e-3);
     assert!(app.view_tabs[&tab_id].layout.nodes.contains_key(&node_key));
     assert!(app.view_tabs[&tab_id]
         .layout
@@ -1005,7 +1005,7 @@ fn save_layout_persists_overrides_rehydrates_resets_and_handles_adhoc_views() {
     assert!(!app.view_tabs[&tab_id].has_unsaved_layout_changes());
     let persisted_text = app.collab.snapshot_texts()["rover.sysml"].clone();
     assert!(
-        persisted_text.contains("@DiagramLayout { data = \"v1;"),
+        persisted_text.contains("@DiagramLayout { data = \"v2;"),
         "expected compact @DiagramLayout line:\n{persisted_text}"
     );
 

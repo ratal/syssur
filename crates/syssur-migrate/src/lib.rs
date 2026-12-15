@@ -3,10 +3,13 @@
 //! Eclipse Papyrus (`.uml`), Cameo/MagicDraw (`.mdzip`/`.xml`), and
 //! Enterprise Architect XMI.
 
+mod behavior_emit;
+pub mod diagrams;
 pub mod loader;
 pub mod report;
 pub mod transform;
 pub mod v1_ir;
+mod views_emit;
 pub mod workspace;
 
 #[cfg(test)]
@@ -101,6 +104,10 @@ pub enum CollisionStrategy {
     Skip,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Configuration options controlling SysML v1 -> v2 migration & validation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MigrateOptions {
@@ -115,6 +122,12 @@ pub struct MigrateOptions {
     pub skip_tool_profiles: bool,
     /// Validate generated `.sysml` files with `syssur-lang` against the embedded OMG 2026-10 stdlib.
     pub validate: bool,
+    /// Migrate extracted SysML v1 diagrams (Cameo/Papyrus/EA) into SysML v2 `view` blocks (`views.sysml`).
+    #[serde(default = "default_true")]
+    pub include_diagrams: bool,
+    /// Emit exact absolute `@DiagramLayout` (`v2`) coordinates inside migrated `view` blocks.
+    #[serde(default = "default_true")]
+    pub include_layouts: bool,
     /// Optional override name for the root package.
     pub root_package_override: Option<String>,
 }
@@ -128,6 +141,8 @@ impl Default for MigrateOptions {
             strict: false,
             skip_tool_profiles: true,
             validate: true,
+            include_diagrams: true,
+            include_layouts: true,
             root_package_override: None,
         }
     }
@@ -142,16 +157,26 @@ pub struct MigrationResult {
     pub validation_diagnostics: Vec<syssur_model::DiagnosticItem>,
 }
 
-/// Migrates raw bytes from `.xmi`, `.uml`, `.xml`, or `.mdzip` into validated SysML v2 files.
+/// Migrates raw bytes from `.xmi`, `.uml`, `.xml`, `.zip`, or `.mdzip` into validated SysML v2 files.
 pub fn migrate_bytes(
     filename: &str,
     bytes: &[u8],
     options: &MigrateOptions,
 ) -> Result<MigrationResult, MigrateError> {
+    migrate_bytes_with_notation(filename, bytes, None, options)
+}
+
+/// Migrates raw bytes alongside an optional external Papyrus `.notation` XML payload.
+pub fn migrate_bytes_with_notation(
+    filename: &str,
+    bytes: &[u8],
+    notation_xml: Option<&str>,
+    options: &MigrateOptions,
+) -> Result<MigrationResult, MigrateError> {
     if bytes.is_empty() {
         return Err(MigrateError::EmptyInput(filename.to_string()));
     }
-    let v1 = loader::load_v1_bytes(filename, bytes, options)?;
+    let v1 = loader::load_v1_bytes_with_notation(filename, bytes, notation_xml, options)?;
     finalize_migration(v1, options)
 }
 
@@ -161,10 +186,20 @@ pub fn migrate_xml(
     xml: &str,
     options: &MigrateOptions,
 ) -> Result<MigrationResult, MigrateError> {
+    migrate_xml_with_notation(filename, xml, None, options)
+}
+
+/// Migrates UTF-8 XML/XMI text alongside an optional Papyrus `.notation` XML document.
+pub fn migrate_xml_with_notation(
+    filename: &str,
+    xml: &str,
+    notation_xml: Option<&str>,
+    options: &MigrateOptions,
+) -> Result<MigrationResult, MigrateError> {
     if xml.trim().is_empty() {
         return Err(MigrateError::EmptyInput(filename.to_string()));
     }
-    let v1 = loader::load_v1_xml(filename, xml, options, false)?;
+    let v1 = loader::load_v1_xml_with_notation(filename, xml, notation_xml, options, false)?;
     finalize_migration(v1, options)
 }
 

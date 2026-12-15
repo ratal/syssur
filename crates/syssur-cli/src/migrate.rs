@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use syssur_migrate::{
-    migrate_bytes, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
-    SourceDialect,
+    migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode,
+    MigrateOptions, SourceDialect,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -73,8 +73,12 @@ pub enum CliMigrateFormat {
 
 #[derive(Args, Clone, Debug)]
 pub struct MigrateCommandArgs {
-    /// Input SysML v1 file (.xmi, .uml, .mdzip, .xml)
+    /// Input SysML v1 file (.xmi, .uml, .mdzip, .xml, .zip)
     pub input: PathBuf,
+
+    /// Optional Eclipse Papyrus .notation file (auto-detected alongside .uml when omitted)
+    #[arg(long)]
+    pub notation: Option<PathBuf>,
 
     /// Output workspace directory for generated .sysml files
     #[arg(long, short = 'o')]
@@ -111,6 +115,14 @@ pub struct MigrateCommandArgs {
     /// Do not skip standard UML/SysML libraries and tool customization profiles
     #[arg(long)]
     pub include_tool_profiles: bool,
+
+    /// Skip generating SysML v2 view blocks (views.sysml) from v1 diagrams
+    #[arg(long)]
+    pub no_diagrams: bool,
+
+    /// Omit @DiagramLayout absolute coordinates from migrated views (use auto-layout)
+    #[arg(long)]
+    pub no_layouts: bool,
 
     /// Optional path to write the Migration Report (.json or .md)
     #[arg(long)]
@@ -154,6 +166,27 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
         .and_then(|n| n.to_str())
         .unwrap_or("model.xmi");
 
+    let notation_xml = if let Some(ref np) = args.notation {
+        Some(
+            std::fs::read_to_string(np)
+                .map_err(|e| format!("Failed to read notation file {}: {e}", np.display()))?,
+        )
+    } else if args
+        .input
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("uml"))
+    {
+        let sibling = args.input.with_extension("notation");
+        if sibling.is_file() {
+            std::fs::read_to_string(&sibling).ok()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     let opts = MigrateOptions {
         dialect: args.dialect.into(),
         single_file: args.single_file,
@@ -161,10 +194,13 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
         strict: false, // check strictness after writing/printing report
         skip_tool_profiles: !args.include_tool_profiles,
         validate: !args.no_validate,
+        include_diagrams: !args.no_diagrams,
+        include_layouts: !args.no_layouts,
         root_package_override: None,
     };
 
-    let result = migrate_bytes(filename, &bytes, &opts).map_err(|e| e.to_string())?;
+    let result = migrate_bytes_with_notation(filename, &bytes, notation_xml.as_deref(), &opts)
+        .map_err(|e| e.to_string())?;
 
     let mut files_to_write = result.files.clone();
     let mut merge_plan = None;
