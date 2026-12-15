@@ -114,6 +114,10 @@ impl CjkFontManager {
         self.last_error.as_deref()
     }
 
+    pub fn cached_font_bytes_for_script(&self, script: CjkScript) -> Option<Arc<Vec<u8>>> {
+        self.cached.get(&script).map(|p| p.bytes.clone())
+    }
+
     pub fn poll_and_ensure(&mut self, ctx: &egui::Context, locale: Locale, settings_open: bool) {
         if cfg!(test) {
             return;

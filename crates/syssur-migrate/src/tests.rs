@@ -350,9 +350,18 @@ fn state_machine_regions_entry_do_exit_transitions_and_parallel_validate_cleanly
     assert!(src.contains("do action monitorBus;"), "got:\n{src}");
     assert!(src.contains("exit action armInverter;"), "got:\n{src}");
     assert!(src.contains("transition engage first Idle accept SmModel::StartCmd if batterySoc > 20 do action enableTorque then CheckSpeed;"), "got:\n{src}");
-    assert!(src.contains("item def StopSignal;"), "auto-synthesized signal missing:\n{src}");
-    assert!(src.contains("then done;"), "FinalState should map to done:\n{src}");
-    assert!(src.contains("state def DualChannel parallel"), "parallel regions missing:\n{src}");
+    assert!(
+        src.contains("item def StopSignal;"),
+        "auto-synthesized signal missing:\n{src}"
+    );
+    assert!(
+        src.contains("then done;"),
+        "FinalState should map to done:\n{src}"
+    );
+    assert!(
+        src.contains("state def DualChannel parallel"),
+        "parallel regions missing:\n{src}"
+    );
 
     let parsed = syssur_lang::SysmlEngine::parse_workspace(&res.files).graph;
     assert!(
@@ -363,7 +372,10 @@ fn state_machine_regions_entry_do_exit_transitions_and_parallel_validate_cleanly
         "expected parallel flag on DualChannel"
     );
     assert!(
-        parsed.transitions.iter().any(|t| t.source == "Idle" && t.target == "CheckSpeed"),
+        parsed
+            .transitions
+            .iter()
+            .any(|t| t.source == "Idle" && t.target == "CheckSpeed"),
         "expected Idle -> CheckSpeed transition, got {:?}",
         parsed.transitions
     );
@@ -442,17 +454,35 @@ fn activity_control_nodes_flows_pins_swimlanes_and_operations_validate_cleanly()
         "warnings in:\n{src}\ndiags={:?}",
         res.validation_diagnostics
     );
-    assert!(src.contains("action computePressure"), "operation missing:\n{src}");
-    assert!(src.contains("in pedal : ScalarValues::Real;"), "op in param missing:\n{src}");
-    assert!(src.contains("return bar : ScalarValues::Real;"), "op return param missing:\n{src}");
+    assert!(
+        src.contains("action computePressure"),
+        "operation missing:\n{src}"
+    );
+    assert!(
+        src.contains("in pedal : ScalarValues::Real;"),
+        "op in param missing:\n{src}"
+    );
+    assert!(
+        src.contains("return bar : ScalarValues::Real;"),
+        "op return param missing:\n{src}"
+    );
     assert!(src.contains("first start;"), "got:\n{src}");
     assert!(src.contains("decide isCritical;"), "got:\n{src}");
     assert!(src.contains("fork splitActuators;"), "got:\n{src}");
     assert!(src.contains("join syncActuators;"), "got:\n{src}");
     assert!(src.contains("merge rejoin;"), "got:\n{src}");
-    assert!(src.contains("first isCritical if ttc < 1.5 then splitActuators;"), "got:\n{src}");
-    assert!(src.contains("flow from sense.distance to clampBrakes.targetDist;"), "object flow missing:\n{src}");
-    assert!(src.contains("Swimlane partition BrakeEcuLane"), "partition missing:\n{src}");
+    assert!(
+        src.contains("first isCritical if ttc < 1.5 then splitActuators;"),
+        "got:\n{src}"
+    );
+    assert!(
+        src.contains("flow from sense.distance to clampBrakes.targetDist;"),
+        "object flow missing:\n{src}"
+    );
+    assert!(
+        src.contains("Swimlane partition BrakeEcuLane"),
+        "partition missing:\n{src}"
+    );
 }
 
 #[test]
@@ -506,15 +536,35 @@ fn interaction_sequence_combined_fragment_and_use_cases_validate_cleanly() {
         "errors in:\n{src}\ndiags={:?}",
         res.validation_diagnostics
     );
-    assert_eq!(res.report.summary.unmapped, 0, "expected 0 unmapped elements");
+    assert_eq!(
+        res.report.summary.unmapped, 0,
+        "expected 0 unmapped elements"
+    );
     assert!(src.contains("occurrence def BrakeHandshake"), "got:\n{src}");
-    assert!(src.contains("CombinedFragment (alt): [pressureOk]"), "got:\n{src}");
-    assert!(src.contains("message requestBrake of SeqModel::BrakeReq from driver.reqOut to controller.reqIn;"), "got:\n{src}");
-    assert!(src.contains("message ackBrake from controller.ackOut to driver.ackIn;"), "got:\n{src}");
+    assert!(
+        src.contains("CombinedFragment (alt): [pressureOk]"),
+        "got:\n{src}"
+    );
+    assert!(
+        src.contains(
+            "message requestBrake of SeqModel::BrakeReq from driver.reqOut to controller.reqIn;"
+        ),
+        "got:\n{src}"
+    );
+    assert!(
+        src.contains("message ackBrake from controller.ackOut to driver.ackIn;"),
+        "got:\n{src}"
+    );
     assert!(src.contains("use case def DriveVehicle"), "got:\n{src}");
     assert!(src.contains("actor driver;"), "actor missing:\n{src}");
-    assert!(src.contains("include use case AuthenticateDriver : SeqModel::AuthenticateDriver;"), "include missing:\n{src}");
-    assert!(src.contains("extends use case SeqModel::DriveVehicle"), "extend missing:\n{src}");
+    assert!(
+        src.contains("include use case AuthenticateDriver : SeqModel::AuthenticateDriver;"),
+        "include missing:\n{src}"
+    );
+    assert!(
+        src.contains("extends use case SeqModel::DriveVehicle"),
+        "extend missing:\n{src}"
+    );
 
     let parsed = syssur_lang::SysmlEngine::parse_workspace(&res.files).graph;
     let seq = parsed
@@ -561,10 +611,23 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
     .expect("build mdzip");
     let res_cameo =
         migrate_bytes("power.mdzip", &mdzip, &MigrateOptions::default()).expect("migrate mdzip");
-    assert_eq!(res_cameo.report.summary.validation_errors, 0, "{:?}", res_cameo.validation_diagnostics);
-    let views = res_cameo.files.get("views.sysml").expect("views.sysml generated");
-    assert!(views.contains("view PowerArchitecture : GeneralView"), "got:\n{views}");
-    assert!(views.contains("@DiagramLayout { data = \"v2;"), "expected v2 layout:\n{views}");
+    assert_eq!(
+        res_cameo.report.summary.validation_errors, 0,
+        "{:?}",
+        res_cameo.validation_diagnostics
+    );
+    let views = res_cameo
+        .files
+        .get("views.sysml")
+        .expect("views.sysml generated");
+    assert!(
+        views.contains("view PowerArchitecture : GeneralView"),
+        "got:\n{views}"
+    );
+    assert!(
+        views.contains("@DiagramLayout { data = \"v2;"),
+        "expected v2 layout:\n{views}"
+    );
     // Verify parsed @DiagramLayout v2 has normalized origin (0,0) for Battery and (320,60) for Inverter
     let parsed_cameo = syssur_lang::SysmlEngine::parse_workspace(&res_cameo.files).graph;
     let dsl = parsed_cameo.views[&syssur_model::ElementId::new("CameoSysViews::PowerArchitecture")]
@@ -572,8 +635,14 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
         .as_deref()
         .expect("layout_data extracted");
     let ov = syssur_layout::LayoutOverrides::parse_dsl(dsl).expect("valid v2 DSL");
-    assert_eq!(ov.node_positions["CameoSys::Battery"], syssur_layout::Point2 { x: 0.0, y: 0.0 });
-    assert_eq!(ov.node_positions["CameoSys::Inverter"], syssur_layout::Point2 { x: 320.0, y: 60.0 });
+    assert_eq!(
+        ov.node_positions["CameoSys::Battery"],
+        syssur_layout::Point2 { x: 0.0, y: 0.0 }
+    );
+    assert_eq!(
+        ov.node_positions["CameoSys::Inverter"],
+        syssur_layout::Point2 { x: 320.0, y: 60.0 }
+    );
     assert_eq!(ov.node_sizes["CameoSys::Battery"], (220.0, 90.0));
 
     // Toggle tests: include_layouts=false keeps views.sysml without @DiagramLayout; include_diagrams=false omits views.sysml
@@ -631,15 +700,34 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
         ("model.notation", papyrus_notation.as_bytes()),
     ])
     .expect("build papyrus zip");
-    let res_pap =
-        migrate_bytes("papyrus_bundle.zip", &papyrus_zip, &MigrateOptions::default())
-            .expect("migrate papyrus zip");
+    let res_pap = migrate_bytes(
+        "papyrus_bundle.zip",
+        &papyrus_zip,
+        &MigrateOptions::default(),
+    )
+    .expect("migrate papyrus zip");
     assert_eq!(res_pap.detected_dialect, SourceDialect::Papyrus);
-    assert_eq!(res_pap.report.summary.validation_errors, 0, "{:?}", res_pap.validation_diagnostics);
-    let pviews = res_pap.files.get("views.sysml").expect("Papyrus views.sysml");
-    assert!(pviews.contains("view SystemBDD : GeneralView"), "got:\n{pviews}");
-    assert!(pviews.contains("n:PapyrusModel::Sensor@0,0[180x75]"), "got:\n{pviews}");
-    assert!(pviews.contains("n:PapyrusModel::Actuator@260,0[180x75]"), "got:\n{pviews}");
+    assert_eq!(
+        res_pap.report.summary.validation_errors, 0,
+        "{:?}",
+        res_pap.validation_diagnostics
+    );
+    let pviews = res_pap
+        .files
+        .get("views.sysml")
+        .expect("Papyrus views.sysml");
+    assert!(
+        pviews.contains("view SystemBDD : GeneralView"),
+        "got:\n{pviews}"
+    );
+    assert!(
+        pviews.contains("n:PapyrusModel::Sensor@0,0[180x75]"),
+        "got:\n{pviews}"
+    );
+    assert!(
+        pviews.contains("n:PapyrusModel::Actuator@260,0[180x75]"),
+        "got:\n{pviews}"
+    );
 
     // 3. Enterprise Architect XMI with <xmi:Extension><diagrams> + single_file mode
     let ea_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -678,10 +766,23 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
     .expect("migrate EA single_file");
     assert_eq!(res_ea.detected_dialect, SourceDialect::EnterpriseArchitect);
     assert_eq!(res_ea.files.len(), 1);
-    assert_eq!(res_ea.report.summary.validation_errors, 0, "{:?}", res_ea.validation_diagnostics);
+    assert_eq!(
+        res_ea.report.summary.validation_errors, 0,
+        "{:?}",
+        res_ea.validation_diagnostics
+    );
     let ea_src = res_ea.files.values().next().unwrap();
     assert!(ea_src.contains("package EaModelViews"), "got:\n{ea_src}");
-    assert!(ea_src.contains("view AdasOverview : GeneralView"), "got:\n{ea_src}");
-    assert!(ea_src.contains("n:EaModel::Radar@0,0[160x80]"), "got:\n{ea_src}");
-    assert!(ea_src.contains("n:EaModel::Fusion@240,100[180x90]"), "got:\n{ea_src}");
+    assert!(
+        ea_src.contains("view AdasOverview : GeneralView"),
+        "got:\n{ea_src}"
+    );
+    assert!(
+        ea_src.contains("n:EaModel::Radar@0,0[160x80]"),
+        "got:\n{ea_src}"
+    );
+    assert!(
+        ea_src.contains("n:EaModel::Fusion@240,100[180x90]"),
+        "got:\n{ea_src}"
+    );
 }

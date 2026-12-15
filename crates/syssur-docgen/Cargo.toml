@@ -1,0 +1,16 @@
+[package]
+name = "syssur-docgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-lang = { workspace = true }
+syssur-export = { workspace = true }
+roxmltree = { workspace = true }
+flate2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }

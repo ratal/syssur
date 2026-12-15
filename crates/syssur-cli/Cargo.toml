@@ -27,6 +27,7 @@ syssur-autosar = { workspace = true }
 syssur-sim = { workspace = true }
 syssur-alm = { workspace = true }
 syssur-migrate = { workspace = true }
+syssur-docgen = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
 clap = { workspace = true }

@@ -31,8 +31,8 @@ use syssur_alm::{
 };
 use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_migrate::{
-    migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode, MigrateOptions,
-    SourceDialect,
+    migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode,
+    MigrateOptions, SourceDialect,
 };
 use syssur_model::DiagnosticSeverity;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -509,6 +509,27 @@ fn build_tools_list(mode: McpMode) -> Vec<Value> {
                         "version": { "type": "string", "enum": ["R22-11", "R23-11", "R24-11"], "default": "R23-11" },
                         "split_by_ecu": { "type": "boolean", "default": false },
                         "name": { "type": "string", "default": "syssur_autosar" }
+                    }
+                }
+            }),
+            json!({
+                "name": "generate_document",
+                "description": "Generate a configurable Word (.docx with native vector SVG), vector PDF (.pdf with CJK/Korean/Japanese support), standalone HTML, or Markdown engineering report (SDD, SRS, ICD, V&V, ISO 26262 Safety Case, ISO 21434 Cyber TARA, Full Model Book) with optional corporate .docx template.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["docx", "pdf", "html", "md"], "default": "docx" },
+                        "preset": { "type": "string", "enum": ["sdd", "srs", "icd", "vv", "safety", "cyber", "full"], "default": "sdd" },
+                        "spec_json": { "type": "string", "description": "Optional full .syssur-doc.json specification string." },
+                        "template_path": { "type": "string", "description": "Optional corporate .docx template path." },
+                        "logo_path": { "type": "string", "description": "Optional PNG logo path." },
+                        "out_path": { "type": "string", "description": "Optional output file path; omit to return inline content/base64." },
+                        "title": { "type": "string" },
+                        "doc_id": { "type": "string" },
+                        "version": { "type": "string" },
+                        "author": { "type": "string" },
+                        "locale": { "type": "string", "default": "en-US" },
+                        "packages": { "type": "array", "items": { "type": "string" } }
                     }
                 }
             }),
@@ -1043,46 +1064,45 @@ async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
         return tool_err("migrate_sysml_v1 requires 'path', 'content_xml', or 'content_base64'");
     };
 
-    let notation_xml: Option<String> = if let Some(nx) =
-        args.get("notation_xml").and_then(Value::as_str)
-    {
-        Some(nx.to_string())
-    } else if let Some(np_str) = args.get("notation_path").and_then(Value::as_str) {
-        let np = PathBuf::from(np_str);
-        let resolved_np = if np.is_absolute() {
-            np
-        } else if let Some(root) = workspace_root_from_source(&session.source) {
-            root.join(np)
-        } else {
-            np
-        };
-        match std::fs::read_to_string(&resolved_np) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                return tool_err(format!(
-                    "Failed to read notation file {}: {e}",
-                    resolved_np.display()
-                ));
+    let notation_xml: Option<String> =
+        if let Some(nx) = args.get("notation_xml").and_then(Value::as_str) {
+            Some(nx.to_string())
+        } else if let Some(np_str) = args.get("notation_path").and_then(Value::as_str) {
+            let np = PathBuf::from(np_str);
+            let resolved_np = if np.is_absolute() {
+                np
+            } else if let Some(root) = workspace_root_from_source(&session.source) {
+                root.join(np)
+            } else {
+                np
+            };
+            match std::fs::read_to_string(&resolved_np) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    return tool_err(format!(
+                        "Failed to read notation file {}: {e}",
+                        resolved_np.display()
+                    ));
+                }
             }
-        }
-    } else if let Some(ref inp) = resolved_input_path {
-        if inp
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("uml"))
-        {
-            let sibling = inp.with_extension("notation");
-            if sibling.is_file() {
-                std::fs::read_to_string(&sibling).ok()
+        } else if let Some(ref inp) = resolved_input_path {
+            if inp
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("uml"))
+            {
+                let sibling = inp.with_extension("notation");
+                if sibling.is_file() {
+                    std::fs::read_to_string(&sibling).ok()
+                } else {
+                    None
+                }
             } else {
                 None
             }
         } else {
             None
-        }
-    } else {
-        None
-    };
+        };
 
     let opts = MigrateOptions {
         dialect,
@@ -1092,15 +1112,11 @@ async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -> Value {
         include_layouts,
         ..Default::default()
     };
-    let result = match migrate_bytes_with_notation(
-        &filename,
-        &bytes,
-        notation_xml.as_deref(),
-        &opts,
-    ) {
-        Ok(r) => r,
-        Err(e) => return tool_err(e.to_string()),
-    };
+    let result =
+        match migrate_bytes_with_notation(&filename, &bytes, notation_xml.as_deref(), &opts) {
+            Ok(r) => r,
+            Err(e) => return tool_err(e.to_string()),
+        };
 
     let before_files = session.files.clone();
     let (next_files, changed, collisions, skipped_files) = if mode == ImportMode::NewWorkspace {
@@ -1731,6 +1747,128 @@ async fn call_hybrid_tool(state: &McpServerState, name: &str, args: Value) -> Va
             match syssur_autosar::export_arxml(filtered.as_ref(), &opts) {
                 Ok(res) => tool_ok(json!(res)),
                 Err(e) => tool_err(e),
+            }
+        }
+        "generate_document" => {
+            let format = args
+                .get("format")
+                .and_then(Value::as_str)
+                .and_then(syssur_docgen::DocOutputFormat::from_str_loose)
+                .unwrap_or(syssur_docgen::DocOutputFormat::Docx);
+            let preset = args
+                .get("preset")
+                .and_then(Value::as_str)
+                .and_then(syssur_docgen::DocPreset::from_id)
+                .unwrap_or(syssur_docgen::DocPreset::Sdd);
+            let locale = args
+                .get("locale")
+                .and_then(Value::as_str)
+                .map(syssur_docgen::DocLocale::from_code)
+                .unwrap_or(syssur_docgen::DocLocale::EnUs);
+
+            let mut spec = if let Some(raw_spec) = args.get("spec_json").and_then(Value::as_str) {
+                match syssur_docgen::DocumentSpec::from_json(raw_spec) {
+                    Ok(s) => s,
+                    Err(e) => return tool_err(e),
+                }
+            } else {
+                syssur_docgen::DocumentSpec::from_preset(preset, "SysML v2 Model", locale)
+            };
+
+            if let Some(t) = args.get("title").and_then(Value::as_str) {
+                spec.title = t.to_string();
+            }
+            if let Some(id) = args.get("doc_id").and_then(Value::as_str) {
+                spec.doc_id = id.to_string();
+            }
+            if let Some(v) = args.get("version").and_then(Value::as_str) {
+                spec.version = v.to_string();
+            }
+            if let Some(a) = args.get("author").and_then(Value::as_str) {
+                spec.author = a.to_string();
+            }
+            if let Some(arr) = args.get("packages").and_then(Value::as_array) {
+                spec.scope.packages = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
+            }
+
+            let resolve_p = |raw: &str| -> PathBuf {
+                let p = PathBuf::from(raw);
+                if p.is_absolute() {
+                    p
+                } else if let Some(root) = workspace_root_from_source(&session.source) {
+                    root.join(p)
+                } else {
+                    p
+                }
+            };
+            let docx_template = match args.get("template_path").and_then(Value::as_str) {
+                Some(tp) => match std::fs::read(resolve_p(tp)) {
+                    Ok(b) => Some(b),
+                    Err(e) => return tool_err(format!("Failed to read template_path: {e}")),
+                },
+                None => None,
+            };
+            let logo_png = match args.get("logo_path").and_then(Value::as_str) {
+                Some(lp) => match std::fs::read(resolve_p(lp)) {
+                    Ok(b) => Some(b),
+                    Err(e) => return tool_err(format!("Failed to read logo_path: {e}")),
+                },
+                None => None,
+            };
+
+            let filtered = crate::analysis::policy_filtered_graph(
+                &session.files,
+                &session.external_libraries,
+                &session.graph,
+                &*state.policy,
+            );
+            let assets = syssur_docgen::GenerateAssets {
+                logo_png,
+                docx_template,
+                cjk_font_bytes: None,
+            };
+            let generated =
+                match syssur_docgen::generate_document(filtered.as_ref(), &spec, format, &assets) {
+                    Ok(g) => g,
+                    Err(e) => return tool_err(e.to_string()),
+                };
+
+            if let Some(op) = args.get("out_path").and_then(Value::as_str) {
+                let dest = resolve_p(op);
+                if let Some(parent) = dest.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Err(e) = std::fs::write(&dest, &generated.bytes) {
+                    return tool_err(format!("Failed to write {}: {e}", dest.display()));
+                }
+                tool_ok(json!({
+                    "written_to": dest.display().to_string(),
+                    "format": generated.format.extension(),
+                    "bytes": generated.bytes.len(),
+                    "outline": generated.outline,
+                }))
+            } else if matches!(
+                format,
+                syssur_docgen::DocOutputFormat::Html | syssur_docgen::DocOutputFormat::Markdown
+            ) {
+                tool_ok(json!({
+                    "format": generated.format.extension(),
+                    "bytes": generated.bytes.len(),
+                    "content": String::from_utf8_lossy(&generated.bytes),
+                    "outline": generated.outline,
+                }))
+            } else {
+                tool_ok(json!({
+                    "format": generated.format.extension(),
+                    "mime_type": generated.format.mime_type(),
+                    "bytes": generated.bytes.len(),
+                    "base64": base64::engine::general_purpose::STANDARD.encode(&generated.bytes),
+                    "outline": generated.outline,
+                }))
             }
         }
         "sim_execute_behavior" => {

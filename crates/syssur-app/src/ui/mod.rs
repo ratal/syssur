@@ -3,6 +3,7 @@ pub(crate) mod attack_canvas;
 pub(crate) mod chrome;
 pub(crate) mod code_editor;
 pub(crate) mod command_palette;
+pub(crate) mod docgen;
 pub(crate) mod dock;
 pub(crate) mod explorer;
 pub(crate) mod fta_canvas;

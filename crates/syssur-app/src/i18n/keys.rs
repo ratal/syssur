@@ -487,6 +487,16 @@ pub enum TextKey {
     TradeSubWhatIf,
     TradeSubMonteCarlo,
     TradeSubSolvers,
+    DocGenOpen,
+    DocGenOpenTip,
+    DocGenExportDocx,
+    DocGenExportPdf,
+    DocGenExportHtml,
+    DocGenExportMd,
+    DocGenPickTemplate,
+    DocGenPickLogo,
+    DocGenSaveSpec,
+    DocGenLoadSpec,
 }
 
 impl TextKey {
@@ -962,6 +972,16 @@ impl TextKey {
         Self::TradeSubWhatIf,
         Self::TradeSubMonteCarlo,
         Self::TradeSubSolvers,
+        Self::DocGenOpen,
+        Self::DocGenOpenTip,
+        Self::DocGenExportDocx,
+        Self::DocGenExportPdf,
+        Self::DocGenExportHtml,
+        Self::DocGenExportMd,
+        Self::DocGenPickTemplate,
+        Self::DocGenPickLogo,
+        Self::DocGenSaveSpec,
+        Self::DocGenLoadSpec,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1438,6 +1458,16 @@ impl TextKey {
             Self::TradeSubWhatIf => "trade-sub-what-if",
             Self::TradeSubMonteCarlo => "trade-sub-monte-carlo",
             Self::TradeSubSolvers => "trade-sub-solvers",
+            Self::DocGenOpen => "docgen-open",
+            Self::DocGenOpenTip => "docgen-open-tip",
+            Self::DocGenExportDocx => "docgen-export-docx",
+            Self::DocGenExportPdf => "docgen-export-pdf",
+            Self::DocGenExportHtml => "docgen-export-html",
+            Self::DocGenExportMd => "docgen-export-md",
+            Self::DocGenPickTemplate => "docgen-pick-template",
+            Self::DocGenPickLogo => "docgen-pick-logo",
+            Self::DocGenSaveSpec => "docgen-save-spec",
+            Self::DocGenLoadSpec => "docgen-load-spec",
         }
     }
 }

@@ -109,10 +109,7 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             for i in 0..6 {
                 let ang = (i as f32) * std::f32::consts::FRAC_PI_3;
                 let dir = vec2(ang.cos(), ang.sin());
-                painter.line_segment(
-                    [c + dir * (r * 0.68), c + dir * (r * 0.98)],
-                    tooth_stroke,
-                );
+                painter.line_segment([c + dir * (r * 0.68), c + dir * (r * 0.98)], tooth_stroke);
             }
         }
         UiIcon::Search => {
@@ -368,7 +365,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
             painter.line_segment([pos2(rx - w, c.y - h), pos2(rx, c.y)], stroke);
             painter.line_segment([pos2(rx, c.y), pos2(rx - w, c.y + h)], stroke);
             painter.line_segment(
-                [pos2(c.x + r * 0.18, c.y - r * 0.66), pos2(c.x - r * 0.18, c.y + r * 0.66)],
+                [
+                    pos2(c.x + r * 0.18, c.y - r * 0.66),
+                    pos2(c.x - r * 0.18, c.y + r * 0.66),
+                ],
                 stroke,
             );
         }

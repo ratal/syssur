@@ -232,3 +232,14 @@ trade-sub-solvers = 멀티피직스 솔버 및 센서
 migrate-include-diagrams = 다이어그램 포함 (views.sysml)
 migrate-include-layouts = 다이어그램 레이아웃 유지 (@DiagramLayout)
 migrate-pick-notation = + .notation (Papyrus)...
+
+docgen-open = 문서 생성 (Word / PDF)...
+docgen-open-tip = 사용자 정의 Word (.docx), 벡터 PDF, HTML 또는 Markdown 엔지니어링 보고서 생성
+docgen-export-docx = Word (.docx) 내보내기
+docgen-export-pdf = PDF (.pdf) 내보내기
+docgen-export-html = HTML (.html) 내보내기
+docgen-export-md = Markdown (.md) 내보내기
+docgen-pick-template = 기업용 .docx 템플릿...
+docgen-pick-logo = 표지 로고 (.png)...
+docgen-save-spec = .syssur-doc.json 저장
+docgen-load-spec = .syssur-doc.json 불러오기

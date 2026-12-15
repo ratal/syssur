@@ -1,6 +1,7 @@
 pub mod alm;
 pub mod analysis;
 pub mod code_mode;
+pub mod doc;
 pub mod mcp;
 pub mod migrate;
 pub mod policy;

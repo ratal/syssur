@@ -494,6 +494,67 @@ impl SyssurApiHandle {
         }
     }
 
+    fn generate_document(
+        &mut self,
+        format: &str,
+        opts: Option<Map>,
+    ) -> Result<Dynamic, Box<EvalAltResult>> {
+        let doc_fmt = syssur_docgen::DocOutputFormat::from_str_loose(format).ok_or_else(|| {
+            rhai_err(format!(
+                "Unsupported document format '{format}' (expected docx, pdf, html, or md)"
+            ))
+        })?;
+        let mut preset = syssur_docgen::DocPreset::Sdd;
+        let mut locale = syssur_docgen::DocLocale::EnUs;
+        let mut title: Option<String> = None;
+        if let Some(map) = opts {
+            if let Some(p) = map.get("preset").and_then(|v| v.clone().into_string().ok()) {
+                if let Some(parsed) = syssur_docgen::DocPreset::from_id(&p) {
+                    preset = parsed;
+                }
+            }
+            if let Some(l) = map.get("locale").and_then(|v| v.clone().into_string().ok()) {
+                locale = syssur_docgen::DocLocale::from_code(&l);
+            }
+            if let Some(t) = map.get("title").and_then(|v| v.clone().into_string().ok()) {
+                title = Some(t);
+            }
+        }
+        let mut spec = syssur_docgen::DocumentSpec::from_preset(preset, "SysML v2 Model", locale);
+        if let Some(t) = title {
+            spec.title = t;
+        }
+        let st = self.state.lock().map_err(|_| rhai_err("state poisoned"))?;
+        let filtered_graph =
+            policy_filtered_graph(&st.files, &st.external_libraries, &st.graph, &*st.policy);
+        let gen = syssur_docgen::generate_document(
+            filtered_graph.as_ref(),
+            &spec,
+            doc_fmt,
+            &syssur_docgen::GenerateAssets::default(),
+        )
+        .map_err(|e| rhai_err(e.to_string()))?;
+        let payload = if matches!(
+            doc_fmt,
+            syssur_docgen::DocOutputFormat::Html | syssur_docgen::DocOutputFormat::Markdown
+        ) {
+            json!({
+                "format": gen.format.extension(),
+                "bytes": gen.bytes.len(),
+                "content": String::from_utf8_lossy(&gen.bytes),
+                "outline": gen.outline,
+            })
+        } else {
+            json!({
+                "format": gen.format.extension(),
+                "bytes": gen.bytes.len(),
+                "base64": encode_base64(&gen.bytes),
+                "outline": gen.outline,
+            })
+        };
+        to_dynamic(payload).map_err(|e| rhai_err(e.to_string()))
+    }
+
     fn apply_command(&mut self, cmd_map: Map) -> Result<Dynamic, Box<EvalAltResult>> {
         let cmd = parse_command_from_rhai_map(cmd_map).map_err(rhai_err)?;
         let mut st = self.state.lock().expect("tx lock");
@@ -714,6 +775,16 @@ fn build_sandboxed_rhai_engine(
             "export_diagram",
             |api: &mut SyssurApiHandle, format: &str, opts: Map| {
                 api.export_diagram(format, Some(opts))
+            },
+        )
+        .register_fn(
+            "generate_document",
+            |api: &mut SyssurApiHandle, format: &str| api.generate_document(format, None),
+        )
+        .register_fn(
+            "generate_document",
+            |api: &mut SyssurApiHandle, format: &str, opts: Map| {
+                api.generate_document(format, Some(opts))
             },
         )
         .register_fn(

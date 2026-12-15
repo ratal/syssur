@@ -36,8 +36,8 @@ impl LayoutOverrides {
             LayoutDirection::TopToBottom => "dir=TB".to_string(),
         });
 
-        let has_spatial = !self.node_positions.is_empty()
-            || self.edge_waypoints.values().any(|w| !w.is_empty());
+        let has_spatial =
+            !self.node_positions.is_empty() || self.edge_waypoints.values().any(|w| !w.is_empty());
         if has_spatial {
             if let Some(ar) = self.aspect_ratio {
                 let ar_clamped = ar.clamp(0.75, 2.5);
@@ -144,11 +144,9 @@ impl LayoutOverrides {
                 let node_key = unescape_token(esc_key);
                 if let Some(pos) = pos_part {
                     if let Some((xs, ys)) = pos.split_once(',') {
-                        if let (Ok(x), Ok(y)) =
-                            (xs.trim().parse::<f32>(), ys.trim().parse::<f32>())
+                        if let (Ok(x), Ok(y)) = (xs.trim().parse::<f32>(), ys.trim().parse::<f32>())
                         {
-                            out.node_positions
-                                .insert(node_key.clone(), Point2 { x, y });
+                            out.node_positions.insert(node_key.clone(), Point2 { x, y });
                         }
                     }
                 }

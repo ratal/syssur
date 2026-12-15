@@ -67,6 +67,10 @@ enum ExportFormat {
     Plantuml,
     Mermaid,
     Arxml,
+    Docx,
+    Pdf,
+    Html,
+    Md,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -303,6 +307,8 @@ enum Command {
     },
     /// Import and migrate a SysML v1 model (.xmi, .uml, .mdzip, .xml) into SysML v2
     Migrate(MigrateCommandArgs),
+    /// Generate configurable engineering deliverables (Word .docx, vector PDF, HTML, Markdown)
+    Doc(syssur_cli::doc::DocCommandArgs),
     /// Automated ISO 26262 safety analysis artifact generation (FMEA/FMECA and FTA)
     Safety {
         #[command(subcommand)]
@@ -641,6 +647,18 @@ async fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         };
+    }
+
+    if let Command::Doc(ref doc_args) = cli.cmd {
+        if let Some(res) = syssur_cli::doc::run_doc_standalone(doc_args) {
+            return match res {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("DocGen error: {e}");
+                    ExitCode::from(2)
+                }
+            };
+        }
     }
 
     if let Command::SyncPermissions {
@@ -1137,6 +1155,47 @@ async fn main() -> ExitCode {
                         write_text_out(out.as_ref(), content)
                     }
                 }
+                ExportFormat::Docx | ExportFormat::Pdf | ExportFormat::Html | ExportFormat::Md => {
+                    let filtered_graph = policy_filtered_graph(
+                        &session.files,
+                        &session.external_libraries,
+                        &session.graph,
+                        &*policy,
+                    );
+                    let doc_fmt = match format {
+                        ExportFormat::Docx => syssur_docgen::DocOutputFormat::Docx,
+                        ExportFormat::Pdf => syssur_docgen::DocOutputFormat::Pdf,
+                        ExportFormat::Html => syssur_docgen::DocOutputFormat::Html,
+                        _ => syssur_docgen::DocOutputFormat::Markdown,
+                    };
+                    let spec = syssur_docgen::DocumentSpec::from_preset(
+                        syssur_docgen::DocPreset::Sdd,
+                        &name,
+                        syssur_docgen::DocLocale::EnUs,
+                    );
+                    let gen = syssur_docgen::generate_document(
+                        filtered_graph.as_ref(),
+                        &spec,
+                        doc_fmt,
+                        &syssur_docgen::GenerateAssets::default(),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if let Some(dest) = out.as_ref() {
+                        std::fs::write(dest, &gen.bytes)
+                            .map_err(|e| format!("Write error: {e}"))?;
+                        println!("Exported {} ({} bytes)", dest.display(), gen.bytes.len());
+                        Ok(())
+                    } else if matches!(
+                        doc_fmt,
+                        syssur_docgen::DocOutputFormat::Html
+                            | syssur_docgen::DocOutputFormat::Markdown
+                    ) {
+                        println!("{}", String::from_utf8_lossy(&gen.bytes));
+                        Ok(())
+                    } else {
+                        Err("--out <FILE> is required for binary docx/pdf export".to_string())
+                    }
+                }
             })();
             match result {
                 Ok(()) => ExitCode::SUCCESS,
@@ -1559,6 +1618,28 @@ async fn main() -> ExitCode {
         Command::Suspect { action } => run_suspect_command(&mut session, action).await,
         Command::Req { action } => run_req_command(&mut session, action).await,
         Command::Sim { action } => run_sim_command(&session.graph, action),
+        Command::Doc(doc_args) => {
+            let filtered = policy_filtered_graph(
+                &session.files,
+                &session.external_libraries,
+                &session.graph,
+                &*policy,
+            );
+            let proj_name = cli
+                .ws
+                .workspace
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or("SysML v2 Model");
+            match syssur_cli::doc::run_doc_generate(filtered.as_ref(), proj_name, &doc_args) {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("DocGen error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         Command::SyncPermissions { .. }
         | Command::Mcp(_)
         | Command::Alm { .. }

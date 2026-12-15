@@ -20,6 +20,7 @@ use crate::ui::alm::{show_alm_modal, AlmModalState, AlmUiAction};
 use crate::ui::command_palette::{
     show_command_palette, CommandPaletteState, PaletteCommand, PaletteOutcome,
 };
+use crate::ui::docgen::{show_docgen_modal, DocGenModalContext, DocGenModalState};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
@@ -542,6 +543,7 @@ pub struct SyssurApp {
     pub(crate) io_modal: IoModalState,
     pub(crate) alm_modal: AlmModalState,
     pub(crate) migrate_modal: MigrateModalState,
+    pub(crate) docgen_modal: DocGenModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
     pub(crate) split_package_dialog: Option<SplitPackageDialog>,
     pub(crate) save_target: Option<SaveTarget>,
@@ -627,6 +629,7 @@ impl SyssurApp {
             io_modal: IoModalState::default(),
             alm_modal: AlmModalState::default(),
             migrate_modal: MigrateModalState::default(),
+            docgen_modal: DocGenModalState::default(),
             rename_dialog: None,
             split_package_dialog: None,
             save_target: None,
@@ -846,6 +849,10 @@ impl SyssurApp {
                 }
                 PaletteCommand::ImportSysmlV1 => {
                     self.migrate_modal.open = true;
+                }
+                PaletteCommand::OpenDocGen => {
+                    self.docgen_modal
+                        .open_for_project(&self.project_name, self.settings.locale);
                 }
                 PaletteCommand::ToggleFocusMode => {
                     if let Some(tid) = self.active_view_tab {
@@ -1104,6 +1111,28 @@ impl eframe::App for SyssurApp {
                 self.settings.theme,
             ) {
                 self.apply_migrate_ui_action(mig_act);
+            }
+        }
+        if self.docgen_modal.open {
+            let cjk_script = match self.docgen_modal.spec.locale {
+                syssur_docgen::DocLocale::Ko => Some(crate::i18n::fonts::CjkScript::Korean),
+                syssur_docgen::DocLocale::Ja => Some(crate::i18n::fonts::CjkScript::Japanese),
+                syssur_docgen::DocLocale::ZhCn => {
+                    Some(crate::i18n::fonts::CjkScript::SimplifiedChinese)
+                }
+                _ => None,
+            };
+            let cjk_font_arc =
+                cjk_script.and_then(|s| self.cjk_fonts.cached_font_bytes_for_script(s));
+            let dctx = DocGenModalContext {
+                graph: &self.graph,
+                project_name: &self.project_name,
+                cjk_font_bytes: cjk_font_arc.as_deref().map(Vec::as_slice),
+                locale: self.settings.locale,
+                theme: self.settings.theme,
+            };
+            if let Some(status) = show_docgen_modal(&ctx, &mut self.docgen_modal, &dctx) {
+                self.status_line = status;
             }
         }
 

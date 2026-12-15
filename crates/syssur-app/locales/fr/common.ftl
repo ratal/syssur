@@ -235,3 +235,14 @@ trade-sub-solvers = Solveurs multiphysiques & Capteurs
 migrate-include-diagrams = Inclure les diagrammes (views.sysml)
 migrate-include-layouts = Conserver la mise en page (@DiagramLayout)
 migrate-pick-notation = + .notation (Papyrus)...
+
+docgen-open = Générer un document (Word / PDF)...
+docgen-open-tip = Générer des livrables Word (.docx), PDF vectoriel, HTML ou Markdown paramétrables
+docgen-export-docx = Exporter Word (.docx)
+docgen-export-pdf = Exporter PDF (.pdf)
+docgen-export-html = Exporter HTML (.html)
+docgen-export-md = Exporter Markdown (.md)
+docgen-pick-template = Gabarit Word (.docx)...
+docgen-pick-logo = Logo couverture (.png)...
+docgen-save-spec = Enregistrer .syssur-doc.json
+docgen-load-spec = Charger .syssur-doc.json

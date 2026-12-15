@@ -1047,6 +1047,15 @@ impl SyssurApp {
                                 self.io_modal.open = true;
                                 ui.close();
                             }
+                            if ui
+                                .button(tr(locale, TextKey::DocGenOpen))
+                                .on_hover_text(tr(locale, TextKey::DocGenOpenTip))
+                                .clicked()
+                            {
+                                self.docgen_modal
+                                    .open_for_project(&self.project_name, locale);
+                                ui.close();
+                            }
                             ui.separator();
                             if ui.button(tr(locale, TextKey::AlmSync)).clicked() {
                                 self.alm_modal.open = true;

@@ -279,7 +279,7 @@ pub fn file_read_visibility(
             "Permission denied: all packages in '{file}' are hidden by policy"
         ));
     }
-    if has_black_box {
+    if has_black_box || visible_count < pkgs.len() {
         Ok(PackageVisibility::BlackBox)
     } else {
         Ok(PackageVisibility::WhiteBox)

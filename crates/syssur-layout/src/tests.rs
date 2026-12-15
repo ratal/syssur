@@ -1070,10 +1070,9 @@ fn layout_overrides_dsl_round_trips_and_handles_special_chars() {
         aspect_ratio: Some(1.62),
         ..LayoutOverrides::default()
     };
-    overrides.node_positions.insert(
-        "Pkg::Rover;Main/battery".into(),
-        Point2 { x: 40.2, y: 0.0 },
-    );
+    overrides
+        .node_positions
+        .insert("Pkg::Rover;Main/battery".into(), Point2 { x: 40.2, y: 0.0 });
     overrides
         .node_sizes
         .insert("Pkg::Rover;Main/battery".into(), (220.4, 110.1));

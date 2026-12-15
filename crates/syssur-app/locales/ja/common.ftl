@@ -232,3 +232,14 @@ trade-sub-solvers = マルチフィジックスソルバ & センサ
 migrate-include-diagrams = 図を含める (views.sysml)
 migrate-include-layouts = 図レイアウトを保持 (@DiagramLayout)
 migrate-pick-notation = + .notation (Papyrus)...
+
+docgen-open = ドキュメント生成 (Word / PDF)...
+docgen-open-tip = カスタマイズ可能な Word (.docx)・ベクター PDF・HTML・Markdown レポートを生成
+docgen-export-docx = Word (.docx) 出力
+docgen-export-pdf = PDF (.pdf) 出力
+docgen-export-html = HTML (.html) 出力
+docgen-export-md = Markdown (.md) 出力
+docgen-pick-template = 企業テンプレート (.docx)...
+docgen-pick-logo = 表紙ロゴ (.png)...
+docgen-save-spec = .syssur-doc.json を保存
+docgen-load-spec = .syssur-doc.json を読込

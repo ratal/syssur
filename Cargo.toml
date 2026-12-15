@@ -16,6 +16,7 @@ members = [
     "crates/syssur-migrate",
     "crates/syssur-autosar",
     "crates/syssur-sim",
+    "crates/syssur-docgen",
 ]
 
 [workspace.package]
@@ -36,6 +37,7 @@ syssur-alm = { path = "crates/syssur-alm" }
 syssur-migrate = { path = "crates/syssur-migrate" }
 syssur-autosar = { path = "crates/syssur-autosar" }
 syssur-sim = { path = "crates/syssur-sim" }
+syssur-docgen = { path = "crates/syssur-docgen" }
 autosar-data = "0.24"
 roxmltree = "0.21"
 flate2 = "1"

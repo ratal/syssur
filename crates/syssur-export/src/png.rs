@@ -19,50 +19,112 @@ impl Default for PngOptions {
     }
 }
 
+fn base_fontdb() -> resvg::usvg::fontdb::Database {
+    let mut db = resvg::usvg::fontdb::Database::new();
+    db.load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
+    let sans_family = db
+        .faces()
+        .next()
+        .and_then(|f| f.families.first().map(|(name, _)| name.clone()));
+    let before_count = db.len();
+    db.load_font_data(epaint_default_fonts::HACK_REGULAR.to_vec());
+    let mono_family = db
+        .faces()
+        .nth(before_count)
+        .and_then(|f| f.families.first().map(|(name, _)| name.clone()));
+
+    if let Some(ref sans) = sans_family {
+        db.set_sans_serif_family(sans);
+    }
+    if let Some(ref mono) = mono_family {
+        db.set_monospace_family(mono);
+    }
+    db
+}
+
 fn shared_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
     static DB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
-    DB.get_or_init(|| {
-        let mut db = resvg::usvg::fontdb::Database::new();
-        db.load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec());
-        let sans_family = db
-            .faces()
-            .next()
-            .and_then(|f| f.families.first().map(|(name, _)| name.clone()));
-        let before_count = db.len();
-        db.load_font_data(epaint_default_fonts::HACK_REGULAR.to_vec());
-        let mono_family = db
-            .faces()
-            .nth(before_count)
-            .and_then(|f| f.families.first().map(|(name, _)| name.clone()));
+    DB.get_or_init(|| Arc::new(base_fontdb()))
+}
 
-        if let Some(ref sans) = sans_family {
-            db.set_sans_serif_family(sans);
-        }
-        if let Some(ref mono) = mono_family {
-            db.set_monospace_family(mono);
+#[cfg(not(target_arch = "wasm32"))]
+fn shared_system_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
+    static SYS_DB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
+    SYS_DB.get_or_init(|| {
+        let mut db = base_fontdb();
+        let candidates = [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.ttf",
+            "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "C:\\Windows\\Fonts\\malgun.ttf",
+            "C:\\Windows\\Fonts\\YuGothR.ttc",
+        ];
+        for path in candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                db.load_font_data(bytes);
+                break;
+            }
         }
         Arc::new(db)
     })
 }
 
-pub fn export_png(scene: &DiagramScene, opts: &PngOptions) -> Result<Vec<u8>, String> {
-    let svg_str = export_svg(
-        scene,
-        &SvgOptions {
-            theme: opts.theme,
-            padding: opts.padding,
-        },
-    );
+fn contains_cjk(s: &str) -> bool {
+    s.chars().any(|c| {
+        matches!(
+            c as u32,
+            0x1100..=0x11FF
+                | 0x2E80..=0x9FFF
+                | 0xAC00..=0xD7AF
+                | 0xF900..=0xFAFF
+                | 0xFF00..=0xFFEF
+        )
+    })
+}
 
+fn select_fontdb(
+    svg_str: &str,
+    extra_font_bytes: Option<&[u8]>,
+) -> Arc<resvg::usvg::fontdb::Database> {
+    if let Some(bytes) = extra_font_bytes {
+        let mut db = base_fontdb();
+        db.load_font_data(bytes.to_vec());
+        return Arc::new(db);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if contains_cjk(svg_str) {
+        return shared_system_fontdb().clone();
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = contains_cjk(svg_str);
+    shared_fontdb().clone()
+}
+
+/// Parses an SVG string into a flattened `resvg::usvg::Tree` ready for either
+/// native PDF vector translation or PNG rasterization.
+pub fn parse_svg_tree(
+    svg_str: &str,
+    extra_font_bytes: Option<&[u8]>,
+) -> Result<resvg::usvg::Tree, String> {
     let usvg_opts = resvg::usvg::Options {
-        fontdb: shared_fontdb().clone(),
+        fontdb: select_fontdb(svg_str, extra_font_bytes),
         ..Default::default()
     };
-    let tree = resvg::usvg::Tree::from_str(&svg_str, &usvg_opts)
-        .map_err(|e| format!("SVG parse error: {e}"))?;
+    resvg::usvg::Tree::from_str(svg_str, &usvg_opts).map_err(|e| format!("SVG parse error: {e}"))
+}
 
+/// Rasterizes an arbitrary SVG string to PNG bytes, returning `(width_px, height_px, png_bytes)`.
+pub fn rasterize_svg_to_png_with_size(
+    svg_str: &str,
+    scale: f32,
+    extra_font_bytes: Option<&[u8]>,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let tree = parse_svg_tree(svg_str, extra_font_bytes)?;
     let svg_size = tree.size();
-    let req_scale = opts.scale.clamp(0.5, 4.0);
+    let req_scale = scale.clamp(0.5, 4.0);
     let max_dim = 8192.0f32;
     let cap_scale_w = max_dim / svg_size.width().max(1.0);
     let cap_scale_h = max_dim / svg_size.height().max(1.0);
@@ -75,7 +137,20 @@ pub fn export_png(scene: &DiagramScene, opts: &PngOptions) -> Result<Vec<u8>, St
         .ok_or_else(|| format!("Failed to allocate {px_w}x{px_h} PNG pixel buffer"))?;
     let transform = resvg::tiny_skia::Transform::from_scale(eff_scale, eff_scale);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap
+    let bytes = pixmap
         .encode_png()
-        .map_err(|e| format!("PNG encode error: {e}"))
+        .map_err(|e| format!("PNG encode error: {e}"))?;
+    Ok((px_w, px_h, bytes))
+}
+
+pub fn export_png(scene: &DiagramScene, opts: &PngOptions) -> Result<Vec<u8>, String> {
+    let svg_str = export_svg(
+        scene,
+        &SvgOptions {
+            theme: opts.theme,
+            padding: opts.padding,
+        },
+    );
+    let (_, _, bytes) = rasterize_svg_to_png_with_size(&svg_str, opts.scale, None)?;
+    Ok(bytes)
 }

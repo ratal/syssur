@@ -9,9 +9,7 @@
 //! - `uml:UseCase` -> `use case def` with `actor`, `include use case`, and `extend`
 
 use crate::report::MigrationVerdict;
-use crate::transform::{
-    escape_block_comment, format_v2_name, is_testcase_el, EmitCtx,
-};
+use crate::transform::{escape_block_comment, format_v2_name, is_testcase_el, EmitCtx};
 use crate::v1_ir::{V1Element, V1Kind};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -27,7 +25,11 @@ fn sanitize_guard_expr(raw: &str) -> Option<String> {
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("else") {
         return None;
     }
-    if trimmed.contains(';') || trimmed.contains('{') || trimmed.contains('}') || trimmed.contains('\n') {
+    if trimmed.contains(';')
+        || trimmed.contains('{')
+        || trimmed.contains('}')
+        || trimmed.contains('\n')
+    {
         return None;
     }
     // Reject obvious multi-word prose sentences (two consecutive identifier words without operator).
@@ -36,7 +38,10 @@ fn sanitize_guard_expr(raw: &str) -> Option<String> {
         !w.is_empty()
             && w.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-            && !matches!(w, "and" | "or" | "not" | "xor" | "implies" | "true" | "false")
+            && !matches!(
+                w,
+                "and" | "or" | "not" | "xor" | "implies" | "true" | "false"
+            )
     };
     for pair in words.windows(2) {
         if is_word(pair[0]) && is_word(pair[1]) {
@@ -240,7 +245,11 @@ pub(crate) fn emit_state_machine(
     );
 }
 
-fn resolve_trigger_signal(ctx: &mut EmitCtx<'_>, tr: &V1Element, current_file: &str) -> Option<(String, bool)> {
+fn resolve_trigger_signal(
+    ctx: &mut EmitCtx<'_>,
+    tr: &V1Element,
+    current_file: &str,
+) -> Option<(String, bool)> {
     // Returns `(formatted_signal_ref, is_known_in_model)`
     if let Some(ev_id) = &tr.trigger_event_id {
         if let Some(ev) = ctx.v1.get(ev_id).cloned() {
@@ -549,15 +558,18 @@ fn emit_state_node(
         .filter_map(|cid| ctx.v1.get(cid).cloned())
         .filter(|c| c.kind == V1Kind::Region)
         .collect();
-    let has_behaviors = st.entry_behavior.is_some()
-        || st.do_behavior.is_some()
-        || st.exit_behavior.is_some();
+    let has_behaviors =
+        st.entry_behavior.is_some() || st.do_behavior.is_some() || st.exit_behavior.is_some();
     let has_body = !sub_regions.is_empty() || has_behaviors || ctx.options.trace_ids;
 
     if !has_body {
         let _ = writeln!(out, "{indent}state {s_v2};");
     } else {
-        let par_kw = if sub_regions.len() >= 2 { " parallel" } else { "" };
+        let par_kw = if sub_regions.len() >= 2 {
+            " parallel"
+        } else {
+            ""
+        };
         let _ = writeln!(out, "{indent}state {s_v2}{par_kw} {{");
         let next_indent = format!("{indent}    ");
         ctx.emit_migration_source(out, &next_indent, st);
@@ -876,7 +888,15 @@ pub(crate) fn emit_activity(
             | V1Kind::AcceptEventAction
             | V1Kind::SendSignalAction => {
                 if let Some(v2) = node_v2.get(&ch.xmi_id) {
-                    emit_activity_action_node(ctx, ch, v2, &pin_path, &next_indent, current_file, out);
+                    emit_activity_action_node(
+                        ctx,
+                        ch,
+                        v2,
+                        &pin_path,
+                        &next_indent,
+                        current_file,
+                        out,
+                    );
                 }
             }
             V1Kind::ActivityPartition => {
@@ -916,18 +936,14 @@ pub(crate) fn emit_activity(
     for ch in &children {
         match ch.kind {
             V1Kind::ControlFlow => {
-                let Some(src) = ch
-                    .source_id
-                    .as_deref()
-                    .and_then(|id| resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids))
-                else {
+                let Some(src) = ch.source_id.as_deref().and_then(|id| {
+                    resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids)
+                }) else {
                     continue;
                 };
-                let Some(dst) = ch
-                    .target_id
-                    .as_deref()
-                    .and_then(|id| resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids))
-                else {
+                let Some(dst) = ch.target_id.as_deref().and_then(|id| {
+                    resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids)
+                }) else {
                     continue;
                 };
                 if let Some(ref g) = ch.guard_expr {
@@ -952,18 +968,14 @@ pub(crate) fn emit_activity(
                 );
             }
             V1Kind::ObjectFlow => {
-                let Some(src) = ch
-                    .source_id
-                    .as_deref()
-                    .and_then(|id| resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids))
-                else {
+                let Some(src) = ch.source_id.as_deref().and_then(|id| {
+                    resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids)
+                }) else {
                     continue;
                 };
-                let Some(dst) = ch
-                    .target_id
-                    .as_deref()
-                    .and_then(|id| resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids))
-                else {
+                let Some(dst) = ch.target_id.as_deref().and_then(|id| {
+                    resolve_act_endpoint(id, &node_v2, &pin_path, &initial_ids, &final_ids)
+                }) else {
                     continue;
                 };
                 let of_type = ctx
@@ -1099,7 +1111,11 @@ fn emit_activity_action_node(
     ctx.push_entry(
         ch,
         MigrationVerdict::Mapped,
-        ctx.names.qname.get(&ch.xmi_id).cloned().or_else(|| Some(v2.to_string())),
+        ctx.names
+            .qname
+            .get(&ch.xmi_id)
+            .cloned()
+            .or_else(|| Some(v2.to_string())),
         Some(current_file.to_string()),
         format!("{} mapped to `action` usage", ch.kind.label()),
     );

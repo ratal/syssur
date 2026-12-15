@@ -666,8 +666,16 @@ fn walk_uml_element(
     let behavior_ref_id = collect_refs_for_child_tag(node, "behavior")
         .into_iter()
         .next()
-        .or_else(|| collect_refs_for_child_tag(node, "operation").into_iter().next())
-        .or_else(|| collect_refs_for_child_tag(node, "addition").into_iter().next())
+        .or_else(|| {
+            collect_refs_for_child_tag(node, "operation")
+                .into_iter()
+                .next()
+        })
+        .or_else(|| {
+            collect_refs_for_child_tag(node, "addition")
+                .into_iter()
+                .next()
+        })
         .or_else(|| {
             collect_refs_for_child_tag(node, "extendedCase")
                 .into_iter()

@@ -2361,3 +2361,43 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
         }
     }
 }
+
+#[test]
+fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() {
+    let mut app = SyssurApp::default();
+    app.load_preset(crate::app::ProjectPreset::RoverSystem);
+    app.docgen_modal
+        .open_for_project(&app.project_name, crate::i18n::Locale::Fr);
+    app.docgen_modal.refresh_outline(&app.graph);
+    assert!(!app.docgen_modal.outline.sections.is_empty());
+    assert!(app.docgen_modal.outline.total_figures >= 1);
+
+    let ctx = egui::Context::default();
+    for (theme, locale, doc_loc) in [
+        (
+            crate::ui::theme::ThemeMode::Dark,
+            crate::i18n::Locale::Fr,
+            syssur_docgen::DocLocale::Ko,
+        ),
+        (
+            crate::ui::theme::ThemeMode::Light,
+            crate::i18n::Locale::En,
+            syssur_docgen::DocLocale::Ja,
+        ),
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        app.docgen_modal.spec.locale = doc_loc;
+        app.docgen_modal.outline_dirty = true;
+        let dctx = crate::ui::docgen::DocGenModalContext {
+            graph: &app.graph,
+            project_name: &app.project_name,
+            cjk_font_bytes: None,
+            locale,
+            theme,
+        };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = crate::ui::docgen::show_docgen_modal(ui.ctx(), &mut app.docgen_modal, &dctx);
+        });
+        out.textures_delta.clear();
+    }
+}

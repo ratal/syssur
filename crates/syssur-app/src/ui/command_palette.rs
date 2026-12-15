@@ -48,6 +48,7 @@ pub(crate) enum PaletteCommand {
     OpenSettings,
     OpenAlm,
     ImportSysmlV1,
+    OpenDocGen,
     ToggleFocusMode,
     TogglePortLabels,
 }
@@ -214,6 +215,7 @@ pub(crate) fn build_palette_entries(
         ),
         (PaletteCommand::OpenAlm, TextKey::CmdPalActOpenAlm, ""),
         (PaletteCommand::ImportSysmlV1, TextKey::ImportSysmlV1, ""),
+        (PaletteCommand::OpenDocGen, TextKey::DocGenOpen, ""),
     ];
     let action_badge = tr(locale, TextKey::CmdPalKindAction).to_string();
     for &(cmd, key, shortcut) in actions {

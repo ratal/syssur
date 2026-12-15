@@ -5591,6 +5591,7 @@ dependencies = [
  "syssur-autosar",
  "syssur-cmd",
  "syssur-collab",
+ "syssur-docgen",
  "syssur-export",
  "syssur-lang",
  "syssur-layout",
@@ -5643,6 +5644,7 @@ dependencies = [
  "syssur-autosar",
  "syssur-cmd",
  "syssur-collab",
+ "syssur-docgen",
  "syssur-export",
  "syssur-lang",
  "syssur-migrate",
@@ -5672,6 +5674,21 @@ dependencies = [
  "loro",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "syssur-docgen"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "syssur-export",
+ "syssur-lang",
+ "syssur-model",
  "thiserror 2.0.21",
 ]
 

@@ -81,7 +81,8 @@ pub(crate) fn emit_migrated_views_package(
                         imports.insert(format_v2_name(pkg));
                     }
                     // Skip exposing child elements if their owner is already exposed directly.
-                    let already_covered = exposes.iter().any(|ex| nqn.starts_with(&format!("{ex}::")));
+                    let already_covered =
+                        exposes.iter().any(|ex| nqn.starts_with(&format!("{ex}::")));
                     if !already_covered && seen_exposes.insert(nqn.clone()) {
                         exposes.push(nqn);
                     }
@@ -177,14 +178,8 @@ fn build_v2_layout_dsl(ctx: &EmitCtx<'_>, diag: &V1Diagram) -> Option<String> {
     }
 
     // Normalize coordinates to origin `(0, 0)` while preserving exact relative spacing & sizes.
-    let min_x = resolved_nodes
-        .iter()
-        .map(|n| n.x)
-        .fold(f32::MAX, f32::min);
-    let min_y = resolved_nodes
-        .iter()
-        .map(|n| n.y)
-        .fold(f32::MAX, f32::min);
+    let min_x = resolved_nodes.iter().map(|n| n.x).fold(f32::MAX, f32::min);
+    let min_y = resolved_nodes.iter().map(|n| n.y).fold(f32::MAX, f32::min);
 
     let default_dir = default_dir_for_diagram(diag.kind);
     let mut overrides = LayoutOverrides {

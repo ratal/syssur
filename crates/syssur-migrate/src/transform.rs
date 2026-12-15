@@ -338,14 +338,18 @@ fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> NamingTable {
         // Single Region inside a StateMachine/State is flattened in SysML v2,
         // so its children inherit the parent's qualified name directly.
         let is_flattened_single_region = el.kind == V1Kind::Region
-            && el.owner_id.as_deref().and_then(|oid| v1.get(oid)).is_some_and(|owner| {
-                owner
-                    .children_ids
-                    .iter()
-                    .filter(|cid| v1.get(cid).is_some_and(|c| c.kind == V1Kind::Region))
-                    .count()
-                    == 1
-            });
+            && el
+                .owner_id
+                .as_deref()
+                .and_then(|oid| v1.get(oid))
+                .is_some_and(|owner| {
+                    owner
+                        .children_ids
+                        .iter()
+                        .filter(|cid| v1.get(cid).is_some_and(|c| c.kind == V1Kind::Region))
+                        .count()
+                        == 1
+                });
 
         let formatted = format_v2_name(&base);
         let qn = if is_flattened_single_region {
@@ -780,9 +784,11 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
     } else {
         "migrated_views.sysml".to_string()
     };
-    if let Some((_views_pkg, views_src)) =
-        crate::views_emit::emit_migrated_views_package(&mut ctx, &primary_root_raw, &target_views_file)
-    {
+    if let Some((_views_pkg, views_src)) = crate::views_emit::emit_migrated_views_package(
+        &mut ctx,
+        &primary_root_raw,
+        &target_views_file,
+    ) {
         if options.single_file {
             if let Some(existing) = files.get_mut(&target_views_file) {
                 existing.push('\n');
@@ -1116,7 +1122,15 @@ fn emit_member(
         }
 
         V1Kind::Operation => {
-            crate::behavior_emit::emit_operation(ctx, &el, &local_v2, qn, indent, current_file, out);
+            crate::behavior_emit::emit_operation(
+                ctx,
+                &el,
+                &local_v2,
+                qn,
+                indent,
+                current_file,
+                out,
+            );
         }
 
         V1Kind::StateMachine => {

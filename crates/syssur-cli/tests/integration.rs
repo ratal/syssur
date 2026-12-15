@@ -466,7 +466,8 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     .await
     .unwrap();
     let hyb_tools = list_hyb["result"]["tools"].as_array().unwrap();
-    assert_eq!(hyb_tools.len(), 35);
+    assert_eq!(hyb_tools.len(), 36);
+    assert!(hyb_tools.iter().any(|t| t["name"] == "generate_document"));
     assert!(hyb_tools
         .iter()
         .any(|t| t["name"] == "verify_asil_decompositions"));
@@ -1743,6 +1744,138 @@ package CliSimPkg {
         String::from_utf8_lossy(&out4.stderr)
     );
     assert!(String::from_utf8_lossy(&out4.stdout).contains("Trade Study"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn docgen_cli_and_mcp_generate_docx_and_korean_pdf_with_policy() {
+    let root = temp_workspace_dir("docgen_cli_mcp");
+    std::fs::write(
+        root.join("model.sysml"),
+        r#"package PublicPkg {
+    private import ScalarValues::*;
+    private import StandardViewDefinitions::*;
+    part def Controller { attribute freqHz : Real = 100.0; }
+    requirement def <'R1'> PerfReq { doc /* Controller shall run at 100 Hz. */ }
+    requirement r1 : PerfReq;
+    satisfy r1 by Controller;
+    view ov : GeneralView { expose PublicPkg::**; }
+}
+package SecretPkg {
+    part def ProprietaryAlgo;
+}
+"#,
+    )
+    .unwrap();
+
+    // 1. CLI `syssur doc init-spec` + `syssur doc generate` (.docx & Korean .pdf)
+    let spec_path = root.join("custom.syssur-doc.json");
+    let docx_out = root.join("deliverables/sdd.docx");
+    let pdf_out = root.join("deliverables/sdd_ko.pdf");
+
+    let init_out = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "doc",
+            "init-spec",
+            "--preset",
+            "sdd",
+            "--locale",
+            "fr",
+            "-o",
+            spec_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        init_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init_out.stderr)
+    );
+    assert!(spec_path.is_file());
+
+    let gen_docx = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "doc",
+            "generate",
+            "--spec",
+            spec_path.to_str().unwrap(),
+            "-o",
+            docx_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        gen_docx.status.success(),
+        "{}",
+        String::from_utf8_lossy(&gen_docx.stderr)
+    );
+    let docx_bytes = std::fs::read(&docx_out).unwrap();
+    assert!(docx_bytes.starts_with(b"PK\x03\x04"));
+
+    let gen_pdf = std::process::Command::new(env!("CARGO_BIN_EXE_syssur"))
+        .args([
+            "--workspace",
+            root.to_str().unwrap(),
+            "doc",
+            "generate",
+            "--preset",
+            "srs",
+            "--locale",
+            "ko",
+            "-o",
+            pdf_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        gen_pdf.status.success(),
+        "{}",
+        String::from_utf8_lossy(&gen_pdf.stderr)
+    );
+    let pdf_bytes = std::fs::read(&pdf_out).unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
+    assert!(String::from_utf8_lossy(&pdf_bytes).contains("/Encoding /UniKS-UTF16-H"));
+
+    // 2. MCP `generate_document` respects Deny visibility policy (SecretPkg excluded)
+    let session = WorkspaceSession::load(WorkspaceSource::DiskDir(root.clone()), BTreeMap::new())
+        .await
+        .unwrap();
+    let mut pkg_rules = BTreeMap::new();
+    pkg_rules.insert("SecretPkg".to_string(), PackageVisibility::Deny);
+    let state = Arc::new(McpServerState::new(
+        session,
+        Arc::new(LocalPolicy {
+            role: Role::Viewer,
+            default_visibility: PackageVisibility::WhiteBox,
+            package_rules: pkg_rules,
+        }),
+        McpMode::Hybrid,
+        CodeModeLimits::default(),
+    ));
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 91,
+        "method": "tools/call",
+        "params": {
+            "name": "generate_document",
+            "arguments": {
+                "format": "md",
+                "preset": "full",
+                "locale": "ja"
+            }
+        }
+    });
+    let resp = handle_jsonrpc(&state, req).await.unwrap();
+    let txt = resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(txt.contains("Controller"));
+    assert!(txt.contains("モデル総合ドキュメント"));
+    assert!(
+        !txt.contains("ProprietaryAlgo"),
+        "Denied package leaked: {txt}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }

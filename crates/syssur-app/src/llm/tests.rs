@@ -1001,7 +1001,9 @@ fn vscode_copilot_lm_bridge_protocol_detection_and_tool_loop_work() {
 
     // Restore VsCodeCopilot state for turn-result handling check.
     app.llm = super::LlmAssistantState::default();
-    app.llm.config.apply_preset(LlmProviderPreset::VsCodeCopilot);
+    app.llm
+        .config
+        .apply_preset(LlmProviderPreset::VsCodeCopilot);
     app.llm.config.model = "copilot-gpt-4o".into();
 
     let ctx = egui::Context::default();

@@ -7,7 +7,8 @@ pub mod svg;
 pub use diagram::{build_layout_input_for_view, default_direction_for_view, NodeMeta, ViewScope};
 pub use mermaid::export_mermaid;
 pub use plantuml::export_plantuml;
-pub use png::{export_png, PngOptions};
+pub use png::{export_png, parse_svg_tree, rasterize_svg_to_png_with_size, PngOptions};
+pub use resvg::usvg;
 pub use svg::{export_svg, SvgOptions};
 pub use syssur_layout::{LayoutDirection, LayoutOverrides};
 

@@ -113,11 +113,7 @@ pub fn extract_cameo_diagrams(doc: &Document<'_>, out: &mut Vec<V1Diagram>) {
                     let atag = anc.tag_name().name();
                     if matches!(
                         atag,
-                        "packagedElement"
-                            | "ownedBehavior"
-                            | "ownedMember"
-                            | "Model"
-                            | "Package"
+                        "packagedElement" | "ownedBehavior" | "ownedMember" | "Model" | "Package"
                     ) {
                         attr_any(anc, &["xmi:id", "id"]).map(str::to_string)
                     } else {
@@ -155,8 +151,7 @@ pub fn extract_cameo_diagrams(doc: &Document<'_>, out: &mut Vec<V1Diagram>) {
                 continue;
             }
 
-            let Some(el_id) =
-                child_ref(desc, "elementID").or_else(|| child_ref(desc, "element"))
+            let Some(el_id) = child_ref(desc, "elementID").or_else(|| child_ref(desc, "element"))
             else {
                 continue;
             };
@@ -180,8 +175,8 @@ pub fn extract_cameo_diagrams(doc: &Document<'_>, out: &mut Vec<V1Diagram>) {
                     target_element_id: dst_el,
                     waypoints,
                 });
-            } else if let Some(geom_raw) = attr_any(desc, &["geometry"])
-                .or_else(|| child_text(desc, "geometry"))
+            } else if let Some(geom_raw) =
+                attr_any(desc, &["geometry"]).or_else(|| child_text(desc, "geometry"))
             {
                 if let Some((x, y, w, h)) = parse_cameo_geometry(geom_raw) {
                     nodes_by_el.entry(el_id.clone()).or_insert(V1DiagramNode {
@@ -324,10 +319,9 @@ pub fn extract_ea_diagrams(doc: &Document<'_>, out: &mut Vec<V1Diagram>) {
             let model_node = diag
                 .children()
                 .find(|c| c.is_element() && c.tag_name().name() == "model");
-            let owner_id = model_node
-                .and_then(|m| {
-                    attr_any(m, &["owner", "parent", "package"]).and_then(extract_ref_id)
-                });
+            let owner_id = model_node.and_then(|m| {
+                attr_any(m, &["owner", "parent", "package"]).and_then(extract_ref_id)
+            });
 
             let mut nodes = Vec::new();
             let mut edges = Vec::new();

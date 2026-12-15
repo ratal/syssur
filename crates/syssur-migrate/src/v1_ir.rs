@@ -377,7 +377,9 @@ impl V1DiagramKind {
             Self::Activity
         } else if lower.contains("sequence") || lower.contains("interaction") {
             Self::Sequence
-        } else if lower.contains("requirement") || lower.contains("table") || lower.contains("matrix")
+        } else if lower.contains("requirement")
+            || lower.contains("table")
+            || lower.contains("matrix")
         {
             Self::Requirement
         } else if lower.contains("use case") || lower.contains("usecase") {

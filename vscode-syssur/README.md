@@ -3,10 +3,11 @@
 Embedded WebAssembly SysML v2 modeling workbench inside VS Code — zero Rust toolchain or local daemon required on end-user machines.
 
 ## Features
-- **SysML v2 Modeling Workbench (`Syssur: Open SysML v2 Workbench`)**: Full interactive diagramming (General View, Interconnection View, Action Flow, State Transition, Sequence, Use Case, Requirements Traceability, Package Explorer) + live OMG SysML v2 Standard Library validation.
-- **Enterprise GitHub Copilot (`vscode.lm`)**: Select **VS Code Copilot (LM API)** in *Settings -> AI Assistant* to use your organization's GitHub Copilot subscription natively with multi-step SysML modeling tools and single-step undo.
-- **Live Workspace `.sysml` / `.kerml` Sync**: Edits in VS Code sync to the workbench; saving in Syssur updates workspace files; clicking elements in Syssur reveals exact spans in VS Code editors.
+- **Full SysML v2 Modeling Workbench (`Syssur: Open SysML v2 Workbench`)**: Interactive diagramming (General, Interconnection, Action Flow, State Transition, Sequence, Use Case, Geometry, Grid, Browser, Table 24/25 views), live OMG SysML v2 `2026-10` Standard Library validation, Verification & Expression/Unit dashboard, ISO 26262 Safety (HARA/FMEA/FTA), ISO 21434 Cybersecurity (TARA/CWE/UNECE R155), MBPLE Variability, Requirements Quality & Suspect Links, Native SysML v2 Simulation / FMI / Trade Studies, AUTOSAR ARXML export, SysML v1 → v2 Migration, and Configurable Word (`.docx`) / Vector PDF Document Generation.
+- **Enterprise GitHub Copilot (`vscode.lm`)**: Select **VS Code Copilot (LM API)** in *Settings → AI Assistant* to use your organization's GitHub Copilot subscription natively with multi-step SysML modeling tools and single-step undo.
+- **Live Workspace `.sysml` / `.kerml` Sync**: Edits in VS Code sync to the workbench; saving in Syssur updates workspace files; clicking elements in Syssur reveals exact UTF-8 spans in VS Code editors.
 - **Codebeamer & OSLC Extension-Host Bridge**: Connect directly to corporate Codebeamer / OSLC servers through the VS Code extension host without CORS blocks or running `syssur-server`.
+- **9-Locale Interface**: English, Français, Deutsch, Español, Italiano, Português (Brasil), 日本語, 简体中文, 한국어.
 
 ## Building the `.vsix` Locally
 1. Build WebAssembly bundle into `vscode-syssur/media/`:

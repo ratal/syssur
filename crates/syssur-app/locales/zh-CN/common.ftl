@@ -232,3 +232,14 @@ trade-sub-solvers = 多物理场求解器与传感器
 migrate-include-diagrams = 包含图表 (views.sysml)
 migrate-include-layouts = 保留图表布局 (@DiagramLayout)
 migrate-pick-notation = + .notation (Papyrus)...
+
+docgen-open = 生成文档 (Word / PDF)...
+docgen-open-tip = 生成可配置的 Word (.docx)、矢量 PDF、HTML 或 Markdown 工程文档
+docgen-export-docx = 导出 Word (.docx)
+docgen-export-pdf = 导出 PDF (.pdf)
+docgen-export-html = 导出 HTML (.html)
+docgen-export-md = 导出 Markdown (.md)
+docgen-pick-template = 企业 .docx 模板...
+docgen-pick-logo = 封面徽标 (.png)...
+docgen-save-spec = 保存 .syssur-doc.json
+docgen-load-spec = 加载 .syssur-doc.json
