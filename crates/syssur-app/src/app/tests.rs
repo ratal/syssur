@@ -2401,3 +2401,75 @@ fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() 
         out.textures_delta.clear();
     }
 }
+
+#[test]
+fn governance_policy_read_only_guard_and_modal_render_across_themes() {
+    let mut app = SyssurApp::default();
+    app.load_preset(crate::app::ProjectPreset::RoverSystem);
+    app.conn_status = crate::app::sync::ConnStatus::Online;
+
+    // 1. PolicyInfo + ReadOnlySnapshot lock the file against local commands
+    let mut pkgs = std::collections::BTreeMap::new();
+    pkgs.insert("OemCore".to_string(), "black-box".to_string());
+    app.apply_server_sync_message(
+        syssur_collab::SyncMessage::PolicyInfo {
+            role: "editor".to_string(),
+            default_visibility: "white-box".to_string(),
+            packages: pkgs,
+        },
+        1.0,
+    );
+    assert!(app.governance.can_commit_git());
+    assert!(!app.governance.is_viewer());
+
+    let changed = app.apply_server_sync_message(
+        syssur_collab::SyncMessage::ReadOnlySnapshot {
+            file: "oem_bb.sysml".to_string(),
+            content: "package OemCore { part def Bms; }\n".to_string(),
+        },
+        1.0,
+    );
+    assert!(changed);
+    assert!(app.is_file_read_only("oem_bb.sysml"));
+    app.execute_command(syssur_cmd::SyssurCommand::CreatePartDef {
+        file: "oem_bb.sysml".to_string(),
+        package: "OemCore".to_string(),
+        name: "ForbiddenPart".to_string(),
+        specializes: None,
+    });
+    assert!(app.status_line.contains("Read-only"));
+
+    // 2. Server Error message surfaces cleanly in status line
+    app.apply_server_sync_message(
+        syssur_collab::SyncMessage::Error {
+            code: "forbidden".to_string(),
+            message: "Permission denied".to_string(),
+        },
+        2.0,
+    );
+    assert!(app.status_line.contains("forbidden"));
+
+    // 3. Governance modal renders cleanly in Dark and Light themes (Admin mode)
+    app.governance.open = true;
+    app.governance.has_admin_doc = true;
+    let ctx = egui::Context::default();
+    for theme in [
+        crate::ui::theme::ThemeMode::Dark,
+        crate::ui::theme::ThemeMode::Light,
+    ] {
+        crate::ui::theme::apply_theme(&ctx, theme);
+        let palette = crate::ui::theme::ThemePalette::for_mode(theme);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            crate::ui::governance::show_governance_modal(
+                ui.ctx(),
+                &mut app.governance,
+                &app.ws_url,
+                app.conn_status,
+                &app.graph,
+                crate::i18n::Locale::Fr,
+                &palette,
+            );
+        });
+        out.textures_delta.clear();
+    }
+}

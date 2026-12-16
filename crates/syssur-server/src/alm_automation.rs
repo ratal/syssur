@@ -1,4 +1,6 @@
-use crate::{apply_file_updates_to_room, with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{
+    apply_file_updates_to_room, rbac, with_cors_and_identity, AppState, AuthenticatedUser,
+};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -13,6 +15,7 @@ use syssur_alm::{
     AlmAutomationConfig, AlmConnectionProfile, AlmCredentials, AlmSecretStore, ConflictResolution,
     SyncActionKind,
 };
+use syssur_auth::Role;
 use syssur_cmd::TextEdit;
 use syssur_lang::SysmlEngine;
 use tokio::sync::Mutex;
@@ -139,6 +142,11 @@ pub(crate) async fn run_project_alm_sync(
 ) -> Result<AlmSyncRunRecord, String> {
     let lock = get_sync_lock(state, project_id, &profile.name).await;
     let _guard = lock.lock().await;
+    let _dist_lock = state
+        .store
+        .acquire_project_lock(project_id, &format!("alm:{}", profile.name))
+        .await
+        .map_err(|e| format!("Failed to acquire ALM lock: {e}"))?;
 
     let room = crate::get_or_load_room(state, project_id).await;
     let mut working_files = {
@@ -416,6 +424,18 @@ pub(crate) async fn api_alm_automation_register(
             &user,
         );
     }
+    if let Err(resp) = rbac::require_min_role(
+        &state,
+        &pid,
+        &user,
+        Role::Admin,
+        "alm.automation.register",
+        &cname,
+    )
+    .await
+    {
+        return *resp;
+    }
     let key = (pid.clone(), cname.clone());
     let entry = AlmRegisteredConnection {
         project_id: pid.clone(),
@@ -424,6 +444,19 @@ pub(crate) async fn api_alm_automation_register(
         last_run_unix: None,
     };
     state.alm_registry.lock().await.insert(key, entry);
+    rbac::record_audit(
+        &state,
+        rbac::AuditEvent {
+            project_id: &pid,
+            user: &user,
+            role: Role::Admin,
+            action: "alm.automation.register",
+            target: &cname,
+            outcome: "allowed",
+            detail: "registered ALM automation profile",
+        },
+    )
+    .await;
     with_cors_and_identity(
         Json(json!({ "registered": true, "project_id": pid, "connection": cname })).into_response(),
         &user,
@@ -435,6 +468,18 @@ pub(crate) async fn api_alm_automation_delete(
     State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
 ) -> Response {
+    if let Err(resp) = rbac::require_min_role(
+        &state,
+        &project_id,
+        &user,
+        Role::Admin,
+        "alm.automation.delete",
+        &connection,
+    )
+    .await
+    {
+        return *resp;
+    }
     let removed = state
         .alm_registry
         .lock()
@@ -442,6 +487,19 @@ pub(crate) async fn api_alm_automation_delete(
         .remove(&(project_id.clone(), connection.clone()))
         .is_some();
     if removed {
+        rbac::record_audit(
+            &state,
+            rbac::AuditEvent {
+                project_id: &project_id,
+                user: &user,
+                role: Role::Admin,
+                action: "alm.automation.delete",
+                target: &connection,
+                outcome: "allowed",
+                detail: "deleted ALM automation profile",
+            },
+        )
+        .await;
         with_cors_and_identity(
             Json(json!({ "deleted": true, "project_id": project_id, "connection": connection }))
                 .into_response(),

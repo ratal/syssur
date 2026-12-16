@@ -131,7 +131,9 @@ impl SyssurApp {
 
     pub(crate) fn connect_ws(&mut self, now: f64) {
         self.last_reconnect_attempt = now;
-        match ewebsock::connect(&self.ws_url, ewebsock::Options::default()) {
+        let url_with_auth =
+            crate::ui::governance::ws_url_with_token(&self.ws_url, &self.governance.auth_token);
+        match ewebsock::connect(&url_with_auth, ewebsock::Options::default()) {
             Ok((sender, receiver)) => {
                 self.ws_client = Some(WsClient { sender, receiver });
                 self.conn_status = ConnStatus::Connecting;
@@ -142,6 +144,7 @@ impl SyssurApp {
                 self.ws_client = None;
                 self.conn_status = ConnStatus::Offline;
                 self.clear_presences();
+                self.governance.clear_session();
                 self.status_line = format!("WebSocket error: {err}");
             }
         }
@@ -152,7 +155,79 @@ impl SyssurApp {
         self.conn_status = ConnStatus::Offline;
         self.auto_reconnect = false;
         self.clear_presences();
+        self.governance.clear_session();
         self.status_line = "Disconnected (offline edits buffered in Loro CRDT)".to_string();
+    }
+
+    pub(crate) fn is_file_read_only(&self, file: &str) -> bool {
+        self.conn_status == ConnStatus::Online
+            && (self.governance.is_viewer() || self.governance.read_only_files.contains(file))
+    }
+
+    pub(crate) fn apply_server_sync_message(&mut self, msg: SyncMessage, now: f64) -> bool {
+        match msg {
+            SyncMessage::Hello { versions } => {
+                if !self.governance.is_viewer() {
+                    if let Ok(deltas) = self.collab.compute_missing_deltas(&versions) {
+                        let mut count = 0usize;
+                        for (file, bytes) in deltas {
+                            if self.governance.read_only_files.contains(&file) {
+                                continue;
+                            }
+                            self.send_sync_msg(&SyncMessage::Delta { file, bytes });
+                            count += 1;
+                        }
+                        if count > 0 {
+                            self.status_line = format!("Reconciled {count} offline file delta(s)");
+                        }
+                    }
+                }
+                false
+            }
+            SyncMessage::Delta { file, bytes } => {
+                self.governance.read_only_files.remove(&file);
+                self.collab.import_file_delta(&file, &bytes).is_ok()
+            }
+            SyncMessage::CommitResult { commit_id, files } => {
+                self.status_line = format!(
+                    "Git snapshot committed: {commit_id} ({} .sysml files)",
+                    files.len()
+                );
+                false
+            }
+            SyncMessage::Presence(presence) => {
+                self.handle_incoming_presence(presence, now);
+                false
+            }
+            SyncMessage::PolicyInfo {
+                role,
+                default_visibility,
+                packages,
+            } => {
+                self.governance
+                    .apply_ws_policy_info(&role, &default_visibility, &packages);
+                self.status_line =
+                    format!("Server policy active: role={role} ({default_visibility})");
+                false
+            }
+            SyncMessage::ReadOnlySnapshot { file, content } => {
+                self.governance.read_only_files.insert(file.clone());
+                let updated = if self.collab.files.contains_key(&file) {
+                    self.collab.set_file_text(&file, &content).is_ok()
+                } else {
+                    self.collab.open_file(&file, &content).is_ok()
+                };
+                if self.active_file.is_empty() {
+                    self.active_file = file;
+                }
+                updated
+            }
+            SyncMessage::Error { code, message } => {
+                self.status_line = format!("Server [{code}]: {message}");
+                false
+            }
+            SyncMessage::SnapshotRequest { .. } | SyncMessage::CommitSnapshot { .. } => false,
+        }
     }
 
     pub(crate) fn send_sync_msg(&mut self, msg: &SyncMessage) {
@@ -194,35 +269,8 @@ impl SyssurApp {
                 }
                 WsEvent::Message(WsMessage::Text(txt)) => {
                     if let Ok(msg) = serde_json::from_str::<SyncMessage>(&txt) {
-                        match msg {
-                            SyncMessage::Hello { versions } => {
-                                if let Ok(deltas) = self.collab.compute_missing_deltas(&versions) {
-                                    let count = deltas.len();
-                                    for (file, bytes) in deltas {
-                                        self.send_sync_msg(&SyncMessage::Delta { file, bytes });
-                                    }
-                                    if count > 0 {
-                                        self.status_line =
-                                            format!("Reconciled {count} offline file delta(s)");
-                                    }
-                                }
-                            }
-                            SyncMessage::Delta { file, bytes } => {
-                                if self.collab.import_file_delta(&file, &bytes).is_ok() {
-                                    changed = true;
-                                }
-                            }
-                            SyncMessage::CommitResult { commit_id, files } => {
-                                self.status_line = format!(
-                                    "Git snapshot committed: {commit_id} ({} .sysml files)",
-                                    files.len()
-                                );
-                            }
-                            SyncMessage::Presence(presence) => {
-                                self.handle_incoming_presence(presence, now);
-                            }
-                            SyncMessage::SnapshotRequest { .. }
-                            | SyncMessage::CommitSnapshot { .. } => {}
+                        if self.apply_server_sync_message(msg, now) {
+                            changed = true;
                         }
                     }
                 }
@@ -238,6 +286,7 @@ impl SyssurApp {
             self.conn_status = ConnStatus::Offline;
             self.last_reconnect_attempt = now;
             self.clear_presences();
+            self.governance.clear_session();
             self.status_line = if self.auto_reconnect {
                 "Connection lost — buffering locally, auto-reconnecting...".to_string()
             } else {

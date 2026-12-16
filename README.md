@@ -42,7 +42,7 @@ See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and [CHANGELOG.md
 - **Built-in AI Assistant (`syssur-app`, `vscode-syssur`)**: Interactive chat assistant supporting OpenAI, Anthropic Claude, Google Gemini, Ollama, LM Studio, OpenRouter, and Mistral, desktop CLI agent backends (`copilot`, `claude`, `gemini`, `codex`, `opencode`, `agy`), plus native enterprise GitHub Copilot via VS Code's official `vscode.lm` API when running inside `vscode-syssur` — complete with live model discovery, workspace tools, and single-step undo.
 - **Bidirectional ALM, Codebeamer, OSLC & ReqIF Sync (`syssur-alm`, `syssur-app`, `syssur-server`, `syssur-cli`)**: Sync `.sysml` requirements and constraints (`@AlmItem`) with Codebeamer REST API v3 (OAuth2 PKCE/SSO + custom field discovery), OSLC-RM 2.1 / Core 3.0 + Delegated UI dialogs, and OMG ReqIF 1.2 / `.reqifz` (including WASM upload), directly natively, via VS Code extension-host HTTP proxy, or via `syssur-server`.
 - **Headless CI/CD CLI & MCP Server (`syssur-cli`)**: `syssur` binary for `check`, `lint`, `trace`, `verify --solve`, `impact`, `export` (including `arxml`, `docx`, `pdf`, `html`, `md`, `rdf-turtle`, `json-ld`, `svg`, `png`), `doc` (`presets`, `init-spec`, `generate`), `sim` (`run`, `fmu`, `trade-study`, `monte-carlo`, `solver`), `safety` (`fmea`, `fta`), `cyber` (`tara`, `attack-paths`, `check`), `mbple`, `suspect`, `req`, `migrate`, `fmt`, `deps`, `sync-permissions`, `exec` (sandboxed Rhai Code Mode + SIL/FMI & docgen APIs), and `mcp` (**36 hybrid MCP tools**, JSON/SARIF CI reporting, and RBAC policy enforcement).
-- **Real-Time Collaboration, OIDC/JWT Auth & Presence (`syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-server`)**: Per-file `loro` CRDT collaboration over `axum` WebSockets with live collaborator presence pills (top bar & code editor), remote node selection highlights, world-space diagram cursors, OIDC/JWKS & JWT Bearer/token validation (`syssur-auth`) with session identity propagation, SQLite snapshot/delta persistence, and Git-friendly `.sysml` materialization.
+- **Real-Time Collaboration, PostgreSQL HA, OIDC/JWT Auth & Server RBAC (`syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-server`)**: Per-file `loro` CRDT collaboration over `axum` WebSockets with live collaborator presence pills, remote node selection highlights, world-space diagram cursors, OIDC/JWKS & JWT Bearer/token validation (`syssur-auth`), **server-side RBAC & `WhiteBox`/`BlackBox`/`Deny` enforcement** (per-peer filtered WebSocket fan-out + read-only `BlackBox` interface projections, OSLC/TRS & ALM policy filtering, Admin REST API `/api/v1/projects/{id}/policy`, persistent `audit_logs`), **dual SQLite & PostgreSQL (`PostgresStore`) persistence** with versioned migrations, TLS (`rustls`), multi-replica `LISTEN/NOTIFY` cluster relay, distributed `pg_advisory_lock` coordination, and pure `.sysml` Git snapshot commits.
 
 ## Workspace Crates
 
@@ -58,9 +58,9 @@ Each workspace crate includes its own `README.md` with module structure, target 
 - [`crates/syssur-sim`](crates/syssur-sim/README.md) — Pure-Rust simulation platform (Native & WASM): FMI 2.0/3.0 CS & ME (`fmi-tools/rust-fmi`), ODE RK4/RK45 + zero-crossing, `FMI-LS-BUS`, `FMI-LS-WASM`, Rhai SIL engine, native SysML v2 / KerML behavioral execution & auto UI Mock-ups, Trade Studies / Pareto / Tornado / Monte-Carlo (LHS), external multiphysics solver bridges, and CSV/Excel `.xlsx` ingestion
 - [`crates/syssur-migrate`](crates/syssur-migrate/README.md) — Pure-Rust OMG Part 2b SysML v1 → v2 migration engine (OMG XMI 2.5.1, Eclipse Papyrus `.uml` + `.notation`, Cameo/MagicDraw `.mdzip`, Enterprise Architect XMI; structural, behavioral & `views.sysml` + `@DiagramLayout` `v2`, Native & WASM)
 - [`crates/syssur-collab`](crates/syssur-collab/README.md) — Per-file `loro` CRDT collaboration and live `UserPresence` cursor/selection awareness
-- [`crates/syssur-store`](crates/syssur-store/README.md) — Async `ProjectStore` trait with SQLite (`sqlx`) implementation (PostgreSQL-ready schema), pure `.sysml` Git materializer, cross-repo pinned Git-revision SysML v2 dependency resolver (`git_deps`), and GitHub/GitLab/Gitea permission sync (`forge`)
-- [`crates/syssur-auth`](crates/syssur-auth/README.md) — OIDC discovery, JWKS caching with rotation refresh, JWS cryptographic verification (`RS*`/`PS*`/`ES*`/`EdDSA`/`HS*`), and normalized `UserIdentity` claims
-- [`crates/syssur-server`](crates/syssur-server/README.md) — `axum` WebSocket CRDT/presence hub + OIDC/JWT session identity propagation + CORS HTTP APIs (`/api/v1/auth/me`, `/api/v1/projects/{id}/sessions`, `/api/v1/verify`, `/api/v1/eval`, `/api/v1/sim/*`, `/api/v1/alm/*`, `/oslc/*`, `/api/v1/deps/resolve`, `/api/v1/forge/*`)
+- [`crates/syssur-store`](crates/syssur-store/README.md) — Async `ProjectStore` trait with dual SQLite (`SqliteStore`) and PostgreSQL (`PostgresStore`, TLS `rustls`, versioned `v1..v3` migrations, `LISTEN/NOTIFY` cluster sync, `pg_advisory_lock`) backends behind `StoreBackend`, pure `.sysml` Git materializer, cross-repo pinned Git-revision SysML v2 dependency resolver (`git_deps`), and GitHub/GitLab/Gitea permission sync (`forge`)
+- [`crates/syssur-auth`](crates/syssur-auth/README.md) — OIDC discovery, JWKS caching with rotation refresh, JWS cryptographic verification (`RS*`/`PS*`/`ES*`/`EdDSA`/`HS*`), normalized `UserIdentity` claims, and multi-layer RBAC policy resolver (`resolve_policy_for_identity`)
+- [`crates/syssur-server`](crates/syssur-server/README.md) — `axum` per-peer RBAC/Black-Box filtered WebSocket CRDT/presence hub + PostgreSQL multi-replica `LISTEN/NOTIFY` relay + OIDC/JWT auth + persistent audit trail + CORS HTTP APIs (`/api/v1/auth/me`, `/api/v1/projects/{id}/policy`, `/api/v1/projects/{id}/audit`, `/api/v1/projects/{id}/sessions`, `/api/v1/verify`, `/api/v1/eval`, `/api/v1/sim/*`, `/api/v1/alm/*`, `/oslc/*`, `/api/v1/deps/resolve`, `/api/v1/forge/*`)
 - [`crates/syssur-cli`](crates/syssur-cli/README.md) — Headless CI/CD CLI (`syssur`), document generation, simulation/safety/cyber/MBPLE/AUTOSAR/migration commands, Rhai Code Mode & SIL runner, and SysML v2 MCP server (`syssur mcp` / `syssur-mcp`, 36 hybrid tools)
 - [`crates/syssur-alm`](crates/syssur-alm/README.md) — Bidirectional ALM sync engine (Codebeamer REST API v3 + OAuth2/PKCE, OSLC-RM 2.1 / Core 3.0 RDF consumer, OMG ReqIF 1.2 / `.reqifz`, 3-way conflict resolution, and SysML v2 `@AlmItem` edit planner)
 - [`crates/syssur-app`](crates/syssur-app/README.md) — Pure Rust `egui` + `wgpu` (`eframe` + `egui_dock` + `rstar`) desktop & WASM graphical IDE with live behavioral animation, Simulation & Trade Studies tabs, Document Wizard, built-in AI assistant, and VS Code bridge
@@ -118,11 +118,19 @@ cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system export
 # Start the SysML v2 MCP server (Code Mode or Hybrid Mode with 36 tools)
 cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system mcp --mode hybrid
 
-# Start the collaborative sync & verification server
+# Start the collaborative sync & verification server (SQLite default, or PostgreSQL HA via SYSSUR_DB)
 cargo run -p syssur-server
 
-# Start syssur-server with OIDC/JWT authentication enforced
-SYSSUR_AUTH_MODE=required SYSSUR_OIDC_ISSUER=https://idp.example.com/realms/syssur SYSSUR_OIDC_AUDIENCE=syssur-server cargo run -p syssur-server
+# Start syssur-server backed by PostgreSQL + OIDC/JWT authentication & fail-closed RBAC enforced
+SYSSUR_DB=postgres://syssur:syssur@localhost:5432/syssur \
+SYSSUR_PG_SYNC=true \
+SYSSUR_AUTH_MODE=required \
+SYSSUR_OIDC_ISSUER=https://idp.example.com/realms/syssur \
+SYSSUR_OIDC_AUDIENCE=syssur-server \
+cargo run -p syssur-server
+
+# Or launch PostgreSQL + syssur-server with Docker Compose
+docker compose up -d postgres
 
 # Resolve pinned cross-repo Git dependencies and write syssur-deps.lock.json
 cargo run -p syssur-cli --bin syssur -- --workspace . deps --write-lock

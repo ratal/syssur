@@ -1,24 +1,30 @@
 # `syssur-server`
 
-Collaborative WebSocket CRDT hub, verification/simulation offload server, OSLC Core 3.0 / RM 2.1 / AM 2.1 provider, and ALM CORS proxy built on `axum` and `tokio`.
+Collaborative WebSocket CRDT hub with per-peer RBAC / `BlackBox` / `Deny` enforcement, dual SQLite & PostgreSQL (`LISTEN/NOTIFY` + `pg_advisory_lock`) persistence, persistent audit trail, verification/simulation offload, OSLC Core 3.0 / RM 2.1 / AM 2.1 provider, and ALM CORS proxy built on `axum` and `tokio`.
 
 ## Responsibilities & Modules
-- **WebSocket CRDT Hub & Core APIs (`src/main.rs`)**:
-  - Room-per-module `loro` CRDT synchronization & live `UserPresence` broadcast with OIDC/JWT identity propagation and anti-spoofing.
-  - Git snapshot commit endpoint backed by `syssur-store`.
-  - Health & build metadata (`GET /health`), session inspection (`GET /api/v1/auth/me`, `GET /api/v1/projects/{id}/sessions`).
-  - Browser/WASM offload endpoints for Z3 SMT verification (`POST /api/v1/verify`), expression evaluation (`POST /api/v1/eval`), native FMU & external solver execution (`/api/v1/sim/*`), Git dependency resolution (`POST /api/v1/deps/resolve`), and forge RBAC sync (`POST /api/v1/forge/sync-permissions`).
-- **OSLC Provider & TRS (`src/oslc.rs`)**: Exposes SysML v2 packages, requirements, and architecture resources over OSLC Core 3.0 / RM 2.1 / AM 2.1 (`application/rdf+xml`, `text/turtle`, `application/ld+json`), Tracked Resource Set (`/oslc/trs`), and Delegated UI Selection/Creation Dialogs.
-- **ALM CORS Proxy (`src/alm_proxy.rs`)**: Proxies Codebeamer REST v3, OAuth2 token exchanges, custom field discovery, and OSLC consumer requests for Browser/WASM clients (`/api/v1/alm/*`).
-- **ALM Webhooks & Scheduled Sync (`src/alm_automation.rs`)**: HMAC-SHA256 verified webhook intake and background scheduled ALM synchronization triggers.
+- **Per-Peer Filtered WebSocket CRDT Hub & Core APIs (`src/main.rs`)**:
+  - Per-session filtered `loro` CRDT fan-out: `WhiteBox` files sync bidirectionally via CRDT deltas, `BlackBox` files are delivered as read-only sanitized public interface snapshots (`SyncMessage::ReadOnlySnapshot`), and `Deny` files are omitted from versions, deltas, and presence.
+  - Role enforcement on WebSockets (`Viewer` read-only, `Verifier` verification-only diff guard, `Editor`/`Admin` full writes & Git commits) with structured `SyncMessage::Error` rejections.
+  - Multi-replica PostgreSQL `LISTEN/NOTIFY` relay (`SYSSUR_PG_SYNC=true`) synchronizing room files and live policy updates across stateless server pods.
+  - Health & build metadata (`GET /health` with `db_backend` & `rbac_enforced`), session inspection (`GET /api/v1/auth/me`, `GET /api/v1/projects/{id}/sessions`), Z3/eval/sim/deps offload (`/api/v1/verify`, `/api/v1/eval`, `/api/v1/sim/*`, `/api/v1/deps/resolve`).
+- **Multi-Layer Server RBAC, Admin REST API & Audit Trail (`src/rbac.rs`)**:
+  - Resolves effective role & package visibility in priority order: DB project policy (Admin API + persisted Forge sync) > static `SYSSUR_POLICY_FILE` > OIDC/JWT `roles`/`groups` claims > fail-closed default (`SYSSUR_DEFAULT_ROLE=viewer` when `SYSSUR_AUTH_MODE=required`).
+  - `GET /api/v1/projects/{project_id}/policy` (caller effective policy + full editable document for `Admin`), `PUT /api/v1/projects/{project_id}/policy` (`Admin` only, live-broadcasts policy refreshes to connected peers), and `GET /api/v1/projects/{project_id}/audit` (`Admin` only).
+- **Policy-Filtered OSLC Provider & TRS (`src/oslc.rs`)**: Filters `Deny` packages and redacts `BlackBox` internals across `/oslc/projects/{id}/query`, `/resources/{uuid}`, `/dialogs/select`, and `/trs/*`; requires write permission for `POST /dialogs/create`.
+- **ALM CORS Proxy & Automation (`src/alm_proxy.rs`, `src/alm_automation.rs`)**: RBAC-gated Codebeamer/OSLC proxy (`/api/v1/alm/*`), HMAC-SHA256 webhooks, and distributed-lock-protected (`pg_advisory_lock`) scheduled sync.
 
 ## Quick Start
 ```bash
-# Development mode (no auth required)
+# Development mode (SQLite in-memory, auth disabled)
 cargo run -p syssur-server
 
-# With OIDC/JWT authentication enforced
+# Enterprise PostgreSQL + OIDC/JWT + Fail-Closed RBAC
+SYSSUR_DB=postgres://syssur:syssur@localhost:5432/syssur \
+SYSSUR_DB_MAX_CONNS=16 \
+SYSSUR_PG_SYNC=true \
 SYSSUR_AUTH_MODE=required \
+SYSSUR_DEFAULT_ROLE=viewer \
 SYSSUR_OIDC_ISSUER=https://idp.example.com/realms/syssur \
 SYSSUR_OIDC_AUDIENCE=syssur-server \
 cargo run -p syssur-server

@@ -1252,14 +1252,21 @@ impl SyssurApp {
                                 (palette.text_muted, tr(locale, TextKey::Offline))
                             }
                         };
+                        let role_suffix = self
+                            .governance
+                            .effective_policy
+                            .as_ref()
+                            .filter(|_| self.conn_status == ConnStatus::Online)
+                            .map(|p| format!(" [{}]", p.role.label()))
+                            .unwrap_or_default();
                         ui.menu_button(
                             RichText::new(format!(
-                                "● {} ({conn_label})",
+                                "● {} ({conn_label}){role_suffix}",
                                 tr(locale, TextKey::SyncAndGit)
                             ))
                             .color(dot_color),
                             |ui| {
-                                ui.set_min_width(260.0);
+                                ui.set_min_width(280.0);
                                 ui.horizontal(|ui| {
                                     let [cr, cg, cb] = self.local_user_color;
                                     ui.label(
@@ -1278,8 +1285,15 @@ impl SyssurApp {
                                 ui.label(tr(locale, TextKey::SyncWsUrl));
                                 ui.add(
                                     TextEdit::singleline(&mut self.ws_url)
-                                        .desired_width(250.0)
+                                        .desired_width(260.0)
                                         .hint_text("ws://127.0.0.1:8090/ws/projects/rover-system"),
+                                );
+                                ui.label(tr(locale, TextKey::GovernanceBearerToken));
+                                ui.add(
+                                    TextEdit::singleline(&mut self.governance.auth_token)
+                                        .password(true)
+                                        .desired_width(260.0)
+                                        .hint_text("eyJhbGciOi... (optional OIDC JWT)"),
                                 );
                                 ui.horizontal(|ui| {
                                     if self.ws_client.is_none() {
@@ -1291,7 +1305,8 @@ impl SyssurApp {
                                     }
                                     if ui
                                         .add_enabled(
-                                            self.conn_status == ConnStatus::Online,
+                                            self.conn_status == ConnStatus::Online
+                                                && self.governance.can_commit_git(),
                                             egui::Button::new(tr(
                                                 locale,
                                                 TextKey::CommitGitSnapshot,
@@ -1313,6 +1328,12 @@ impl SyssurApp {
                                         ui.close();
                                     }
                                 });
+                                ui.separator();
+                                if ui.button(tr(locale, TextKey::GovernanceOpenBtn)).clicked() {
+                                    self.governance.open = true;
+                                    self.governance.fetch_policy(&self.ws_url, ui.ctx());
+                                    ui.close();
+                                }
                             },
                         );
                     });
@@ -1362,6 +1383,18 @@ impl SyssurApp {
                             warning_count
                         )
                     };
+                    if self.is_file_read_only(&self.active_file) {
+                        ui.separator();
+                        ui.label(
+                            RichText::new(format!(
+                                "🔒 {}",
+                                tr(locale, TextKey::GovernanceReadOnlyBadge)
+                            ))
+                            .small()
+                            .strong()
+                            .color(palette.warning),
+                        );
+                    }
                     if ui
                         .add(
                             egui::Button::new(RichText::new(diag_text).small().color(diag_color))

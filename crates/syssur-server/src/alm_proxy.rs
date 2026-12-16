@@ -1,4 +1,5 @@
-use crate::{with_cors_and_identity, AuthenticatedUser};
+use crate::{rbac, with_cors_and_identity, AppState, AuthenticatedUser};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -10,6 +11,8 @@ use syssur_alm::{
     AlmConnectionProfile, AlmCredentials, AlmFieldInfo, AlmTrackerInfo, SyncDirection,
     SyncExecutionReport, SyncPlan,
 };
+use syssur_auth::Role;
+use syssur_lang::visibility::policy_filtered_graph;
 use syssur_lang::SysmlEngine;
 
 #[derive(Deserialize)]
@@ -40,6 +43,8 @@ pub(crate) struct AlmFieldsHttpResponse {
 
 #[derive(Deserialize)]
 pub(crate) struct AlmDiffHttpRequest {
+    #[serde(default)]
+    pub(crate) project_id: Option<String>,
     pub(crate) profile: AlmConnectionProfile,
     #[serde(default)]
     pub(crate) credentials: AlmCredentials,
@@ -52,6 +57,8 @@ pub(crate) struct AlmDiffHttpRequest {
 
 #[derive(Deserialize)]
 pub(crate) struct AlmSyncHttpRequest {
+    #[serde(default)]
+    pub(crate) project_id: Option<String>,
     pub(crate) profile: AlmConnectionProfile,
     #[serde(default)]
     pub(crate) credentials: AlmCredentials,
@@ -110,6 +117,7 @@ pub(crate) async fn api_alm_fields(
 }
 
 pub(crate) async fn api_alm_diff(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<AlmDiffHttpRequest>,
 ) -> Response {
@@ -122,7 +130,14 @@ pub(crate) async fn api_alm_diff(
     };
 
     let parsed = SysmlEngine::parse_workspace(&req.files);
-    let local = extract_local_alm_records(&parsed.graph, &mapping);
+    let pid = req
+        .project_id
+        .as_deref()
+        .or(req.profile.project_id.as_deref())
+        .unwrap_or("default");
+    let policy = rbac::resolve_user_policy(&state, pid, &user).await;
+    let filtered = policy_filtered_graph(&req.files, &BTreeMap::new(), &parsed.graph, &policy);
+    let local = extract_local_alm_records(filtered.as_ref(), &mapping);
     let profile = req.profile;
     let creds = req.credentials;
     let direction = req.direction;
@@ -149,9 +164,29 @@ pub(crate) async fn api_alm_diff(
 }
 
 pub(crate) async fn api_alm_sync(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<AlmSyncHttpRequest>,
 ) -> Response {
+    let pid = req
+        .project_id
+        .clone()
+        .or_else(|| req.profile.project_id.clone())
+        .unwrap_or_else(|| "default".to_string());
+    let policy = match rbac::require_min_role(
+        &state,
+        &pid,
+        &user,
+        Role::Editor,
+        "alm.sync",
+        &req.profile.name,
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(resp) => return *resp,
+    };
+
     let Some(mapping) = req.profile.trackers.get(req.tracker_index).cloned() else {
         return err_response(
             StatusCode::BAD_REQUEST,
@@ -161,20 +196,41 @@ pub(crate) async fn api_alm_sync(
     };
 
     let parsed = SysmlEngine::parse_workspace(&req.files);
+    let filtered =
+        policy_filtered_graph(&req.files, &BTreeMap::new(), &parsed.graph, &policy).into_owned();
     let profile = req.profile;
+    let profile_name = profile.name.clone();
     let creds = req.credentials;
     let files = req.files;
     let plan = req.plan;
 
     let res = tokio::task::spawn_blocking(move || -> Result<SyncExecutionReport, String> {
         let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
-        execute_sync(conn.as_ref(), &files, &parsed.graph, &mapping, &plan)
-            .map_err(|e| e.to_string())
+        execute_sync(conn.as_ref(), &files, &filtered, &mapping, &plan).map_err(|e| e.to_string())
     })
     .await;
 
     match res {
-        Ok(Ok(report)) => with_cors_and_identity(Json(report).into_response(), &user),
+        Ok(Ok(report)) => {
+            rbac::record_audit(
+                &state,
+                rbac::AuditEvent {
+                    project_id: &pid,
+                    user: &user,
+                    role: policy.role,
+                    action: "alm.sync",
+                    target: &profile_name,
+                    outcome: "allowed",
+                    detail: &format!(
+                        "pulled={} pushed={}",
+                        report.pulled_created + report.pulled_updated,
+                        report.pushed_created + report.pushed_updated
+                    ),
+                },
+            )
+            .await;
+            with_cors_and_identity(Json(report).into_response(), &user)
+        }
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
         Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
     }

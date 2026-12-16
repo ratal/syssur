@@ -243,3 +243,12 @@ docgen-pick-template = 기업용 .docx 템플릿...
 docgen-pick-logo = 표지 로고 (.png)...
 docgen-save-spec = .syssur-doc.json 저장
 docgen-load-spec = .syssur-doc.json 불러오기
+
+governance-title = 거버넌스 및 접근 제어
+governance-open-btn = 거버넌스 및 접근…
+governance-role-label = 유효 역할:
+governance-bearer-token = Bearer / JWT 토큰:
+governance-read-only-badge = 읽기 전용 (Black-Box):
+governance-add-rule = + 규칙 추가
+governance-save-policy = 서버에 정책 저장
+governance-audit-heading = 감사 로그

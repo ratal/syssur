@@ -15,6 +15,11 @@ use syssur_model::{DiagnosticSeverity, ElementId, InstancePath, SysmlElementKind
 impl SyssurApp {
     pub(crate) fn execute_command(&mut self, cmd: SyssurCommand) {
         let file = cmd.target_file().to_string();
+        if self.is_file_read_only(&file) {
+            self.status_line =
+                format!("Read-only: '{file}' is protected by server policy (Viewer / Black-Box)");
+            return;
+        }
         let Some(doc) = self.collab.files.get(&file) else {
             self.status_line = format!("Command error: file '{file}' not open");
             return;

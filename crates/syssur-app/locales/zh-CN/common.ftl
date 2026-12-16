@@ -243,3 +243,12 @@ docgen-pick-template = 企业 .docx 模板...
 docgen-pick-logo = 封面徽标 (.png)...
 docgen-save-spec = 保存 .syssur-doc.json
 docgen-load-spec = 加载 .syssur-doc.json
+
+governance-title = 治理与访问控制
+governance-open-btn = 治理与访问…
+governance-role-label = 有效角色：
+governance-bearer-token = Bearer / JWT 令牌：
+governance-read-only-badge = 只读 (Black-Box)：
+governance-add-rule = + 添加规则
+governance-save-policy = 保存策略到服务器
+governance-audit-heading = 审计日志

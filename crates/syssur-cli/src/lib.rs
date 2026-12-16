@@ -9,7 +9,7 @@ pub mod workspace;
 
 use crate::code_mode::CodeModeLimits;
 use crate::mcp::{run_http, run_stdio, McpMode, McpServerState};
-use crate::policy::{LocalPolicy, Role};
+use crate::policy::{CliRole, LocalPolicy};
 use crate::workspace::{WorkspaceSession, WorkspaceSource};
 use clap::Args;
 use std::collections::BTreeMap;
@@ -47,7 +47,7 @@ pub struct WorkspaceCliArgs {
 
     /// RBAC role (viewer, verifier, editor, admin)
     #[arg(long, global = true, value_enum)]
-    pub role: Option<Role>,
+    pub role: Option<CliRole>,
 
     /// JSON RBAC policy file
     #[arg(long, global = true)]
@@ -93,7 +93,7 @@ impl WorkspaceCliArgs {
 
     pub fn build_policy(&self) -> Result<Arc<LocalPolicy>, String> {
         let p = LocalPolicy::from_cli(
-            self.role,
+            self.role.map(Into::into),
             self.policy.as_deref(),
             &self.allow_pkgs,
             &self.black_box_pkgs,

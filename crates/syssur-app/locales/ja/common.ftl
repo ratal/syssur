@@ -243,3 +243,12 @@ docgen-pick-template = 企業テンプレート (.docx)...
 docgen-pick-logo = 表紙ロゴ (.png)...
 docgen-save-spec = .syssur-doc.json を保存
 docgen-load-spec = .syssur-doc.json を読込
+
+governance-title = ガバナンスとアクセス制御
+governance-open-btn = ガバナンスとアクセス…
+governance-role-label = 有効なロール:
+governance-bearer-token = Bearer / JWT トークン:
+governance-read-only-badge = 読み取り専用 (Black-Box):
+governance-add-rule = + ルール追加
+governance-save-policy = サーバーにポリシーを保存
+governance-audit-heading = 監査ログ

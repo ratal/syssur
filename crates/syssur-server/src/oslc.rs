@@ -1,15 +1,17 @@
-use crate::{with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{rbac, with_cors_and_identity, AppState, AuthenticatedUser};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use syssur_auth::{AccessPolicy, UserIdentity, WriteScope};
 use syssur_lang::rdf::{
     export_oslc_compact_preview, export_single_resource_rdf, list_projected_resource_iris,
     query_oslc_resources, RdfFormat,
 };
+use syssur_lang::visibility::policy_filtered_graph;
 use syssur_lang::SysmlEngine;
 use syssur_model::DefinitionGraph;
 use syssur_store::ProjectStore;
@@ -106,12 +108,15 @@ fn oslc_response(
     with_cors_and_identity(resp, user)
 }
 
-pub(crate) async fn load_project_graph(state: &AppState, project_id: &str) -> DefinitionGraph {
+pub(crate) async fn load_project_files(
+    state: &AppState,
+    project_id: &str,
+) -> BTreeMap<String, String> {
     let room_opt = {
         let rooms = state.rooms.lock().await;
         rooms.get(project_id).cloned()
     };
-    let files: BTreeMap<String, String> = if let Some(room) = room_opt {
+    if let Some(room) = room_opt {
         let collab = room.collab.lock().await;
         collab.snapshot_texts()
     } else if let Ok(snaps) = state.store.list_files(project_id).await {
@@ -121,8 +126,25 @@ pub(crate) async fn load_project_graph(state: &AppState, project_id: &str) -> De
             .collect()
     } else {
         BTreeMap::new()
-    };
+    }
+}
+
+pub(crate) async fn load_project_graph(state: &AppState, project_id: &str) -> DefinitionGraph {
+    let files = load_project_files(state, project_id).await;
     SysmlEngine::parse_workspace(&files).graph
+}
+
+/// Loads `project_id`'s graph filtered through `user`'s effective RBAC/visibility policy
+/// (`Deny` packages omitted, `BlackBox` packages redacted to their public interfaces).
+pub(crate) async fn load_project_graph_for_user(
+    state: &AppState,
+    project_id: &str,
+    user: &UserIdentity,
+) -> DefinitionGraph {
+    let files = load_project_files(state, project_id).await;
+    let raw_graph = SysmlEngine::parse_workspace(&files).graph;
+    let policy = rbac::resolve_user_policy(state, project_id, user).await;
+    policy_filtered_graph(&files, &BTreeMap::new(), &raw_graph, &policy).into_owned()
 }
 
 pub(crate) async fn record_trs_snapshot(
@@ -410,7 +432,7 @@ pub(crate) async fn get_oslc_query(
     AuthenticatedUser(user): AuthenticatedUser,
     headers: HeaderMap,
 ) -> Response {
-    let graph = load_project_graph(&state, &project_id).await;
+    let graph = load_project_graph_for_user(&state, &project_id, &user).await;
     let base = base_iri_for(&headers, &project_id);
     let fmt = negotiate_format(&headers, false);
     match query_oslc_resources(
@@ -441,7 +463,7 @@ pub(crate) async fn get_oslc_resource(
     AuthenticatedUser(user): AuthenticatedUser,
     headers: HeaderMap,
 ) -> Response {
-    let graph = load_project_graph(&state, &project_id).await;
+    let graph = load_project_graph_for_user(&state, &project_id, &user).await;
     let base = base_iri_for(&headers, &project_id);
     let fmt = negotiate_format(&headers, true);
 
@@ -553,7 +575,7 @@ pub(crate) async fn get_oslc_trs_base(
 ) -> Response {
     let origin = origin_for(&headers);
     let base_iri = base_iri_for(&headers, &project_id);
-    let graph = load_project_graph(&state, &project_id).await;
+    let graph = load_project_graph_for_user(&state, &project_id, &user).await;
     let pairs = list_projected_resource_iris(&graph, Some(&base_iri));
     let base_url = format!("{origin}/oslc/projects/{project_id}/trs/base");
     let cutoff = state
@@ -597,6 +619,12 @@ pub(crate) async fn get_oslc_trs_changelog(
         record_trs_snapshot(&state, &project_id, &graph, &base_iri).await;
     }
     let log_url = format!("{origin}/oslc/projects/{project_id}/trs/changelog");
+    let visible_graph = load_project_graph_for_user(&state, &project_id, &user).await;
+    let visible_iris: HashSet<String> =
+        list_projected_resource_iris(&visible_graph, Some(&base_iri))
+            .into_iter()
+            .map(|(_, iri)| iri)
+            .collect();
     let events: Vec<_> = {
         let trs_all = state.trs_log.lock().await;
         trs_all
@@ -604,6 +632,10 @@ pub(crate) async fn get_oslc_trs_changelog(
             .map(|s| {
                 s.events
                     .iter()
+                    .filter(|ev| {
+                        matches!(ev.kind, TrsEventKind::Deletion)
+                            || visible_iris.contains(&ev.changed_iri)
+                    })
                     .rev()
                     .map(|ev| {
                         let ty = match ev.kind {
@@ -672,7 +704,7 @@ pub(crate) async fn get_oslc_selection_dialog(
     AuthenticatedUser(user): AuthenticatedUser,
     headers: HeaderMap,
 ) -> Response {
-    let graph = load_project_graph(&state, &project_id).await;
+    let graph = load_project_graph_for_user(&state, &project_id, &user).await;
     let base = base_iri_for(&headers, &project_id);
 
     let mut items = Vec::new();
@@ -961,6 +993,41 @@ pub(crate) async fn post_oslc_creation_dialog(
         },
     );
     let pkg = sanitize_sysml_ident(&req.package, "Requirements");
+    let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+    let write_scope = if is_constraint {
+        WriteScope::General
+    } else {
+        WriteScope::VerificationOnly
+    };
+    if let Err(msg) = policy.can_write(Some(&pkg), write_scope) {
+        return rbac::forbidden_response(
+            &state,
+            &project_id,
+            &user,
+            policy.role,
+            "oslc.create",
+            &pkg,
+            &msg,
+        )
+        .await;
+    }
+    rbac::record_audit(
+        &state,
+        rbac::AuditEvent {
+            project_id: &project_id,
+            user: &user,
+            role: policy.role,
+            action: "oslc.create",
+            target: &format!("{pkg}::{ident}"),
+            outcome: "allowed",
+            detail: if is_constraint {
+                "OSLC creation dialog constraint"
+            } else {
+                "OSLC creation dialog requirement"
+            },
+        },
+    )
+    .await;
     let file = if req.file.trim().is_empty() {
         "requirements.sysml".to_string()
     } else {

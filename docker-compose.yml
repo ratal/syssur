@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-syssur}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syssur}
+      POSTGRES_DB: ${POSTGRES_DB:-syssur}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - syssur_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-syssur} -d ${POSTGRES_DB:-syssur}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  syssur-server:
+    image: rust:1-bookworm
+    working_dir: /app
+    command: >
+      cargo run --release -p syssur-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SYSSUR_ADDR: "0.0.0.0:8090"
+      SYSSUR_DB: "postgres://${POSTGRES_USER:-syssur}:${POSTGRES_PASSWORD:-syssur}@postgres:5432/${POSTGRES_DB:-syssur}"
+      SYSSUR_DB_MAX_CONNS: "${SYSSUR_DB_MAX_CONNS:-16}"
+      SYSSUR_PG_SYNC: "${SYSSUR_PG_SYNC:-true}"
+      SYSSUR_GIT_DIR: "/data/repos"
+      SYSSUR_DEPS_CACHE: "/data/deps-cache"
+      SYSSUR_AUTH_MODE: "${SYSSUR_AUTH_MODE:-disabled}"
+      SYSSUR_DEFAULT_ROLE: "${SYSSUR_DEFAULT_ROLE:-}"
+      SYSSUR_DEFAULT_VISIBILITY: "${SYSSUR_DEFAULT_VISIBILITY:-white-box}"
+      SYSSUR_OIDC_ISSUER: "${SYSSUR_OIDC_ISSUER:-}"
+      SYSSUR_OIDC_AUDIENCE: "${SYSSUR_OIDC_AUDIENCE:-}"
+    ports:
+      - "${SYSSUR_PORT:-8090}:8090"
+    volumes:
+      - .:/app
+      - syssur_server_data:/data
+
+volumes:
+  syssur_pg_data:
+  syssur_server_data:

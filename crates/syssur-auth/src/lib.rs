@@ -3,12 +3,17 @@
 
 pub mod claims;
 pub mod jwk;
+pub mod policy;
 pub mod validator;
 
 pub use claims::{Audience, JwtHeader, KeycloakRealmAccess, RawJwtClaims, UserIdentity};
 pub use jwk::{
     fetch_jwks, fetch_oidc_discovery, sign_hs_jwt, verify_hmac, verify_with_jwk, Jwk, JwkSet,
     JwtAlgorithm, OidcDiscoveryDocument,
+};
+pub use policy::{
+    resolve_policy_for_identity, AccessPolicy, LocalPolicy, OidcClaimMapping, PackageVisibility,
+    PolicyFileSpec, ProjectPolicyDocument, Role, SubjectPolicyRule, WriteScope,
 };
 pub use validator::{AuthConfig, AuthError, AuthMode, TokenValidator};
 
@@ -425,5 +430,120 @@ mod tests {
         assert!(jwks_hits.load(Ordering::SeqCst) >= 2);
 
         srv.abort();
+    }
+
+    #[test]
+    fn multi_layer_rbac_resolution_precedence_and_prefix_matching() {
+        let mut tier1_pkgs = std::collections::BTreeMap::new();
+        tier1_pkgs.insert("OemCore".to_string(), PackageVisibility::BlackBox);
+        tier1_pkgs.insert(
+            "OemCore::PublicApi".to_string(),
+            PackageVisibility::WhiteBox,
+        );
+        tier1_pkgs.insert("TopSecret".to_string(), PackageVisibility::Deny);
+
+        let mut db_doc = ProjectPolicyDocument {
+            project_id: "proj-1".to_string(),
+            default_role: Role::Viewer,
+            default_visibility: PackageVisibility::WhiteBox,
+            default_packages: std::collections::BTreeMap::new(),
+            rules: vec![
+                SubjectPolicyRule {
+                    group: Some("tier1-suppliers".to_string()),
+                    role: Role::Editor,
+                    default_visibility: PackageVisibility::WhiteBox,
+                    packages: tier1_pkgs,
+                    ..Default::default()
+                },
+                SubjectPolicyRule {
+                    username: Some("carol".to_string()),
+                    role: Role::Verifier,
+                    default_visibility: PackageVisibility::BlackBox,
+                    packages: std::collections::BTreeMap::new(),
+                    ..Default::default()
+                },
+            ],
+            updated_by: Some("admin".to_string()),
+            updated_at_unix: 100,
+        };
+        db_doc
+            .default_packages
+            .insert("TopSecret".to_string(), PackageVisibility::Deny);
+
+        let mapping = OidcClaimMapping::default();
+
+        // 1. Direct user rule overrides group rule
+        let mut carol = UserIdentity::anonymous();
+        carol.authenticated = true;
+        carol.subject = "u-carol".to_string();
+        carol.preferred_username = Some("carol".to_string());
+        carol.groups = vec!["tier1-suppliers".to_string()];
+        let pol_carol = resolve_policy_for_identity(
+            &carol,
+            Some(&db_doc),
+            None,
+            &mapping,
+            Role::Viewer,
+            PackageVisibility::WhiteBox,
+        );
+        assert_eq!(pol_carol.role, Role::Verifier);
+        assert_eq!(pol_carol.default_visibility, PackageVisibility::BlackBox);
+        assert_eq!(
+            pol_carol.package_visibility("TopSecret"),
+            PackageVisibility::Deny
+        );
+
+        // 2. Group rule applies longest-prefix matching (`OemCore::PublicApi` > `OemCore`)
+        let mut bob = UserIdentity::anonymous();
+        bob.authenticated = true;
+        bob.subject = "u-bob".to_string();
+        bob.preferred_username = Some("bob".to_string());
+        bob.groups = vec!["tier1-suppliers".to_string()];
+        let pol_bob = resolve_policy_for_identity(
+            &bob,
+            Some(&db_doc),
+            None,
+            &mapping,
+            Role::Viewer,
+            PackageVisibility::WhiteBox,
+        );
+        assert_eq!(pol_bob.role, Role::Editor);
+        assert_eq!(
+            pol_bob.package_visibility("OemCore::Internal"),
+            PackageVisibility::BlackBox
+        );
+        assert_eq!(
+            pol_bob.package_visibility("OemCore::PublicApi"),
+            PackageVisibility::WhiteBox
+        );
+        assert_eq!(
+            pol_bob.package_visibility("TopSecret"),
+            PackageVisibility::Deny
+        );
+
+        // 3. Unlisted authenticated user falls back to fail-closed Viewer (or OIDC role claim)
+        let mut dave = UserIdentity::anonymous();
+        dave.authenticated = true;
+        dave.subject = "u-dave".to_string();
+        let pol_dave = resolve_policy_for_identity(
+            &dave,
+            Some(&db_doc),
+            None,
+            &mapping,
+            Role::Viewer,
+            PackageVisibility::WhiteBox,
+        );
+        assert_eq!(pol_dave.role, Role::Viewer);
+
+        dave.roles = vec!["syssur:admin".to_string()];
+        let pol_dave_admin = resolve_policy_for_identity(
+            &dave,
+            Some(&db_doc),
+            None,
+            &mapping,
+            Role::Viewer,
+            PackageVisibility::WhiteBox,
+        );
+        assert_eq!(pol_dave_admin.role, Role::Admin);
     }
 }

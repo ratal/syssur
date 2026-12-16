@@ -67,6 +67,8 @@ ewebsock = "0.8"
 axum = { version = "0.8", features = ["ws"] }
 sqlx = { version = "0.9", default-features = false, features = [
     "sqlite",
+    "postgres",
+    "tls-rustls",
     "runtime-tokio",
 ] }
 clap = { version = "4", features = ["derive", "env"] }

@@ -77,6 +77,23 @@ pub enum SyncMessage {
         files: Vec<String>,
     },
     Presence(UserPresence),
+    /// Server-pushed effective RBAC role and package visibility map for the connected peer.
+    PolicyInfo {
+        role: String,
+        default_visibility: String,
+        #[serde(default)]
+        packages: BTreeMap<String, String>,
+    },
+    /// Read-only sanitized public interface snapshot for a Black-Box file (never mixed into CRDT oplog).
+    ReadOnlySnapshot {
+        file: String,
+        content: String,
+    },
+    /// Structured server rejection (e.g., RBAC forbidden delta or commit attempt).
+    Error {
+        code: String,
+        message: String,
+    },
 }
 
 pub struct FileDoc {

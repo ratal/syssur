@@ -497,6 +497,14 @@ pub enum TextKey {
     DocGenPickLogo,
     DocGenSaveSpec,
     DocGenLoadSpec,
+    GovernanceTitle,
+    GovernanceOpenBtn,
+    GovernanceRoleLabel,
+    GovernanceBearerToken,
+    GovernanceReadOnlyBadge,
+    GovernanceAddRule,
+    GovernanceSavePolicy,
+    GovernanceAuditHeading,
 }
 
 impl TextKey {
@@ -982,6 +990,14 @@ impl TextKey {
         Self::DocGenPickLogo,
         Self::DocGenSaveSpec,
         Self::DocGenLoadSpec,
+        Self::GovernanceTitle,
+        Self::GovernanceOpenBtn,
+        Self::GovernanceRoleLabel,
+        Self::GovernanceBearerToken,
+        Self::GovernanceReadOnlyBadge,
+        Self::GovernanceAddRule,
+        Self::GovernanceSavePolicy,
+        Self::GovernanceAuditHeading,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1468,6 +1484,14 @@ impl TextKey {
             Self::DocGenPickLogo => "docgen-pick-logo",
             Self::DocGenSaveSpec => "docgen-save-spec",
             Self::DocGenLoadSpec => "docgen-load-spec",
+            Self::GovernanceTitle => "governance-title",
+            Self::GovernanceOpenBtn => "governance-open-btn",
+            Self::GovernanceRoleLabel => "governance-role-label",
+            Self::GovernanceBearerToken => "governance-bearer-token",
+            Self::GovernanceReadOnlyBadge => "governance-read-only-badge",
+            Self::GovernanceAddRule => "governance-add-rule",
+            Self::GovernanceSavePolicy => "governance-save-policy",
+            Self::GovernanceAuditHeading => "governance-audit-heading",
         }
     }
 }

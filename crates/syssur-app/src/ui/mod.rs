@@ -7,6 +7,7 @@ pub(crate) mod docgen;
 pub(crate) mod dock;
 pub(crate) mod explorer;
 pub(crate) mod fta_canvas;
+pub(crate) mod governance;
 pub(crate) mod hara;
 pub(crate) mod icons;
 pub(crate) mod inspector;

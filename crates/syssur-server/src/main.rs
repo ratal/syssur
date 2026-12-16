@@ -1,10 +1,12 @@
 //! `syssur-server`: Axum HTTP + WebSocket hub multiplexing per-file Loro CRDT
-//! deltas with bidirectional `VersionVector` handshake, SQLite persistence,
-//! and pure `.sysml` Git snapshot commits.
+//! deltas with per-peer RBAC / Black-Box / Deny enforcement, dual SQLite &
+//! PostgreSQL persistence (`LISTEN/NOTIFY` multi-replica sync + `pg_advisory_lock`),
+//! persistent audit trail, OSLC/ALM services, and pure `.sysml` Git snapshot commits.
 
 mod alm_automation;
 mod alm_proxy;
 mod oslc;
+mod rbac;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Path, State};
@@ -19,22 +21,34 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use syssur_auth::{AuthConfig, TokenValidator, UserIdentity};
-use syssur_collab::{color_for_user_id, ProjectCollab, SyncMessage};
+use syssur_auth::{
+    AccessPolicy, AuthConfig, AuthMode, ProjectPolicyDocument, Role, TokenValidator, UserIdentity,
+    WriteScope,
+};
+use syssur_collab::{color_for_user_id, FileDoc, ProjectCollab, SyncMessage, UserPresence};
 use syssur_lang::eval::{evaluate_expression, verify_workspace_with_solver};
+use syssur_lang::visibility::{
+    is_verification_only_diff, package_for_element_id, packages_in_file, project_file_for_policy,
+    FileProjection,
+};
 use syssur_lang::SysmlEngine;
 use syssur_store::forge::{sync_forge_permissions, ForgePermissionSyncResult, ForgeSyncConfig};
 use syssur_store::git_deps::{
     discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
 };
-use syssur_store::{ProjectStore, SqliteStore, StoredFileSnapshot};
-use tokio::sync::{broadcast, mpsc, Mutex};
+use syssur_store::{ClusterEvent, ProjectStore, StoreBackend, StoredFileSnapshot};
+use tokio::sync::{mpsc, Mutex};
 use tracing::{info, warn};
+
+#[derive(Clone)]
+struct PeerSession {
+    user: UserIdentity,
+    direct_tx: mpsc::UnboundedSender<String>,
+}
 
 struct RoomState {
     collab: Mutex<ProjectCollab>,
-    tx: broadcast::Sender<String>,
-    sessions: Mutex<HashMap<u64, UserIdentity>>,
+    sessions: Mutex<HashMap<u64, PeerSession>>,
     next_session_id: AtomicU64,
 }
 
@@ -42,10 +56,13 @@ pub(crate) type AlmSyncLockMap = HashMap<(String, String), Arc<Mutex<()>>>;
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub(crate) store: SqliteStore,
+    pub(crate) store: StoreBackend,
     pub(crate) git_root: PathBuf,
     pub(crate) deps_cache: PathBuf,
     pub(crate) auth: TokenValidator,
+    pub(crate) policy_cfg: rbac::ServerPolicyConfig,
+    pub(crate) policy_cache: Arc<Mutex<HashMap<String, Option<ProjectPolicyDocument>>>>,
+    pub(crate) node_id: String,
     pub(crate) synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
     pub(crate) rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
     pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
@@ -60,6 +77,8 @@ struct HealthResponse {
     status: &'static str,
     service: &'static str,
     auth_mode: &'static str,
+    db_backend: &'static str,
+    rbac_enforced: bool,
     version: &'static str,
     git_sha: &'static str,
     build_date: &'static str,
@@ -162,6 +181,16 @@ async fn main() {
         .init();
 
     let db_url = std::env::var("SYSSUR_DB").unwrap_or_else(|_| "sqlite::memory:".to_string());
+    let max_conns: u32 = std::env::var("SYSSUR_DB_MAX_CONNS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_else(|| {
+            if StoreBackend::is_postgres_url(&db_url) {
+                16
+            } else {
+                4
+            }
+        });
     let git_root = PathBuf::from(
         std::env::var("SYSSUR_GIT_DIR").unwrap_or_else(|_| ".syssur-repos".to_string()),
     );
@@ -170,17 +199,27 @@ async fn main() {
     );
     let auth_config = AuthConfig::from_env().expect("load OIDC/JWT auth config");
     let auth = TokenValidator::new(auth_config).expect("initialize TokenValidator");
+    let policy_cfg =
+        rbac::ServerPolicyConfig::from_env(auth.mode()).expect("load server RBAC policy config");
     info!(
         auth_mode = auth.mode().as_str(),
+        default_role = policy_cfg.default_role.as_str(),
+        default_visibility = policy_cfg.default_visibility.as_str(),
         issuer = ?auth.config().issuer,
-        "initialized syssur-server auth"
+        "initialized syssur-server auth & RBAC"
     );
 
-    let store = SqliteStore::connect(&db_url)
+    let store = StoreBackend::connect(&db_url, max_conns)
         .await
-        .expect("connect sqlite store");
+        .expect("connect database store");
+    info!(
+        db_backend = store.backend_name(),
+        max_conns,
+        pg_sync = policy_cfg.pg_sync_enabled && store.is_postgres(),
+        "connected project store"
+    );
 
-    let app = build_router_with_auth(store, git_root, deps_cache, auth);
+    let app = build_router_with_policy(store, git_root, deps_cache, auth, policy_cfg);
 
     let addr = std::env::var("SYSSUR_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -195,21 +234,37 @@ async fn main() {
 }
 
 #[cfg(test)]
-fn build_router(store: SqliteStore, git_root: PathBuf) -> Router {
+fn build_router(store: impl Into<StoreBackend>, git_root: PathBuf) -> Router {
     let deps_cache = git_root.join(".deps-cache");
     build_router_with_cache(store, git_root, deps_cache)
 }
 
 #[cfg(test)]
-fn build_router_with_cache(store: SqliteStore, git_root: PathBuf, deps_cache: PathBuf) -> Router {
+fn build_router_with_cache(
+    store: impl Into<StoreBackend>,
+    git_root: PathBuf,
+    deps_cache: PathBuf,
+) -> Router {
     build_router_with_auth(store, git_root, deps_cache, TokenValidator::disabled())
 }
 
+#[cfg(test)]
 fn build_router_with_auth(
-    store: SqliteStore,
+    store: impl Into<StoreBackend>,
     git_root: PathBuf,
     deps_cache: PathBuf,
     auth: TokenValidator,
+) -> Router {
+    let policy_cfg = rbac::ServerPolicyConfig::for_auth_mode(auth.mode());
+    build_router_with_policy(store.into(), git_root, deps_cache, auth, policy_cfg)
+}
+
+fn build_router_with_policy(
+    store: StoreBackend,
+    git_root: PathBuf,
+    deps_cache: PathBuf,
+    auth: TokenValidator,
+    policy_cfg: rbac::ServerPolicyConfig,
 ) -> Router {
     let mut init_alm_registry = HashMap::new();
     if let Ok(cfg_path) = std::env::var("SYSSUR_ALM_CONFIG") {
@@ -240,11 +295,16 @@ fn build_router_with_auth(
         }
     }
 
+    let node_id = format!("node-{}-{}", std::process::id(), rbac::now_unix_secs());
+    let pg_sync = policy_cfg.pg_sync_enabled && store.is_postgres();
     let state = AppState {
         store,
         git_root,
         deps_cache,
         auth,
+        policy_cfg,
+        policy_cache: Arc::new(Mutex::new(HashMap::new())),
+        node_id,
         synced_permissions: Arc::new(Mutex::new(HashMap::new())),
         rooms: Arc::new(Mutex::new(HashMap::new())),
         trs_log: Arc::new(Mutex::new(HashMap::new())),
@@ -253,6 +313,9 @@ fn build_router_with_auth(
         alm_sync_locks: Arc::new(Mutex::new(HashMap::new())),
     };
     alm_automation::spawn_alm_scheduler(state.clone());
+    if pg_sync {
+        spawn_cluster_event_relay(state.clone());
+    }
 
     Router::new()
         .route("/health", get(health))
@@ -261,6 +324,16 @@ fn build_router_with_auth(
         .route(
             "/api/v1/projects/{project_id}/sessions",
             get(api_project_sessions).options(cors_preflight),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/policy",
+            get(rbac::api_get_project_policy)
+                .put(rbac::api_put_project_policy)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/audit",
+            get(rbac::api_get_project_audit).options(cors_preflight),
         )
         .route("/api/v1/verify", post(api_verify).options(cors_preflight))
         .route("/api/v1/eval", post(api_eval).options(cors_preflight))
@@ -373,7 +446,7 @@ pub(crate) fn with_cors(mut resp: Response) -> Response {
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+        HeaderValue::from_static("GET, POST, PUT, DELETE, OPTIONS"),
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
@@ -402,6 +475,8 @@ fn default_true() -> bool {
 
 #[derive(Deserialize)]
 struct VerifyHttpRequest {
+    #[serde(default)]
+    project_id: Option<String>,
     files: BTreeMap<String, String>,
     #[serde(default)]
     external_libraries: BTreeMap<String, String>,
@@ -411,6 +486,8 @@ struct VerifyHttpRequest {
 
 #[derive(Deserialize)]
 struct EvalHttpRequest {
+    #[serde(default)]
+    project_id: Option<String>,
     files: BTreeMap<String, String>,
     #[serde(default)]
     external_libraries: BTreeMap<String, String>,
@@ -433,8 +510,10 @@ async fn api_project_sessions(
         Some(room) => {
             drop(rooms);
             let guard = room.sessions.lock().await;
-            let mut entries: Vec<(u64, UserIdentity)> =
-                guard.iter().map(|(id, u)| (*id, u.clone())).collect();
+            let mut entries: Vec<(u64, UserIdentity)> = guard
+                .iter()
+                .map(|(id, sess)| (*id, sess.user.clone()))
+                .collect();
             entries.sort_by_key(|(id, _)| *id);
             entries.into_iter().map(|(_, u)| u).collect()
         }
@@ -443,13 +522,41 @@ async fn api_project_sessions(
     with_cors_and_identity(Json(sessions).into_response(), &user)
 }
 
+async fn filter_submitted_files(
+    state: &AppState,
+    project_id: Option<&str>,
+    user: &UserIdentity,
+    files: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let Some(pid) = project_id.filter(|s| !s.trim().is_empty()) else {
+        return files;
+    };
+    let policy = rbac::resolve_user_policy(state, pid, user).await;
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+    let mut out = BTreeMap::new();
+    for (file, content) in files {
+        match project_file_for_policy(&graph, &file, &policy) {
+            FileProjection::WhiteBox => {
+                out.insert(file, content);
+            }
+            FileProjection::BlackBox(summary) => {
+                out.insert(file, summary);
+            }
+            FileProjection::Deny => {}
+        }
+    }
+    out
+}
+
 async fn api_verify(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<VerifyHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/verify");
+    let files = filter_submitted_files(&state, req.project_id.as_deref(), &user, req.files).await;
     match tokio::task::spawn_blocking(move || {
-        verify_workspace_with_solver(&req.files, &req.external_libraries, req.use_z3)
+        verify_workspace_with_solver(&files, &req.external_libraries, req.use_z3)
     })
     .await
     {
@@ -462,13 +569,15 @@ async fn api_verify(
 }
 
 async fn api_eval(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<EvalHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/eval");
+    let files = filter_submitted_files(&state, req.project_id.as_deref(), &user, req.files).await;
     match tokio::task::spawn_blocking(move || {
         evaluate_expression(
-            &req.files,
+            &files,
             &req.external_libraries,
             req.scope.as_deref(),
             &req.expression,
@@ -639,14 +748,34 @@ async fn api_forge_sync_permissions(
     Json(req): Json<ForgeSyncHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/forge/sync-permissions");
+    let pid_opt = req.project_id.clone().filter(|s| !s.trim().is_empty());
+    if let Some(ref pid) = pid_opt {
+        if let Err(resp) = rbac::require_min_role(
+            &state,
+            pid,
+            &user,
+            Role::Admin,
+            "forge.sync_permissions",
+            pid,
+        )
+        .await
+        {
+            return *resp;
+        }
+    }
     match sync_forge_permissions(&req.config).await {
         Ok(result) => {
-            if let Some(pid) = req.project_id.filter(|s| !s.trim().is_empty()) {
+            if let Some(pid) = pid_opt {
                 state
                     .synced_permissions
                     .lock()
                     .await
-                    .insert(pid, result.clone());
+                    .insert(pid.clone(), result.clone());
+                if let Err(err) =
+                    rbac::persist_forge_permissions_to_policy(&state, &pid, &result, &user).await
+                {
+                    warn!(project_id = %pid, error = %err, "failed to persist forge permissions to project policy");
+                }
             }
             with_cors_and_identity(Json(result).into_response(), &user)
         }
@@ -662,6 +791,18 @@ async fn api_forge_get_permissions(
     State(state): State<AppState>,
     Path(project_id): Path<String>,
 ) -> Response {
+    if let Err(resp) = rbac::require_min_role(
+        &state,
+        &project_id,
+        &user,
+        Role::Admin,
+        "forge.get_permissions",
+        &project_id,
+    )
+    .await
+    {
+        return *resp;
+    }
     let guard = state.synced_permissions.lock().await;
     match guard.get(&project_id) {
         Some(res) => with_cors_and_identity(Json(res).into_response(), &user),
@@ -677,6 +818,9 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         status: "ok",
         service: "syssur-server",
         auth_mode: state.auth.mode().as_str(),
+        db_backend: state.store.backend_name(),
+        rbac_enforced: state.auth.mode() != AuthMode::Disabled
+            || state.policy_cfg.static_policy.is_some(),
         version: syssur_model::version::APP_VERSION,
         git_sha: syssur_model::version::GIT_SHA,
         build_date: syssur_model::version::BUILD_DATE,
@@ -709,15 +853,237 @@ async fn get_or_load_room(state: &AppState, project_id: &str) -> Arc<RoomState> 
         }
     }
 
-    let (tx, _) = broadcast::channel(256);
     let room = Arc::new(RoomState {
         collab: Mutex::new(collab),
-        tx,
         sessions: Mutex::new(HashMap::new()),
         next_session_id: AtomicU64::new(1),
     });
     rooms.insert(project_id.to_string(), room.clone());
     room
+}
+
+fn send_sync(tx: &mpsc::UnboundedSender<String>, msg: &SyncMessage) {
+    if let Ok(json) = serde_json::to_string(msg) {
+        let _ = tx.send(json);
+    }
+}
+
+fn send_policy_info(tx: &mpsc::UnboundedSender<String>, policy: &syssur_auth::LocalPolicy) {
+    send_sync(
+        tx,
+        &SyncMessage::PolicyInfo {
+            role: policy.role.as_str().to_string(),
+            default_visibility: policy.default_visibility.as_str().to_string(),
+            packages: policy.wire_package_map(),
+        },
+    );
+}
+
+/// Pushes a live `PolicyInfo` + updated `ReadOnlySnapshot` refresh to all active WebSocket peers
+/// in `project_id` whenever an Admin updates the project's policy or Forge permissions sync.
+pub(crate) async fn broadcast_policy_refresh(state: &AppState, project_id: &str) {
+    let room_opt = state.rooms.lock().await.get(project_id).cloned();
+    let Some(room) = room_opt else {
+        return;
+    };
+    let all_texts = {
+        let collab = room.collab.lock().await;
+        collab.snapshot_texts()
+    };
+    let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+    let peers: Vec<PeerSession> = {
+        let guard = room.sessions.lock().await;
+        guard.values().cloned().collect()
+    };
+    for peer in peers {
+        let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
+        send_policy_info(&peer.direct_tx, &policy);
+        for file in all_texts.keys() {
+            if let FileProjection::BlackBox(summary) =
+                project_file_for_policy(&graph, file, &policy)
+            {
+                send_sync(
+                    &peer.direct_tx,
+                    &SyncMessage::ReadOnlySnapshot {
+                        file: file.clone(),
+                        content: summary,
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// Fans out a canonical file update to each connected peer according to that peer's effective
+/// package visibility:
+/// - `WhiteBox` -> raw Loro CRDT `SyncMessage::Delta`
+/// - `BlackBox` -> sanitized read-only `SyncMessage::ReadOnlySnapshot`
+/// - `Deny` -> omitted completely
+async fn fanout_file_update(
+    state: &AppState,
+    room: &RoomState,
+    project_id: &str,
+    file: &str,
+    delta_bytes: &[u8],
+    graph: &syssur_model::DefinitionGraph,
+) {
+    let peers: Vec<PeerSession> = {
+        let guard = room.sessions.lock().await;
+        guard.values().cloned().collect()
+    };
+    let raw_delta_json = serde_json::to_string(&SyncMessage::Delta {
+        file: file.to_string(),
+        bytes: delta_bytes.to_vec(),
+    })
+    .ok();
+
+    for peer in peers {
+        let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
+        match project_file_for_policy(graph, file, &policy) {
+            FileProjection::WhiteBox => {
+                if let Some(ref json) = raw_delta_json {
+                    let _ = peer.direct_tx.send(json.clone());
+                }
+            }
+            FileProjection::BlackBox(summary) => {
+                send_sync(
+                    &peer.direct_tx,
+                    &SyncMessage::ReadOnlySnapshot {
+                        file: file.to_string(),
+                        content: summary,
+                    },
+                );
+            }
+            FileProjection::Deny => {}
+        }
+    }
+}
+
+/// Fans out a `Presence` update, masking `active_file` and `selected_instance` for any recipient
+/// whose policy denies access to that file or package.
+async fn fanout_presence(
+    state: &AppState,
+    room: &RoomState,
+    project_id: &str,
+    presence: &UserPresence,
+    graph: &syssur_model::DefinitionGraph,
+) {
+    let peers: Vec<PeerSession> = {
+        let guard = room.sessions.lock().await;
+        guard.values().cloned().collect()
+    };
+    for peer in peers {
+        let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
+        let mut p = presence.clone();
+        if let Some(ref af) = p.active_file {
+            if matches!(
+                project_file_for_policy(graph, af, &policy),
+                FileProjection::Deny
+            ) {
+                p.active_file = None;
+                p.selected_instance = None;
+                p.active_view = None;
+                p.cursor_world = None;
+            }
+        }
+        if let Some(ref sel) = p.selected_instance {
+            if let Some(pkg) = package_for_element_id(graph, sel) {
+                if !policy.can_read_package(&pkg) {
+                    p.selected_instance = None;
+                }
+            }
+        }
+        send_sync(&peer.direct_tx, &SyncMessage::Presence(p));
+    }
+}
+
+async fn fanout_all_peers(room: &RoomState, msg: &SyncMessage) {
+    let Ok(json) = serde_json::to_string(msg) else {
+        return;
+    };
+    let peers: Vec<PeerSession> = {
+        let guard = room.sessions.lock().await;
+        guard.values().cloned().collect()
+    };
+    for peer in peers {
+        let _ = peer.direct_tx.send(json.clone());
+    }
+}
+
+/// Listens to PostgreSQL `LISTEN/NOTIFY` cluster events so multiple `syssur-server` replicas
+/// stay synchronized on file snapshots and policy changes without Redis or Kafka.
+fn spawn_cluster_event_relay(state: AppState) {
+    let Some(mut rx) = state.store.subscribe_cluster_events() else {
+        return;
+    };
+    tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(ClusterEvent::FileUpdated {
+                    project_id,
+                    file_path,
+                    origin_node,
+                }) => {
+                    if origin_node == state.node_id {
+                        continue;
+                    }
+                    let room_opt = state.rooms.lock().await.get(&project_id).cloned();
+                    let Some(room) = room_opt else {
+                        continue;
+                    };
+                    if let Ok(Some(snap)) = state
+                        .store
+                        .load_file_snapshot(&project_id, &file_path)
+                        .await
+                    {
+                        let (delta_bytes, all_texts) = {
+                            let mut collab = room.collab.lock().await;
+                            let bytes = if !snap.crdt_snapshot.is_empty() {
+                                let _ = collab.import_file_delta(&file_path, &snap.crdt_snapshot);
+                                snap.crdt_snapshot
+                            } else {
+                                let _ = collab.open_file(&file_path, &snap.content);
+                                collab
+                                    .files
+                                    .get(&file_path)
+                                    .and_then(|d| d.export_snapshot().ok())
+                                    .unwrap_or_default()
+                            };
+                            (bytes, collab.snapshot_texts())
+                        };
+                        let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                        fanout_file_update(
+                            &state,
+                            &room,
+                            &project_id,
+                            &file_path,
+                            &delta_bytes,
+                            &graph,
+                        )
+                        .await;
+                    }
+                }
+                Ok(ClusterEvent::PolicyUpdated {
+                    project_id,
+                    origin_node,
+                }) => {
+                    if origin_node == state.node_id {
+                        continue;
+                    }
+                    rbac::invalidate_policy_cache(&state, &project_id).await;
+                    broadcast_policy_refresh(&state, &project_id).await;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    warn!(
+                        lagged = n,
+                        "cluster event relay lagged; clearing policy cache"
+                    );
+                    state.policy_cache.lock().await.clear();
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 pub(crate) async fn apply_file_updates_to_room(
@@ -766,12 +1132,20 @@ pub(crate) async fn apply_file_updates_to_room(
         collab.snapshot_texts()
     };
 
-    for snap in snapshots {
+    for snap in &snapshots {
         state
             .store
-            .save_file_snapshot(&snap)
+            .save_file_snapshot(snap)
             .await
             .map_err(|e| format!("Failed to persist {}: {e}", snap.file_path))?;
+        let _ = state
+            .store
+            .publish_cluster_event(&ClusterEvent::FileUpdated {
+                project_id: project_id.to_string(),
+                file_path: snap.file_path.clone(),
+                origin_node: state.node_id.clone(),
+            })
+            .await;
     }
     let parsed = SysmlEngine::parse_workspace(&all_texts);
     let _ = state
@@ -779,10 +1153,8 @@ pub(crate) async fn apply_file_updates_to_room(
         .replace_trace_links(project_id, &parsed.graph.trace_links)
         .await;
     oslc::record_trs_snapshot(state, project_id, &parsed.graph, origin_base_iri).await;
-    for (file, bytes) in wire_deltas {
-        if let Ok(json) = serde_json::to_string(&SyncMessage::Delta { file, bytes }) {
-            let _ = room.tx.send(json);
-        }
+    for (file, bytes) in &wire_deltas {
+        fanout_file_update(state, &room, project_id, file, bytes, &parsed.graph).await;
     }
     if commit_git {
         let repo_dir = state.git_root.join(project_id);
@@ -805,7 +1177,16 @@ pub(crate) async fn apply_file_updates_to_room(
 async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, user: UserIdentity) {
     let room = get_or_load_room(&state, &project_id).await;
     let session_id = room.next_session_id.fetch_add(1, Ordering::Relaxed);
-    room.sessions.lock().await.insert(session_id, user.clone());
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<String>();
+
+    room.sessions.lock().await.insert(
+        session_id,
+        PeerSession {
+            user: user.clone(),
+            direct_tx: direct_tx.clone(),
+        },
+    );
     info!(
         project_id = %project_id,
         session_id,
@@ -815,35 +1196,35 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
         "websocket peer connected"
     );
 
-    let mut room_rx = room.tx.subscribe();
-    let (mut ws_tx, mut ws_rx) = socket.split();
-    let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<String>();
-
-    // Send server's Hello VersionVector map immediately on connect.
+    // Send server's filtered Hello VersionVector map immediately on connect (WhiteBox files only).
     {
-        let collab = room.collab.lock().await;
-        let hello = SyncMessage::Hello {
-            versions: collab.encode_versions(),
+        let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+        let (all_versions, all_texts) = {
+            let collab = room.collab.lock().await;
+            (collab.encode_versions(), collab.snapshot_texts())
         };
-        if let Ok(json) = serde_json::to_string(&hello) {
-            let _ = direct_tx.send(json);
+        let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+        let mut allowed_versions = BTreeMap::new();
+        for (file, vv) in all_versions {
+            if matches!(
+                project_file_for_policy(&graph, &file, &policy),
+                FileProjection::WhiteBox
+            ) {
+                allowed_versions.insert(file, vv);
+            }
         }
+        send_sync(
+            &direct_tx,
+            &SyncMessage::Hello {
+                versions: allowed_versions,
+            },
+        );
     }
 
     let send_task = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                Some(msg) = direct_rx.recv() => {
-                    if ws_tx.send(Message::Text(msg.into())).await.is_err() {
-                        break;
-                    }
-                }
-                Ok(msg) = room_rx.recv() => {
-                    if ws_tx.send(Message::Text(msg.into())).await.is_err() {
-                        break;
-                    }
-                }
-                else => break,
+        while let Some(msg) = direct_rx.recv().await {
+            if ws_tx.send(Message::Text(msg.into())).await.is_err() {
+                break;
             }
         }
     });
@@ -856,13 +1237,34 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
 
         match msg {
             SyncMessage::Hello { versions } => {
-                let collab = room.collab.lock().await;
-                if let Ok(deltas) = collab.compute_missing_deltas(&versions) {
-                    for (file, bytes) in deltas {
-                        if let Ok(json) = serde_json::to_string(&SyncMessage::Delta { file, bytes })
-                        {
-                            let _ = direct_tx.send(json);
-                        }
+                let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+                send_policy_info(&direct_tx, &policy);
+                let (all_texts, missing) = {
+                    let collab = room.collab.lock().await;
+                    let texts = collab.snapshot_texts();
+                    let deltas = collab.compute_missing_deltas(&versions).unwrap_or_default();
+                    (texts, deltas)
+                };
+                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                for (file, bytes) in missing {
+                    if matches!(
+                        project_file_for_policy(&graph, &file, &policy),
+                        FileProjection::WhiteBox
+                    ) {
+                        send_sync(&direct_tx, &SyncMessage::Delta { file, bytes });
+                    }
+                }
+                for file in all_texts.keys() {
+                    if let FileProjection::BlackBox(summary) =
+                        project_file_for_policy(&graph, file, &policy)
+                    {
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::ReadOnlySnapshot {
+                                file: file.clone(),
+                                content: summary,
+                            },
+                        );
                     }
                 }
             }
@@ -870,6 +1272,129 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
                 ref file,
                 ref bytes,
             } => {
+                let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+                if policy.role == Role::Viewer {
+                    let detail = "Permission denied: 'viewer' role cannot modify the model";
+                    rbac::record_audit(
+                        &state,
+                        rbac::AuditEvent {
+                            project_id: &project_id,
+                            user: &user,
+                            role: policy.role,
+                            action: "ws.delta",
+                            target: file,
+                            outcome: "denied",
+                            detail,
+                        },
+                    )
+                    .await;
+                    send_sync(
+                        &direct_tx,
+                        &SyncMessage::Error {
+                            code: "forbidden".to_string(),
+                            message: detail.to_string(),
+                        },
+                    );
+                    continue;
+                }
+
+                // Pre-validate package visibility and Verifier scope before mutating room CRDT.
+                let (pre_texts, old_file_text, old_file_snap) = {
+                    let collab = room.collab.lock().await;
+                    let old_text = collab
+                        .files
+                        .get(file)
+                        .map(FileDoc::text)
+                        .unwrap_or_default();
+                    let old_snap = collab
+                        .files
+                        .get(file)
+                        .and_then(|d| d.export_snapshot().ok());
+                    (collab.snapshot_texts(), old_text, old_snap)
+                };
+                let pre_graph = SysmlEngine::parse_workspace(&pre_texts).graph;
+                let scope = if policy.role == Role::Verifier {
+                    WriteScope::VerificationOnly
+                } else {
+                    WriteScope::General
+                };
+
+                // Check existing packages in the target file.
+                let mut deny_reason: Option<String> = None;
+                let existing_pkgs = packages_in_file(&pre_graph, file);
+                if existing_pkgs.is_empty() {
+                    if let Err(err) = policy.can_write(None, scope) {
+                        deny_reason = Some(err);
+                    }
+                } else {
+                    for pkg in &existing_pkgs {
+                        if let Err(err) = policy.can_write(Some(pkg.as_str()), scope) {
+                            deny_reason = Some(err);
+                            break;
+                        }
+                    }
+                }
+
+                // Trial-apply delta onto an isolated clone to inspect introduced packages & Verifier diffs.
+                if deny_reason.is_none() {
+                    let trial_doc = match old_file_snap {
+                        Some(ref snap) => FileDoc::from_snapshot(snap)
+                            .and_then(|d| d.import_delta(bytes).map(|()| d)),
+                        None => FileDoc::from_snapshot(bytes),
+                    };
+                    match trial_doc {
+                        Ok(doc) => {
+                            let new_text = doc.text();
+                            let mut trial_map = BTreeMap::new();
+                            trial_map.insert(file.clone(), new_text.clone());
+                            let trial_graph = SysmlEngine::parse_workspace(&trial_map).graph;
+                            for pkg in packages_in_file(&trial_graph, file) {
+                                if let Err(err) = policy.can_write(Some(pkg.as_str()), scope) {
+                                    deny_reason = Some(err);
+                                    break;
+                                }
+                            }
+                            if deny_reason.is_none()
+                                && policy.role == Role::Verifier
+                                && !is_verification_only_diff(file, &old_file_text, &new_text)
+                            {
+                                deny_reason = Some(
+                                    "Permission denied: 'verifier' role can only modify requirement/satisfy/verify elements"
+                                        .to_string(),
+                                );
+                            }
+                        }
+                        Err(err) => {
+                            warn!("failed to decode CRDT delta for {file}: {err}");
+                            continue;
+                        }
+                    }
+                }
+
+                if let Some(detail) = deny_reason {
+                    rbac::record_audit(
+                        &state,
+                        rbac::AuditEvent {
+                            project_id: &project_id,
+                            user: &user,
+                            role: policy.role,
+                            action: "ws.delta",
+                            target: file,
+                            outcome: "denied",
+                            detail: &detail,
+                        },
+                    )
+                    .await;
+                    send_sync(
+                        &direct_tx,
+                        &SyncMessage::Error {
+                            code: "forbidden".to_string(),
+                            message: detail,
+                        },
+                    );
+                    continue;
+                }
+
                 info!(
                     project_id = %project_id,
                     subject = %user.subject,
@@ -877,25 +1402,34 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
                     bytes = bytes.len(),
                     "applying CRDT delta"
                 );
-                let mut collab = room.collab.lock().await;
-                if let Err(err) = collab.import_file_delta(file, bytes) {
-                    warn!("failed to apply CRDT delta for {file}: {err}");
-                    continue;
-                }
-                if let Some(doc) = collab.files.get(file) {
-                    if let Ok(snapshot) = doc.export_snapshot() {
-                        let _ = state
-                            .store
-                            .save_file_snapshot(&StoredFileSnapshot {
-                                project_id: project_id.clone(),
-                                file_path: file.clone(),
-                                content: doc.text(),
-                                crdt_snapshot: snapshot,
-                            })
-                            .await;
+                let (saved_snap, all_texts) = {
+                    let mut collab = room.collab.lock().await;
+                    if let Err(err) = collab.import_file_delta(file, bytes) {
+                        warn!("failed to apply CRDT delta for {file}: {err}");
+                        continue;
                     }
+                    let snap = collab.files.get(file).and_then(|doc| {
+                        doc.export_snapshot().ok().map(|s| StoredFileSnapshot {
+                            project_id: project_id.clone(),
+                            file_path: file.clone(),
+                            content: doc.text(),
+                            crdt_snapshot: s,
+                        })
+                    });
+                    (snap, collab.snapshot_texts())
+                };
+                if let Some(snap) = saved_snap {
+                    let _ = state.store.save_file_snapshot(&snap).await;
+                    let _ = state
+                        .store
+                        .publish_cluster_event(&ClusterEvent::FileUpdated {
+                            project_id: project_id.clone(),
+                            file_path: file.clone(),
+                            origin_node: state.node_id.clone(),
+                        })
+                        .await;
                 }
-                let parsed = SysmlEngine::parse_workspace(&collab.snapshot_texts());
+                let parsed = SysmlEngine::parse_workspace(&all_texts);
                 let _ = state
                     .store
                     .replace_trace_links(&project_id, &parsed.graph.trace_links)
@@ -903,9 +1437,37 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
                 let base_iri =
                     format!("http://localhost:8090/oslc/projects/{project_id}/resources");
                 oslc::record_trs_snapshot(&state, &project_id, &parsed.graph, &base_iri).await;
-                let _ = room.tx.send(text.to_string());
+                fanout_file_update(&state, &room, &project_id, file, bytes, &parsed.graph).await;
             }
             SyncMessage::CommitSnapshot { message } => {
+                let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+                if policy.role < Role::Editor {
+                    let detail = format!(
+                        "Permission denied: role '{}' cannot commit Git snapshots",
+                        policy.role.as_str()
+                    );
+                    rbac::record_audit(
+                        &state,
+                        rbac::AuditEvent {
+                            project_id: &project_id,
+                            user: &user,
+                            role: policy.role,
+                            action: "git.commit",
+                            target: &project_id,
+                            outcome: "denied",
+                            detail: &detail,
+                        },
+                    )
+                    .await;
+                    send_sync(
+                        &direct_tx,
+                        &SyncMessage::Error {
+                            code: "forbidden".to_string(),
+                            message: detail,
+                        },
+                    );
+                    continue;
+                }
                 let repo_dir = state.git_root.join(&project_id);
                 let commit_result = if user.authenticated {
                     let (author_name, author_email) = user.git_author();
@@ -933,25 +1495,68 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
                 };
                 match commit_result {
                     Ok((commit_id, files)) => {
-                        if let Ok(json) =
-                            serde_json::to_string(&SyncMessage::CommitResult { commit_id, files })
-                        {
-                            let _ = room.tx.send(json);
-                        }
+                        rbac::record_audit(
+                            &state,
+                            rbac::AuditEvent {
+                                project_id: &project_id,
+                                user: &user,
+                                role: policy.role,
+                                action: "git.commit",
+                                target: &commit_id,
+                                outcome: "allowed",
+                                detail: &message,
+                            },
+                        )
+                        .await;
+                        fanout_all_peers(&room, &SyncMessage::CommitResult { commit_id, files })
+                            .await;
                     }
                     Err(err) => {
                         warn!("git snapshot commit failed for {project_id}: {err}");
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::Error {
+                                code: "commit_failed".to_string(),
+                                message: err.to_string(),
+                            },
+                        );
                     }
                 }
             }
             SyncMessage::SnapshotRequest { file } => {
-                let collab = room.collab.lock().await;
-                if let Some(doc) = collab.files.get(&file) {
-                    if let Ok(bytes) = doc.export_snapshot() {
-                        if let Ok(json) = serde_json::to_string(&SyncMessage::Delta { file, bytes })
-                        {
-                            let _ = direct_tx.send(json);
+                let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
+                let (all_texts, snap_bytes) = {
+                    let collab = room.collab.lock().await;
+                    let snap = collab
+                        .files
+                        .get(&file)
+                        .and_then(|doc| doc.export_snapshot().ok());
+                    (collab.snapshot_texts(), snap)
+                };
+                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                match project_file_for_policy(&graph, &file, &policy) {
+                    FileProjection::WhiteBox => {
+                        if let Some(bytes) = snap_bytes {
+                            send_sync(&direct_tx, &SyncMessage::Delta { file, bytes });
                         }
+                    }
+                    FileProjection::BlackBox(summary) => {
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::ReadOnlySnapshot {
+                                file,
+                                content: summary,
+                            },
+                        );
+                    }
+                    FileProjection::Deny => {
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::Error {
+                                code: "forbidden".to_string(),
+                                message: format!("Permission denied for file '{file}'"),
+                            },
+                        );
                     }
                 }
             }
@@ -962,16 +1567,18 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
                     if presence.color_rgb == [0, 0, 0] {
                         presence.color_rgb = color_for_user_id(&user.subject);
                     }
-                    if let Ok(sanitized) = serde_json::to_string(&SyncMessage::Presence(presence)) {
-                        let _ = room.tx.send(sanitized);
-                    }
-                } else {
-                    let _ = room.tx.send(text.to_string());
                 }
+                let all_texts = {
+                    let collab = room.collab.lock().await;
+                    collab.snapshot_texts()
+                };
+                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                fanout_presence(&state, &room, &project_id, &presence, &graph).await;
             }
-            SyncMessage::CommitResult { .. } => {
-                let _ = room.tx.send(text.to_string());
-            }
+            SyncMessage::CommitResult { .. }
+            | SyncMessage::PolicyInfo { .. }
+            | SyncMessage::ReadOnlySnapshot { .. }
+            | SyncMessage::Error { .. } => {}
         }
     }
 
@@ -988,6 +1595,7 @@ async fn handle_socket(project_id: String, socket: WebSocket, state: AppState, u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use syssur_store::SqliteStore;
     use tokio_tungstenite::connect_async;
     use tokio_tungstenite::tungstenite::Message as WsMsg;
 
@@ -2091,6 +2699,308 @@ mod tests {
         let (st_r, _, run_body) = http_post_json(addr, "/api/v1/sim/fmu/run", &run_req).await;
         assert_eq!(st_r, 200);
         assert!(run_body.contains("vehicleSpeedKph"));
+
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn http_put_with_auth(
+        addr: std::net::SocketAddr,
+        path: &str,
+        token: Option<&str>,
+        body: &str,
+    ) -> (u16, String, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth_hdr = token
+            .map(|t| format!("Authorization: Bearer {t}\r\n"))
+            .unwrap_or_default();
+        let req = format!(
+            "PUT {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{auth_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = Vec::new();
+        stream.read_to_end(&mut resp).await.unwrap();
+        let text = String::from_utf8_lossy(&resp).to_string();
+        let (head, body_out) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let status: u16 = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        (status, head.to_string(), body_out.to_string())
+    }
+
+    #[tokio::test]
+    async fn server_rbac_enforces_ws_blackbox_deny_verifier_oslc_policy_api_and_audit() {
+        use syssur_auth::{sign_hs_jwt, JwtAlgorithm, PackageVisibility, SubjectPolicyRule};
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let secret = b"phase6-rbac-test-signing-key-32b!";
+        let now = rbac::now_unix_secs() as i64;
+        let mk_jwt = |sub: &str, uname: &str, roles: &[&str], groups: &[&str]| {
+            let claims = serde_json::json!({
+                "sub": sub,
+                "iss": "https://idp.phase6.local",
+                "aud": "syssur-server",
+                "exp": now + 600,
+                "name": uname,
+                "preferred_username": uname,
+                "email": format!("{uname}@example.com"),
+                "roles": roles,
+                "groups": groups,
+            });
+            sign_hs_jwt(JwtAlgorithm::Hs256, secret, None, &claims).unwrap()
+        };
+
+        let jwt_admin = mk_jwt("u-admin", "alice-admin", &["syssur:admin"], &[]);
+        let jwt_supplier = mk_jwt("u-supplier", "tier1-bob", &[], &["tier1-suppliers"]);
+        let jwt_viewer = mk_jwt("u-viewer", "eve-viewer", &[], &[]);
+        let jwt_verifier = mk_jwt("u-verifier", "val-verifier", &["syssur:verifier"], &[]);
+
+        let root = std::env::temp_dir().join(format!("syssur_srv_p6_rbac_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let store = StoreBackend::connect(&format!("sqlite://{}", root.join("p6.db").display()), 4)
+            .await
+            .unwrap();
+        let auth = TokenValidator::new(AuthConfig {
+            mode: AuthMode::Required,
+            issuer: Some("https://idp.phase6.local".to_string()),
+            audience: Some("syssur-server".to_string()),
+            hs_secret: Some(secret.to_vec()),
+            ..Default::default()
+        })
+        .unwrap();
+        let app = build_router_with_auth(store, root.clone(), root.join("deps"), auth);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        // 1. /health reports db_backend=sqlite and rbac_enforced=true
+        let (h_st, _, h_body) = http_get_with_auth(addr, "/health", None).await;
+        assert_eq!(h_st, 200);
+        let hj: serde_json::Value = serde_json::from_str(&h_body).unwrap();
+        assert_eq!(hj["db_backend"], "sqlite");
+        assert_eq!(hj["rbac_enforced"], true);
+
+        // 2. Viewer cannot PUT project policy (403); Admin persists BlackBox + Deny rules (200)
+        let mut supplier_pkgs = BTreeMap::new();
+        supplier_pkgs.insert("OemCore".to_string(), PackageVisibility::BlackBox);
+        supplier_pkgs.insert("TopSecret".to_string(), PackageVisibility::Deny);
+        let policy_doc = ProjectPolicyDocument {
+            project_id: "p6".to_string(),
+            default_role: Role::Viewer,
+            default_visibility: PackageVisibility::WhiteBox,
+            default_packages: BTreeMap::new(),
+            rules: vec![SubjectPolicyRule {
+                group: Some("tier1-suppliers".to_string()),
+                role: Role::Editor,
+                default_visibility: PackageVisibility::WhiteBox,
+                packages: supplier_pkgs,
+                source: Some("manual".to_string()),
+                ..Default::default()
+            }],
+            updated_by: None,
+            updated_at_unix: 0,
+        };
+        let policy_body = serde_json::to_string(&policy_doc).unwrap();
+        let (st_deny_put, _, _) = http_put_with_auth(
+            addr,
+            "/api/v1/projects/p6/policy",
+            Some(&jwt_viewer),
+            &policy_body,
+        )
+        .await;
+        assert_eq!(st_deny_put, 403);
+
+        let (st_ok_put, _, _) = http_put_with_auth(
+            addr,
+            "/api/v1/projects/p6/policy",
+            Some(&jwt_admin),
+            &policy_body,
+        )
+        .await;
+        assert_eq!(st_ok_put, 200);
+
+        // 3. Admin pushes oem.sysml (OemCore) and secret.sysml (TopSecret) over WS
+        let ws_connect = |jwt: &str| {
+            let mut req = format!("ws://{addr}/ws/projects/p6")
+                .into_client_request()
+                .unwrap();
+            req.headers_mut()
+                .insert("Authorization", format!("Bearer {jwt}").parse().unwrap());
+            req
+        };
+        let (ws_admin, _) = connect_async(ws_connect(&jwt_admin)).await.unwrap();
+        let (mut tx_admin, mut rx_admin) = ws_admin.split();
+        assert!(matches!(
+            read_sync_msg(&mut rx_admin).await,
+            SyncMessage::Hello { .. }
+        ));
+
+        let mut admin_collab = ProjectCollab::default();
+        admin_collab
+            .open_file(
+                "oem.sysml",
+                "package OemCore {\n    port def CanPort;\n    part def BmsController {\n        in port canIn : CanPort;\n        part proprietaryKalman;\n    }\n}\n",
+            )
+            .unwrap();
+        admin_collab
+            .open_file(
+                "secret.sysml",
+                "package TopSecret {\n    part def ClassifiedAlgo;\n}\n",
+            )
+            .unwrap();
+        for fname in ["oem.sysml", "secret.sysml"] {
+            let bytes = admin_collab.files[fname].export_snapshot().unwrap();
+            let msg = serde_json::to_string(&SyncMessage::Delta {
+                file: fname.to_string(),
+                bytes,
+            })
+            .unwrap();
+            tx_admin.send(WsMsg::Text(msg.into())).await.unwrap();
+            assert!(matches!(
+                read_sync_msg(&mut rx_admin).await,
+                SyncMessage::Delta { .. }
+            ));
+        }
+
+        // 4. Supplier connects & sends Hello -> receives PolicyInfo + BlackBox ReadOnlySnapshot for oem.sysml, ZERO secret.sysml
+        let (ws_sup, _) = connect_async(ws_connect(&jwt_supplier)).await.unwrap();
+        let (mut tx_sup, mut rx_sup) = ws_sup.split();
+        match read_sync_msg(&mut rx_sup).await {
+            SyncMessage::Hello { versions } => {
+                assert!(!versions.contains_key("oem.sysml"));
+                assert!(!versions.contains_key("secret.sysml"));
+            }
+            other => panic!("expected filtered Hello, got {other:?}"),
+        }
+        let client_hello = serde_json::to_string(&SyncMessage::Hello {
+            versions: BTreeMap::new(),
+        })
+        .unwrap();
+        tx_sup.send(WsMsg::Text(client_hello.into())).await.unwrap();
+
+        match read_sync_msg(&mut rx_sup).await {
+            SyncMessage::PolicyInfo { role, .. } => assert_eq!(role, "editor"),
+            other => panic!("expected PolicyInfo, got {other:?}"),
+        }
+        match read_sync_msg(&mut rx_sup).await {
+            SyncMessage::ReadOnlySnapshot { file, content } => {
+                assert_eq!(file, "oem.sysml");
+                assert!(content.contains("part def BmsController"));
+                assert!(content.contains("in port canIn : CanPort"));
+                assert!(!content.contains("proprietaryKalman"));
+            }
+            other => panic!("expected BlackBox ReadOnlySnapshot, got {other:?}"),
+        }
+
+        // Supplier attempting to edit BlackBox oem.sysml is rejected with SyncMessage::Error
+        let mut rogue = ProjectCollab::default();
+        rogue
+            .open_file("oem.sysml", "package OemCore { part def Hijacked; }\n")
+            .unwrap();
+        let rogue_delta = serde_json::to_string(&SyncMessage::Delta {
+            file: "oem.sysml".to_string(),
+            bytes: rogue.files["oem.sysml"].export_snapshot().unwrap(),
+        })
+        .unwrap();
+        tx_sup.send(WsMsg::Text(rogue_delta.into())).await.unwrap();
+        match read_sync_msg(&mut rx_sup).await {
+            SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+            other => panic!("expected forbidden Error for BlackBox write, got {other:?}"),
+        }
+
+        // 5. Viewer attempting Delta or CommitSnapshot is rejected with SyncMessage::Error
+        let (ws_view, _) = connect_async(ws_connect(&jwt_viewer)).await.unwrap();
+        let (mut tx_view, mut rx_view) = ws_view.split();
+        let _ = read_sync_msg(&mut rx_view).await;
+        let view_commit = serde_json::to_string(&SyncMessage::CommitSnapshot {
+            message: "Viewer should fail".into(),
+        })
+        .unwrap();
+        tx_view.send(WsMsg::Text(view_commit.into())).await.unwrap();
+        match read_sync_msg(&mut rx_view).await {
+            SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+            other => panic!("expected forbidden Error for Viewer commit, got {other:?}"),
+        }
+
+        // 6. Verifier cannot modify architecture (part def) but CAN add a requirement
+        let (ws_ver, _) = connect_async(ws_connect(&jwt_verifier)).await.unwrap();
+        let (mut tx_ver, mut rx_ver) = ws_ver.split();
+        let _ = read_sync_msg(&mut rx_ver).await;
+
+        let mut bad_arch = ProjectCollab::default();
+        bad_arch
+            .open_file(
+                "oem.sysml",
+                "package OemCore { part def BmsController; part def UnauthorizedPart; }\n",
+            )
+            .unwrap();
+        let bad_msg = serde_json::to_string(&SyncMessage::Delta {
+            file: "oem.sysml".to_string(),
+            bytes: bad_arch.files["oem.sysml"].export_snapshot().unwrap(),
+        })
+        .unwrap();
+        tx_ver.send(WsMsg::Text(bad_msg.into())).await.unwrap();
+        match read_sync_msg(&mut rx_ver).await {
+            SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+            other => panic!("expected forbidden Error for Verifier arch edit, got {other:?}"),
+        }
+
+        let mut ok_req = ProjectCollab::default();
+        ok_req
+            .open_file("reqs.sysml", "package Reqs { requirement def SafeReq; }\n")
+            .unwrap();
+        let ok_msg = serde_json::to_string(&SyncMessage::Delta {
+            file: "reqs.sysml".to_string(),
+            bytes: ok_req.files["reqs.sysml"].export_snapshot().unwrap(),
+        })
+        .unwrap();
+        tx_ver.send(WsMsg::Text(ok_msg.into())).await.unwrap();
+        match read_sync_msg(&mut rx_ver).await {
+            SyncMessage::Delta { file, .. } => assert_eq!(file, "reqs.sysml"),
+            other => panic!("expected accepted Delta for Verifier req, got {other:?}"),
+        }
+
+        // 7. OSLC query filters Deny & redacts BlackBox for Supplier; OSLC create fails 403 for Viewer
+        let (oslc_st, _, oslc_body) =
+            http_get_with_auth(addr, "/oslc/projects/p6/query", Some(&jwt_supplier)).await;
+        assert_eq!(oslc_st, 200);
+        assert!(oslc_body.contains("BmsController"));
+        assert!(!oslc_body.contains("ClassifiedAlgo"));
+        assert!(!oslc_body.contains("proprietaryKalman"));
+
+        let create_body = serde_json::json!({
+            "kind": "requirement",
+            "package": "Reqs",
+            "name": "UnauthorizedReq"
+        })
+        .to_string();
+        let (cr_st, _, _) = http_post_with_auth(
+            addr,
+            "/oslc/projects/p6/dialogs/create",
+            Some(&jwt_viewer),
+            &create_body,
+        )
+        .await;
+        assert_eq!(cr_st, 403);
+
+        // 8. Persistent Audit Log: Viewer gets 403, Admin retrieves policy + denied entries
+        let (aud_deny, _, _) =
+            http_get_with_auth(addr, "/api/v1/projects/p6/audit", Some(&jwt_viewer)).await;
+        assert_eq!(aud_deny, 403);
+
+        let (aud_ok, _, aud_body) =
+            http_get_with_auth(addr, "/api/v1/projects/p6/audit?limit=50", Some(&jwt_admin)).await;
+        assert_eq!(aud_ok, 200);
+        assert!(aud_body.contains("policy.update"));
+        assert!(aud_body.contains("ws.delta"));
+        assert!(aud_body.contains("git.commit"));
+        assert!(aud_body.contains("oslc.create"));
 
         srv.abort();
         let _ = std::fs::remove_dir_all(&root);

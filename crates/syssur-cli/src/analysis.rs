@@ -1,6 +1,4 @@
-use crate::policy::{
-    file_read_visibility, package_for_element_id, packages_in_file, AccessPolicy, PackageVisibility,
-};
+use crate::policy::{file_read_visibility, package_for_element_id, AccessPolicy};
 use crate::workspace::byte_offset_to_line_col;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -641,61 +639,7 @@ pub fn impact_analysis(
 }
 
 /// Generates a public boundary-only projection for packages marked `BlackBox` by RBAC policy.
-pub fn black_box_package_summary(graph: &DefinitionGraph, pkg_id: &str) -> String {
-    let prefix = format!("{pkg_id}::");
-    let in_pkg = |id: &ElementId| -> bool {
-        let s = id.as_str();
-        s == pkg_id || (s.starts_with(&prefix) && !s[prefix.len()..].contains("::"))
-    };
-
-    let mut out = format!("// [BLACK-BOX INTERFACE PROJECTION] package {pkg_id}\n");
-    out.push_str(&format!("package {pkg_id} {{\n"));
-
-    for pd in graph.part_defs.values().filter(|d| in_pkg(&d.id)) {
-        let spec = if pd.specializes.is_empty() {
-            String::new()
-        } else {
-            let bases: Vec<_> = pd.specializes.iter().map(|s| s.as_str()).collect();
-            format!(" :> {}", bases.join(", "))
-        };
-        if pd.ports.is_empty() {
-            out.push_str(&format!("    part def {}{};\n", pd.name, spec));
-        } else {
-            out.push_str(&format!("    part def {}{} {{\n", pd.name, spec));
-            for p in &pd.ports {
-                let dir = match p.explicit_direction {
-                    Some(syssur_model::PortDirection::In) => "in ",
-                    Some(syssur_model::PortDirection::Out) => "out ",
-                    Some(syssur_model::PortDirection::InOut) => "inout ",
-                    None => "",
-                };
-                let ty = match (&p.port_def, p.is_conjugated) {
-                    (Some(d), true) => format!(" : ~{}", d.as_str()),
-                    (Some(d), false) => format!(" : {}", d.as_str()),
-                    (None, _) => String::new(),
-                };
-                out.push_str(&format!("        {dir}port {}{ty};\n", p.name));
-            }
-            out.push_str("    }\n");
-        }
-    }
-
-    for port_def in graph.port_defs.values().filter(|p| in_pkg(&p.id)) {
-        out.push_str(&format!("    port def {};\n", port_def.name));
-    }
-
-    for req in graph.requirements.values().filter(|r| in_pkg(&r.id)) {
-        let kw = if req.is_usage {
-            "requirement"
-        } else {
-            "requirement def"
-        };
-        out.push_str(&format!("    {kw} {};\n", req.name));
-    }
-
-    out.push_str("}\n");
-    out
-}
+pub use syssur_lang::visibility::{black_box_package_summary, policy_filtered_graph};
 
 /// Converts lint, verification, and traceability results into SARIF 2.1.0 JSON for CI/CD integration.
 pub fn to_sarif(
@@ -818,49 +762,4 @@ pub fn count_file_errors(
                 && (modified_files.is_empty() || modified_files.contains(&d.span.file))
         })
         .count()
-}
-
-/// Builds a policy-filtered `DefinitionGraph` for diagram exports (black-boxing restricted packages
-/// to their public interfaces and omitting denied packages).
-pub fn policy_filtered_graph<'a>(
-    files: &BTreeMap<String, String>,
-    external_libraries: &BTreeMap<String, String>,
-    graph: &'a DefinitionGraph,
-    policy: &dyn AccessPolicy,
-) -> std::borrow::Cow<'a, DefinitionGraph> {
-    let mut all_white_box = true;
-    let mut filtered_files = BTreeMap::new();
-    for (file, content) in files {
-        match file_read_visibility(policy, graph, file) {
-            Ok(PackageVisibility::WhiteBox) => {
-                filtered_files.insert(file.clone(), content.clone());
-            }
-            Ok(PackageVisibility::BlackBox) => {
-                all_white_box = false;
-                let mut combined = String::new();
-                for pkg_id in packages_in_file(graph, file) {
-                    let vis = policy.package_visibility(&pkg_id);
-                    if vis == PackageVisibility::WhiteBox || vis == PackageVisibility::BlackBox {
-                        combined.push_str(&black_box_package_summary(graph, &pkg_id));
-                        combined.push('\n');
-                    }
-                }
-                filtered_files.insert(file.clone(), combined);
-            }
-            Ok(PackageVisibility::Deny) | Err(_) => {
-                all_white_box = false;
-            }
-        }
-    }
-    if all_white_box {
-        std::borrow::Cow::Borrowed(graph)
-    } else {
-        std::borrow::Cow::Owned(
-            syssur_lang::SysmlEngine::parse_workspace_with_libraries(
-                &filtered_files,
-                external_libraries,
-            )
-            .graph,
-        )
-    }
 }

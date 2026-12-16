@@ -246,3 +246,12 @@ docgen-pick-template = Gabarit Word (.docx)...
 docgen-pick-logo = Logo couverture (.png)...
 docgen-save-spec = Enregistrer .syssur-doc.json
 docgen-load-spec = Charger .syssur-doc.json
+
+governance-title = Gouvernance et contrôle d'accès
+governance-open-btn = Gouvernance et accès…
+governance-role-label = Rôle effectif :
+governance-bearer-token = Jeton Bearer / JWT :
+governance-read-only-badge = Lecture seule (Black-Box) :
+governance-add-rule = + Ajouter une règle
+governance-save-policy = Enregistrer la politique sur le serveur
+governance-audit-heading = Journal d'audit

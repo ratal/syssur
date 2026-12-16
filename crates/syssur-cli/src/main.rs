@@ -10,7 +10,7 @@ use syssur_cli::analysis::{
 };
 use syssur_cli::code_mode::{execute_script, CodeModeLimits};
 use syssur_cli::migrate::{run_migrate_command, MigrateCommandArgs};
-use syssur_cli::policy::{file_read_visibility, PackageVisibility};
+use syssur_cli::policy::{file_read_visibility, CliPackageVisibility, PackageVisibility};
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
 use syssur_export::{
     build_scene_for_scope_with_direction, export_mermaid, export_plantuml, export_png, export_svg,
@@ -289,8 +289,8 @@ enum Command {
         token: Option<String>,
         #[arg(long)]
         user: Option<String>,
-        #[arg(long, value_enum, default_value_t = PackageVisibility::WhiteBox)]
-        default_visibility: PackageVisibility,
+        #[arg(long, value_enum, default_value_t = CliPackageVisibility::WhiteBox)]
+        default_visibility: CliPackageVisibility,
         #[arg(long = "repo-pkg")]
         repo_packages: Vec<String>,
         #[arg(long)]
@@ -673,7 +673,7 @@ async fn main() -> ExitCode {
         format,
     } = &cli.cmd
     {
-        let vis = match default_visibility {
+        let vis = match PackageVisibility::from(*default_visibility) {
             PackageVisibility::WhiteBox => syssur_store::forge::ForgeVisibility::WhiteBox,
             PackageVisibility::BlackBox => syssur_store::forge::ForgeVisibility::BlackBox,
             PackageVisibility::Deny => syssur_store::forge::ForgeVisibility::Deny,

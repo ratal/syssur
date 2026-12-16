@@ -20,6 +20,7 @@ pub mod stdlib_catalog;
 pub mod suspect;
 pub mod units;
 pub mod variability;
+pub mod visibility;
 
 #[cfg(test)]
 mod tests;

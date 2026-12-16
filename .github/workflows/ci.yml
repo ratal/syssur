@@ -50,6 +50,36 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo build -p syssur-app --target wasm32-unknown-unknown
 
+  postgres-integration:
+    name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: syssur
+          POSTGRES_PASSWORD: syssur
+          POSTGRES_DB: syssur_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run PostgreSQL integration tests
+        env:
+          SYSSUR_TEST_POSTGRES_URL: postgres://syssur:syssur@127.0.0.1:5432/syssur_test
+        run: cargo test -p syssur-store postgres_store_snapshots_policies_audit_notify_and_advisory_locks -- --nocapture
+
   version-and-vscode-checks:
     name: Version Sync & VS Code Bridge Tests
     runs-on: ubuntu-latest

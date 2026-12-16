@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use syssur_collab::{ProjectCollab, SyncMessage};
 use syssur_lang::SysmlEngine;
 use syssur_model::DefinitionGraph;
-use syssur_store::{ProjectStore, SqliteStore, StoredFileSnapshot};
+use syssur_store::{ProjectStore, StoreBackend, StoredFileSnapshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
@@ -130,9 +130,9 @@ impl WorkspaceSession {
                 }
             }
             WorkspaceSource::Sqlite { db_url, project_id } => {
-                let store = SqliteStore::connect(db_url)
+                let store = StoreBackend::connect(db_url, 4)
                     .await
-                    .map_err(|e| format!("SQLite connect error: {e}"))?;
+                    .map_err(|e| format!("Database connect error: {e}"))?;
                 for path in changed_files {
                     if let Some(doc) = self.collab.files.get(path) {
                         let snap = doc
@@ -263,13 +263,13 @@ async fn load_source(
             Ok((collab, files))
         }
         WorkspaceSource::Sqlite { db_url, project_id } => {
-            let store = SqliteStore::connect(db_url)
+            let store = StoreBackend::connect(db_url, 4)
                 .await
-                .map_err(|e| format!("SQLite connect error: {e}"))?;
+                .map_err(|e| format!("Database connect error: {e}"))?;
             let snaps = store
                 .list_files(project_id)
                 .await
-                .map_err(|e| format!("SQLite list_files error: {e}"))?;
+                .map_err(|e| format!("Database list_files error: {e}"))?;
             let mut collab = ProjectCollab::default();
             for snap in snaps {
                 if !snap.crdt_snapshot.is_empty() {
@@ -331,6 +331,9 @@ async fn load_ws_workspace(
                         }
                         SyncMessage::Delta { file, bytes } => {
                             let _ = collab.import_file_delta(&file, &bytes);
+                        }
+                        SyncMessage::ReadOnlySnapshot { file, content } => {
+                            let _ = collab.open_file(&file, &content);
                         }
                         _ => {}
                     }

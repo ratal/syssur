@@ -23,6 +23,7 @@ use crate::ui::command_palette::{
 use crate::ui::docgen::{show_docgen_modal, DocGenModalContext, DocGenModalState};
 use crate::ui::dock::{CenterTab, CenterTabViewer};
 use crate::ui::explorer::ExplorerTab;
+use crate::ui::governance::{show_governance_modal, GovernanceModalState};
 use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
 use crate::ui::migrate::{show_migrate_modal, MigrateModalState, MigrateUiAction};
 use crate::ui::theme::{dock_style, paint_modal_backdrop, save_theme_mode, ThemeMode};
@@ -544,6 +545,7 @@ pub struct SyssurApp {
     pub(crate) alm_modal: AlmModalState,
     pub(crate) migrate_modal: MigrateModalState,
     pub(crate) docgen_modal: DocGenModalState,
+    pub(crate) governance: GovernanceModalState,
     pub(crate) rename_dialog: Option<RenameDialog>,
     pub(crate) split_package_dialog: Option<SplitPackageDialog>,
     pub(crate) save_target: Option<SaveTarget>,
@@ -630,6 +632,7 @@ impl SyssurApp {
             alm_modal: AlmModalState::default(),
             migrate_modal: MigrateModalState::default(),
             docgen_modal: DocGenModalState::default(),
+            governance: GovernanceModalState::default(),
             rename_dialog: None,
             split_package_dialog: None,
             save_target: None,
@@ -1134,6 +1137,18 @@ impl eframe::App for SyssurApp {
             if let Some(status) = show_docgen_modal(&ctx, &mut self.docgen_modal, &dctx) {
                 self.status_line = status;
             }
+        }
+        {
+            let palette = crate::ui::theme::ThemePalette::for_mode(self.settings.theme);
+            show_governance_modal(
+                &ctx,
+                &mut self.governance,
+                &self.ws_url,
+                self.conn_status,
+                &self.graph,
+                self.settings.locale,
+                &palette,
+            );
         }
 
         egui::CentralPanel::default()
