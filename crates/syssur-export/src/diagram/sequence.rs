@@ -27,6 +27,13 @@ pub(super) fn build_sequence_layout(
         ViewScope::AdHocRoot(id) => {
             if let Some(s) = graph.resolve_sequence(id) {
                 seqs.push(s);
+            } else {
+                let prefix = format!("{}::", id.as_str());
+                for s in graph.sequences.values() {
+                    if s.id.as_str().starts_with(&prefix) {
+                        seqs.push(s);
+                    }
+                }
             }
         }
         ViewScope::SysmlView(_) => {
@@ -40,7 +47,11 @@ pub(super) fn build_sequence_layout(
 
     for seq in seqs {
         let frame_path = InstancePath::root(seq.id.clone());
-        let frame_stereo = if seq.is_def {
+        let frame_stereo = if graph.part_defs.contains_key(&seq.id) {
+            "«part def»"
+        } else if graph.top_level_parts.contains_key(&seq.id) {
+            "«part»"
+        } else if seq.is_def {
             "«occurrence def»"
         } else {
             "«occurrence»"

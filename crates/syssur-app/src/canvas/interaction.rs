@@ -797,7 +797,7 @@ impl DiagramCanvas {
                     self.selected_port = Some((node_key, port_ep.port_name));
                 } else {
                     let mut hit_leaf_rc = None;
-                    let mut hit_container_rc = None;
+                    let mut hit_container_rc: Option<syssur_model::InstancePath> = None;
                     for &node in visible_nodes.iter().rev() {
                         let screen_rect = Rect::from_min_size(
                             self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
@@ -806,7 +806,12 @@ impl DiagramCanvas {
                         if screen_rect.contains(rc_pos) {
                             let is_container = self.is_container_node(node);
                             if is_container {
-                                if hit_container_rc.is_none() {
+                                let node_d = self.node_depth(node);
+                                if hit_container_rc.as_ref().is_none_or(|prev| {
+                                    node_d
+                                        >= self
+                                            .node_depth_by_key(&prev.canonical_key(), prev.0.len())
+                                }) {
                                     hit_container_rc = Some(node.path.clone());
                                 }
                             } else {

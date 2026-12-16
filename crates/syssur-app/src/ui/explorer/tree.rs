@@ -188,9 +188,14 @@ pub(super) fn render_explorer_package(
                         cut_tag: cut_tag_for(locale, clipboard, &pd.id),
                     },
                 );
+                let default_view = if graph.sequences.contains_key(&pd.id) {
+                    ViewKind::Sequence
+                } else {
+                    ViewKind::General
+                };
                 if resp.clicked() {
                     actions.select_elem = Some(pd.id.clone());
-                    actions.open_root_id = Some((pd.id.clone(), ViewKind::General));
+                    actions.open_root_id = Some((pd.id.clone(), default_view));
                 }
                 explorer_element_context_menu(
                     &resp,
@@ -198,7 +203,7 @@ pub(super) fn render_explorer_package(
                     &pd.name,
                     "part def",
                     &pd.span.file,
-                    Some(ViewKind::General),
+                    Some(default_view),
                     actions,
                 );
             }

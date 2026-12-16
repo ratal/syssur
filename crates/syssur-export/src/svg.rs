@@ -3,7 +3,7 @@ use crate::diagram::sizing::{
     PART_NAME_COMP_SUB_H, PART_PARTS_DIV_PAD,
 };
 use crate::{DiagramScene, ExportTheme, NodeMeta};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use syssur_layout::{
     LayoutDirection, NodeShape, PortSide, PositionedNode, PositionedPort, Rect2, RoutedEdge,
@@ -300,12 +300,29 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
         return out;
     }
 
-    let container_keys: BTreeSet<String> = scene
+    let parent_by_key: BTreeMap<String, String> = scene
         .input
         .nodes
         .iter()
-        .filter_map(|n| n.parent.as_ref().map(|p| p.canonical_key()))
+        .filter_map(|n| {
+            n.parent
+                .as_ref()
+                .map(|p| (n.path.canonical_key(), p.canonical_key()))
+        })
         .collect();
+    let container_keys: BTreeSet<String> = parent_by_key.values().cloned().collect();
+    let depth_of = |node: &PositionedNode| -> usize {
+        let mut depth = 0usize;
+        let mut cur = node.path.canonical_key();
+        while let Some(parent) = parent_by_key.get(&cur) {
+            if depth > 64 || parent == &cur {
+                break;
+            }
+            depth += 1;
+            cur = parent.clone();
+        }
+        depth.max(node.path.0.len().saturating_sub(1))
+    };
 
     let mut containers: Vec<&PositionedNode> = Vec::new();
     let mut lifelines: Vec<&PositionedNode> = Vec::new();
@@ -320,7 +337,7 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
             leaves.push(node);
         }
     }
-    containers.sort_by_key(|n| n.path.0.len());
+    containers.sort_by_key(|n| depth_of(n));
 
     out.push_str("  <g id=\"containers\">\n");
     for node in &containers {
@@ -544,7 +561,8 @@ fn render_node(
             );
         }
         NodeShape::PackageFolder => {
-            let tab_w = (r.w * 0.42).clamp(72.0, 150.0);
+            let desired_tab_w = (node.label.chars().count() as f32 * 7.8 + 20.0).max(r.w * 0.32);
+            let tab_w = desired_tab_w.clamp(72.0_f32.min(r.w), (r.w * 0.88).max(72.0_f32.min(r.w)));
             let body_y = r.y + PACKAGE_TAB_H;
             let body_h = (r.h - PACKAGE_TAB_H).max(16.0);
             let pkg_body_fill = if is_container {
@@ -569,24 +587,26 @@ fn render_node(
                 w = r.w,
                 b = pal.pkg_border
             );
-            let stereo = meta
-                .map(|m| m.stereotype.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("«package»");
             svg_text(
                 out,
-                r.x + 8.0,
+                r.x + (tab_w - 4.0) * 0.5,
                 r.y + 5.0,
-                SvgTextStyle::normal(10.0, pal.pkg_stereo, "start"),
-                stereo,
-            );
-            svg_text(
-                out,
-                r.x + 10.0,
-                body_y + 7.0,
-                SvgTextStyle::bold(13.0, pal.title, "start"),
+                SvgTextStyle::bold(12.0, pal.title, "middle"),
                 &node.label,
             );
+            if !is_container {
+                let stereo = meta
+                    .map(|m| m.stereotype.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("«package»");
+                svg_text(
+                    out,
+                    r.x + r.w * 0.5,
+                    body_y + body_h * 0.5 - 5.0,
+                    SvgTextStyle::normal(10.0, pal.pkg_stereo, "middle"),
+                    stereo,
+                );
+            }
         }
         NodeShape::CaseOval => {
             let cx = r.x + r.w * 0.5;

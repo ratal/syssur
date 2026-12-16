@@ -187,6 +187,7 @@ pub fn compute_layout_with_full_overrides(
             key.clone(),
             PositionedNode {
                 path: node.path.clone(),
+                parent: node.parent.clone(),
                 label: node.label.clone(),
                 shape: node.shape,
                 rect,

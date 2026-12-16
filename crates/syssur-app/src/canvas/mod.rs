@@ -64,6 +64,7 @@ pub struct DiagramCanvas {
     node_tree: RTree<IndexedNode>,
     edge_tree: RTree<IndexedEdge>,
     pub(super) container_keys: BTreeSet<String>,
+    pub(super) container_depths: BTreeMap<String, usize>,
     pub last_visible_nodes: usize,
     pub last_visible_edges: usize,
     pub last_hover_world: Option<Pos2>,
@@ -93,6 +94,7 @@ impl Default for DiagramCanvas {
             node_tree: RTree::new(),
             edge_tree: RTree::new(),
             container_keys: BTreeSet::new(),
+            container_depths: BTreeMap::new(),
             last_visible_nodes: 0,
             last_visible_edges: 0,
             last_hover_world: None,
@@ -259,6 +261,24 @@ impl DiagramCanvas {
             for k in layout.nodes.keys() {
                 if k.starts_with(&prefix) {
                     all_keys.insert(k.clone());
+                }
+            }
+        }
+        // Also collect descendants linked via explicit `PositionedNode::parent` (e.g. nested packages).
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (k, node) in &layout.nodes {
+                if all_keys.contains(k) {
+                    continue;
+                }
+                if node
+                    .parent
+                    .as_ref()
+                    .is_some_and(|p| all_keys.contains(&p.canonical_key()))
+                {
+                    all_keys.insert(k.clone());
+                    changed = true;
                 }
             }
         }

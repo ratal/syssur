@@ -22,6 +22,7 @@ fn test_layout() -> (LayoutOutput, BTreeMap<String, NodeMeta>) {
         path_a.canonical_key(),
         PositionedNode {
             path: path_a.clone(),
+            parent: None,
             label: "BlockA".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -37,6 +38,7 @@ fn test_layout() -> (LayoutOutput, BTreeMap<String, NodeMeta>) {
         path_b.canonical_key(),
         PositionedNode {
             path: path_b.clone(),
+            parent: None,
             label: "BlockB".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -646,6 +648,7 @@ fn clicking_connector_inside_compound_container_selects_edge() {
         path_parent.canonical_key(),
         PositionedNode {
             path: path_parent.clone(),
+            parent: None,
             label: "System".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -661,6 +664,7 @@ fn clicking_connector_inside_compound_container_selects_edge() {
         path_a.canonical_key(),
         PositionedNode {
             path: path_a.clone(),
+            parent: Some(path_parent.clone()),
             label: "a".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -676,6 +680,7 @@ fn clicking_connector_inside_compound_container_selects_edge() {
         path_b.canonical_key(),
         PositionedNode {
             path: path_b.clone(),
+            parent: Some(path_parent.clone()),
             label: "b".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -1376,6 +1381,7 @@ fn collect_dragged_keys_deduplicates_parent_and_nested_children() {
             k.to_string(),
             PositionedNode {
                 path,
+                parent: None,
                 label: k.into(),
                 shape: NodeShape::PartBlock,
                 rect: Rect2 {
@@ -1423,6 +1429,7 @@ fn focus_mode_detects_incident_edges_for_selected_node_and_port() {
         path_c.canonical_key(),
         PositionedNode {
             path: path_c,
+            parent: None,
             label: "BlockC".into(),
             shape: NodeShape::PartBlock,
             rect: Rect2 {
@@ -1518,4 +1525,141 @@ fn canvas_renders_cleanly_in_light_and_dark_themes() {
         let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
         assert_eq!(canvas.last_visible_nodes, 2);
     }
+}
+
+#[test]
+fn nested_package_folders_are_detected_as_containers_with_true_depths() {
+    let src = r#"package QualifiedNameImportTest {
+    package P1 {
+        part def A;
+    }
+    package P2 {
+        package P2a {
+            public import P1::*;
+        }
+        part x : P2a::A;
+    }
+}"#;
+    let mut files = BTreeMap::new();
+    files.insert("qname.sysml".into(), src.into());
+    let graph = syssur_lang::SysmlEngine::parse_workspace(&files).graph;
+
+    let (input, meta) = crate::views::build_layout_input_for_view(
+        &graph,
+        &crate::views::ViewScope::AdHocRoot(ElementId::new("QualifiedNameImportTest")),
+        syssur_model::ViewKind::General,
+        syssur_layout::LayoutDirection::TopToBottom,
+    );
+    let layout = syssur_layout::compute_deterministic_layout(&input);
+    let mut canvas = DiagramCanvas::default();
+    canvas.rebuild_spatial_index(&layout);
+
+    let root = layout
+        .nodes
+        .get("QualifiedNameImportTest")
+        .expect("root package");
+    let p2 = layout
+        .nodes
+        .get("QualifiedNameImportTest::P2")
+        .expect("P2 package");
+    let p2a = layout
+        .nodes
+        .get("QualifiedNameImportTest::P2::P2a")
+        .expect("P2a package");
+    let p1 = layout
+        .nodes
+        .get("QualifiedNameImportTest::P1")
+        .expect("P1 package");
+
+    assert!(
+        canvas.is_container_node(root),
+        "QualifiedNameImportTest must be detected as a container so its name renders in its tab"
+    );
+    assert!(
+        canvas.is_container_node(p2),
+        "P2 must be detected as a container so its name renders in its tab instead of behind P2a"
+    );
+    assert!(
+        canvas.is_container_node(p1),
+        "P1 owns part def A so P1 must enclose A as a container"
+    );
+    assert!(!canvas.is_container_node(p2a));
+    assert_eq!(canvas.node_depth(root), 0);
+    assert_eq!(canvas.node_depth(p2), 1);
+    assert_eq!(canvas.node_depth(p2a), 2);
+    assert_eq!(canvas.node_depth(p1), 1);
+
+    // Owned elements are nested inside their owning PackageFolder
+    let part_a = layout
+        .nodes
+        .get("QualifiedNameImportTest::P1::A")
+        .expect("part def A");
+    assert_eq!(
+        part_a.parent.as_ref().map(|p| p.canonical_key()),
+        Some("QualifiedNameImportTest::P1".to_string())
+    );
+    assert_eq!(canvas.node_depth(part_a), 2);
+
+    let part_x = layout
+        .nodes
+        .get("QualifiedNameImportTest::P2::x")
+        .expect("part x");
+    assert_eq!(
+        part_x.parent.as_ref().map(|p| p.canonical_key()),
+        Some("QualifiedNameImportTest::P2".to_string())
+    );
+    assert_eq!(canvas.node_depth(part_x), 2);
+
+    // Dragging the root package should drag all nested child packages and their owned parts rigidly
+    let dragged = canvas.collect_dragged_keys("QualifiedNameImportTest", &layout);
+    assert!(dragged.contains(&"QualifiedNameImportTest::P1".to_string()));
+    assert!(dragged.contains(&"QualifiedNameImportTest::P1::A".to_string()));
+    assert!(dragged.contains(&"QualifiedNameImportTest::P2".to_string()));
+    assert!(dragged.contains(&"QualifiedNameImportTest::P2::P2a".to_string()));
+    assert!(dragged.contains(&"QualifiedNameImportTest::P2::x".to_string()));
+
+    // Verify rendering succeeds cleanly without panics (including AliasImport nested packages)
+    let ctx = egui::Context::default();
+    let mut tool = None;
+    let _ = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+
+    let alias_src = r#"package AliasImport {
+    package Definitions {
+        part def Vehicle;
+        alias Car for Vehicle;
+    }
+    package Usages {
+        private import Definitions::Car;
+        part vehicle : Car;
+    }
+}"#;
+    let mut alias_files = BTreeMap::new();
+    alias_files.insert("alias.sysml".into(), alias_src.into());
+    let alias_graph = syssur_lang::SysmlEngine::parse_workspace(&alias_files).graph;
+    let (alias_input, alias_meta) = crate::views::build_layout_input_for_view(
+        &alias_graph,
+        &crate::views::ViewScope::AdHocRoot(ElementId::new("AliasImport")),
+        syssur_model::ViewKind::General,
+        syssur_layout::LayoutDirection::TopToBottom,
+    );
+    let alias_layout = syssur_layout::compute_deterministic_layout(&alias_input);
+    canvas.rebuild_spatial_index(&alias_layout);
+    let defs = alias_layout
+        .nodes
+        .get("AliasImport::Definitions")
+        .expect("Definitions package");
+    let usages = alias_layout
+        .nodes
+        .get("AliasImport::Usages")
+        .expect("Usages package");
+    assert!(canvas.is_container_node(defs));
+    assert!(canvas.is_container_node(usages));
+    let _ = run_canvas_step(
+        &ctx,
+        &mut canvas,
+        &alias_layout,
+        &alias_meta,
+        &mut tool,
+        vec![],
+    );
 }

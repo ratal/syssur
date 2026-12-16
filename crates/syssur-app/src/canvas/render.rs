@@ -96,10 +96,10 @@ impl DiagramCanvas {
                     && hit_rect.contains(cp)
                 {
                     if is_container {
-                        if hit_container_this_click
-                            .as_ref()
-                            .is_none_or(|prev| node.path.0.len() >= prev.0.len())
-                        {
+                        let node_d = self.node_depth(node);
+                        if hit_container_this_click.as_ref().is_none_or(|prev| {
+                            node_d >= self.node_depth_by_key(&prev.canonical_key(), prev.0.len())
+                        }) {
                             hit_container_this_click = Some(node.path.clone());
                         }
                     } else {
@@ -117,7 +117,7 @@ impl DiagramCanvas {
         }
 
         // Layer 1: Compound container bodies (outermost to innermost, deferring ports until after edges)
-        container_nodes.sort_by_key(|n| n.path.0.len());
+        container_nodes.sort_by_key(|n| self.node_depth(n));
         for node in &container_nodes {
             let key = node.path.canonical_key();
             let meta = meta_by_key.get(&key);

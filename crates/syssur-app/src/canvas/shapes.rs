@@ -739,20 +739,10 @@ impl DiagramCanvas {
         let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
         let pkg_stereo = meta.map(|m| m.stereotype.as_str()).unwrap_or("«package»");
         let is_lib = pkg_stereo.contains("library");
-        let has_tab_name =
-            is_container || is_lib || !attrs.is_empty() || meta.is_some_and(|m| m.doc.is_some());
         let is_imported = meta.is_some_and(|m| m.stereotype.contains("import"));
 
-        let tab_h = if has_tab_name {
-            (PACKAGE_TAB_H * self.zoom).min(rect.height() * 0.35)
-        } else {
-            (16.0 * self.zoom).min(rect.height() * 0.30)
-        };
-        let desired_tab_w = if has_tab_name {
-            (node.label.chars().count() as f32 * 7.8 + 20.0) * self.zoom
-        } else {
-            rect.width() * 0.42
-        };
+        let tab_h = (PACKAGE_TAB_H * self.zoom).min(rect.height() * 0.35);
+        let desired_tab_w = (node.label.chars().count() as f32 * 7.8 + 20.0) * self.zoom;
         let min_tab_w = (rect.width() * 0.32).min(rect.width());
         let max_tab_w = (rect.width() * 0.88).max(min_tab_w);
         let tab_w =
@@ -803,52 +793,50 @@ impl DiagramCanvas {
             return;
         }
         let text_color = palette.text_primary;
-        if has_tab_name {
-            let tab_clip = if tab_rect.width() > 6.0 && tab_rect.height() > 6.0 {
-                painter.with_clip_rect(tab_rect.shrink(2.0))
-            } else {
-                painter.clone()
-            };
-            tab_clip.text(
-                tab_rect.center(),
-                Align2::CENTER_CENTER,
-                &node.label,
-                FontId::proportional((12.5 * self.zoom).clamp(9.0, 17.0)),
-                text_color,
-            );
-            if is_lib {
-                let lib_clip = painter.with_clip_rect(body_rect.shrink(2.0));
-                lib_clip.text(
-                    Pos2::new(body_rect.center().x, body_rect.top() + 4.0 * self.zoom),
-                    Align2::CENTER_TOP,
-                    pkg_stereo,
-                    FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
-                    border_col,
-                );
-            }
-            if !is_container && lod == RenderLod::Micro && !attrs.is_empty() {
-                let body_clip = painter.with_clip_rect(body_rect.shrink(3.0));
-                let mut y = body_rect.top() + if is_lib { 20.0 } else { 5.0 } * self.zoom;
-                body_clip.text(
-                    Pos2::new(body_rect.center().x, y),
-                    Align2::CENTER_TOP,
-                    "members",
-                    FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
-                    palette.text_muted,
-                );
-                y += 16.0 * self.zoom;
-                for m in attrs.iter().take(8) {
-                    body_clip.text(
-                        Pos2::new(body_rect.left() + 8.0 * self.zoom, y),
-                        Align2::LEFT_TOP,
-                        m,
-                        FontId::monospace((10.5 * self.zoom).clamp(8.0, 13.5)),
-                        member_col,
-                    );
-                    y += 15.0 * self.zoom;
-                }
-            }
+        let tab_clip = if tab_rect.width() > 6.0 && tab_rect.height() > 6.0 {
+            painter.with_clip_rect(tab_rect.shrink(2.0))
         } else {
+            painter.clone()
+        };
+        tab_clip.text(
+            tab_rect.center(),
+            Align2::CENTER_CENTER,
+            &node.label,
+            FontId::proportional((12.5 * self.zoom).clamp(9.0, 17.0)),
+            text_color,
+        );
+        if is_lib {
+            let lib_clip = painter.with_clip_rect(body_rect.shrink(2.0));
+            lib_clip.text(
+                Pos2::new(body_rect.center().x, body_rect.top() + 4.0 * self.zoom),
+                Align2::CENTER_TOP,
+                pkg_stereo,
+                FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
+                border_col,
+            );
+        }
+        if !is_container && lod == RenderLod::Micro && !attrs.is_empty() {
+            let body_clip = painter.with_clip_rect(body_rect.shrink(3.0));
+            let mut y = body_rect.top() + if is_lib { 20.0 } else { 5.0 } * self.zoom;
+            body_clip.text(
+                Pos2::new(body_rect.center().x, y),
+                Align2::CENTER_TOP,
+                "members",
+                FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
+                palette.text_muted,
+            );
+            y += 16.0 * self.zoom;
+            for m in attrs.iter().take(8) {
+                body_clip.text(
+                    Pos2::new(body_rect.left() + 8.0 * self.zoom, y),
+                    Align2::LEFT_TOP,
+                    m,
+                    FontId::monospace((10.5 * self.zoom).clamp(8.0, 13.5)),
+                    member_col,
+                );
+                y += 15.0 * self.zoom;
+            }
+        } else if !is_container && !is_lib {
             let body_clip = if body_rect.width() > 6.0 && body_rect.height() > 6.0 {
                 painter.with_clip_rect(body_rect.shrink(3.0))
             } else {
@@ -857,9 +845,9 @@ impl DiagramCanvas {
             body_clip.text(
                 body_rect.center(),
                 Align2::CENTER_CENTER,
-                &node.label,
-                FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
-                text_color,
+                pkg_stereo,
+                FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
+                palette.text_muted,
             );
         }
     }

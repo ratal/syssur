@@ -2,7 +2,7 @@ use super::types::{PortEndpoint, ResizeCorner};
 use super::DiagramCanvas;
 use egui::{Pos2, Rect, Vec2};
 use rstar::{RTree, RTreeObject, AABB};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{
     LayoutOutput, NodeShape, PortPlacement, PortSide, PositionedNode, Rect2, RoutedEdge,
 };
@@ -37,12 +37,29 @@ impl RTreeObject for IndexedEdge {
 impl DiagramCanvas {
     pub fn rebuild_spatial_index(&mut self, layout: &LayoutOutput) {
         let mut container_keys = BTreeSet::new();
-        for node in layout.nodes.values() {
-            if let Some(parent) = node.path.parent() {
-                container_keys.insert(parent.canonical_key());
+        let mut parent_by_key: BTreeMap<String, String> = BTreeMap::new();
+        for (key, node) in &layout.nodes {
+            if let Some(parent) = node.parent.as_ref().cloned().or_else(|| node.path.parent()) {
+                let pkey = parent.canonical_key();
+                container_keys.insert(pkey.clone());
+                parent_by_key.insert(key.clone(), pkey);
             }
         }
+        let mut container_depths = BTreeMap::new();
+        for key in layout.nodes.keys() {
+            let mut depth = 0usize;
+            let mut cur = key.as_str();
+            while let Some(parent) = parent_by_key.get(cur) {
+                if depth > 64 || parent == cur {
+                    break;
+                }
+                depth += 1;
+                cur = parent.as_str();
+            }
+            container_depths.insert(key.clone(), depth);
+        }
         self.container_keys = container_keys;
+        self.container_depths = container_depths;
 
         let nodes: Vec<IndexedNode> = layout
             .nodes
@@ -92,6 +109,17 @@ impl DiagramCanvas {
 
     pub(super) fn is_container_node(&self, node: &PositionedNode) -> bool {
         self.container_keys.contains(&node.path.canonical_key())
+    }
+
+    pub(super) fn node_depth_by_key(&self, key: &str, fallback_len: usize) -> usize {
+        self.container_depths
+            .get(key)
+            .copied()
+            .unwrap_or_else(|| fallback_len.saturating_sub(1))
+    }
+
+    pub(super) fn node_depth(&self, node: &PositionedNode) -> usize {
+        self.node_depth_by_key(&node.path.canonical_key(), node.path.0.len())
     }
 
     pub(super) fn selection_handle_positions(

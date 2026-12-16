@@ -137,6 +137,8 @@ pub struct PositionedPort {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PositionedNode {
     pub path: InstancePath,
+    #[serde(default)]
+    pub parent: Option<InstancePath>,
     pub label: String,
     pub shape: NodeShape,
     pub rect: Rect2,

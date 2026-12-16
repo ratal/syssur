@@ -420,6 +420,45 @@ fn populate_filtered_structural_nodes(
             extra_count += 1;
         }
     }
+
+    // Nest root diagram elements inside their owning visible PackageFolder when present
+    // (e.g. `Definitions::Vehicle` inside `Definitions`, `Usages::vehicle` inside `Usages`).
+    let visible_pkg_ids: BTreeSet<ElementId> = input
+        .nodes
+        .iter()
+        .filter(|n| n.shape == NodeShape::PackageFolder)
+        .filter_map(|n| n.path.leaf().cloned())
+        .collect();
+    if !visible_pkg_ids.is_empty() {
+        let mut pkgs_with_children: BTreeSet<ElementId> = BTreeSet::new();
+        for node in &mut input.nodes {
+            if node.parent.is_some() {
+                continue;
+            }
+            if let Some(leaf) = node.path.leaf() {
+                if let Some((owner_pkg, _)) = leaf.as_str().rsplit_once("::") {
+                    let owner_id = ElementId::new(owner_pkg);
+                    if visible_pkg_ids.contains(&owner_id) {
+                        node.parent = Some(InstancePath::root(owner_id.clone()));
+                        pkgs_with_children.insert(owner_id);
+                    }
+                }
+            }
+        }
+        for node in &mut input.nodes {
+            if node.shape == NodeShape::PackageFolder
+                && node
+                    .path
+                    .leaf()
+                    .is_some_and(|id| pkgs_with_children.contains(id))
+            {
+                node.header_height = PACKAGE_CONTAINER_HEADER_H;
+                let (w, h) = fit_package_folder_size(&node.label, &[], true);
+                node.width = node.width.max(w);
+                node.height = node.height.max(h);
+            }
+        }
+    }
 }
 
 pub(super) fn build_structural_layout(

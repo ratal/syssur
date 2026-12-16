@@ -258,6 +258,7 @@ pub(crate) fn layout_sequence_diagram(
                 ll_key,
                 PositionedNode {
                     path: ll.path.clone(),
+                    parent: ll.parent.clone(),
                     label: ll.label.clone(),
                     shape: ll.shape,
                     rect,
@@ -306,6 +307,7 @@ pub(crate) fn layout_sequence_diagram(
                 fkey,
                 PositionedNode {
                     path: frame.path.clone(),
+                    parent: frame.parent.clone(),
                     label: frame.label.clone(),
                     shape: frame.shape,
                     rect: frame_rect,

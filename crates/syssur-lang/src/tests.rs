@@ -4374,3 +4374,121 @@ fn extracts_simple_quadcopter_composite_geometry_and_trig_cone() {
         fov.radius_um
     );
 }
+
+#[test]
+fn extracts_part_def_and_part_usage_interaction_sequences_with_event_occurrences() {
+    let src_main = r#"package ServerSequenceModel {
+    part def PubSubSequence {
+        part producer[1] {
+            event occurrence publish_source_event;
+        }
+        message publish_message from producer.publish_source_event to server.publish_target_event;
+        part server[1] {
+            event occurrence subscribe_target_event;
+            then event occurrence publish_target_event;
+            then event occurrence deliver_source_event;
+        }
+        message subscribe_message from consumer.subscribe_source_event to server.subscribe_target_event;
+        message deliver_message from server.deliver_source_event to consumer.deliver_target_event;
+        part consumer {
+            event occurrence subscribe_source_event;
+            then event occurrence deliver_target_event;
+        }
+    }
+}"#;
+    let src_outside = r#"package ServerSequenceModelOutside {
+    public import ServerSequenceModel::*;
+    part def PubSubSequenceOutside :> PubSubSequence {
+        part :>> producer {
+            event publish_source_event = publish_message.start;
+        }
+        part :>> server {
+            event occurrence :>> subscribe_target_event = subscribe_message.done;
+            then event occurrence :>> publish_target_event = publish_message.done;
+            then event occurrence :>> deliver_source_event = deliver_message.start;
+        }
+        part :>> consumer {
+            event occurrence :>> subscribe_source_event = subscribe_message.start;
+            then event occurrence :>> deliver_target_event = deliver_message.done;
+        }
+    }
+}"#;
+    let src_realization = r#"package ServerSequenceRealization_2 {
+    private import ServerSequenceModel::*;
+    part realization_2 : PubSubSequence {
+        part :>> producer {
+            event producerBehavior.publish[1] :>> publish_source_event;
+        }
+        part :>> server {
+            event serverBehavior.subscribing.accepter[1] :>> subscribe_target_event;
+            event serverBehavior.delivering.accepter[1] :>> publish_target_event;
+            event serverBehavior.delivering.effect[1] :>> deliver_source_event;
+        }
+        part :>> consumer {
+            event consumerBehavior.subscribe[1] :>> subscribe_source_event;
+            event consumerBehavior.delivery[1] :>> deliver_target_event;
+        }
+        flow :>> publish_message {
+            end :>> source ::> producer.publicationPort;
+            end :>> target ::> server.publicationPort;
+        }
+        flow :>> subscribe_message {
+            end :>> source ::> consumer.subscriptionPort;
+            end :>> target ::> server.subscriptionPort;
+        }
+        flow :>> deliver_message {
+            end :>> source ::> server;
+            end :>> target ::> consumer;
+        }
+    }
+}"#;
+
+    let mut files = BTreeMap::new();
+    files.insert("main.sysml".into(), src_main.into());
+    files.insert("outside.sysml".into(), src_outside.into());
+    files.insert("realization.sysml".into(), src_realization.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let seq = graph
+        .sequences
+        .get(&ElementId::new("ServerSequenceModel::PubSubSequence"))
+        .expect("PubSubSequence should be extracted as SequenceNode");
+    assert_eq!(seq.lifelines.len(), 3);
+    assert_eq!(seq.messages.len(), 3);
+    assert_eq!(
+        seq.orders.len(),
+        3,
+        "expected 3 `then` event orders (2 on server + 1 on consumer), got: {:?}",
+        seq.orders
+    );
+    let server_ll = seq
+        .lifelines
+        .iter()
+        .find(|l| l.name == "server")
+        .expect("server lifeline");
+    assert_eq!(server_ll.events.len(), 3);
+
+    let out_seq = graph
+        .sequences
+        .get(&ElementId::new(
+            "ServerSequenceModelOutside::PubSubSequenceOutside",
+        ))
+        .expect("PubSubSequenceOutside should be extracted as SequenceNode");
+    assert_eq!(out_seq.lifelines.len(), 3);
+    assert_eq!(
+        out_seq.messages.len(),
+        3,
+        "expected 3 messages synthesized from .start/.done bindings, got: {:?}",
+        out_seq.messages
+    );
+    assert_eq!(out_seq.orders.len(), 3);
+
+    let real_seq = graph
+        .sequences
+        .get(&ElementId::new(
+            "ServerSequenceRealization_2::realization_2",
+        ))
+        .expect("realization_2 part usage should be extracted as SequenceNode");
+    assert_eq!(real_seq.lifelines.len(), 3);
+    assert_eq!(real_seq.messages.len(), 3);
+}

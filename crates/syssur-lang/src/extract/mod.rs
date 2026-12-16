@@ -581,6 +581,25 @@ pub(crate) fn extract_definition(
                         _ => {}
                     }
                 }
+                let (lifelines, messages, orders) = extract_sequence_body(file, &def_id, body);
+                let has_sequence = !messages.is_empty()
+                    || !orders.is_empty()
+                    || lifelines.iter().any(|l| !l.events.is_empty());
+                if has_sequence {
+                    graph.sequences.insert(
+                        def_id.clone(),
+                        SequenceNode {
+                            id: def_id.clone(),
+                            name: part_def.name.clone(),
+                            is_def: true,
+                            doc: extract_doc_from_members(Some(body)),
+                            lifelines,
+                            messages,
+                            orders,
+                            span: part_def.span.clone(),
+                        },
+                    );
+                }
             }
             graph.part_defs.insert(def_id, part_def);
         }
@@ -937,6 +956,27 @@ pub(crate) fn extract_top_level_usage(
             if let Some(pu) = build_part_usage(file, &owner, usage, span.clone(), graph) {
                 extract_prefix_metadata(&usage.prefix.metadata, &pu.id, &span, graph);
                 collect_nested_part_satisfies(file, &pu.id, usage.body.as_deref(), graph);
+                if let Some(body) = &usage.body {
+                    let (lifelines, messages, orders) = extract_sequence_body(file, &pu.id, body);
+                    let has_sequence = !messages.is_empty()
+                        || !orders.is_empty()
+                        || lifelines.iter().any(|l| !l.events.is_empty());
+                    if has_sequence {
+                        graph.sequences.insert(
+                            pu.id.clone(),
+                            SequenceNode {
+                                id: pu.id.clone(),
+                                name: pu.name.clone(),
+                                is_def: false,
+                                doc: extract_doc_from_members(Some(body)),
+                                lifelines,
+                                messages,
+                                orders,
+                                span: span.clone(),
+                            },
+                        );
+                    }
+                }
                 graph.top_level_parts.insert(pu.id.clone(), pu);
             }
         }

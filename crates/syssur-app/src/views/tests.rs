@@ -2766,3 +2766,60 @@ fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() 
         );
     }
 }
+
+#[test]
+fn sequence_view_renders_part_def_pubsub_sequence_and_chronological_order() {
+    let src = r#"package ServerSequenceModel {
+    part def PubSubSequence {
+        part producer[1] {
+            event occurrence publish_source_event;
+        }
+        message publish_message from producer.publish_source_event to server.publish_target_event;
+        part server[1] {
+            event occurrence subscribe_target_event;
+            then event occurrence publish_target_event;
+            then event occurrence deliver_source_event;
+        }
+        message subscribe_message from consumer.subscribe_source_event to server.subscribe_target_event;
+        message deliver_message from server.deliver_source_event to consumer.deliver_target_event;
+        part consumer {
+            event occurrence subscribe_source_event;
+            then event occurrence deliver_target_event;
+        }
+    }
+}"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("seq.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // Both direct part def root AND enclosing package root render the sequence diagram
+    for root in ["ServerSequenceModel::PubSubSequence", "ServerSequenceModel"] {
+        let (input, _meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new(root)),
+            ViewKind::Sequence,
+            LayoutDirection::LeftToRight,
+        );
+        let lifelines: Vec<_> = input
+            .nodes
+            .iter()
+            .filter(|n| n.shape == syssur_layout::NodeShape::Lifeline)
+            .collect();
+        assert_eq!(lifelines.len(), 3, "expected 3 lifelines for root={root}");
+
+        let layout = syssur_layout::compute_deterministic_layout(&input);
+        let msg_y = |lbl: &str| -> f32 {
+            layout
+                .edges
+                .iter()
+                .find(|e| e.label.as_deref() == Some(lbl))
+                .and_then(|e| e.waypoints.first().map(|p| p.y))
+                .unwrap_or_else(|| panic!("missing routed message {lbl} for root={root}"))
+        };
+        assert!(
+            msg_y("subscribe_message") < msg_y("publish_message")
+                && msg_y("publish_message") < msg_y("deliver_message"),
+            "expected subscribe < publish < deliver chronologically"
+        );
+    }
+}
