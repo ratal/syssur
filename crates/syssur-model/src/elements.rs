@@ -640,6 +640,22 @@ pub enum ShapeKind {
     SpatialItem,
 }
 
+/// Constructive Solid Geometry (CSG) boolean role of a shape inside an assembly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum CsgRole {
+    #[default]
+    Solid,
+    /// Subtracted volume (e.g., member of `differencesOf` after the base solid).
+    Cutout,
+    /// Intersecting volume (e.g., member of `intersectionsOf`).
+    Intersection,
+}
+
+/// Identity 3×3 rotation matrix scaled by `1_000_000` (fixed-point so `GeometryItem` preserves `Eq`).
+pub fn identity_rotation_micro() -> [[i64; 3]; 3] {
+    [[1_000_000, 0, 0], [0, 1_000_000, 0], [0, 0, 1_000_000]]
+}
+
 /// Extracted spatial/shape geometry item storing lengths in integer micrometers (`i64`) so
 /// `DefinitionGraph` preserves `Eq`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -654,6 +670,14 @@ pub struct GeometryItem {
     pub radius_um: Option<i64>,
     #[serde(default)]
     pub position_um: [i64; 3],
+    #[serde(default = "identity_rotation_micro")]
+    pub rotation_micro: [[i64; 3]; 3],
+    #[serde(default)]
+    pub box_corner_origin: bool,
+    #[serde(default)]
+    pub is_definition_template: bool,
+    #[serde(default)]
+    pub csg_role: CsgRole,
     #[serde(default)]
     pub raw_dimensions: BTreeMap<String, String>,
     pub span: Span,
@@ -682,5 +706,99 @@ impl GeometryItem {
             self.position_um[1] as f64 / 1_000_000.0,
             self.position_um[2] as f64 / 1_000_000.0,
         ]
+    }
+
+    pub fn rotation_matrix(&self) -> [[f64; 3]; 3] {
+        let mut m = [[0.0; 3]; 3];
+        for r in 0..3 {
+            for c in 0..3 {
+                m[r][c] = self.rotation_micro[r][c] as f64 / 1_000_000.0;
+            }
+        }
+        m
+    }
+
+    /// Computes a fixed-point 3×3 right-handed rotation matrix from an axis and angle in degrees
+    /// using Rodrigues' rotation formula.
+    pub fn rotation_from_axis_angle(axis: [f64; 3], angle_deg: f64) -> [[i64; 3]; 3] {
+        let norm = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+        if norm < 1e-12 || !norm.is_finite() || !angle_deg.is_finite() {
+            return identity_rotation_micro();
+        }
+        let kx = axis[0] / norm;
+        let ky = axis[1] / norm;
+        let kz = axis[2] / norm;
+        let (s, c) = angle_deg.to_radians().sin_cos();
+        let t = 1.0 - c;
+        let raw = [
+            [c + kx * kx * t, kx * ky * t - kz * s, kx * kz * t + ky * s],
+            [ky * kx * t + kz * s, c + ky * ky * t, ky * kz * t - kx * s],
+            [kz * kx * t - ky * s, kz * ky * t + kx * s, c + kz * kz * t],
+        ];
+        let mut out = [[0i64; 3]; 3];
+        for r in 0..3 {
+            for col in 0..3 {
+                out[r][col] = (raw[r][col] * 1_000_000.0).round() as i64;
+            }
+        }
+        out
+    }
+
+    /// Composes two fixed-point 3×3 rotation matrices (`a * b`).
+    pub fn multiply_rotation(a: [[i64; 3]; 3], b: [[i64; 3]; 3]) -> [[i64; 3]; 3] {
+        let mut out = [[0i64; 3]; 3];
+        for r in 0..3 {
+            for c in 0..3 {
+                let mut sum = 0.0f64;
+                for k in 0..3 {
+                    sum += (a[r][k] as f64 / 1_000_000.0) * (b[k][c] as f64 / 1_000_000.0);
+                }
+                out[r][c] = (sum * 1_000_000.0).round() as i64;
+            }
+        }
+        out
+    }
+
+    /// Transforms a local direction vector by `rotation_micro` (without translation).
+    pub fn transform_dir(&self, local: [f64; 3]) -> [f64; 3] {
+        let m = self.rotation_matrix();
+        [
+            m[0][0] * local[0] + m[0][1] * local[1] + m[0][2] * local[2],
+            m[1][0] * local[0] + m[1][1] * local[1] + m[1][2] * local[2],
+            m[2][0] * local[0] + m[2][1] * local[1] + m[2][2] * local[2],
+        ]
+    }
+
+    /// Transforms a local 3D point (in meters) into world coordinates (`R * local + position_m`).
+    pub fn transform_point_m(&self, local: [f64; 3]) -> [f64; 3] {
+        let rot = self.transform_dir(local);
+        let pos = self.position_m();
+        [rot[0] + pos[0], rot[1] + pos[1], rot[2] + pos[2]]
+    }
+
+    /// Composes a parent rigid-body transform `(parent_pos_um, parent_rot_micro)` in front of
+    /// this item's local transform: `p' = R_p * p + t_p`, `R' = R_p * R`.
+    pub fn apply_parent_transform(
+        &mut self,
+        parent_pos_um: [i64; 3],
+        parent_rot_micro: [[i64; 3]; 3],
+    ) {
+        let p = [
+            self.position_um[0] as f64,
+            self.position_um[1] as f64,
+            self.position_um[2] as f64,
+        ];
+        let mut rotated = [0.0f64; 3];
+        for r in 0..3 {
+            rotated[r] = (parent_rot_micro[r][0] as f64 / 1_000_000.0) * p[0]
+                + (parent_rot_micro[r][1] as f64 / 1_000_000.0) * p[1]
+                + (parent_rot_micro[r][2] as f64 / 1_000_000.0) * p[2];
+        }
+        self.position_um = [
+            parent_pos_um[0] + rotated[0].round() as i64,
+            parent_pos_um[1] + rotated[1].round() as i64,
+            parent_pos_um[2] + rotated[2].round() as i64,
+        ];
+        self.rotation_micro = Self::multiply_rotation(parent_rot_micro, self.rotation_micro);
     }
 }

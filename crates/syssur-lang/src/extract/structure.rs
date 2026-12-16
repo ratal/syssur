@@ -3,6 +3,7 @@ use crate::ast_util::{
     extract_multiplicity_count, first_type_ref, format_expr, format_owned_part_feature,
     map_direction, target_ref_display, target_ref_to_element_id, usage_name,
 };
+use crate::extract::geometry::extract_geometry_from_usage;
 use crate::extract::metadata::{
     extract_metadata_usage, extract_prefix_metadata, has_prefix_keyword,
     insert_metadata_element_if_anchored, meta_short,
@@ -12,9 +13,8 @@ use sysmlv2_syntax::ast::{
     FeatureSpecialization, Member, MemberKind, Usage, UsageDetail, UsageKind,
 };
 use syssur_model::{
-    AttributeUsage, ConnectionEdge, DefinitionGraph, ElementId, FeatureOrigin, GeometryItem,
-    PartUsage, PortDirection, PortUsage, RelationshipKind, ShapeKind, Span, TradeStudyAlternative,
-    TradeStudyNode,
+    AttributeUsage, ConnectionEdge, DefinitionGraph, ElementId, FeatureOrigin, PartUsage,
+    PortDirection, PortUsage, RelationshipKind, Span, TradeStudyAlternative, TradeStudyNode,
 };
 
 pub(crate) fn build_part_usage(
@@ -77,7 +77,7 @@ pub(crate) fn build_part_usage(
                     child.kind,
                     UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
                 ) {
-                    extract_geometry_from_usage(file, &id, child, mspan, graph);
+                    extract_geometry_from_usage(&id, child, mspan, false, graph);
                     if let Some(lbl) = format_owned_part_feature(child) {
                         owned_features.push(lbl);
                     }
@@ -210,138 +210,6 @@ pub(crate) fn connection_kind_for_usage(
         UsageKind::Allocation => RelationshipKind::Allocate,
         _ => RelationshipKind::Connection,
     }
-}
-
-pub(crate) fn infer_shape_kind(usage: &Usage) -> Option<ShapeKind> {
-    let mut candidates = Vec::new();
-    if let Some((ty, _)) = first_type_ref(usage) {
-        candidates.push(ty.short_name().to_string());
-    }
-    for spec in &usage.declaration.specializations {
-        match spec {
-            FeatureSpecialization::Subsets(t) | FeatureSpecialization::Redefines(t) => {
-                for item in t {
-                    if let Some(id) = target_ref_to_element_id(item) {
-                        candidates.push(id.short_name().to_string());
-                    }
-                }
-            }
-            FeatureSpecialization::References(t) => {
-                if let Some(id) = target_ref_to_element_id(t) {
-                    candidates.push(id.short_name().to_string());
-                }
-            }
-            _ => {}
-        }
-    }
-    for cand in candidates {
-        let lower = cand.to_ascii_lowercase();
-        if lower == "box" || lower == "cuboid" || lower == "rectangularcuboid" {
-            return Some(ShapeKind::Box);
-        } else if lower == "cylinder" || lower == "rightcircularcylinder" {
-            return Some(ShapeKind::Cylinder);
-        } else if lower == "cone" || lower == "rightcircularcone" {
-            return Some(ShapeKind::Cone);
-        } else if lower == "sphere" {
-            return Some(ShapeKind::Sphere);
-        } else if lower == "spatialitem"
-            || lower == "shape"
-            || lower == "envelopingshapes"
-            || lower == "shapeitem"
-        {
-            return Some(ShapeKind::SpatialItem);
-        }
-    }
-    None
-}
-
-pub(crate) fn extract_geometry_from_usage(
-    _file: &str,
-    owner: &ElementId,
-    usage: &Usage,
-    span: Span,
-    graph: &mut DefinitionGraph,
-) {
-    let Some(shape_kind) = infer_shape_kind(usage) else {
-        return;
-    };
-    let name = usage_name(usage).unwrap_or_else(|| match shape_kind {
-        ShapeKind::Box => "box".to_string(),
-        ShapeKind::Cylinder => "cylinder".to_string(),
-        ShapeKind::Cone => "cone".to_string(),
-        ShapeKind::Sphere => "sphere".to_string(),
-        ShapeKind::SpatialItem => "spatialItem".to_string(),
-    });
-    let id = if owner.as_str().is_empty() {
-        ElementId::new(&name)
-    } else {
-        owner.child(&name)
-    };
-
-    let mut length_um = None;
-    let mut width_um = None;
-    let mut height_um = None;
-    let mut radius_um = None;
-    let mut position_um = [0i64; 3];
-    let mut raw_dimensions = BTreeMap::new();
-
-    if let Some(body) = &usage.body {
-        for m in body {
-            let MemberKind::Usage(dim_u) = &m.kind else {
-                continue;
-            };
-            let dim_key = dim_u
-                .declaration
-                .specializations
-                .iter()
-                .find_map(|s| match s {
-                    FeatureSpecialization::Redefines(t) | FeatureSpecialization::Subsets(t) => t
-                        .first()
-                        .and_then(target_ref_to_element_id)
-                        .map(|i| i.short_name().to_string()),
-                    _ => None,
-                })
-                .or_else(|| usage_name(dim_u));
-            let Some(key) = dim_key else {
-                continue;
-            };
-            let Some(val) = &dim_u.value else {
-                continue;
-            };
-            let expr_str = format_expr(&val.expr);
-            raw_dimensions.insert(key.clone(), expr_str.clone());
-            if let Some(um) = crate::units::parse_length_to_micrometers(&expr_str) {
-                match key.to_ascii_lowercase().as_str() {
-                    "length" | "depth" | "dx" => length_um = Some(um),
-                    "width" | "breadth" | "dy" => width_um = Some(um),
-                    "height" | "dz" => height_um = Some(um),
-                    "radius" | "r" => radius_um = Some(um),
-                    "diameter" | "d" => radius_um = Some(um / 2),
-                    "x" | "posx" => position_um[0] = um,
-                    "y" | "posy" => position_um[1] = um,
-                    "z" | "posz" => position_um[2] = um,
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    graph.geometry_items.insert(
-        id.clone(),
-        GeometryItem {
-            id,
-            owner_id: owner.clone(),
-            name,
-            shape_kind,
-            length_um,
-            width_um,
-            height_um,
-            radius_um,
-            position_um,
-            raw_dimensions,
-            span,
-        },
-    );
 }
 
 pub(crate) fn collect_part_attrs_flat(

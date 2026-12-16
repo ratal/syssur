@@ -397,6 +397,35 @@ pub(crate) fn format_expr(expr: &Expr) -> String {
                 None => format!("{kw}{}", target_ref_display(ty)),
             }
         }
+        ExprKind::Constructor { ty, args } => {
+            let rendered_args = args
+                .iter()
+                .map(|a| match &a.name {
+                    Some(n) => format!("{} = {}", n.to_display_string(), format_expr(&a.value)),
+                    None => format_expr(&a.value),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("new {}({rendered_args})", target_ref_display(ty))
+        }
+        ExprKind::Invocation { ty, args } => {
+            let rendered_args = args
+                .iter()
+                .map(|a| match &a.name {
+                    Some(n) => format!("{} = {}", n.to_display_string(), format_expr(&a.value)),
+                    None => format_expr(&a.value),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{}({rendered_args})", target_ref_display(ty))
+        }
+        ExprKind::Sequence(items) => {
+            let rendered = items.iter().map(format_expr).collect::<Vec<_>>().join(", ");
+            format!("({rendered})")
+        }
+        ExprKind::Index { target, index } => {
+            format!("{}#({})", format_expr(target), format_expr(index))
+        }
         _ => "<expr>".to_string(),
     }
 }

@@ -32,6 +32,7 @@ pub use stdlib_catalog::{
 
 use ast_util::map_severity;
 use extract::extract_members;
+use extract::geometry::resolve_spatial_assemblies;
 use resolve::{
     materialize_filtered_package_members, populate_element_uuids, resolve_inherited_view_kinds,
     resolve_semantic_metadata_extensions,
@@ -269,6 +270,7 @@ impl SysmlEngine {
             unit_files.push(file.clone());
             user_units.push((unit_idx, file.clone(), content.clone()));
         }
+        resolve_spatial_assemblies(&parsed_units, &mut graph);
         resolve_inherited_view_kinds(&mut graph);
         resolve_semantic_metadata_extensions(&mut graph);
         materialize_filtered_package_members(&mut graph);

@@ -3,16 +3,172 @@
 //! `10 [ft]`, `100 [degC]`, `12.75 [km / L]`, `60 [mi / h]`, and normalizes
 //! them to SI hints or integer micrometers (for `GeometryItem`).
 
-/// Parses a bracketed quantity expression (`<number> [<unit>]`) into `(value, unit_str)`.
-fn split_quantity(expr: &str) -> Option<(f64, &str)> {
-    let trimmed = expr.trim();
-    let open = trimmed.find('[')?;
-    let close = trimmed.rfind(']')?;
-    if close <= open {
+struct ArithParser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> ArithParser<'a> {
+    fn new(input: &'a str) -> Self {
+        Self {
+            bytes: input.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.skip_ws();
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_add_sub(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_mul_div()?;
+        loop {
+            match self.peek() {
+                Some(b'+') => {
+                    self.pos += 1;
+                    lhs += self.parse_mul_div()?;
+                }
+                Some(b'-') => {
+                    self.pos += 1;
+                    lhs -= self.parse_mul_div()?;
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_mul_div(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_unary()?;
+        loop {
+            match self.peek() {
+                Some(b'*') => {
+                    self.pos += 1;
+                    lhs *= self.parse_unary()?;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0.0 {
+                        return None;
+                    }
+                    lhs /= rhs;
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Option<f64> {
+        match self.peek() {
+            Some(b'+') => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            Some(b'-') => {
+                self.pos += 1;
+                Some(-self.parse_unary()?)
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Option<f64> {
+        match self.peek()? {
+            b'(' => {
+                self.pos += 1;
+                let v = self.parse_add_sub()?;
+                if self.peek() != Some(b')') {
+                    return None;
+                }
+                self.pos += 1;
+                Some(v)
+            }
+            b'0'..=b'9' | b'.' => {
+                let start = self.pos;
+                while self.pos < self.bytes.len()
+                    && (self.bytes[self.pos].is_ascii_digit()
+                        || self.bytes[self.pos] == b'.'
+                        || self.bytes[self.pos] == b'_')
+                {
+                    self.pos += 1;
+                }
+                if self.pos < self.bytes.len()
+                    && (self.bytes[self.pos] == b'e' || self.bytes[self.pos] == b'E')
+                {
+                    self.pos += 1;
+                    if self.pos < self.bytes.len()
+                        && (self.bytes[self.pos] == b'+' || self.bytes[self.pos] == b'-')
+                    {
+                        self.pos += 1;
+                    }
+                    while self.pos < self.bytes.len()
+                        && (self.bytes[self.pos].is_ascii_digit() || self.bytes[self.pos] == b'_')
+                    {
+                        self.pos += 1;
+                    }
+                }
+                let raw = std::str::from_utf8(&self.bytes[start..self.pos])
+                    .ok()?
+                    .replace('_', "");
+                raw.parse::<f64>().ok()
+            }
+            b'p' | b'P' => {
+                let rem = std::str::from_utf8(&self.bytes[self.pos..]).ok()?;
+                if rem.len() >= 2 && rem[..2].eq_ignore_ascii_case("pi") {
+                    let after = self.pos + 2;
+                    if after == self.bytes.len()
+                        || !(self.bytes[after].is_ascii_alphanumeric() || self.bytes[after] == b'_')
+                    {
+                        self.pos = after;
+                        return Some(std::f64::consts::PI);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Evaluates a simple scalar arithmetic expression (`+`, `-`, `*`, `/`, unary `-`, parentheses, `pi`).
+pub fn eval_arith_expr(input: &str) -> Option<f64> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
         return None;
     }
-    let num_str = trimmed[..open].trim().replace('_', "");
-    let value: f64 = num_str.parse().ok()?;
+    let mut parser = ArithParser::new(trimmed);
+    let val = parser.parse_add_sub()?;
+    parser.skip_ws();
+    if parser.pos == parser.bytes.len() && val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+/// Parses a bracketed quantity expression (`<arith-expr> [<unit>]`) into `(value, unit_str)`.
+fn split_quantity(expr: &str) -> Option<(f64, &str)> {
+    let trimmed = expr.trim();
+    if !trimmed.ends_with(']') {
+        return None;
+    }
+    let open = trimmed.find('[')?;
+    let close = trimmed.rfind(']')?;
+    // Ensure there is only one bracket pair and it is the trailing unit bracket.
+    if close <= open || close != trimmed.len() - 1 || trimmed[open + 1..close].contains('[') {
+        return None;
+    }
+    let num_part = trimmed[..open].trim();
+    let value = eval_arith_expr(num_part)?;
     let unit = trimmed[open + 1..close].trim();
     if unit.is_empty() {
         return None;
@@ -21,40 +177,73 @@ fn split_quantity(expr: &str) -> Option<(f64, &str)> {
 }
 
 fn clean_unit(unit: &str) -> String {
-    unit.split_whitespace().collect::<Vec<_>>().join(" ")
+    let collapsed = unit.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .unwrap_or(&collapsed)
+        .trim()
+        .to_string()
 }
 
-/// Converts a length expression (`4800 [mm]`, `1.8 [m]`, `12 [in]`, `6 [ft]`, or bare number in m)
-/// to integer micrometers (`i64`) for exact storage in `GeometryItem`.
-pub fn parse_length_to_micrometers(expr: &str) -> Option<i64> {
+/// Returns the conversion factor from a length unit to micrometers (`µm`), if recognized.
+pub fn length_unit_factor_um(unit: &str) -> Option<f64> {
+    let u = clean_unit(unit);
+    let factor = match u.as_str() {
+        "um" | "µm" | "μm" => 1.0,
+        "mm" => 1_000.0,
+        "cm" => 10_000.0,
+        "dm" => 100_000.0,
+        "m" => 1_000_000.0,
+        "km" => 1_000_000_000.0,
+        "in" => 25_400.0,
+        "ft" => 304_800.0,
+        "yd" => 914_400.0,
+        "mi" => 1_609_344_000.0,
+        _ => return None,
+    };
+    Some(factor)
+}
+
+/// Converts a length expression (`4800 [mm]`, `22/2*25.4 + 110 [mm]`, `1.8 [m]`, `12 [in]`,
+/// or bare arithmetic expression in `default_unit`) to integer micrometers (`i64`).
+pub fn parse_length_with_default_unit_um(expr: &str, default_unit: &str) -> Option<i64> {
     if let Some((val, raw_unit)) = split_quantity(expr) {
-        let u = clean_unit(raw_unit);
-        let factor_um = match u.as_str() {
-            "um" | "µm" | "μm" => 1.0,
-            "mm" => 1_000.0,
-            "cm" => 10_000.0,
-            "dm" => 100_000.0,
-            "m" => 1_000_000.0,
-            "km" => 1_000_000_000.0,
-            "in" => 25_400.0,
-            "ft" => 304_800.0,
-            "yd" => 914_400.0,
-            "mi" => 1_609_344_000.0,
-            _ => return None,
-        };
+        let factor_um = length_unit_factor_um(raw_unit)?;
         let um = (val * factor_um).round();
         if um.is_finite() {
             return Some(um as i64);
         }
         return None;
     }
-    let bare = expr.trim().replace('_', "");
-    if let Ok(meters) = bare.parse::<f64>() {
-        if meters.is_finite() {
-            return Some((meters * 1_000_000.0).round() as i64);
+    if let Some(val) = eval_arith_expr(expr) {
+        let factor_um = length_unit_factor_um(default_unit)?;
+        let um = (val * factor_um).round();
+        if um.is_finite() {
+            return Some(um as i64);
         }
     }
     None
+}
+
+/// Converts a length expression (`4800 [mm]`, `22/2*25.4 + 110 [mm]`, `1.8 [m]`, `12 [in]`,
+/// or bare number in meters) to integer micrometers (`i64`) for exact storage in `GeometryItem`.
+pub fn parse_length_to_micrometers(expr: &str) -> Option<i64> {
+    parse_length_with_default_unit_um(expr, "m")
+}
+
+/// Parses a SysML v2 angle expression (`-90['°']`, `90 [deg]`, `1.5708 [rad]`, or bare degrees)
+/// into degrees.
+pub fn parse_angle_degrees(expr: &str) -> Option<f64> {
+    if let Some((val, raw_unit)) = split_quantity(expr) {
+        let u = clean_unit(raw_unit);
+        return match u.as_str() {
+            "°" | "deg" | "degree" | "degrees" => Some(val),
+            "rad" | "radian" | "radians" => Some(val.to_degrees()),
+            _ => None,
+        };
+    }
+    eval_arith_expr(expr)
 }
 
 fn fmt_si(val: f64, unit: &str) -> String {

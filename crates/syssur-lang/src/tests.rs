@@ -3952,3 +3952,425 @@ package TopSecret {
     assert!(is_verification_only_diff("p.sysml", base, verif_ok));
     assert!(!is_verification_only_diff("p.sysml", base, arch_bad));
 }
+
+#[test]
+fn extracts_vehicle_geometry_and_coordinate_frames() {
+    assert_eq!(
+        crate::units::parse_length_to_micrometers("22/2*25.4 + 110 [mm]"),
+        Some(389_400)
+    );
+    assert_eq!(crate::units::parse_angle_degrees("-90['°']"), Some(-90.0));
+    assert_eq!(crate::units::parse_angle_degrees("90 ['°']"), Some(90.0));
+
+    let src = r#"package VehicleGeometryAndCoordinateFrames {
+    private import SI::*;
+    private import ShapeItems::*;
+    private import SpatialItems::*;
+    private import MeasurementReferences::CoordinateFrame;
+    private import MeasurementReferences::TranslationRotationSequence;
+    private import MeasurementReferences::Translation;
+    private import MeasurementReferences::Rotation;
+    private import Collections::Array;
+    private import ScalarValues::Real;
+
+    part def Vehicle :> SpatialItem;
+
+    part def Chassis :> SpatialItem {
+        item :>> shape = new Box(4800 [mm], 1840 [mm], 1350 [mm]);
+    }
+
+    part def Wheel :> SpatialItem {
+        item :>> shape : Cylinder {
+            :>> radius = 22/2*25.4 + 110 [mm];
+            :>> height = 220 [mm];
+        }
+        part lugBolts : LugBolt[1..5] :> subSpatialParts;
+    }
+
+    part def LugBolt :> SpatialItem {
+        item :>> shape : Cylinder {
+            :>> radius = 14 [mm];
+            :>> height = 40 [mm];
+        }
+    }
+
+    part vehicle : Vehicle, SpatialItem {
+        attribute datum :>> coordinateFrame {
+            :>> mRefs = (mm, mm, mm);
+        }
+
+        part chassis : Chassis[1] :> componentParts {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> source = datum;
+                    attribute :>> elements = new Translation((-(shape as Box).length/2, -(shape as Box).width/2, 0)[datum]);
+                }
+            }
+        }
+
+        private attribute plusXAxis : Array { :>> dimensions = 3; :>> elements : Real[3] = (1, 0, 0); }
+        private attribute frontWheelXShift : Real = 1670;
+        private attribute rearWheelXShift : Real = -1820;
+        private attribute wheelYShift : Real = 720;
+
+        part leftFrontWheel : Wheel[1] :> componentParts {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> source = datum;
+                    attribute :>> elements = (new Translation((frontWheelXShift, wheelYShift, 80)[datum]), new Rotation(plusXAxis[datum], -90['°']));
+                }
+            }
+        }
+        part rightFrontWheel : Wheel[1] :> componentParts {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> source = datum;
+                    attribute :>> elements = (new Translation((frontWheelXShift, -wheelYShift, 80)[datum]), new Rotation((1, 0, 0)[datum], 90['°']));
+                }
+            }
+        }
+        part leftRearWheel : Wheel[1] :> componentParts {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> source = datum;
+                    attribute :>> elements = (new Translation((rearWheelXShift, wheelYShift, 80)[datum]), new Rotation((1, 0, 0)[datum], 90['°']));
+                }
+            }
+        }
+        part rightRearWheel : Wheel[1] :> componentParts {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> source = datum;
+                    attribute :>> elements = (new Translation((rearWheelXShift, -wheelYShift, 80)[datum]), new Rotation((-1, 0, 0)[datum], 90['°']));
+                }
+            }
+        }
+    }
+}"#;
+
+    let mut files = BTreeMap::new();
+    files.insert("vehicle_geom.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // Templates on part defs
+    let chassis_tpl = graph
+        .geometry_items
+        .values()
+        .find(|g| g.is_definition_template && g.name == "Chassis")
+        .expect("Chassis template geometry");
+    assert_eq!(chassis_tpl.shape_kind, ShapeKind::Box);
+    assert_eq!(chassis_tpl.length_um, Some(4_800_000));
+    assert_eq!(chassis_tpl.width_um, Some(1_840_000));
+    assert_eq!(chassis_tpl.height_um, Some(1_350_000));
+
+    let wheel_tpl = graph
+        .geometry_items
+        .values()
+        .find(|g| g.is_definition_template && g.name == "Wheel")
+        .expect("Wheel template geometry");
+    assert_eq!(wheel_tpl.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(wheel_tpl.radius_um, Some(389_400));
+    assert_eq!(wheel_tpl.height_um, Some(220_000));
+
+    let bolt_tpl = graph
+        .geometry_items
+        .values()
+        .find(|g| g.is_definition_template && g.name == "LugBolt")
+        .expect("LugBolt template geometry");
+    assert_eq!(bolt_tpl.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(bolt_tpl.radius_um, Some(14_000));
+    assert_eq!(bolt_tpl.height_um, Some(40_000));
+
+    // Concrete vehicle assembly instances
+    let concrete: Vec<_> = graph
+        .geometry_items
+        .values()
+        .filter(|g| !g.is_definition_template)
+        .collect();
+    assert_eq!(
+        concrete.len(),
+        5,
+        "expected chassis + 4 wheels, got: {concrete:?}"
+    );
+
+    let chassis = concrete
+        .iter()
+        .find(|g| g.name == "chassis")
+        .expect("chassis instance");
+    assert_eq!(chassis.shape_kind, ShapeKind::Box);
+    assert!(chassis.box_corner_origin);
+    assert_eq!(chassis.position_um, [-2_400_000, -920_000, 0]);
+
+    let lfw = concrete
+        .iter()
+        .find(|g| g.name == "leftFrontWheel")
+        .expect("leftFrontWheel instance");
+    assert_eq!(lfw.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(lfw.radius_um, Some(389_400));
+    assert_eq!(lfw.height_um, Some(220_000));
+    assert_eq!(lfw.position_um, [1_670_000, 720_000, 80_000]);
+    // Local +Z axis rotated -90° around +X points along +Y
+    let axle_dir = lfw.transform_dir([0.0, 0.0, 1.0]);
+    assert!(axle_dir[0].abs() < 1e-5);
+    assert!((axle_dir[1] - 1.0).abs() < 1e-5);
+    assert!(axle_dir[2].abs() < 1e-5);
+
+    let rrw = concrete
+        .iter()
+        .find(|g| g.name == "rightRearWheel")
+        .expect("rightRearWheel instance");
+    assert_eq!(rrw.position_um, [-1_820_000, -720_000, 80_000]);
+    let rrw_axle = rrw.transform_dir([0.0, 0.0, 1.0]);
+    assert!(rrw_axle[0].abs() < 1e-5);
+    assert!((rrw_axle[1].abs() - 1.0).abs() < 1e-5);
+    assert!(rrw_axle[2].abs() < 1e-5);
+}
+
+#[test]
+fn extracts_car_with_shape_and_csg_forward_engine_assembly() {
+    let src = r#"package CarWithShapeAndCSG {
+    private import SpatialItems::*;
+    private import ShapeItems::*;
+    private import MeasurementReferences::CoordinateFrame;
+    private import MeasurementReferences::TranslationRotationSequence;
+    private import MeasurementReferences::Translation;
+    private import SI::*;
+
+    part def Car :> SpatialItem {
+        item :>> shape = new Cuboid(4800 [mm], 1840 [mm], 1350 [mm]);
+        attribute datum :>> coordinateFrame {
+            :>> mRefs = (mm, mm, mm);
+        }
+        part powerSource : Engine [1] :> componentParts {
+            :>> ecf {
+                :>> mRefs = datum.mRefs;
+                :>> transformation : TranslationRotationSequence {
+                    :>> source = datum;
+                    :>> elements = ( new Translation((3800, (1840-190)/2, 40)[datum]) );
+                }
+            }
+        }
+    }
+
+    part def Engine :> SpatialItem {
+        item :>> shape [1];
+        attribute <ecf> engineCoordinateFrame :>> coordinateFrame;
+
+        part rawEngineBlock :> subSpatialParts [1] {
+            item :>> shape : Box [1] {
+                :>> length = 300 [mm];
+                :>> width = 190 [mm];
+                :>> height = 330 [mm];
+            }
+        }
+
+        private attribute rearCylinderSpacing = 90 [mm];
+        private item cylinder1 :> subSpatialParts [1] {
+            item :>> shape : Cylinder [1] {
+                :>> radius = 55 [mm];
+                :>> height = 350 [mm];
+            }
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> source = ecf;
+                    :>> elements = (new Translation( (rearCylinderSpacing, rawEngineBlock.shape.width/2, -10)[ecf]));
+                }
+            }
+        }
+
+        private attribute cylinderSpacing = 2*cylinder1.shape.radius + 20 [mm];
+        private item cylinder2 :> subSpatialParts [1] {
+            item :>> shape : Cylinder [1] {
+                :>> radius = cylinder1.shape.radius;
+                :>> height = cylinder1.shape.height;
+            }
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> source = ecf;
+                    :>> elements = ( new Translation((rearCylinderSpacing + cylinderSpacing, rawEngineBlock.shape.width/2, -10)[ecf]) );
+                }
+            }
+        }
+
+        attribute :> differencesOf[1] {
+            item :>> elements = (rawEngineBlock, cylinder1, cylinder2);
+        }
+    }
+}"#;
+    let mut files = BTreeMap::new();
+    files.insert("car_csg.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let visible: Vec<_> = graph
+        .geometry_items
+        .values()
+        .filter(|g| !g.is_definition_template)
+        .collect();
+    assert_eq!(
+        visible.len(),
+        4,
+        "expected Car + powerSource.(rawEngineBlock, cylinder1, cylinder2), got: {visible:?}"
+    );
+
+    let car = visible
+        .iter()
+        .find(|g| g.name == "Car")
+        .expect("Car cuboid");
+    assert_eq!(car.shape_kind, ShapeKind::Box);
+    assert!(car.box_corner_origin);
+    assert_eq!(car.length_um, Some(4_800_000));
+    assert_eq!(car.width_um, Some(1_840_000));
+    assert_eq!(car.height_um, Some(1_350_000));
+
+    let block = visible
+        .iter()
+        .find(|g| g.name == "powerSource.rawEngineBlock")
+        .expect("placed rawEngineBlock");
+    assert_eq!(block.shape_kind, ShapeKind::Box);
+    assert_eq!(block.csg_role, syssur_model::CsgRole::Solid);
+    assert_eq!(block.position_um, [3_800_000, 825_000, 40_000]);
+
+    let c1 = visible
+        .iter()
+        .find(|g| g.name == "powerSource.cylinder1")
+        .expect("placed cylinder1 cutout");
+    assert_eq!(c1.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(c1.csg_role, syssur_model::CsgRole::Cutout);
+    assert_eq!(c1.radius_um, Some(55_000));
+    assert_eq!(c1.height_um, Some(350_000));
+    assert_eq!(c1.position_um, [3_890_000, 920_000, 30_000]);
+
+    let c2 = visible
+        .iter()
+        .find(|g| g.name == "powerSource.cylinder2")
+        .expect("placed cylinder2 cutout");
+    assert_eq!(c2.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(c2.csg_role, syssur_model::CsgRole::Cutout);
+    assert_eq!(c2.radius_um, Some(55_000));
+    assert_eq!(c2.height_um, Some(350_000));
+    assert_eq!(c2.position_um, [4_020_000, 920_000, 30_000]);
+}
+
+#[test]
+fn extracts_simple_quadcopter_composite_geometry_and_trig_cone() {
+    let src = r#"package SimpleQuadcopter {
+    private import SI::*;
+    private import SpatialItems::*;
+    private import ShapeItems::*;
+    private import RealFunctions::sqrt;
+    private import TrigFunctions::pi;
+    private import TrigFunctions::tan;
+    private import MeasurementReferences::TranslationRotationSequence;
+    private import MeasurementReferences::Translation;
+    private import MeasurementReferences::Rotation;
+
+    part motorShape : SpatialItem {
+        item :>> shape : Cylinder {
+            :>> radius = 18 [mm];
+            :>> height = 30 [mm];
+        }
+    }
+
+    part def Strut :> SpatialItem {
+        part rawStrut :> subSpatialParts {
+            item :>> shape : Box {
+                :>> length = 160 [mm];
+                :>> width = 15 [mm];
+                :>> height = 8 [mm];
+            }
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> elements = (new Translation((0, shape.width/2, 0)[source]));
+                }
+            }
+        }
+        part motorCutout :> subSpatialParts {
+            item :>> shape = motorShape.shape;
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> elements = (new Translation((175, 0, -1)[source]));
+                }
+            }
+        }
+        attribute :> differencesOf[1] {
+            item :>> elements = (rawStrut, motorCutout);
+        }
+    }
+
+    part def Camera :> SpatialItem {
+        part cameraHousing :> subSpatialParts {
+            item :>> shape : Cylinder {
+                :>> radius = 15 [mm];
+                :>> height = 24 [mm];
+            }
+        }
+        item fieldOfView :> subSpatialParts {
+            item :>> shape : Cone {
+                :>> radius = height * tan(20 * pi/180) [mm];
+                :>> height = 500 [mm];
+            }
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> elements = (new Rotation((0, 1, 0)[source], 180['°']));
+                }
+            }
+        }
+    }
+
+    part quadCopter : SpatialItem {
+        attribute datum :>> coordinateFrame { :>> mRefs = (mm, mm, mm); }
+        private attribute xStrut : LengthValue = 49.60[mm];
+        private attribute yStrut : LengthValue = 24.65[mm];
+        private attribute zStrut : LengthValue = 25[mm];
+
+        part strut1 : Strut :> subSpatialParts {
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> elements = (new Translation((xStrut.num, yStrut.num, zStrut.num)[source]),
+                                    new Rotation((0, 0, 1)[source], 45['°']));
+                }
+            }
+        }
+        part camera : Camera :> subSpatialParts {
+            attribute :>> coordinateFrame {
+                :>> transformation : TranslationRotationSequence {
+                    :>> elements = (new Translation((59, 0, 2)[source]),
+                                    new Rotation((0, 1, 0)[source], 50['°']));
+                }
+            }
+        }
+    }
+}"#;
+    let mut files = BTreeMap::new();
+    files.insert("quad.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    let visible: Vec<_> = graph
+        .geometry_items
+        .values()
+        .filter(|g| !g.is_definition_template)
+        .collect();
+    assert_eq!(visible.len(), 4, "expected strut1.(rawStrut, motorCutout) + camera.(cameraHousing, fieldOfView), got: {visible:?}");
+
+    let cutout = visible
+        .iter()
+        .find(|g| g.name == "strut1.motorCutout")
+        .expect("strut1.motorCutout");
+    assert_eq!(cutout.shape_kind, ShapeKind::Cylinder);
+    assert_eq!(cutout.csg_role, syssur_model::CsgRole::Cutout);
+    assert_eq!(cutout.radius_um, Some(18_000));
+    assert_eq!(cutout.height_um, Some(30_000));
+
+    let fov = visible
+        .iter()
+        .find(|g| g.name == "camera.fieldOfView")
+        .expect("camera.fieldOfView");
+    assert_eq!(fov.shape_kind, ShapeKind::Cone);
+    assert_eq!(fov.height_um, Some(500_000));
+    let expected_r_um = (500_000.0 * (20.0_f64.to_radians()).tan()).round() as i64;
+    assert!(
+        (fov.radius_um.unwrap() - expected_r_um).abs() <= 2,
+        "expected cone radius ~{expected_r_um} um, got {:?}",
+        fov.radius_um
+    );
+}

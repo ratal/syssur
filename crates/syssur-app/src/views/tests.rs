@@ -2643,3 +2643,126 @@ fn table24_view_and_view_def_render_compartments_and_expose_satisfy_edges() {
         "active SysmlView must not render itself inside its own view"
     );
 }
+
+#[test]
+fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() {
+    use crate::views::geometry::{show_geometry_view, GeometryProjection, GeometryViewState};
+    use syssur_model::{identity_rotation_micro, CsgRole, GeometryItem, ShapeKind, Span};
+
+    let src = r#"package VehicleGeomTest {
+    private import SI::*;
+    private import ShapeItems::*;
+    private import SpatialItems::*;
+    private import MeasurementReferences::TranslationRotationSequence;
+    private import MeasurementReferences::Translation;
+    private import MeasurementReferences::Rotation;
+
+    part def Chassis :> SpatialItem {
+        item :>> shape = new Box(4800 [mm], 1840 [mm], 1350 [mm]);
+    }
+    part def Wheel :> SpatialItem {
+        item :>> shape : Cylinder {
+            :>> radius = 22/2*25.4 + 110 [mm];
+            :>> height = 220 [mm];
+        }
+    }
+    part vehicle : SpatialItem {
+        attribute datum :>> coordinateFrame { :>> mRefs = (mm, mm, mm); }
+        part chassis : Chassis[1] {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> elements = new Translation((-(shape as Box).length/2, -(shape as Box).width/2, 0)[datum]);
+                }
+            }
+        }
+        part leftFrontWheel : Wheel[1] {
+            attribute :>> coordinateFrame {
+                attribute :>> transformation : TranslationRotationSequence {
+                    attribute :>> elements = (new Translation((1670, 720, 80)[datum]), new Rotation((1, 0, 0)[datum], -90['°']));
+                }
+            }
+        }
+    }
+}"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("vg.sysml".into(), src.into());
+    let mut graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // Also add a Cone and Sphere to exercise all ShapeKind render paths
+    graph.geometry_items.insert(
+        ElementId::new("VehicleGeomTest::noseCone"),
+        GeometryItem {
+            id: ElementId::new("VehicleGeomTest::noseCone"),
+            owner_id: ElementId::new("VehicleGeomTest::vehicle"),
+            name: "noseCone".into(),
+            shape_kind: ShapeKind::Cone,
+            length_um: None,
+            width_um: None,
+            height_um: Some(600_000),
+            radius_um: Some(250_000),
+            position_um: [2_600_000, 0, 500_000],
+            rotation_micro: GeometryItem::rotation_from_axis_angle([0.0, 1.0, 0.0], 90.0),
+            box_corner_origin: false,
+            is_definition_template: false,
+            csg_role: CsgRole::Solid,
+            raw_dimensions: Default::default(),
+            span: Span::new("vg.sysml", 0, 10),
+        },
+    );
+    graph.geometry_items.insert(
+        ElementId::new("VehicleGeomTest::lidar"),
+        GeometryItem {
+            id: ElementId::new("VehicleGeomTest::lidar"),
+            owner_id: ElementId::new("VehicleGeomTest::vehicle"),
+            name: "lidar".into(),
+            shape_kind: ShapeKind::Sphere,
+            length_um: None,
+            width_um: None,
+            height_um: None,
+            radius_um: Some(120_000),
+            position_um: [0, 0, 1_470_000],
+            rotation_micro: identity_rotation_micro(),
+            box_corner_origin: false,
+            is_definition_template: false,
+            csg_role: CsgRole::Solid,
+            raw_dimensions: Default::default(),
+            span: Span::new("vg.sysml", 0, 10),
+        },
+    );
+
+    let ctx = egui::Context::default();
+    let scope = ViewScope::AdHocRoot(ElementId::new("VehicleGeomTest"));
+    for (proj, wireframe, show_templates) in [
+        (GeometryProjection::Isometric, false, false),
+        (GeometryProjection::Isometric, true, false),
+        (GeometryProjection::TopXY, false, true),
+        (GeometryProjection::FrontXZ, false, false),
+        (GeometryProjection::SideYZ, true, true),
+    ] {
+        let mut state = GeometryViewState {
+            projection: proj,
+            wireframe,
+            show_templates,
+            ..GeometryViewState::default()
+        };
+        let mut shape_count = 0usize;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let _ = show_geometry_view(ui, &graph, &scope, &mut state);
+            });
+        });
+        out.textures_delta.clear();
+        for clipped in &out.shapes {
+            if let egui::epaint::Shape::Vec(v) = &clipped.shape {
+                shape_count += v.len();
+            } else {
+                shape_count += 1;
+            }
+        }
+        // True 3D tessellated cylinder + cone + sphere + box emits dozens of polygons/paths
+        assert!(
+            shape_count > 30,
+            "expected rich 3D tessellated shapes for ({proj:?}, wireframe={wireframe}), got {shape_count}"
+        );
+    }
+}

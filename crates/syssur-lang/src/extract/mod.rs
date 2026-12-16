@@ -1,4 +1,5 @@
 pub(crate) mod behavior;
+pub(crate) mod geometry;
 pub(crate) mod metadata;
 pub(crate) mod requirements;
 pub(crate) mod structure;
@@ -11,6 +12,7 @@ use crate::ast_util::{
     target_ref_to_element_id, usage_modifiers, usage_name,
 };
 use crate::extract::behavior::{extract_action_body, extract_sequence_body, extract_state_body};
+use crate::extract::geometry::extract_geometry_from_usage;
 use crate::extract::metadata::{
     all_custom_keywords, extract_metadata_usage, extract_nested_metadata_from_body,
     extract_prefix_metadata, extract_semantic_metadata_def, insert_metadata_element_if_anchored,
@@ -21,7 +23,7 @@ use crate::extract::requirements::{
 };
 use crate::extract::structure::{
     build_attribute_usage, build_connection_edges, build_part_usage, build_port_usage,
-    extract_geometry_from_usage, extract_trade_study,
+    extract_trade_study,
 };
 use crate::extract::views::{
     expr_to_filter_expr, extract_view_base_views, insert_view_def, ViewDefInsert,
@@ -403,7 +405,7 @@ pub(crate) fn extract_definition(
                                 insert_metadata_element_if_anchored(&def_id, usage, mspan, graph);
                             }
                             UsageKind::Item | UsageKind::Occurrence | UsageKind::Default => {
-                                extract_geometry_from_usage(file, &def_id, usage, mspan, graph);
+                                extract_geometry_from_usage(&def_id, usage, mspan, true, graph);
                                 if let Some(lbl) = format_owned_part_feature(usage) {
                                     part_def.owned_features.push(lbl);
                                 }
@@ -1176,7 +1178,7 @@ pub(crate) fn extract_top_level_usage(
                 other_kind,
                 UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
             ) {
-                extract_geometry_from_usage(file, &owner, usage, span.clone(), graph);
+                extract_geometry_from_usage(&owner, usage, span.clone(), false, graph);
             }
             if let Some(elem_kind) = map_usage_kind(other_kind, usage.prefix.portion) {
                 let fallback_name = if elem_kind == SysmlElementKind::AssertConstraint {
