@@ -13,6 +13,8 @@ pub(crate) struct CommandPaletteState {
     pub(crate) query: String,
     pub(crate) selected_idx: usize,
     pub(crate) just_opened: bool,
+    pub(crate) opened_frame: u64,
+    pub(crate) focus_requests_left: u8,
 }
 
 impl CommandPaletteState {
@@ -21,11 +23,13 @@ impl CommandPaletteState {
         self.query.clear();
         self.selected_idx = 0;
         self.just_opened = true;
+        self.focus_requests_left = 2;
     }
 
     pub(crate) fn close(&mut self) {
         self.open = false;
         self.just_opened = false;
+        self.focus_requests_left = 0;
     }
 }
 
@@ -310,8 +314,34 @@ pub(crate) fn show_command_palette(
     if !state.open {
         return None;
     }
+    let frame_nr = ctx.cumulative_frame_nr();
+    let opened_this_frame = if state.just_opened {
+        state.just_opened = false;
+        state.opened_frame = frame_nr;
+        true
+    } else {
+        frame_nr == state.opened_frame
+    };
+
     let palette = ThemePalette::for_mode(theme);
+    let screen = ctx.viewport_rect();
     paint_modal_backdrop(ctx, theme);
+
+    // Clickable scrim beneath the foreground palette absorbs clicks outside the palette
+    // without leaking them to the diagram canvas underneath.
+    let mut backdrop_clicked = false;
+    egui::Area::new(egui::Id::unique("syssur_cmd_pal_backdrop_hit"))
+        .order(Order::Middle)
+        .fixed_pos(screen.min)
+        .default_size(screen.size())
+        .fade_in(false)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let resp = ui.allocate_response(screen.size(), egui::Sense::click());
+            if resp.clicked() {
+                backdrop_clicked = true;
+            }
+        });
 
     let mut entries = build_palette_entries(&state.query, graph, locale, &palette);
     if entries.is_empty() {
@@ -324,7 +354,7 @@ pub(crate) fn show_command_palette(
         state.close();
         return None;
     }
-    let mut scroll_to_selected = state.just_opened;
+    let mut scroll_to_selected = opened_this_frame;
     if !entries.is_empty() {
         if ctx.input(|i| i.key_pressed(Key::ArrowDown)) {
             state.selected_idx = (state.selected_idx + 1) % entries.len();
@@ -336,15 +366,18 @@ pub(crate) fn show_command_palette(
     }
 
     let mut chosen: Option<PaletteOutcome> = None;
-    let enter_pressed = ctx.input(|i| i.key_pressed(Key::Enter));
+    let enter_pressed = !opened_this_frame && ctx.input(|i| i.key_pressed(Key::Enter));
 
-    let screen = ctx.content_rect();
     let width = (screen.width() - 40.0).clamp(320.0, 560.0);
+    let max_list_h = (screen.height() * 0.48).max(180.0);
     let anchor_pos = egui::pos2(screen.center().x - width * 0.5, screen.top() + 56.0);
 
     let area_resp = egui::Area::new(egui::Id::unique("syssur_command_palette"))
         .order(Order::Foreground)
         .fixed_pos(anchor_pos)
+        .default_size(egui::vec2(width + 22.0, (max_list_h + 64.0).min(420.0)))
+        .fade_in(false)
+        .interactable(true)
         .show(ctx, |ui| {
             egui::Frame::window(ui.style())
                 .fill(palette.modal_bg)
@@ -368,9 +401,10 @@ pub(crate) fn show_command_palette(
                                 .desired_width(ui.available_width())
                                 .hint_text(tr(locale, TextKey::CmdPalHint)),
                         );
-                        if state.just_opened {
+                        if state.focus_requests_left > 0 {
                             resp.request_focus();
-                            state.just_opened = false;
+                            state.focus_requests_left = state.focus_requests_left.saturating_sub(1);
+                            ctx.request_repaint();
                         }
                         if resp.changed() {
                             state.selected_idx = 0;
@@ -389,7 +423,7 @@ pub(crate) fn show_command_palette(
                     } else {
                         ScrollArea::vertical()
                             .id_salt("syssur_cmd_pal_scroll")
-                            .max_height((screen.height() * 0.48).max(180.0))
+                            .max_height(max_list_h)
                             .show(ui, |ui| {
                                 for (idx, entry) in entries.iter().enumerate() {
                                     let is_sel = idx == state.selected_idx;
@@ -456,7 +490,7 @@ pub(crate) fn show_command_palette(
         return chosen;
     }
 
-    if area_resp.response.clicked_elsewhere() {
+    if !opened_this_frame && (backdrop_clicked || area_resp.response.clicked_elsewhere()) {
         state.close();
     }
 
@@ -502,5 +536,107 @@ package Rover {
             &e.outcome,
             PaletteOutcome::OpenView(id) if id.short_name() == "Overview"
         )));
+    }
+
+    #[test]
+    fn command_palette_stays_open_when_opened_by_click_and_closes_on_outside_click_or_escape() {
+        let src = "package Rover { part def Powertrain; }\n";
+        let files = std::collections::BTreeMap::from([("rover.sysml".into(), src.into())]);
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let graph = &parsed.graph;
+
+        let ctx = egui::Context::default();
+        let mut state = CommandPaletteState::default();
+
+        // Simulate clicking the top-bar search pill at (150, 18) on the exact frame open_fresh() runs:
+        // pointer down + up on the same frame would trigger clicked_elsewhere() without the opened_this_frame guard.
+        let click_outside_input = |pos: egui::Pos2| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(1280.0, 800.0),
+            )),
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        };
+
+        // Frame 0: click on top bar opens palette; palette MUST stay open (no flash-and-close).
+        state.open_fresh();
+        let mut out0 = ctx.run_ui(click_outside_input(egui::pos2(150.0, 18.0)), |ui| {
+            let _ = show_command_palette(ui.ctx(), &mut state, graph, Locale::Fr, ThemeMode::Light);
+        });
+        out0.textures_delta.clear();
+        assert!(
+            state.open,
+            "palette must stay open on the frame it was opened via top-bar click"
+        );
+
+        // Frame 1: idle frame -> palette stays open.
+        let mut out1 = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1280.0, 800.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let _ =
+                    show_command_palette(ui.ctx(), &mut state, graph, Locale::Fr, ThemeMode::Light);
+            },
+        );
+        out1.textures_delta.clear();
+        assert!(
+            state.open,
+            "palette must remain open on subsequent idle frames"
+        );
+
+        // Frame 2: clicking outside the palette closes it cleanly.
+        let mut out2 = ctx.run_ui(click_outside_input(egui::pos2(40.0, 700.0)), |ui| {
+            let _ = show_command_palette(ui.ctx(), &mut state, graph, Locale::Fr, ThemeMode::Light);
+        });
+        out2.textures_delta.clear();
+        assert!(
+            !state.open,
+            "clicking outside the palette on a later frame should close it"
+        );
+
+        // Reopen and verify Escape closes it.
+        state.open_fresh();
+        let mut out3 = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| {
+                let _ =
+                    show_command_palette(ui.ctx(), &mut state, graph, Locale::Fr, ThemeMode::Light);
+            },
+        );
+        out3.textures_delta.clear();
+        assert!(!state.open, "Escape should close the palette");
     }
 }

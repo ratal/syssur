@@ -498,11 +498,27 @@ impl SyssurApp {
     }
 
     pub(crate) fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
-        let cmd_palette_pressed = ctx.input_mut(|i| {
-            i.consume_shortcut(&egui::KeyboardShortcut::new(
-                egui::Modifiers::COMMAND,
-                egui::Key::K,
-            ))
+        let mut cmd_palette_pressed = false;
+        ctx.input_mut(|i| {
+            i.events.retain(|ev| {
+                let is_cmd_k = matches!(
+                    ev,
+                    egui::Event::Key {
+                        key: egui::Key::K,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if (modifiers.command || modifiers.ctrl) && !modifiers.alt && !modifiers.shift
+                );
+                if is_cmd_k {
+                    if let egui::Event::Key { repeat: false, .. } = ev {
+                        cmd_palette_pressed = true;
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
         });
         if cmd_palette_pressed {
             if self.command_palette.open {
@@ -510,6 +526,7 @@ impl SyssurApp {
             } else {
                 self.command_palette.open_fresh();
             }
+            ctx.request_repaint();
             return;
         }
         let save_as_pressed =
