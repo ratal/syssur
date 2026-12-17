@@ -3017,3 +3017,259 @@ fn table7_occurrences_individuals_timeslices_and_snapshots_extract_and_display()
         "anonymous redefinitions must not duplicate name as `x :> x`"
     );
 }
+
+#[test]
+fn action_test_a2_bindings_pins_and_send_flows_render_per_table11() {
+    let src = r#"
+package ActionTest {
+    action def A { in x; }
+
+    action a: A {
+        first start;
+        action b { in y = x; }
+        bind x = b.y;
+    }
+
+    attribute def S;
+
+    action a1 {
+        first start;
+        then send new S() to b;
+    }
+
+    action a2 {
+        in s : S;
+        action aa {
+            out part target;
+        }
+        flow aa.target to snd.receiver;
+        action snd send {
+            in :>> payload = s;
+        }
+        action snd2 send via this to aa.target;
+        bind s = snd2.payload;
+    }
+
+    action b {
+        attribute f : ScalarValues::Boolean;
+        ref action a : A;
+    }
+}
+"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("ActionTest.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // 1. Inspect `action a2` in ActionFlow view
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ActionTest::a2")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+    );
+    let node_by_label = |lbl: &str| {
+        input
+            .nodes
+            .iter()
+            .find(|n| n.label == lbl)
+            .unwrap_or_else(|| panic!("missing action node `{lbl}`"))
+    };
+    let a2 = node_by_label("a2");
+    let aa = node_by_label("aa");
+    let snd = node_by_label("snd");
+    let snd2 = node_by_label("snd2");
+
+    assert!(
+        a2.header_height > 0.0,
+        "compound action a2 needs header_height"
+    );
+    assert!(a2.ports.iter().any(|p| p.name == "s"));
+    assert!(aa.ports.iter().any(|p| p.name == "target"));
+    assert!(
+        snd.ports.iter().any(|p| p.name == "payload")
+            && snd.ports.iter().any(|p| p.name == "receiver"),
+        "expected payload and receiver pins on snd, got: {:?}",
+        snd.ports
+    );
+    assert!(
+        snd2.ports.iter().any(|p| p.name == "payload")
+            && snd2.ports.iter().any(|p| p.name == "receiver"),
+        "expected payload and receiver pins on snd2, got: {:?}",
+        snd2.ports
+    );
+
+    // No bogus `"send signal"` text on snd or snd2
+    let snd_meta = &meta[&snd.path.canonical_key()];
+    assert!(
+        snd_meta
+            .attributes
+            .iter()
+            .all(|a| !a.contains("send signal")),
+        "snd should not display bogus `send signal`: {:?}",
+        snd_meta.attributes
+    );
+    let snd2_meta = &meta[&snd2.path.canonical_key()];
+    assert!(
+        snd2_meta
+            .attributes
+            .iter()
+            .any(|a| a == "send via this to aa.target"),
+        "expected `send via this to aa.target` detail on snd2, got: {:?}",
+        snd2_meta.attributes
+    );
+
+    // Edges inside a2:
+    // - flow aa.target -> snd.receiver
+    // - bind a2.s = snd.payload (from `in :>> payload = s;`)
+    // - bind a2.s = snd2.payload (from `bind s = snd2.payload;`)
+    // - bind aa.target = snd2.receiver (from `send via this to aa.target;`)
+    let has_edge = |src_lbl: &str,
+                    src_port: &str,
+                    dst_lbl: &str,
+                    dst_port: &str,
+                    kind: RelationshipKind,
+                    expected_lbl: Option<&str>| {
+        input.edges.iter().any(|e| {
+            let s_ok = e.source_node.leaf().map(|id| id.short_name()) == Some(src_lbl)
+                && e.source_port.as_deref() == Some(src_port);
+            let d_ok = e.target_node.leaf().map(|id| id.short_name()) == Some(dst_lbl)
+                && e.target_port.as_deref() == Some(dst_port);
+            let lbl_ok = expected_lbl.is_none_or(|l| e.label.as_deref() == Some(l));
+            s_ok && d_ok && e.kind == kind && lbl_ok
+        })
+    };
+    assert!(
+        has_edge(
+            "aa",
+            "target",
+            "snd",
+            "receiver",
+            RelationshipKind::Flow,
+            None
+        ),
+        "missing flow aa.target -> snd.receiver; edges: {:?}",
+        input.edges
+    );
+    assert!(
+        has_edge(
+            "a2",
+            "s",
+            "snd",
+            "payload",
+            RelationshipKind::Binding,
+            Some("="),
+        ),
+        "missing binding a2.s = snd.payload; edges: {:?}",
+        input.edges
+    );
+    assert!(
+        has_edge(
+            "a2",
+            "s",
+            "snd2",
+            "payload",
+            RelationshipKind::Binding,
+            Some("="),
+        ),
+        "missing binding a2.s = snd2.payload; edges: {:?}",
+        input.edges
+    );
+    assert!(
+        has_edge(
+            "aa",
+            "target",
+            "snd2",
+            "receiver",
+            RelationshipKind::Binding,
+            Some("="),
+        ),
+        "missing binding aa.target = snd2.receiver; edges: {:?}",
+        input.edges
+    );
+
+    // Full layout + SVG rendering for a2
+    let scene = syssur_export::build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ActionTest::a2")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+        "a2",
+    );
+    assert_eq!(scene.layout.edges.len(), 4, "expected 4 routed edges in a2");
+    let a2_rect = scene.layout.nodes[&a2.path.canonical_key()].rect;
+    for edge in &scene.layout.edges {
+        assert!(
+            edge.waypoints.len() >= 2,
+            "edge {} must have waypoints",
+            edge.id
+        );
+        if edge.kind == RelationshipKind::Binding {
+            assert_eq!(edge.label.as_deref(), Some("="));
+            // Parent-to-child binding from a2.s must route inward (never left of a2's left border)
+            if edge.waypoints[0].x <= a2_rect.x + 1.0 {
+                assert!(
+                    edge.waypoints[1].x >= a2_rect.x - 0.5,
+                    "delegation binding from a2.s should stub inward, got waypoints: {:?}",
+                    edge.waypoints
+                );
+            }
+        }
+    }
+    let svg = syssur_export::export_svg(&scene, &syssur_export::SvgOptions::default());
+    assert!(
+        svg.contains(">=</text>"),
+        "expected Table 11 `=` binding label in SVG"
+    );
+    assert!(
+        !svg.contains("send signal"),
+        "SVG must not contain bogus `send signal`"
+    );
+
+    // 2. Inspect `action a : A`: inherits `x` and deduplicates `in y = x;` + `bind x = b.y;`
+    let (a_input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ActionTest::a")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+    );
+    let a_node = a_input
+        .nodes
+        .iter()
+        .find(|n| n.label == "a")
+        .expect("missing node a");
+    assert!(
+        a_node.ports.iter().any(|p| p.name == "x"),
+        "action a : A must inherit pin `x` from A"
+    );
+    let a_bindings: Vec<_> = a_input
+        .edges
+        .iter()
+        .filter(|e| e.kind == RelationshipKind::Binding)
+        .collect();
+    assert_eq!(
+        a_bindings.len(),
+        1,
+        "expected exactly 1 deduplicated binding in action a, got: {:?}",
+        a_bindings
+    );
+    assert_eq!(a_bindings[0].label.as_deref(), Some("="));
+    assert_eq!(a_bindings[0].source_port.as_deref(), Some("x"));
+    assert_eq!(a_bindings[0].target_port.as_deref(), Some("y"));
+
+    // 3. Inspect `action a1`: `send new S() to b` must NOT synthesize a bogus pin `b` on `a1`
+    let (a1_input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ActionTest::a1")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+    );
+    let a1_node = a1_input
+        .nodes
+        .iter()
+        .find(|n| n.label == "a1")
+        .expect("missing node a1");
+    assert!(
+        !a1_node.ports.iter().any(|p| p.name == "b"),
+        "a1 must not synthesize a fake pin `b` for external target"
+    );
+}

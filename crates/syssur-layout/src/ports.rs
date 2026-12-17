@@ -79,7 +79,7 @@ pub(crate) fn pin_ports_on_border(
             .copied()
             .unwrap_or((0.0, 0.0, 0));
 
-        let side = if shape == NodeShape::ActionBox && direction == LayoutDirection::TopToBottom {
+        let side = if shape == NodeShape::ActionBox {
             match p.direction.effective_direction(p.is_conjugated) {
                 PortDirection::In => PortSide::Left,
                 PortDirection::Out => PortSide::Right,

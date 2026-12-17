@@ -21,6 +21,13 @@ pub(super) fn build_action_flow_layout(
         ViewScope::AdHocRoot(id) => {
             if let Some(a) = graph.resolve_action(id) {
                 roots.push(a);
+            } else {
+                let prefix = format!("{id}::");
+                for act in graph.actions.values() {
+                    if act.id.as_str().starts_with(&prefix) {
+                        roots.push(act);
+                    }
+                }
             }
         }
         ViewScope::SysmlView(_) => {
@@ -34,6 +41,7 @@ pub(super) fn build_action_flow_layout(
 
     let mut state = ActionCollectState {
         visible_scopes: std::collections::BTreeSet::new(),
+        path_by_scope_id: BTreeMap::new(),
         path_by_scope_name: BTreeMap::new(),
         path_by_name: BTreeMap::new(),
         input,
@@ -43,6 +51,7 @@ pub(super) fn build_action_flow_layout(
         collect_action_nodes_recursive(graph, root, None, &mut state);
     }
     let visible_scopes = state.visible_scopes;
+    let path_by_scope_id = state.path_by_scope_id;
     let path_by_scope_name = state.path_by_scope_name;
     let path_by_name = state.path_by_name;
     let input = state.input;
@@ -72,35 +81,87 @@ pub(super) fn build_action_flow_layout(
         }
     }
 
+    let resolve_endpoint = |raw_path: &str,
+                            owner_scope: &ElementId,
+                            nodes: &[LayoutNodeSpec]|
+     -> Option<(InstancePath, Option<String>)> {
+        let (part, port_opt) = split_port_ref(raw_path);
+        if let Some(port_name) = port_opt {
+            let node_path = path_by_scope_name
+                .get(&(owner_scope.clone(), part.to_string()))
+                .or_else(|| path_by_name.get(part))?;
+            return Some((node_path.clone(), Some(port_name.to_string())));
+        }
+        let owner_path = path_by_scope_id.get(owner_scope);
+        if let Some(child_path) = path_by_scope_name.get(&(owner_scope.clone(), part.to_string())) {
+            if owner_path != Some(child_path) {
+                return Some((child_path.clone(), None));
+            }
+        }
+        if let Some(op) = owner_path {
+            let has_owner_param = nodes
+                .iter()
+                .find(|n| &n.path == op)
+                .is_some_and(|n| n.ports.iter().any(|p| p.name == part));
+            if has_owner_param {
+                return Some((op.clone(), Some(part.to_string())));
+            }
+        }
+        path_by_name
+            .get(part)
+            .filter(|p| owner_path != Some(*p))
+            .map(|p| (p.clone(), None))
+    };
+
     for (idx, conn) in graph.connections.iter().enumerate() {
         if !matches!(
             conn.kind,
-            RelationshipKind::Flow | RelationshipKind::SuccessionFlow
+            RelationshipKind::Flow | RelationshipKind::SuccessionFlow | RelationshipKind::Binding
         ) || !visible_scopes.contains(&conn.owner_scope)
         {
             continue;
         }
-        let (src_part, src_port) = split_port_ref(&conn.source_path);
-        let (dst_part, dst_port) = split_port_ref(&conn.target_path);
-        let src = path_by_scope_name
-            .get(&(conn.owner_scope.clone(), src_part.to_string()))
-            .or_else(|| path_by_name.get(src_part));
-        let dst = path_by_scope_name
-            .get(&(conn.owner_scope.clone(), dst_part.to_string()))
-            .or_else(|| path_by_name.get(dst_part));
-        if let (Some(src), Some(dst)) = (src, dst) {
-            let flow_label = match (src_port, dst_port) {
-                (Some(sp), Some(tp)) => Some(format!("{sp} to {tp}")),
-                _ => conn.name.clone(),
+        let src_ep = resolve_endpoint(&conn.source_path, &conn.owner_scope, &input.nodes);
+        let dst_ep = resolve_endpoint(&conn.target_path, &conn.owner_scope, &input.nodes);
+        if let (Some((src_node, src_port)), Some((dst_node, dst_port))) = (src_ep, dst_ep) {
+            ensure_action_pin(
+                &mut input.nodes,
+                &src_node,
+                src_port.as_deref(),
+                true,
+                &conn.span,
+            );
+            ensure_action_pin(
+                &mut input.nodes,
+                &dst_node,
+                dst_port.as_deref(),
+                false,
+                &conn.span,
+            );
+            let label = if conn.kind == RelationshipKind::Binding {
+                conn.name
+                    .as_ref()
+                    .map(|n| format!("{n} ="))
+                    .or_else(|| Some("=".to_string()))
+            } else {
+                match (src_port.as_deref(), dst_port.as_deref()) {
+                    (Some(sp), Some(tp)) => Some(format!("{sp} to {tp}")),
+                    _ => conn.name.clone(),
+                }
+            };
+            let suffix = if conn.kind == RelationshipKind::Binding {
+                "bind"
+            } else {
+                "flow"
             };
             input.edges.push(LayoutEdgeSpec {
-                id: format!("{}#flow_{idx}", conn.id),
-                source_node: src.clone(),
-                source_port: src_port.map(str::to_string),
-                target_node: dst.clone(),
-                target_port: dst_port.map(str::to_string),
+                id: format!("{}#{suffix}_{idx}", conn.id),
+                source_node: src_node,
+                source_port: src_port,
+                target_node: dst_node,
+                target_port: dst_port,
                 kind: conn.kind,
-                label: flow_label,
+                label,
                 guard: None,
                 span: conn.span.clone(),
             });
@@ -108,8 +169,50 @@ pub(super) fn build_action_flow_layout(
     }
 }
 
+fn ensure_action_pin(
+    nodes: &mut [LayoutNodeSpec],
+    node_path: &InstancePath,
+    port_name: Option<&str>,
+    is_source: bool,
+    span: &syssur_model::Span,
+) {
+    let Some(pname) = port_name else {
+        return;
+    };
+    let Some(node) = nodes.iter_mut().find(|n| &n.path == node_path) else {
+        return;
+    };
+    if node.ports.iter().any(|p| p.name == pname) {
+        return;
+    }
+    let direction = if matches!(pname, "payload" | "receiver" | "sender") || !is_source {
+        syssur_model::PortDirection::In
+    } else {
+        syssur_model::PortDirection::Out
+    };
+    node.ports.push(LayoutPortSpec {
+        name: pname.to_string(),
+        direction,
+        is_conjugated: false,
+        type_label: None,
+        span: span.clone(),
+    });
+    if node.shape == NodeShape::ActionBox {
+        let same_side = node
+            .ports
+            .iter()
+            .filter(|p| p.direction == direction)
+            .count();
+        let min_h = 34.0 + same_side as f32 * 22.0;
+        if node.height < min_h {
+            node.height = min_h;
+        }
+    }
+}
+
 struct ActionCollectState<'a> {
     visible_scopes: std::collections::BTreeSet<ElementId>,
+    path_by_scope_id: BTreeMap<ElementId, InstancePath>,
     path_by_scope_name: BTreeMap<(ElementId, String), InstancePath>,
     path_by_name: BTreeMap<String, InstancePath>,
     input: &'a mut LayoutInput,
@@ -152,15 +255,19 @@ fn collect_action_nodes_recursive(
     );
     let effective_params: Vec<PortUsage> = if !is_action_box {
         Vec::new()
-    } else if !node.params.is_empty() {
-        node.params.clone()
-    } else if let Some(ref td) = node.type_def {
-        graph
-            .resolve_action(td)
-            .map(|def| def.params.clone())
-            .unwrap_or_default()
     } else {
-        Vec::new()
+        let mut merged = Vec::new();
+        if let Some(ref td) = node.type_def {
+            if let Some(def) = graph.resolve_action(td) {
+                for p in &def.params {
+                    if !node.params.iter().any(|own| own.name == p.name) {
+                        merged.push(p.clone());
+                    }
+                }
+            }
+        }
+        merged.extend(node.params.iter().cloned());
+        merged
     };
     let ports: Vec<LayoutPortSpec> = effective_params
         .iter()
@@ -218,6 +325,7 @@ fn collect_action_nodes_recursive(
     };
 
     state.visible_scopes.insert(node.id.clone());
+    state.path_by_scope_id.insert(node.id.clone(), path.clone());
     if let Some(owner_id) = parent.and_then(|p| p.0.last()) {
         state
             .path_by_scope_name
@@ -252,7 +360,7 @@ fn collect_action_nodes_recursive(
         shape,
         width,
         height,
-        header_height: 0.0,
+        header_height: if !node.children.is_empty() { 36.0 } else { 0.0 },
         ports,
         span: node.span.clone(),
     });

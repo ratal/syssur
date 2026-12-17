@@ -796,6 +796,12 @@ fn render_node(
                     SvgTextStyle::bold(12.5, pal.title, "middle"),
                     &title,
                 );
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
+                {
+                    render_compartments(out, r, 39.0, attrs, 8, pal);
+                }
             }
         }
         NodeShape::StateBox => {
@@ -1387,26 +1393,48 @@ fn render_edge_label(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
     } else {
         return;
     };
-    let font_sz = 10.5;
-    let ty = if edge.kind == RelationshipKind::Message {
+    let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
+    let font_sz = if is_binding_eq { 12.5 } else { 10.5 };
+    let ty = if is_binding_eq {
+        best_mid.y
+    } else if edge.kind == RelationshipKind::Message {
         best_mid.y - (font_sz * 0.5 + 9.0)
     } else {
         best_mid.y - 4.0
     };
-    let pw = (txt.chars().count() as f32 * font_sz * 0.62 + 10.0).max(28.0);
-    let ph = font_sz + 6.0;
-    let _ = writeln!(
-        out,
-        r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="3" fill="{}" stroke="{border}" stroke-width="0.9" />"#,
-        best_mid.x - pw * 0.5,
-        ty - ph * 0.5,
-        pal.pill_bg
-    );
-    svg_text(
-        out,
-        best_mid.x,
-        ty - font_sz * 0.5,
-        SvgTextStyle::mono(font_sz, fg, "middle"),
-        &txt,
-    );
+    if is_binding_eq {
+        let pw = font_sz * 1.15 + 4.0;
+        let ph = font_sz + 2.0;
+        let _ = writeln!(
+            out,
+            r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="2" fill="{}" />"#,
+            best_mid.x - pw * 0.5,
+            ty - ph * 0.5,
+            pal.bg
+        );
+        svg_text(
+            out,
+            best_mid.x,
+            ty - font_sz * 0.5,
+            SvgTextStyle::bold(font_sz, fg, "middle"),
+            &txt,
+        );
+    } else {
+        let pw = (txt.chars().count() as f32 * font_sz * 0.62 + 10.0).max(28.0);
+        let ph = font_sz + 6.0;
+        let _ = writeln!(
+            out,
+            r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="3" fill="{}" stroke="{border}" stroke-width="0.9" />"#,
+            best_mid.x - pw * 0.5,
+            ty - ph * 0.5,
+            pal.pill_bg
+        );
+        svg_text(
+            out,
+            best_mid.x,
+            ty - font_sz * 0.5,
+            SvgTextStyle::mono(font_sz, fg, "middle"),
+            &txt,
+        );
+    }
 }

@@ -267,13 +267,29 @@ pub fn compute_layout_with_full_overrides(
             continue;
         };
 
-        let ((start, start_dir), (end, end_dir)) = resolve_edge_anchors(
+        let ((start, mut start_dir), (end, mut end_dir)) = resolve_edge_anchors(
             src_node,
             edge.source_port.as_deref(),
             dst_node,
             edge.target_port.as_deref(),
             input.direction,
         );
+        let src_encloses_dst = is_ancestor_key(src_key, dst_key)
+            || (src_key != dst_key && rect_encloses(src_node.rect, dst_node.rect));
+        let dst_encloses_src = is_ancestor_key(dst_key, src_key)
+            || (src_key != dst_key && rect_encloses(dst_node.rect, src_node.rect));
+        if src_encloses_dst {
+            start_dir = Point2 {
+                x: -start_dir.x,
+                y: -start_dir.y,
+            };
+        }
+        if dst_encloses_src {
+            end_dir = Point2 {
+                x: -end_dir.x,
+                y: -end_dir.y,
+            };
+        }
 
         let canonical_key = canonical_edge_keys
             .get(idx)
@@ -288,12 +304,10 @@ pub fn compute_layout_with_full_overrides(
         } else {
             active_obstacles.clear();
             for &(okey, orect) in &obstacles {
-                let excluded = okey != src_key.as_str()
-                    && okey != dst_key.as_str()
-                    && (is_ancestor_key(okey, src_key)
-                        || is_ancestor_key(okey, dst_key)
-                        || rect_encloses(orect, src_node.rect)
-                        || rect_encloses(orect, dst_node.rect));
+                let excluded = is_ancestor_key(okey, src_key)
+                    || is_ancestor_key(okey, dst_key)
+                    || (okey != src_key.as_str() && rect_encloses(orect, src_node.rect))
+                    || (okey != dst_key.as_str() && rect_encloses(orect, dst_node.rect));
                 if !excluded {
                     active_obstacles.push(orect);
                 }

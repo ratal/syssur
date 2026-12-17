@@ -1,19 +1,19 @@
 use crate::ast_util::{
     detect_feature_origin, end_target_display, extract_doc_from_members, extract_usage_ref_target,
     first_type_ref, format_expr, format_param_usage, format_payload_part, target_ref_display,
-    target_ref_to_element_id, usage_name,
+    target_ref_to_element_id, unwrap_paren_expr, usage_name,
 };
 use crate::extract::metadata::{extract_nested_metadata_from_body, extract_prefix_metadata};
 use crate::extract::structure::{build_connection_edges, build_port_usage};
 use std::collections::BTreeMap;
 use sysmlv2_syntax::ast::{
-    ExprKind, FeatureSpecialization, Member, MemberKind, StateSubactionKind, TriggerKind, Usage,
-    UsageDetail, UsageKind,
+    Expr, ExprKind, FeatureSpecialization, Member, MemberKind, StateSubactionKind, TriggerKind,
+    Usage, UsageDetail, UsageKind,
 };
 use syssur_model::{
-    ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, PortDirection,
-    PortUsage, SequenceEvent, SequenceLifeline, SequenceMessage, SequenceOrder, Span, StateNode,
-    SuccessionEdge, TransitionEdge,
+    ActionNode, ActionNodeKind, ConnectionEdge, DefinitionGraph, ElementId, FeatureOrigin,
+    PortDirection, PortUsage, RelationshipKind, SequenceEvent, SequenceLifeline, SequenceMessage,
+    SequenceOrder, Span, StateNode, SuccessionEdge, TransitionEdge,
 };
 
 pub(crate) struct ExtractedStateBody {
@@ -563,10 +563,6 @@ pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
             Some(format!("accept {what}{via_str}"))
         }
         UsageDetail::Send { payload, via, to } => {
-            let p = payload
-                .as_deref()
-                .map(format_expr)
-                .unwrap_or_else(|| "signal".to_string());
             let via_s = via
                 .as_deref()
                 .map(|v| format!(" via {}", format_expr(v)))
@@ -575,7 +571,13 @@ pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
                 .as_deref()
                 .map(|t| format!(" to {}", format_expr(t)))
                 .unwrap_or_default();
-            Some(format!("send {p}{via_s}{to_s}"))
+            if let Some(p) = payload.as_deref() {
+                Some(format!("send {}{via_s}{to_s}", format_expr(p)))
+            } else if !via_s.is_empty() || !to_s.is_empty() {
+                Some(format!("send{via_s}{to_s}"))
+            } else {
+                None
+            }
         }
         UsageDetail::Assign { target, value } => Some(format!(
             "assign {} := {}",
@@ -614,6 +616,65 @@ pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
     }
 }
 
+fn expr_as_feature_ref(expr: &Expr) -> Option<String> {
+    let e = unwrap_paren_expr(expr);
+    match &e.kind {
+        ExprKind::Ref(qn) => Some(qn.to_display_string()),
+        ExprKind::ChainStep { target, member } => {
+            let base = expr_as_feature_ref(target)?;
+            Some(format!("{base}.{}", target_ref_display(member)))
+        }
+        _ => None,
+    }
+}
+
+fn collect_param_value_bindings(
+    child_name: &str,
+    body: Option<&[Member]>,
+    file: &str,
+    out: &mut Vec<(String, String, Span)>,
+) {
+    let Some(members) = body else {
+        return;
+    };
+    for m in members {
+        let MemberKind::Usage(u) = &m.kind else {
+            continue;
+        };
+        if u.prefix.direction.is_none()
+            || matches!(
+                &u.detail,
+                UsageDetail::Flow { .. }
+                    | UsageDetail::Succession { .. }
+                    | UsageDetail::Transition { .. }
+                    | UsageDetail::Connector { .. }
+                    | UsageDetail::Binding { .. }
+            )
+        {
+            continue;
+        }
+        let Some(val) = &u.value else {
+            continue;
+        };
+        let Some(rhs_ref) = expr_as_feature_ref(&val.expr) else {
+            continue;
+        };
+        if rhs_ref == "this" {
+            continue;
+        }
+        let param_name = usage_name(u).or_else(|| match detect_feature_origin(u) {
+            FeatureOrigin::Redefined(t) | FeatureOrigin::Subsetted(t) => {
+                Some(t.short_name().to_string())
+            }
+            _ => None,
+        });
+        if let Some(pname) = param_name {
+            let cspan = Span::new(file, m.span.start as usize, m.span.end as usize);
+            out.push((rhs_ref, format!("{child_name}.{pname}"), cspan));
+        }
+    }
+}
+
 pub(crate) fn extract_action_body(
     file: &str,
     owner_action: &ElementId,
@@ -631,6 +692,7 @@ pub(crate) fn extract_action_body(
     let mut has_done = false;
     let mut synthetic_start_span = Span::new(file, 0, 0);
     let mut synthetic_done_span = Span::new(file, 0, 0);
+    let mut implicit_bindings: Vec<(String, String, Span)> = Vec::new();
 
     for m in members {
         let mspan = Span::new(file, m.span.start as usize, m.span.end as usize);
@@ -739,14 +801,47 @@ pub(crate) fn extract_action_body(
                         }
                         _ => extract_action_body(file, &child_id, u.body.as_deref(), graph),
                     };
-                    if let Some(ref b) = u.body {
-                        let (extra, extra_p, _) =
-                            extract_action_body(file, &child_id, Some(b), graph);
-                        if nested.is_empty() {
-                            nested = extra;
+                    if matches!(
+                        &u.detail,
+                        UsageDetail::IfNode { .. }
+                            | UsageDetail::WhileLoop { .. }
+                            | UsageDetail::ForLoop { .. }
+                    ) {
+                        if let Some(ref b) = u.body {
+                            let (extra, extra_p, _) =
+                                extract_action_body(file, &child_id, Some(b), graph);
+                            if nested.is_empty() {
+                                nested = extra;
+                            }
+                            if child_params.is_empty() {
+                                child_params = extra_p;
+                            }
                         }
-                        if child_params.is_empty() {
-                            child_params = extra_p;
+                    }
+                    collect_param_value_bindings(
+                        &name,
+                        u.body.as_deref(),
+                        file,
+                        &mut implicit_bindings,
+                    );
+                    if let UsageDetail::Send { payload, to, .. } = &u.detail {
+                        if let Some(p_ref) = payload.as_deref().and_then(expr_as_feature_ref) {
+                            if p_ref != "this" {
+                                implicit_bindings.push((
+                                    p_ref,
+                                    format!("{name}.payload"),
+                                    mspan.clone(),
+                                ));
+                            }
+                        }
+                        if let Some(t_ref) = to.as_deref().and_then(expr_as_feature_ref) {
+                            if t_ref != "this" {
+                                implicit_bindings.push((
+                                    t_ref,
+                                    format!("{name}.receiver"),
+                                    mspan.clone(),
+                                ));
+                            }
                         }
                     }
                     if m.leading_then {
@@ -903,6 +998,27 @@ pub(crate) fn extract_action_body(
             children: Vec::new(),
             span: synthetic_done_span,
         });
+    }
+
+    for (idx, (src_ref, dst_ref, bspan)) in implicit_bindings.into_iter().enumerate() {
+        let already_exists = graph.connections.iter().any(|c| {
+            c.owner_scope == *owner_action
+                && c.kind == RelationshipKind::Binding
+                && ((c.source_path == src_ref && c.target_path == dst_ref)
+                    || (c.source_path == dst_ref && c.target_path == src_ref))
+        });
+        if !already_exists {
+            graph.connections.push(ConnectionEdge {
+                id: owner_action.child(&format!("param_bind_{idx}")),
+                name: None,
+                kind: RelationshipKind::Binding,
+                interface_def: None,
+                owner_scope: owner_action.clone(),
+                source_path: src_ref,
+                target_path: dst_ref,
+                span: bspan,
+            });
+        }
     }
 
     (children, params, return_param)

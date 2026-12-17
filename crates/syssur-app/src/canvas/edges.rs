@@ -233,28 +233,49 @@ impl DiagramCanvas {
         } else {
             225
         };
-        let font_sz = (10.5 * self.zoom).clamp(8.5, 13.0);
-        let text_pos = if edge.kind == RelationshipKind::Message {
+        let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
+        let font_sz = if is_binding_eq {
+            (12.5 * self.zoom).clamp(10.0, 16.0)
+        } else {
+            (10.5 * self.zoom).clamp(8.5, 13.0)
+        };
+        let text_pos = if is_binding_eq {
+            best_mid
+        } else if edge.kind == RelationshipKind::Message {
             best_mid + Vec2::new(0.0, -(font_sz * 0.5 + 9.0))
         } else {
             best_mid + Vec2::new(0.0, -4.0)
         };
-        let bg = Rect::from_center_size(
-            text_pos,
-            Vec2::new(
-                (txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0),
-                font_sz + 6.0,
-            ),
-        );
-        painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
-        painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
-        painter.text(
-            text_pos,
-            Align2::CENTER_CENTER,
-            txt,
-            FontId::monospace(font_sz),
-            fg,
-        );
+        if is_binding_eq {
+            // OMG SysML v2 Table 11 (last row): Binding connector has `=` centered directly on the solid line.
+            let bg =
+                Rect::from_center_size(text_pos, Vec2::new(font_sz * 1.15 + 4.0, font_sz + 2.0));
+            painter.rect_filled(bg, 2.0, with_alpha(palette.canvas_bg, bg_alpha));
+            painter.text(
+                text_pos,
+                Align2::CENTER_CENTER,
+                txt,
+                FontId::monospace(font_sz),
+                fg,
+            );
+        } else {
+            let bg = Rect::from_center_size(
+                text_pos,
+                Vec2::new(
+                    (txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0),
+                    font_sz + 6.0,
+                ),
+            );
+            painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
+            painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
+            painter.text(
+                text_pos,
+                Align2::CENTER_CENTER,
+                txt,
+                FontId::monospace(font_sz),
+                fg,
+            );
+        }
     }
 }
 

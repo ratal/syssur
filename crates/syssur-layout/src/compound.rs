@@ -1,5 +1,8 @@
 use crate::components::{better_cost, fit_cost, pack_grid_rects};
-use crate::types::{LayoutDirection, LayoutEdgeSpec, LayoutNodeSpec, PositionedNode, Rect2};
+use crate::routing::is_ancestor_key;
+use crate::types::{
+    LayoutDirection, LayoutEdgeSpec, LayoutNodeSpec, NodeShape, PositionedNode, Rect2,
+};
 use dagre::graph::{Graph, GraphOptions};
 use dagre::layout;
 use dagre::layout::types::{EdgeLabel, LayoutOptions, NodeLabel, RankDir};
@@ -143,7 +146,11 @@ pub(crate) fn layout_component_with_dagre(
     for edge in comp_edges {
         let src = edge.source_node.canonical_key();
         let dst = edge.target_node.canonical_key();
-        if graph.has_node(&src) && graph.has_node(&dst) {
+        if graph.has_node(&src)
+            && graph.has_node(&dst)
+            && !is_ancestor_key(&src, &dst)
+            && !is_ancestor_key(&dst, &src)
+        {
             graph.set_edge(
                 src,
                 dst,
@@ -211,7 +218,11 @@ pub(crate) fn layout_component_with_dagre(
                 .collect();
             for pkey in parents_at_d {
                 let spec = spec_by_key[pkey.as_str()];
-                let pad_x = 22.0f32;
+                let pad_x = if spec.shape == NodeShape::ActionBox && !spec.ports.is_empty() {
+                    44.0f32
+                } else {
+                    22.0f32
+                };
                 let pad_top = 44.0_f32.max(spec.header_height);
                 let pad_bot = 20.0f32;
                 let children = children_of.get(pkey.as_str()).cloned().unwrap_or_default();

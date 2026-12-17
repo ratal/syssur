@@ -153,7 +153,13 @@ pub(crate) fn build_port_usage(
     span: Span,
     graph: &DefinitionGraph,
 ) -> Option<PortUsage> {
-    let name = usage_name(usage)?;
+    let origin = detect_feature_origin(usage);
+    let name = usage_name(usage).or_else(|| match &origin {
+        FeatureOrigin::Redefined(t) | FeatureOrigin::Subsetted(t) => {
+            Some(t.short_name().to_string())
+        }
+        _ => None,
+    })?;
     let type_info = first_type_ref(usage);
     let is_conjugated = type_info.as_ref().is_some_and(|(_, c)| *c);
     let port_def = type_info.map(|(id, _)| id);
@@ -178,7 +184,7 @@ pub(crate) fn build_port_usage(
         is_conjugated,
         direction,
         explicit_direction,
-        origin: detect_feature_origin(usage),
+        origin,
         span,
     })
 }
