@@ -421,6 +421,10 @@ fn populate_filtered_structural_nodes(
         }
     }
 
+    // Nest child Table 7 occurrences / timeslices / snapshots / events inside their visible
+    // owning occurrence, item, timeslice, or part block container.
+    nest_occurrence_children(graph, input, meta);
+
     // Nest root diagram elements inside their owning visible PackageFolder when present
     // (e.g. `Definitions::Vehicle` inside `Definitions`, `Usages::vehicle` inside `Usages`).
     let visible_pkg_ids: BTreeSet<ElementId> = input
@@ -457,6 +461,71 @@ fn populate_filtered_structural_nodes(
                 node.width = node.width.max(w);
                 node.height = node.height.max(h);
             }
+        }
+    }
+}
+
+fn nest_occurrence_children(
+    graph: &DefinitionGraph,
+    input: &mut LayoutInput,
+    meta: &BTreeMap<String, NodeMeta>,
+) {
+    let visible_owners: BTreeMap<ElementId, InstancePath> = input
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.shape, NodeShape::GenericElement | NodeShape::PartBlock))
+        .filter_map(|n| Some((n.path.leaf()?.clone(), n.path.clone())))
+        .collect();
+    if visible_owners.is_empty() {
+        return;
+    }
+
+    let mut parent_keys_with_children: BTreeSet<String> = BTreeSet::new();
+    for node in &mut input.nodes {
+        if node.parent.is_some() {
+            continue;
+        }
+        let Some(leaf) = node.path.leaf() else {
+            continue;
+        };
+        let is_table7_child = graph.generic_elements.get(leaf).is_some_and(|e| {
+            matches!(
+                e.kind,
+                SysmlElementKind::Occurrence
+                    | SysmlElementKind::Timeslice
+                    | SysmlElementKind::Snapshot
+                    | SysmlElementKind::EventOccurrence
+            )
+        });
+        if !is_table7_child {
+            continue;
+        }
+        if let Some((owner_raw, _)) = leaf.as_str().rsplit_once("::") {
+            let owner_id = ElementId::new(owner_raw);
+            if owner_id != *leaf {
+                if let Some(owner_path) = visible_owners.get(&owner_id) {
+                    node.parent = Some(owner_path.clone());
+                    parent_keys_with_children.insert(owner_path.canonical_key());
+                }
+            }
+        }
+    }
+
+    for node in &mut input.nodes {
+        let key = node.path.canonical_key();
+        if !parent_keys_with_children.contains(&key) {
+            continue;
+        }
+        if node.shape == NodeShape::GenericElement {
+            let attr_count = meta.get(&key).map_or(0, |m| m.attributes.len().min(8));
+            let needed_hdr = if attr_count > 0 {
+                32.0 + (attr_count as f32) * 14.5 + 26.0
+            } else {
+                48.0
+            };
+            node.header_height = node.header_height.max(needed_hdr);
+        } else if node.shape == NodeShape::PartBlock {
+            node.header_height = node.header_height.max(46.0);
         }
     }
 }
@@ -507,6 +576,30 @@ pub(super) fn build_structural_layout(
                         meta,
                     },
                 );
+                // Also surface nested Table 7 timeslices / snapshots / occurrences owned by this part
+                let prefix = format!("{}::", root_id.as_str());
+                let mut nested_occ: Vec<_> = graph
+                    .generic_elements
+                    .values()
+                    .filter(|g| {
+                        g.id.as_str().starts_with(&prefix)
+                            && matches!(
+                                g.kind,
+                                SysmlElementKind::Occurrence
+                                    | SysmlElementKind::Timeslice
+                                    | SysmlElementKind::Snapshot
+                                    | SysmlElementKind::EventOccurrence
+                            )
+                    })
+                    .cloned()
+                    .collect();
+                if !nested_occ.is_empty() {
+                    nested_occ.sort_by_key(|g| g.id.as_str().matches("::").count());
+                    for g in &nested_occ {
+                        push_generic_element_node(graph, g, &mut expanded_keys, input, meta);
+                    }
+                    nest_occurrence_children(graph, input, meta);
+                }
             } else if let Some(pkg) = graph.packages.get(root_id) {
                 let mut expose_patterns = vec![format!("{}::**", root_id.as_str())];
                 for m in &pkg.filtered_members {
@@ -572,6 +665,56 @@ pub(super) fn build_structural_layout(
                 push_generic_element_node(graph, elem, &mut expanded_keys, input, meta);
                 if is_case_element_kind(elem.kind) {
                     expand_case_element_children(graph, elem, &mut expanded_keys, input, meta);
+                }
+                if matches!(
+                    elem.kind,
+                    SysmlElementKind::Occurrence
+                        | SysmlElementKind::Timeslice
+                        | SysmlElementKind::Snapshot
+                        | SysmlElementKind::Item
+                ) {
+                    let prefix = format!("{}::", root_id.as_str());
+                    let mut nested: Vec<_> = graph
+                        .generic_elements
+                        .values()
+                        .filter(|g| g.id.as_str().starts_with(&prefix))
+                        .cloned()
+                        .collect();
+                    nested.sort_by_key(|g| g.id.as_str().matches("::").count());
+                    for g in &nested {
+                        push_generic_element_node(graph, g, &mut expanded_keys, input, meta);
+                    }
+                    // Also include referenced typed-by / specialized definitions for Table 7 context
+                    let mut refs_to_show = Vec::new();
+                    if let Some(ref tr) = elem.type_ref {
+                        refs_to_show.push(tr.clone());
+                    }
+                    refs_to_show.extend(elem.specializes.iter().cloned());
+                    for g in &nested {
+                        if let Some(ref tr) = g.type_ref {
+                            refs_to_show.push(tr.clone());
+                        }
+                        refs_to_show.extend(g.specializes.iter().cloned());
+                    }
+                    for r in refs_to_show {
+                        let def_elem = graph.generic_elements.get(&r).or_else(|| {
+                            graph.generic_elements.values().find(|d| {
+                                d.is_def
+                                    && (d.id.short_name() == r.short_name()
+                                        || d.name == r.short_name())
+                            })
+                        });
+                        if let Some(def_elem) = def_elem {
+                            push_generic_element_node(
+                                graph,
+                                def_elem,
+                                &mut expanded_keys,
+                                input,
+                                meta,
+                            );
+                        }
+                    }
+                    nest_occurrence_children(graph, input, meta);
                 }
                 if elem.kind == SysmlElementKind::Viewpoint {
                     let vp_path = InstancePath::root(elem.id.clone());

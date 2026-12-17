@@ -11,6 +11,61 @@ use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutDirection, LayoutOutput, NodeShape, PositionedNode, RoutedEdge};
 use syssur_model::{InstancePath, PortCompatibility};
 
+fn container_children_compartment(
+    parent_key: &str,
+    layout: &LayoutOutput,
+    meta_by_key: &BTreeMap<String, NodeMeta>,
+) -> Option<&'static str> {
+    let mut saw_any = false;
+    let mut all_timeslices = true;
+    let mut all_snapshots = true;
+    let mut all_occurrences = true;
+    let mut all_parts = true;
+
+    for (k, node) in &layout.nodes {
+        let pkey = node
+            .parent
+            .as_ref()
+            .cloned()
+            .or_else(|| node.path.parent())
+            .map(|p| p.canonical_key());
+        if pkey.as_deref() != Some(parent_key) {
+            continue;
+        }
+        if node.shape == NodeShape::Lifeline {
+            return None;
+        }
+        saw_any = true;
+        let stereo = meta_by_key
+            .get(k)
+            .map(|m| m.stereotype.as_str())
+            .unwrap_or("");
+        let is_ts = stereo.contains("timeslice");
+        let is_sn = stereo.contains("snapshot");
+        let is_occ = is_ts || is_sn || stereo.contains("occurrence");
+        let is_part = node.shape == NodeShape::PartBlock;
+        all_timeslices &= is_ts;
+        all_snapshots &= is_sn;
+        all_occurrences &= is_occ;
+        all_parts &= is_part;
+    }
+
+    if !saw_any {
+        return None;
+    }
+    if all_timeslices {
+        Some("timeslices")
+    } else if all_snapshots {
+        Some("snapshots")
+    } else if all_occurrences {
+        Some("occurrences")
+    } else if all_parts {
+        Some("parts")
+    } else {
+        None
+    }
+}
+
 pub(super) struct ClickHits {
     pub(super) port: Option<PortEndpoint>,
     pub(super) leaf: Option<InstancePath>,
@@ -121,6 +176,7 @@ impl DiagramCanvas {
         for node in &container_nodes {
             let key = node.path.canonical_key();
             let meta = meta_by_key.get(&key);
+            let children_compartment = container_children_compartment(&key, layout, meta_by_key);
             let screen_rect = Rect::from_min_size(
                 self.world_to_screen(Pos2::new(node.rect.x, node.rect.y), origin),
                 Vec2::new(node.rect.w * self.zoom, node.rect.h * self.zoom),
@@ -135,6 +191,7 @@ impl DiagramCanvas {
                 lod,
                 selected: is_selected,
                 is_container: true,
+                children_compartment,
                 direction,
                 paint_ports: false,
                 palette,
@@ -159,6 +216,7 @@ impl DiagramCanvas {
                 lod,
                 selected: is_selected,
                 is_container: false,
+                children_compartment: None,
                 direction,
                 paint_ports: false,
                 palette,
@@ -228,6 +286,7 @@ impl DiagramCanvas {
                 lod,
                 selected: is_selected,
                 is_container: false,
+                children_compartment: None,
                 direction,
                 paint_ports: true,
                 palette,

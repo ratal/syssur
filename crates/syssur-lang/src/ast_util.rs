@@ -31,7 +31,7 @@ pub(crate) fn def_modifiers(vis: Option<Visibility>, def: &Definition) -> Elemen
         is_abstract: def.prefix.is_abstract,
         is_variation: def.prefix.is_variation,
         is_variant: false,
-        is_individual: def.prefix.is_individual,
+        is_individual: def.prefix.is_individual || def.kind == DefKind::Individual,
         is_ref: false,
         is_derived: false,
         is_constant: false,
@@ -83,6 +83,7 @@ pub(crate) fn map_def_kind(kind: DefKind) -> Option<SysmlElementKind> {
 pub(crate) fn map_usage_kind(
     kind: UsageKind,
     portion: Option<PortionKind>,
+    is_individual: bool,
 ) -> Option<SysmlElementKind> {
     if let Some(p) = portion {
         return Some(match p {
@@ -95,6 +96,7 @@ pub(crate) fn map_usage_kind(
         UsageKind::Enum => SysmlElementKind::Enum,
         UsageKind::Item => SysmlElementKind::Item,
         UsageKind::Occurrence => SysmlElementKind::Occurrence,
+        UsageKind::Default if is_individual => SysmlElementKind::Occurrence,
         UsageKind::Connection => SysmlElementKind::Connection,
         UsageKind::Interface => SysmlElementKind::Interface,
         UsageKind::Allocation => SysmlElementKind::Allocation,

@@ -900,10 +900,16 @@ fn render_node(
         }
         NodeShape::GenericElement => {
             let is_def = meta.is_some_and(|m| m.is_def);
+            let is_ref = meta.is_some_and(|m| m.stereotype.contains("ref "));
+            let dash = if is_ref {
+                r#" stroke-dasharray="5,3""#
+            } else {
+                ""
+            };
             let rx = if is_def { 0.0 } else { 10.0 };
             let _ = writeln!(
                 out,
-                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.3" />"#,
+                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.3"{dash} />"#,
                 r.x, r.y, r.w, r.h, pal.border
             );
             let stereo = meta
@@ -919,6 +925,12 @@ fn render_node(
                     SvgTextStyle::bold(12.5, pal.title, "start"),
                     &format!("{stereo} {title}"),
                 );
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| !a.is_empty())
+                {
+                    render_compartments(out, r, 29.0, attrs, 6, pal);
+                }
             } else {
                 let cx = r.x + r.w * 0.5;
                 svg_text(
@@ -1077,6 +1089,7 @@ fn format_node_title(node: &PositionedNode, meta: Option<&NodeMeta>) -> String {
         meta.and_then(|m| m.specializes.as_deref()),
     ) {
         (Some(tn), _) => format!("{} : {tn}", node.label),
+        (None, Some(sp)) if sp == node.label => format!(":>> {}", node.label),
         (None, Some(sp)) => format!("{} :> {sp}", node.label),
         (None, None) => node.label.clone(),
     }

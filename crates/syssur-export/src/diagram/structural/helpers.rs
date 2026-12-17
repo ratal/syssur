@@ -79,7 +79,13 @@ pub(super) fn sysml_metaclass_for_generic(kind: SysmlElementKind, is_def: bool) 
         (SysmlElementKind::Enum, true) => "EnumerationDefinition",
         (SysmlElementKind::Enum, false) => "EnumerationUsage",
         (SysmlElementKind::Occurrence, true) => "OccurrenceDefinition",
-        (SysmlElementKind::Occurrence, false) => "OccurrenceUsage",
+        (SysmlElementKind::Occurrence, false)
+        | (
+            SysmlElementKind::Timeslice
+            | SysmlElementKind::Snapshot
+            | SysmlElementKind::EventOccurrence,
+            _,
+        ) => "OccurrenceUsage",
         (SysmlElementKind::Calc, true) => "CalculationDefinition",
         (SysmlElementKind::Calc, false) => "CalculationUsage",
         (SysmlElementKind::Interface, true) => "InterfaceDefinition",

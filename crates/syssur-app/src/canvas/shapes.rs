@@ -20,6 +20,7 @@ pub(super) struct NodePaintCtx<'a> {
     pub lod: RenderLod,
     pub selected: bool,
     pub is_container: bool,
+    pub children_compartment: Option<&'static str>,
     pub direction: LayoutDirection,
     pub paint_ports: bool,
     pub palette: &'a ThemePalette,
@@ -885,16 +886,30 @@ impl DiagramCanvas {
             bs.divider,
             bs.meta_text,
         );
-        painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(
-                if selected { 2.2 } else { 1.2 },
-                if selected { sel_stroke } else { default_border },
-            ),
-            StrokeKind::Inside,
+        let is_ref = meta.is_some_and(|m| m.stereotype.contains("ref "));
+        let border_stroke = Stroke::new(
+            if selected { 2.2 } else { 1.2 },
+            if selected { sel_stroke } else { default_border },
         );
+        painter.rect_filled(rect, radius, fill);
+        if is_ref {
+            paint_dashed_line(painter, rect.left_top(), rect.right_top(), border_stroke);
+            paint_dashed_line(
+                painter,
+                rect.right_top(),
+                rect.right_bottom(),
+                border_stroke,
+            );
+            paint_dashed_line(
+                painter,
+                rect.right_bottom(),
+                rect.left_bottom(),
+                border_stroke,
+            );
+            paint_dashed_line(painter, rect.left_bottom(), rect.left_top(), border_stroke);
+        } else {
+            painter.rect_stroke(rect, radius, border_stroke, StrokeKind::Inside);
+        }
         if lod != RenderLod::Macro {
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
@@ -905,6 +920,7 @@ impl DiagramCanvas {
                 meta.and_then(|m| m.specializes.as_deref()),
             ) {
                 (Some(tn), _) => format!("{} : {tn}", node.label),
+                (None, Some(sp)) if sp == node.label => format!(":>> {}", node.label),
                 (None, Some(sp)) => format!("{} :> {sp}", node.label),
                 (None, None) => node.label.clone(),
             };
@@ -916,6 +932,33 @@ impl DiagramCanvas {
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                     container_title_col,
                 );
+                if lod == RenderLod::Micro {
+                    let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
+                    let mut next_div_y = rect.top() + 28.0 * self.zoom;
+                    if !attrs.is_empty() {
+                        self.paint_meta_compartment(ctx, 29.0, div_col, meta_col, attrs);
+                        let shown = attrs.len().min(8);
+                        next_div_y = rect.top() + (34.0 + shown as f32 * 14.5 + 4.0) * self.zoom;
+                    }
+                    if let Some(child_comp) = ctx.children_compartment {
+                        if next_div_y + 14.0 * self.zoom < rect.bottom() {
+                            painter.line_segment(
+                                [
+                                    Pos2::new(rect.left() + 1.0, next_div_y),
+                                    Pos2::new(rect.right() - 1.0, next_div_y),
+                                ],
+                                Stroke::new(1.0, div_col),
+                            );
+                            painter.text(
+                                Pos2::new(rect.center().x, next_div_y + 2.5 * self.zoom),
+                                Align2::CENTER_TOP,
+                                child_comp,
+                                FontId::proportional((10.0 * self.zoom).clamp(8.0, 12.5)),
+                                palette.text_muted,
+                            );
+                        }
+                    }
+                }
             } else {
                 painter.text(
                     Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),
@@ -1315,7 +1358,7 @@ impl DiagramCanvas {
                     text_painter.text(
                         Pos2::new(rect.center().x, parts_div_y + 3.0 * self.zoom),
                         Align2::CENTER_TOP,
-                        "parts",
+                        ctx.children_compartment.unwrap_or("parts"),
                         FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
                         palette.text_muted,
                     );

@@ -405,7 +405,23 @@ pub(crate) fn extract_definition(
                                 insert_metadata_element_if_anchored(&def_id, usage, mspan, graph);
                             }
                             UsageKind::Item | UsageKind::Occurrence | UsageKind::Default => {
-                                extract_geometry_from_usage(&def_id, usage, mspan, true, graph);
+                                extract_geometry_from_usage(
+                                    &def_id,
+                                    usage,
+                                    mspan.clone(),
+                                    true,
+                                    graph,
+                                );
+                                if usage.prefix.portion.is_some()
+                                    || usage.kind == UsageKind::Occurrence
+                                {
+                                    extract_generic_body_members(
+                                        file,
+                                        &def_id,
+                                        std::slice::from_ref(member),
+                                        graph,
+                                    );
+                                }
                                 if let Some(lbl) = format_owned_part_feature(usage) {
                                     part_def.owned_features.push(lbl);
                                 }
@@ -842,7 +858,10 @@ pub(crate) fn extract_definition(
                     if matches!(other_kind, DefKind::Occurrence | DefKind::Individual) {
                         let (lifelines, messages, orders) =
                             extract_sequence_body(file, &def_id, body);
-                        if !lifelines.is_empty() || !messages.is_empty() {
+                        let has_sequence = !messages.is_empty()
+                            || !orders.is_empty()
+                            || lifelines.iter().any(|l| !l.events.is_empty());
+                        if has_sequence {
                             graph.sequences.insert(
                                 def_id.clone(),
                                 SequenceNode {
@@ -880,6 +899,10 @@ pub(crate) fn extract_definition(
                             | SysmlElementKind::VerificationCase
                             | SysmlElementKind::Concern
                             | SysmlElementKind::Viewpoint
+                            | SysmlElementKind::Occurrence
+                            | SysmlElementKind::Item
+                            | SysmlElementKind::Timeslice
+                            | SysmlElementKind::Snapshot
                     ) {
                         extract_generic_body_members(file, &def_id, body, graph);
                     }
@@ -1174,7 +1197,9 @@ pub(crate) fn extract_top_level_usage(
                 .connections
                 .extend(build_connection_edges(&owner, usage, span.clone()));
             if let Some(name) = usage_name(usage) {
-                if let Some(elem_kind) = map_usage_kind(usage.kind, usage.prefix.portion) {
+                if let Some(elem_kind) =
+                    map_usage_kind(usage.kind, usage.prefix.portion, usage.prefix.is_individual)
+                {
                     let elem_id = if owner.as_str().is_empty() {
                         ElementId::new(&name)
                     } else {
@@ -1220,7 +1245,9 @@ pub(crate) fn extract_top_level_usage(
             ) {
                 extract_geometry_from_usage(&owner, usage, span.clone(), false, graph);
             }
-            if let Some(elem_kind) = map_usage_kind(other_kind, usage.prefix.portion) {
+            if let Some(elem_kind) =
+                map_usage_kind(other_kind, usage.prefix.portion, usage.prefix.is_individual)
+            {
                 let fallback_name = if elem_kind == SysmlElementKind::AssertConstraint {
                     usage_name(usage)
                         .or_else(|| first_type_ref(usage).map(|(t, _)| t.short_name().to_string()))
@@ -1261,7 +1288,10 @@ pub(crate) fn extract_top_level_usage(
                         if other_kind == UsageKind::Occurrence {
                             let (lifelines, messages, orders) =
                                 extract_sequence_body(file, &elem_id, body);
-                            if !lifelines.is_empty() || !messages.is_empty() {
+                            let has_sequence = !messages.is_empty()
+                                || !orders.is_empty()
+                                || lifelines.iter().any(|l| !l.events.is_empty());
+                            if has_sequence {
                                 graph.sequences.insert(
                                     elem_id.clone(),
                                     SequenceNode {
@@ -1286,6 +1316,10 @@ pub(crate) fn extract_top_level_usage(
                                 | SysmlElementKind::VerificationCase
                                 | SysmlElementKind::Concern
                                 | SysmlElementKind::Viewpoint
+                                | SysmlElementKind::Occurrence
+                                | SysmlElementKind::Item
+                                | SysmlElementKind::Timeslice
+                                | SysmlElementKind::Snapshot
                         ) {
                             extract_generic_body_members(file, &elem_id, body, graph);
                         }
@@ -1298,6 +1332,7 @@ pub(crate) fn extract_top_level_usage(
                     }
                     let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
                     let custom_keyword = custom_keywords.first().cloned();
+                    let specializes = extract_usage_specializes(usage);
                     graph.generic_elements.insert(
                         elem_id.clone(),
                         SysmlElement {
@@ -1307,7 +1342,7 @@ pub(crate) fn extract_top_level_usage(
                             is_def: false,
                             short_id,
                             type_ref,
-                            specializes: vec![],
+                            specializes,
                             doc,
                             is_anonymous: false,
                             annotated_elements: vec![],
@@ -1362,7 +1397,7 @@ pub(crate) fn extract_generic_body_members(
                     .as_ref()
                     .map(|n| n.value.clone()),
                 type_ref,
-                specializes: vec![],
+                specializes: extract_usage_specializes(u),
                 doc: extract_doc_from_members(u.body.as_deref()),
                 is_anonymous: false,
                 annotated_elements: vec![],
@@ -1455,9 +1490,14 @@ pub(crate) fn extract_generic_body_members(
                         | UsageKind::Case
                         | UsageKind::Analysis
                         | UsageKind::Verification
-                ) =>
+                        | UsageKind::Occurrence
+                        | UsageKind::Event
+                ) || u.prefix.portion.is_some()
+                    || (u.prefix.is_individual && u.kind == UsageKind::Default) =>
             {
-                if let Some(elem_kind) = map_usage_kind(u.kind, u.prefix.portion) {
+                if let Some(elem_kind) =
+                    map_usage_kind(u.kind, u.prefix.portion, u.prefix.is_individual)
+                {
                     let type_ref = first_type_ref(u).map(|(t, _)| t).or_else(|| {
                         if u.kind == UsageKind::Include {
                             u.declaration
@@ -1476,7 +1516,23 @@ pub(crate) fn extract_generic_body_members(
                             None
                         }
                     });
+                    let redef_or_sub_name =
+                        u.declaration
+                            .specializations
+                            .iter()
+                            .find_map(|spec| match spec {
+                                FeatureSpecialization::Redefines(targets)
+                                | FeatureSpecialization::Subsets(targets) => targets
+                                    .first()
+                                    .and_then(target_ref_to_element_id)
+                                    .map(|t| t.short_name().to_string()),
+                                FeatureSpecialization::References(t) => {
+                                    target_ref_to_element_id(t).map(|t| t.short_name().to_string())
+                                }
+                                _ => None,
+                            });
                     if let Some(name) = usage_name(u)
+                        .or(redef_or_sub_name)
                         .or_else(|| type_ref.as_ref().map(|t| t.short_name().to_string()))
                     {
                         let child_id = insert_member(graph, m, u, elem_kind, name, type_ref, mspan);
@@ -1583,41 +1639,62 @@ pub(crate) fn extract_element_body_summary(
                         }
                     }
                 }
-                SysmlElementKind::Occurrence | SysmlElementKind::Metadata => {
-                    if matches!(
-                        u.kind,
-                        UsageKind::Attribute
-                            | UsageKind::Ref
-                            | UsageKind::Default
-                            | UsageKind::Item
-                    ) {
-                        if let Some(lbl) = format_param_usage(u) {
-                            items.push(lbl);
-                        } else if let Some(redef) =
-                            u.declaration.specializations.iter().find_map(|s| match s {
-                                FeatureSpecialization::Redefines(t) => t
-                                    .first()
-                                    .and_then(target_ref_to_element_id)
-                                    .map(|id| id.short_name().to_string()),
-                                _ => None,
-                            })
-                        {
-                            let ty = first_type_ref(u)
-                                .map(|(t, _)| format!(" : {}", t.short_name()))
-                                .unwrap_or_default();
-                            let val = u
-                                .value
-                                .as_ref()
-                                .map(|v| format!(" = {}", format_expr(&v.expr)))
-                                .unwrap_or_default();
-                            items.push(format!(":>> {redef}{ty}{val}"));
-                        }
+                SysmlElementKind::Item
+                | SysmlElementKind::Occurrence
+                | SysmlElementKind::Timeslice
+                | SysmlElementKind::Snapshot
+                | SysmlElementKind::Metadata
+                    if u.prefix.portion.is_none()
+                        && matches!(
+                            u.kind,
+                            UsageKind::Attribute
+                                | UsageKind::Ref
+                                | UsageKind::Default
+                                | UsageKind::Item
+                                | UsageKind::Part
+                        ) =>
+                {
+                    if let Some(lbl) = format_param_usage(u) {
+                        let prefix = match u.kind {
+                            UsageKind::Part => "part ",
+                            UsageKind::Item => "item ",
+                            _ => "",
+                        };
+                        items.push(format!("{prefix}{lbl}"));
+                    } else if let Some(redef) =
+                        u.declaration.specializations.iter().find_map(|s| match s {
+                            FeatureSpecialization::Redefines(t) => {
+                                t.first().and_then(target_ref_to_element_id).map(|id| id.0)
+                            }
+                            _ => None,
+                        })
+                    {
+                        let ty = first_type_ref(u)
+                            .map(|(t, _)| format!(" : {}", t.short_name()))
+                            .unwrap_or_default();
+                        let val = u
+                            .value
+                            .as_ref()
+                            .map(|v| format!(" = {}", format_expr(&v.expr)))
+                            .unwrap_or_default();
+                        items.push(format!(":>> {redef}{ty}{val}"));
                     }
                 }
                 _ => {}
             },
             _ => {}
         }
+    }
+    if !items.is_empty()
+        && matches!(
+            elem_kind,
+            SysmlElementKind::Item
+                | SysmlElementKind::Occurrence
+                | SysmlElementKind::Timeslice
+                | SysmlElementKind::Snapshot
+        )
+    {
+        items.insert(0, "## attributes".to_string());
     }
     (items, result_expr)
 }

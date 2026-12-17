@@ -2823,3 +2823,197 @@ fn sequence_view_renders_part_def_pubsub_sequence_and_chronological_order() {
         );
     }
 }
+
+#[test]
+fn table7_occurrences_individuals_timeslices_and_snapshots_extract_and_display() {
+    let src = r#"package OccurrenceTest {
+    occurrence def Occ {
+        attribute a;
+        ref occurrence occ1 : Occ;
+        occurrence occ2 : Occ;
+        item x;
+        part y;
+        individual snapshot s : Ind;
+        timeslice t;
+    }
+
+    occurrence occ : Occ {
+        occurrence o1 : Occ;
+        ref occurrence o2 : Occ;
+        item z;
+    }
+
+    individual occurrence def Ind {
+        snapshot s2;
+        timeslice t2;
+    }
+
+    individual occurrence ind : Ind, Occ {
+        snapshot s3;
+        individual timeslice t3 :> ind;
+        individual snapshot s4 : Ind;
+    }
+
+    occurrence o1 {
+        occurrence o2;
+    }
+
+    individual def IO1;
+    individual item def II1;
+    individual part def IP1;
+
+    part def Transport2 {
+        timeslice :>> portionOfLife {
+            snapshot :>> start {
+                :>> elapseTime = 0 [s];
+            }
+            snapshot :>> done {
+                :>> elapseTime = 2 [s];
+            }
+        }
+    }
+
+    item def PwrCmd {
+        attribute pwrLevel : ScalarValues::Integer;
+    }
+}"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("occ.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // `Occ` has `part y;` but no sequence events/messages -> must NOT be misclassified as Sequence
+    assert!(
+        graph.sequences.is_empty(),
+        "structural occurrence def must not be misclassified as a sequence: {:?}",
+        graph.sequences.keys().collect::<Vec<_>>()
+    );
+
+    // Full package General view displays all Table 7 elements with nested containment & stereotypes
+    let (input, meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("OccurrenceTest")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+
+    let parent_of = |key: &str| -> Option<String> {
+        input
+            .nodes
+            .iter()
+            .find(|n| n.path.canonical_key() == key)
+            .and_then(|n| n.parent.as_ref().map(|p| p.canonical_key()))
+    };
+    let stereo_of = |key: &str| -> String {
+        meta.get(key)
+            .unwrap_or_else(|| panic!("missing NodeMeta for {key}"))
+            .stereotype
+            .clone()
+    };
+
+    assert_eq!(stereo_of("OccurrenceTest::Occ"), "«occurrence def»");
+    assert_eq!(stereo_of("OccurrenceTest::Occ::occ1"), "«ref occurrence»");
+    assert_eq!(stereo_of("OccurrenceTest::Occ::occ2"), "«occurrence»");
+    assert_eq!(stereo_of("OccurrenceTest::Occ::s"), "«individual snapshot»");
+    assert_eq!(stereo_of("OccurrenceTest::Occ::t"), "«timeslice»");
+    assert_eq!(
+        stereo_of("OccurrenceTest::Ind"),
+        "«individual occurrence def»"
+    );
+    assert_eq!(stereo_of("OccurrenceTest::ind"), "«individual occurrence»");
+    assert_eq!(
+        stereo_of("OccurrenceTest::ind::t3"),
+        "«individual timeslice»"
+    );
+    assert_eq!(
+        stereo_of("OccurrenceTest::ind::s4"),
+        "«individual snapshot»"
+    );
+    assert_eq!(
+        stereo_of("OccurrenceTest::IO1"),
+        "«individual occurrence def»"
+    );
+    assert_eq!(stereo_of("OccurrenceTest::II1"), "«individual item def»");
+    assert_eq!(stereo_of("OccurrenceTest::IP1"), "«individual part def»");
+
+    // Verify nested containment
+    assert_eq!(
+        parent_of("OccurrenceTest::Occ::occ1").as_deref(),
+        Some("OccurrenceTest::Occ")
+    );
+    assert_eq!(
+        parent_of("OccurrenceTest::Occ::s").as_deref(),
+        Some("OccurrenceTest::Occ")
+    );
+    assert_eq!(
+        parent_of("OccurrenceTest::o1::o2").as_deref(),
+        Some("OccurrenceTest::o1")
+    );
+    assert_eq!(
+        parent_of("OccurrenceTest::Transport2::portionOfLife").as_deref(),
+        Some("OccurrenceTest::Transport2")
+    );
+    assert_eq!(
+        parent_of("OccurrenceTest::Transport2::portionOfLife::start").as_deref(),
+        Some("OccurrenceTest::Transport2::portionOfLife")
+    );
+
+    // Opening a single occurrence (`ind`) expands its nested snapshots/timeslices and typed-by `Ind`
+    let (ind_input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("OccurrenceTest::ind")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let ind_keys: Vec<_> = ind_input
+        .nodes
+        .iter()
+        .map(|n| n.path.canonical_key())
+        .collect();
+    assert!(ind_keys.contains(&"OccurrenceTest::ind".to_string()));
+    assert!(ind_keys.contains(&"OccurrenceTest::ind::s3".to_string()));
+    assert!(ind_keys.contains(&"OccurrenceTest::ind::t3".to_string()));
+    assert!(ind_keys.contains(&"OccurrenceTest::ind::s4".to_string()));
+    assert!(ind_keys.contains(&"OccurrenceTest::Ind".to_string()));
+
+    // Verify SVG export renders dashed border for referential `ref occurrence occ1`
+    let scene = syssur_export::build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("OccurrenceTest::Occ")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+        "Occ",
+    );
+    let svg = syssur_export::export_svg(&scene, &syssur_export::SvgOptions::default());
+    assert!(
+        svg.contains("stroke-dasharray=\"5,3\""),
+        "expected dashed border for ref occurrence occ1 in SVG"
+    );
+
+    // Item def `PwrCmd` displays its attributes compartment, and anonymous redefinitions
+    // render as `:>> portionOfLife` / `:>> start` / `:>> done` (never `start :> start`)
+    let pwr_meta = meta.get("OccurrenceTest::PwrCmd").expect("PwrCmd NodeMeta");
+    assert!(
+        pwr_meta.attributes.iter().any(|a| a.contains("pwrLevel")),
+        "expected pwrLevel attribute on item def PwrCmd, got: {:?}",
+        pwr_meta.attributes
+    );
+    let t2_scene = syssur_export::build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("OccurrenceTest::Transport2")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+        "Transport2",
+    );
+    let t2_svg = syssur_export::export_svg(&t2_scene, &syssur_export::SvgOptions::default());
+    assert!(
+        t2_svg.contains(":&gt;&gt; portionOfLife")
+            && t2_svg.contains(":&gt;&gt; start")
+            && t2_svg.contains(":&gt;&gt; done"),
+        "expected `:>>` anonymous redefinition titles in SVG, got:\n{t2_svg}"
+    );
+    assert!(
+        !t2_svg.contains("start :&gt; start")
+            && !t2_svg.contains("portionOfLife :&gt; portionOfLife"),
+        "anonymous redefinitions must not duplicate name as `x :> x`"
+    );
+}

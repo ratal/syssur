@@ -140,10 +140,9 @@ pub(super) fn push_generic_element_node(
         return true;
     }
 
-    let is_individual = graph
-        .element_modifiers
-        .get(&elem.id)
-        .is_some_and(|m| m.is_individual);
+    let mods = graph.element_modifiers.get(&elem.id);
+    let is_individual = mods.is_some_and(|m| m.is_individual);
+    let is_ref = mods.is_some_and(|m| m.is_ref);
     let (shape, stereo): (NodeShape, &str) = match elem.kind {
         SysmlElementKind::Constraint => (
             NodeShape::ConstraintCard,
@@ -205,13 +204,12 @@ pub(super) fn push_generic_element_node(
         _ => (
             NodeShape::GenericElement,
             match elem.kind {
-                SysmlElementKind::Item => {
-                    if elem.is_def {
-                        "«item def»"
-                    } else {
-                        "«item»"
-                    }
-                }
+                SysmlElementKind::Item => match (elem.is_def, is_individual) {
+                    (true, true) => "«individual item def»",
+                    (true, false) => "«item def»",
+                    (false, true) => "«individual item»",
+                    (false, false) => "«item»",
+                },
                 SysmlElementKind::Attribute => {
                     if elem.is_def {
                         "«attribute def»"
@@ -226,14 +224,28 @@ pub(super) fn push_generic_element_node(
                         "«enum»"
                     }
                 }
-                SysmlElementKind::Occurrence => match (elem.is_def, is_individual) {
-                    (true, true) => "«individual occurrence def»",
-                    (true, false) => "«occurrence def»",
-                    (false, true) => "«individual occurrence»",
-                    (false, false) => "«occurrence»",
+                SysmlElementKind::Occurrence => match (elem.is_def, is_individual, is_ref) {
+                    (true, true, _) => "«individual occurrence def»",
+                    (true, false, _) => "«occurrence def»",
+                    (false, true, true) => "«ref individual occurrence»",
+                    (false, true, false) => "«individual occurrence»",
+                    (false, false, true) => "«ref occurrence»",
+                    (false, false, false) => "«occurrence»",
                 },
-                SysmlElementKind::Timeslice => "«timeslice»",
-                SysmlElementKind::Snapshot => "«snapshot»",
+                SysmlElementKind::Timeslice => {
+                    if is_individual {
+                        "«individual timeslice»"
+                    } else {
+                        "«timeslice»"
+                    }
+                }
+                SysmlElementKind::Snapshot => {
+                    if is_individual {
+                        "«individual snapshot»"
+                    } else {
+                        "«snapshot»"
+                    }
+                }
                 SysmlElementKind::EventOccurrence => "«event occurrence»",
                 SysmlElementKind::Calc => {
                     if elem.is_def {

@@ -386,6 +386,11 @@ pub(super) fn render_explorer_package(
                         | SysmlElementKind::Case
                         | SysmlElementKind::AnalysisCase
                         | SysmlElementKind::VerificationCase
+                        | SysmlElementKind::Occurrence
+                        | SysmlElementKind::Timeslice
+                        | SysmlElementKind::Snapshot
+                        | SysmlElementKind::EventOccurrence
+                        | SysmlElementKind::Item
                 ) {
                     Some(ViewKind::General)
                 } else {
