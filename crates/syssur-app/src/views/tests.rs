@@ -3273,3 +3273,230 @@ package ActionTest {
         "a1 must not synthesize a fake pin `b` for external target"
     );
 }
+
+#[test]
+fn allocation_test_renders_table13_arrows_compartments_and_deduplicated_parts() {
+    let src = r#"
+package AllocationTest {
+    part def Logical {
+        part component;
+    }
+
+    part def Physical {
+        part assembly {
+            part element;
+        }
+    }
+
+    part l : Logical {
+        part :>> component;
+    }
+    part p : Physical {
+        part :>> assembly {
+            part :>> element;
+        }
+        allocate l.component to assembly.element;
+    }
+
+    allocation def A;
+
+    allocation def Logical_to_Physical :> A {
+        end logical : Logical;
+        end physical : Physical;
+    }
+
+    allocation allocation1 : Logical_to_Physical allocate l to p;
+    allocation allocation2 : Logical_to_Physical allocate (
+        logical ::> l,
+        physical ::> p
+    );
+
+    allocate l.component to p.assembly.element;
+}
+"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("AllocationTest.sysml".into(), src.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    // 1. All 4 allocations extracted (including the one inside `part p`)
+    let alloc_conns: Vec<_> = graph
+        .connections
+        .iter()
+        .filter(|c| c.kind == RelationshipKind::Allocate)
+        .collect();
+    assert_eq!(
+        alloc_conns.len(),
+        4,
+        "expected 4 Allocate edges (p inner allocate, allocation1, allocation2, top-level allocate), got: {:?}",
+        alloc_conns
+    );
+
+    // 2. Package General view:
+    //    - `p` has single deduplicated `assembly` -> `element` (no duplicate inherited + redefined!)
+    //    - dashed open-V `«allocate»` edges for l -> p (allocation1, allocation2) AND l.component -> p.assembly.element
+    //    - `allocation def A` and `allocation def Logical_to_Physical :> A` with `end` features
+    //    - no redundant floating boxes for allocation1 / allocation2 when rendered as arrows
+    let (pkg_input, pkg_meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("AllocationTest")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    let p_assemblies: Vec<_> = pkg_input
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.label == "assembly" && n.path.canonical_key().starts_with("AllocationTest::p/")
+        })
+        .collect();
+    assert_eq!(
+        p_assemblies.len(),
+        1,
+        "redefined `part :>> assembly` inside `part p` must not duplicate `assembly`, got: {:?}",
+        p_assemblies
+    );
+    let p_elements: Vec<_> = pkg_input
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.label == "element" && n.path.canonical_key().starts_with("AllocationTest::p/")
+        })
+        .collect();
+    assert_eq!(
+        p_elements.len(),
+        1,
+        "redefined `part :>> element` inside `p::assembly` must not duplicate `element`, got: {:?}",
+        p_elements
+    );
+
+    let alloc_edges: Vec<_> = pkg_input
+        .edges
+        .iter()
+        .filter(|e| e.kind == RelationshipKind::Allocate)
+        .collect();
+    assert_eq!(
+        alloc_edges.len(),
+        4,
+        "expected 4 resolved Allocate edges in AllocationTest General view, got: {:?}",
+        alloc_edges
+    );
+    assert!(
+        alloc_edges.iter().any(|e| {
+            e.source_node.canonical_key() == "AllocationTest::l"
+                && e.target_node.canonical_key() == "AllocationTest::p"
+                && e.label.as_deref() == Some("«allocate» allocation1 : Logical_to_Physical")
+        }),
+        "missing allocation1 dashed arrow; got: {:?}",
+        alloc_edges
+    );
+    assert!(
+        alloc_edges.iter().any(|e| {
+            e.source_node.canonical_key() == "AllocationTest::l"
+                && e.target_node.canonical_key() == "AllocationTest::p"
+                && e.label.as_deref() == Some("«allocate» allocation2 : Logical_to_Physical")
+        }),
+        "missing allocation2 dashed arrow; got: {:?}",
+        alloc_edges
+    );
+    assert!(
+        alloc_edges.iter().any(|e| {
+            e.source_node
+                .canonical_key()
+                .ends_with("AllocationTest::l::component")
+                && e.target_node
+                    .canonical_key()
+                    .ends_with("AllocationTest::p::assembly::element")
+                && e.source_port.is_none()
+                && e.target_port.is_none()
+                && e.label.as_deref() == Some("«allocate»")
+        }),
+        "missing nested part allocation l.component -> p.assembly.element; got: {:?}",
+        alloc_edges
+    );
+    assert!(
+        !pkg_input.nodes.iter().any(|n| n.label == "allocation1" || n.label == "allocation2"),
+        "binary allocation usages already shown as arrows should not render duplicate floating boxes"
+    );
+    let l2p_meta = pkg_meta
+        .get("AllocationTest::Logical_to_Physical")
+        .expect("Logical_to_Physical allocation def must exist");
+    assert_eq!(l2p_meta.stereotype, "«allocation def»");
+    assert!(
+        l2p_meta.attributes.iter().any(|a| a.contains("logical"))
+            && l2p_meta.attributes.iter().any(|a| a.contains("physical")),
+        "expected end features on Logical_to_Physical, got: {:?}",
+        l2p_meta.attributes
+    );
+
+    // SVG renders dashed lines (`stroke-dasharray`) and `«allocate»` labels per Table 13
+    let scene = syssur_export::build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("AllocationTest")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+        "AllocationTest",
+    );
+    let svg = syssur_export::export_svg(&scene, &syssur_export::SvgOptions::default());
+    assert!(
+        svg.contains("stroke-dasharray=\"6 4\"") && svg.contains("«allocate»"),
+        "expected Table 13 dashed «allocate» arrows in SVG"
+    );
+
+    // 3. Single-part view (`root p`, Interconnection): deduplicated `assembly`/`element`
+    //    plus Table 13 `allocatedFrom` compartment entries
+    let (p_input, p_meta) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("AllocationTest::p")),
+        ViewKind::Interconnection,
+        LayoutDirection::LeftToRight,
+    );
+    assert_eq!(
+        p_input
+            .nodes
+            .iter()
+            .filter(|n| n.label == "assembly")
+            .count(),
+        1,
+        "root p must have exactly 1 `assembly`, got: {:?}",
+        p_input.nodes
+    );
+    assert_eq!(
+        p_input
+            .nodes
+            .iter()
+            .filter(|n| n.label == "element")
+            .count(),
+        1,
+        "root p must have exactly 1 `element`, got: {:?}",
+        p_input.nodes
+    );
+    let elem_node = p_input
+        .nodes
+        .iter()
+        .find(|n| n.label == "element")
+        .expect("element node in root p");
+    let elem_meta = &p_meta[&elem_node.path.canonical_key()];
+    assert!(
+        elem_meta
+            .attributes
+            .iter()
+            .any(|a| a == "allocatedFrom l.component"),
+        "expected `allocatedFrom l.component` on element in isolated root p view, got: {:?}",
+        elem_meta.attributes
+    );
+
+    // 4. Clicking `allocation1` in Explorer opens focused allocation view with l -> p arrow
+    let (a1_input, _) = build_layout_input_for_view(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("AllocationTest::allocation1")),
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+    );
+    assert!(
+        a1_input
+            .edges
+            .iter()
+            .any(|e| e.kind == RelationshipKind::Allocate),
+        "opening allocation1 as AdHocRoot should render its dashed «allocate» arrow"
+    );
+}

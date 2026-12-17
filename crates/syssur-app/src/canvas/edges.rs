@@ -70,7 +70,8 @@ impl DiagramCanvas {
         // - Import / Derivation / Refinement: dashed line with open V arrowhead
         // - Membership (owned): solid line with circle-plus (⊕) at owner end
         // - Flow / Causation: solid line with filled triangle arrowhead
-        // - Allocate / Satisfy / Verify / Include / Frame: solid line with open V arrowhead
+        // - Allocate: dashed line with open V arrowhead (OMG SysML v2 Table 13)
+        // - Satisfy / Verify / Include / Frame: solid line with open V arrowhead
         // - Transition: solid line with open V arrowhead
         // - Succession: dashed line with open V arrowhead
         // - Dependency: dashed line with open V arrowhead
@@ -78,7 +79,8 @@ impl DiagramCanvas {
         // - Composition: solid line with filled diamond at owner end
         let is_dashed = matches!(
             kind,
-            RelationshipKind::Succession
+            RelationshipKind::Allocate
+                | RelationshipKind::Succession
                 | RelationshipKind::SuccessionFlow
                 | RelationshipKind::Dependency
                 | RelationshipKind::Annotation

@@ -335,6 +335,39 @@ pub(super) fn resolve_connection_node_path(
     visible_by_short.get(short).cloned()
 }
 
+pub(super) fn resolve_connection_endpoint(
+    raw_path: &str,
+    owner_scope: &ElementId,
+    nodes: &[LayoutNodeSpec],
+    visible_by_short: &BTreeMap<String, InstancePath>,
+) -> Option<(InstancePath, Option<String>)> {
+    let full_segments: Vec<&str> = raw_path.split('.').filter(|s| !s.is_empty()).collect();
+    if !full_segments.is_empty() {
+        let owner_key = owner_scope.as_str();
+        let owner_short = owner_scope.short_name();
+        if !owner_key.is_empty() {
+            if let Some(found) = nodes.iter().find(|n| {
+                path_matches_segments(&n.path, &full_segments)
+                    && n.path
+                        .0
+                        .iter()
+                        .any(|seg| seg.as_str() == owner_key || seg.short_name() == owner_short)
+            }) {
+                return Some((found.path.clone(), None));
+            }
+        }
+        if let Some(found) = nodes
+            .iter()
+            .find(|n| path_matches_segments(&n.path, &full_segments))
+        {
+            return Some((found.path.clone(), None));
+        }
+    }
+    let (part_ref, port_opt) = split_port_ref(raw_path);
+    let node_path = resolve_connection_node_path(part_ref, owner_scope, nodes, visible_by_short)?;
+    Some((node_path, port_opt.map(str::to_string)))
+}
+
 pub fn split_port_ref(path: &str) -> (&str, Option<&str>) {
     match path.rsplit_once('.') {
         Some((part, port)) => (part, Some(port)),

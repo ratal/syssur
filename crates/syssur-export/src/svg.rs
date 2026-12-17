@@ -217,7 +217,8 @@ fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, bool, Arrow
     };
     let is_dashed = matches!(
         kind,
-        RelationshipKind::Succession
+        RelationshipKind::Allocate
+            | RelationshipKind::Succession
             | RelationshipKind::SuccessionFlow
             | RelationshipKind::Dependency
             | RelationshipKind::Annotation

@@ -391,6 +391,7 @@ pub(super) fn render_explorer_package(
                         | SysmlElementKind::Snapshot
                         | SysmlElementKind::EventOccurrence
                         | SysmlElementKind::Item
+                        | SysmlElementKind::Allocation
                 ) {
                     Some(ViewKind::General)
                 } else {
@@ -732,6 +733,12 @@ pub(super) fn short_kind_tag(kind: SysmlElementKind, is_def: bool) -> &'static s
         (SysmlElementKind::Occurrence, false) => "occ",
         (SysmlElementKind::Interface, true) => "iface def",
         (SysmlElementKind::Interface, false) => "iface",
+        (SysmlElementKind::Allocation, true) => "alloc def",
+        (SysmlElementKind::Allocation, false) => "alloc",
+        (SysmlElementKind::Connection, true) => "conn def",
+        (SysmlElementKind::Connection, false) => "conn",
+        (SysmlElementKind::Flow, true) => "flow def",
+        (SysmlElementKind::Flow, false) => "flow",
         (SysmlElementKind::Constraint, true) => "constr def",
         (SysmlElementKind::Constraint, false) => "constr",
         (SysmlElementKind::Concern, _) => "concern",

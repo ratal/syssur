@@ -7,7 +7,7 @@ use generic_nodes::{
 };
 pub use helpers::split_port_ref;
 use helpers::{
-    collect_layout_nodes_filtered, resolve_connection_node_path, sysml_metaclass_for_generic,
+    collect_layout_nodes_filtered, resolve_connection_endpoint, sysml_metaclass_for_generic,
     FilteredLayoutCollect, LayoutAccumulator,
 };
 
@@ -716,6 +716,86 @@ pub(super) fn build_structural_layout(
                     }
                     nest_occurrence_children(graph, input, meta);
                 }
+                if elem.kind == SysmlElementKind::Allocation {
+                    let mut alloc_refs: Vec<ElementId> = elem.specializes.clone();
+                    if let Some(ref tr) = elem.type_ref {
+                        alloc_refs.push(tr.clone());
+                    }
+                    for r in alloc_refs {
+                        let def_elem = graph.generic_elements.get(&r).or_else(|| {
+                            graph.generic_elements.values().find(|d| {
+                                d.is_def
+                                    && (d.id.short_name() == r.short_name()
+                                        || d.name == r.short_name())
+                            })
+                        });
+                        if let Some(def_elem) = def_elem {
+                            push_generic_element_node(
+                                graph,
+                                def_elem,
+                                &mut expanded_keys,
+                                input,
+                                meta,
+                            );
+                        }
+                    }
+                    if !elem.is_def {
+                        let matching_conns: Vec<_> = graph
+                            .connections
+                            .iter()
+                            .filter(|c| c.kind == RelationshipKind::Allocate && c.id == elem.id)
+                            .collect();
+                        for conn in matching_conns {
+                            for ep in [&conn.source_path, &conn.target_path] {
+                                let root_seg = ep.split('.').next().unwrap_or(ep);
+                                let candidate = graph
+                                    .top_level_parts
+                                    .keys()
+                                    .find(|id| {
+                                        id.short_name() == root_seg
+                                            && id.as_str().starts_with(&format!(
+                                                "{}::",
+                                                conn.owner_scope.as_str()
+                                            ))
+                                    })
+                                    .or_else(|| {
+                                        graph
+                                            .top_level_parts
+                                            .keys()
+                                            .find(|id| id.short_name() == root_seg)
+                                    })
+                                    .or_else(|| {
+                                        graph
+                                            .part_defs
+                                            .keys()
+                                            .find(|id| id.short_name() == root_seg)
+                                    })
+                                    .cloned();
+                                if let Some(part_id) = candidate {
+                                    if let Some(tree) =
+                                        InstanceNode::expand_from_graph(graph, &part_id, 3)
+                                    {
+                                        collect_layout_nodes_filtered(
+                                            graph,
+                                            &tree,
+                                            None,
+                                            FilteredLayoutCollect {
+                                                is_compound_root: false,
+                                                filter: None,
+                                                expand_matched_descendants: true,
+                                            },
+                                            &mut LayoutAccumulator {
+                                                seen_keys: &mut expanded_keys,
+                                                input,
+                                                meta,
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if elem.kind == SysmlElementKind::Viewpoint {
                     let vp_path = InstancePath::root(elem.id.clone());
                     let prefix = format!("{}::", root_id.as_str());
@@ -995,54 +1075,148 @@ pub(super) fn build_structural_layout(
         .map(|n| (n.label.clone(), n.path.clone()))
         .collect();
 
+    let mut rendered_alloc_usage_ids: BTreeSet<ElementId> = BTreeSet::new();
+    let mut external_alloc_notes: Vec<(InstancePath, String)> = Vec::new();
+    let ad_hoc_root_id = match scope {
+        ViewScope::AdHocRoot(id) => Some(id),
+        ViewScope::SysmlView(_) => None,
+    };
+
     for (idx, conn) in graph.connections.iter().enumerate() {
         if let Some(f) = filter {
             if !f.allows_relationship(conn.kind) {
                 continue;
             }
         }
-        let (src_part, src_port) = split_port_ref(&conn.source_path);
-        let (dst_part, dst_port) = split_port_ref(&conn.target_path);
-        if let (Some(src_node), Some(dst_node)) = (
-            resolve_connection_node_path(
-                src_part,
-                &conn.owner_scope,
-                &input.nodes,
-                &visible_by_short,
-            ),
-            resolve_connection_node_path(
-                dst_part,
-                &conn.owner_scope,
-                &input.nodes,
-                &visible_by_short,
-            ),
-        ) {
-            input.edges.push(LayoutEdgeSpec {
-                id: format!("{}#{idx}", conn.id),
-                source_node: src_node.clone(),
-                source_port: src_port.map(str::to_string),
-                target_node: dst_node.clone(),
-                target_port: dst_port.map(str::to_string),
-                kind: conn.kind,
-                label: match (&conn.name, &conn.interface_def) {
-                    (Some(n), Some(idef)) => Some(format!("{n} : {}", idef.short_name())),
-                    (Some(n), None) => Some(n.clone()),
-                    (None, Some(idef)) => Some(format!(": {}", idef.short_name())),
-                    (None, None) => match conn.kind {
-                        RelationshipKind::Flow => Some("«flow»".into()),
-                        RelationshipKind::SuccessionFlow => Some("«succession flow»".into()),
-                        RelationshipKind::Allocate => Some("«allocate»".into()),
-                        RelationshipKind::Dependency => Some("«dependency»".into()),
-                        RelationshipKind::Derivation => Some("«derivation»".into()),
-                        RelationshipKind::Causation => Some("«causation»".into()),
-                        RelationshipKind::Refinement => Some("«refine»".into()),
-                        RelationshipKind::Binding => Some("=".into()),
-                        _ => None,
-                    },
-                },
-                guard: None,
-                span: conn.span.clone(),
-            });
+        let src_ep = resolve_connection_endpoint(
+            &conn.source_path,
+            &conn.owner_scope,
+            &input.nodes,
+            &visible_by_short,
+        );
+        let dst_ep = resolve_connection_endpoint(
+            &conn.target_path,
+            &conn.owner_scope,
+            &input.nodes,
+            &visible_by_short,
+        );
+        match (src_ep, dst_ep) {
+            (Some((src_node, src_port)), Some((dst_node, dst_port))) => {
+                if conn.kind == RelationshipKind::Allocate {
+                    rendered_alloc_usage_ids.insert(conn.id.clone());
+                }
+                let label = if conn.kind == RelationshipKind::Allocate {
+                    match (&conn.name, &conn.interface_def) {
+                        (Some(n), Some(idef)) => {
+                            Some(format!("«allocate» {n} : {}", idef.short_name()))
+                        }
+                        (Some(n), None) => Some(format!("«allocate» {n}")),
+                        (None, Some(idef)) => Some(format!("«allocate» : {}", idef.short_name())),
+                        (None, None) => Some("«allocate»".into()),
+                    }
+                } else {
+                    match (&conn.name, &conn.interface_def) {
+                        (Some(n), Some(idef)) => Some(format!("{n} : {}", idef.short_name())),
+                        (Some(n), None) => Some(n.clone()),
+                        (None, Some(idef)) => Some(format!(": {}", idef.short_name())),
+                        (None, None) => match conn.kind {
+                            RelationshipKind::Flow => Some("«flow»".into()),
+                            RelationshipKind::SuccessionFlow => Some("«succession flow»".into()),
+                            RelationshipKind::Dependency => Some("«dependency»".into()),
+                            RelationshipKind::Derivation => Some("«derivation»".into()),
+                            RelationshipKind::Causation => Some("«causation»".into()),
+                            RelationshipKind::Refinement => Some("«refine»".into()),
+                            RelationshipKind::Binding => Some("=".into()),
+                            _ => None,
+                        },
+                    }
+                };
+                input.edges.push(LayoutEdgeSpec {
+                    id: format!("{}#{idx}", conn.id),
+                    source_node: src_node,
+                    source_port: src_port,
+                    target_node: dst_node,
+                    target_port: dst_port,
+                    kind: conn.kind,
+                    label,
+                    guard: None,
+                    span: conn.span.clone(),
+                });
+            }
+            (Some((src_node, None)), None) if conn.kind == RelationshipKind::Allocate => {
+                let owner_short = conn.owner_scope.short_name();
+                let target_lbl = if graph.top_level_parts.contains_key(&conn.owner_scope)
+                    && !owner_short.is_empty()
+                    && !conn.target_path.starts_with(&format!("{owner_short}."))
+                    && conn.target_path != owner_short
+                {
+                    format!("{owner_short}.{}", conn.target_path)
+                } else {
+                    conn.target_path.clone()
+                };
+                external_alloc_notes.push((src_node, format!("allocatedTo {target_lbl}")));
+            }
+            (None, Some((dst_node, None))) if conn.kind == RelationshipKind::Allocate => {
+                external_alloc_notes
+                    .push((dst_node, format!("allocatedFrom {}", conn.source_path)));
+            }
+            _ => {}
+        }
+    }
+
+    for (node_path, note) in external_alloc_notes {
+        let key = node_path.canonical_key();
+        if let Some(m) = meta.get_mut(&key) {
+            if !m.attributes.contains(&note) {
+                m.attributes.push(note);
+                if let Some(n) = input.nodes.iter_mut().find(|n| n.path == node_path) {
+                    if n.shape == NodeShape::PartBlock {
+                        let (w, h) = fit_part_block_size(&PartBlockSizing {
+                            stereotype: &m.stereotype,
+                            label: &n.label,
+                            type_name: m.type_name.as_deref(),
+                            specializes: m.specializes.as_deref(),
+                            multiplicity: m.multiplicity,
+                            origin: &m.origin,
+                            attributes: &m.attributes,
+                            port_count: n.ports.len(),
+                        });
+                        n.width = n.width.max(w);
+                        n.height = n.height.max(h);
+                        n.header_height = n
+                            .header_height
+                            .max(part_block_container_top_inset(&m.origin, &m.attributes));
+                    }
+                }
+            }
+        }
+    }
+
+    // Per OMG SysML v2 Table 13, binary allocation usages that already render as dashed
+    // `«allocate»` arrows between visible ends do not need a redundant floating box.
+    if !rendered_alloc_usage_ids.is_empty() {
+        let mut removed_keys = Vec::new();
+        input.nodes.retain(|n| {
+            let Some(leaf) = n.path.leaf() else {
+                return true;
+            };
+            let is_redundant_alloc_box = n.shape == NodeShape::GenericElement
+                && rendered_alloc_usage_ids.contains(leaf)
+                && ad_hoc_root_id != Some(leaf)
+                && graph
+                    .generic_elements
+                    .get(leaf)
+                    .is_some_and(|e| e.kind == SysmlElementKind::Allocation && !e.is_def);
+            if is_redundant_alloc_box {
+                removed_keys.push(n.path.canonical_key());
+                false
+            } else {
+                true
+            }
+        });
+        for k in removed_keys {
+            expanded_keys.remove(&k);
+            meta.remove(&k);
         }
     }
 

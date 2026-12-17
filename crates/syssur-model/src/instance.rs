@@ -80,7 +80,7 @@ impl InstanceNode {
     ) -> Self {
         let mut ports = usage.ports.clone();
         let mut by_attr: BTreeMap<String, AttributeUsage> = BTreeMap::new();
-        let mut children = Vec::new();
+        let mut merged_parts: Vec<PartUsage> = Vec::new();
         if let Some(ref td) = usage.type_def {
             if ports.is_empty() {
                 ports = graph.effective_ports_for_def(td);
@@ -89,13 +89,7 @@ impl InstanceNode {
                 by_attr.insert(attr.name.clone(), attr);
             }
             if depth_left > 0 {
-                let def_usages = graph.effective_parts_for_def(td);
-                children.extend(Self::expand_usages(
-                    graph,
-                    path,
-                    &def_usages,
-                    depth_left - 1,
-                ));
+                merged_parts = graph.effective_parts_for_def(td);
             }
         }
         for local in &usage.attributes {
@@ -112,14 +106,16 @@ impl InstanceNode {
         }
         let mut attributes: Vec<AttributeUsage> = by_attr.into_values().collect();
         attributes.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-        if depth_left > 0 && !usage.nested_parts.is_empty() {
-            children.extend(Self::expand_usages(
-                graph,
-                path,
-                &usage.nested_parts,
-                depth_left - 1,
-            ));
-        }
+        let children = if depth_left > 0 {
+            let effective_children = merge_part_usages(&merged_parts, &usage.nested_parts);
+            if effective_children.is_empty() {
+                Vec::new()
+            } else {
+                Self::expand_usages(graph, path, &effective_children, depth_left - 1)
+            }
+        } else {
+            Vec::new()
+        };
         Self {
             path: path.clone(),
             label: usage.name.clone(),
@@ -176,4 +172,65 @@ impl InstanceNode {
         }
         out
     }
+}
+
+fn merge_part_usage_pair(base: &PartUsage, local: &PartUsage) -> PartUsage {
+    let mut merged = local.clone();
+    if merged.type_def.is_none() {
+        merged.type_def = base.type_def.clone();
+    }
+    if merged.multiplicity.is_none() {
+        merged.multiplicity = base.multiplicity;
+    }
+    if merged.ports.is_empty() {
+        merged.ports = base.ports.clone();
+    } else if !base.ports.is_empty() {
+        let mut ports = base.ports.clone();
+        for p in &local.ports {
+            if let Some(slot) = ports.iter_mut().find(|bp| bp.name == p.name) {
+                *slot = p.clone();
+            } else {
+                ports.push(p.clone());
+            }
+        }
+        merged.ports = ports;
+    }
+    if !base.attributes.is_empty() {
+        let mut attrs = base.attributes.clone();
+        for a in &local.attributes {
+            if let Some(slot) = attrs.iter_mut().find(|ba| ba.name == a.name) {
+                let mut next = a.clone();
+                if next.type_name.is_none() {
+                    next.type_name = slot.type_name.clone();
+                }
+                if next.value_expr.is_none() {
+                    next.value_expr = slot.value_expr.clone();
+                }
+                *slot = next;
+            } else {
+                attrs.push(a.clone());
+            }
+        }
+        merged.attributes = attrs;
+    }
+    merged.nested_parts = merge_part_usages(&base.nested_parts, &local.nested_parts);
+    merged
+}
+
+fn merge_part_usages(base: &[PartUsage], locals: &[PartUsage]) -> Vec<PartUsage> {
+    let mut out: Vec<PartUsage> = base.to_vec();
+    for local in locals {
+        if let Some(pos) = out.iter().position(|b| {
+            b.name == local.name
+                || matches!(
+                    &local.origin,
+                    FeatureOrigin::Redefined(t) if t.short_name() == b.name
+                )
+        }) {
+            out[pos] = merge_part_usage_pair(&out[pos], local);
+        } else {
+            out.push(local.clone());
+        }
+    }
+    out
 }
