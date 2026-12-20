@@ -453,6 +453,12 @@ fn emit_flowchart_edges(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<S
             RelationshipKind::Connection
             | RelationshipKind::Interface
             | RelationshipKind::Binding => "---",
+            RelationshipKind::ReferenceMembership => "o--",
+            RelationshipKind::Specialization
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => "--|>",
+            RelationshipKind::FeatureTyping => "..|>",
             RelationshipKind::Flow
             | RelationshipKind::SuccessionFlow
             | RelationshipKind::Causation => "==>",

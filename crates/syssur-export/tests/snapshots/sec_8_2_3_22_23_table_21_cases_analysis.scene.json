@@ -75,15 +75,15 @@
     {
       "source": "AnalysisSpec::RangeAnalysis::vehicle",
       "target": "AnalysisSpec::Vehicle",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     },
     {
       "source": "AnalysisSpec::evRange",
       "target": "AnalysisSpec::RangeAnalysis",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

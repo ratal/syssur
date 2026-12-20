@@ -91,6 +91,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         let scope_lbl = match &vtab.scope {
                             ViewScope::SysmlView(id) => format!("view {}", id.short_name()),
                             ViewScope::AdHocRoot(id) => format!("root {}", id.short_name()),
+                            ViewScope::Workspace => "workspace".to_string(),
                         };
                         ui.label(RichText::new(scope_lbl).strong());
                         ui.separator();
@@ -172,7 +173,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                 ViewScope::SysmlView(_) => {
                                     tr(locale, TextKey::ViewSaveLayoutViewTip)
                                 }
-                                ViewScope::AdHocRoot(_) => {
+                                ViewScope::AdHocRoot(_) | ViewScope::Workspace => {
                                     tr(locale, TextKey::ViewSaveLayoutRootTip)
                                 }
                             };

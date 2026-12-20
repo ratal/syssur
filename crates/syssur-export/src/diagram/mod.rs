@@ -36,6 +36,7 @@ pub struct NodeMeta {
 pub enum ViewScope {
     SysmlView(ElementId),
     AdHocRoot(ElementId),
+    Workspace,
 }
 
 pub fn view_filter_for_scope(graph: &DefinitionGraph, scope: &ViewScope) -> Option<ViewFilter> {
@@ -89,7 +90,7 @@ pub fn view_filter_for_scope(graph: &DefinitionGraph, scope: &ViewScope) -> Opti
                 include_relationships: v.include_relationships.clone(),
             }
         }),
-        ViewScope::AdHocRoot(_) => None,
+        ViewScope::AdHocRoot(_) | ViewScope::Workspace => None,
     }
 }
 

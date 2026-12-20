@@ -30,7 +30,7 @@ pub(super) fn build_action_flow_layout(
                 }
             }
         }
-        ViewScope::SysmlView(_) => {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => {
             for act in graph.actions.values() {
                 if filter.is_none_or(|f| f.matches_element(&act.id)) {
                     roots.push(act);

@@ -374,3 +374,217 @@ pub(crate) fn route_manual_orthogonal(
     pts.push(end);
     simplify_orthogonal_waypoints(pts)
 }
+
+#[derive(Clone, Copy)]
+struct OrthoSeg {
+    edge_idx: usize,
+    seg_idx: usize,
+    axis_pos: f32,
+    span_min: f32,
+    span_max: f32,
+}
+
+fn shift_segment_lane_group(
+    group: &[OrthoSeg],
+    horizontal: bool,
+    routed_edges: &mut [crate::types::RoutedEdge],
+    obstacles: &[(&str, Rect2)],
+) {
+    if group.len() < 2 {
+        return;
+    }
+    let first_edge = group[0].edge_idx;
+    if group.iter().all(|s| s.edge_idx == first_edge) {
+        return;
+    }
+    let mut sorted = group.to_vec();
+    sorted.sort_by_key(|s| (s.edge_idx, s.seg_idx));
+    let k = sorted.len();
+    let lane_step = 7.0_f32;
+    for (i, seg) in sorted.iter().enumerate() {
+        let offset = (i as f32 - (k - 1) as f32 * 0.5) * lane_step;
+        if offset.abs() < 0.1 {
+            continue;
+        }
+        let wp = &mut routed_edges[seg.edge_idx].waypoints;
+        if seg.seg_idx == 0 || seg.seg_idx + 2 >= wp.len() {
+            continue;
+        }
+        let a = wp[seg.seg_idx];
+        let b = wp[seg.seg_idx + 1];
+        let prev = wp[seg.seg_idx - 1];
+        let next = wp[seg.seg_idx + 2];
+        if horizontal {
+            let prev_vert = (prev.x - a.x).abs() < 1.0;
+            let next_vert = (next.x - b.x).abs() < 1.0;
+            if !prev_vert || !next_vert {
+                continue;
+            }
+            let na = Point2 {
+                x: a.x,
+                y: a.y + offset,
+            };
+            let nb = Point2 {
+                x: b.x,
+                y: b.y + offset,
+            };
+            let newly_blocked = obstacles.iter().any(|(_, r)| {
+                !segment_intersects_rect(a, b, *r, 0.5) && segment_intersects_rect(na, nb, *r, 1.0)
+            });
+            if !newly_blocked {
+                wp[seg.seg_idx] = na;
+                wp[seg.seg_idx + 1] = nb;
+            }
+        } else {
+            let prev_horiz = (prev.y - a.y).abs() < 1.0;
+            let next_horiz = (next.y - b.y).abs() < 1.0;
+            if !prev_horiz || !next_horiz {
+                continue;
+            }
+            let na = Point2 {
+                x: a.x + offset,
+                y: a.y,
+            };
+            let nb = Point2 {
+                x: b.x + offset,
+                y: b.y,
+            };
+            let newly_blocked = obstacles.iter().any(|(_, r)| {
+                !segment_intersects_rect(a, b, *r, 0.5) && segment_intersects_rect(na, nb, *r, 1.0)
+            });
+            if !newly_blocked {
+                wp[seg.seg_idx] = na;
+                wp[seg.seg_idx + 1] = nb;
+            }
+        }
+    }
+}
+
+fn cluster_and_separate(
+    segs: &[OrthoSeg],
+    horizontal: bool,
+    routed_edges: &mut [crate::types::RoutedEdge],
+    obstacles: &[(&str, Rect2)],
+) {
+    let mut visited = vec![false; segs.len()];
+    let mut group = Vec::new();
+    for start in 0..segs.len() {
+        if visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        group.clear();
+        group.push(segs[start]);
+        let mut head = 0usize;
+        while head < group.len() {
+            let cur = group[head];
+            head += 1;
+            for (j, cand) in segs.iter().enumerate() {
+                if visited[j] {
+                    continue;
+                }
+                let axis_close = (cur.axis_pos - cand.axis_pos).abs() < 2.0;
+                let overlap = cur.span_max.min(cand.span_max) - cur.span_min.max(cand.span_min);
+                if axis_close && overlap > 4.0 {
+                    visited[j] = true;
+                    group.push(*cand);
+                }
+            }
+        }
+        if group.len() > 1 {
+            shift_segment_lane_group(&group, horizontal, routed_edges, obstacles);
+        }
+    }
+}
+
+/// Offsets overlapping interior horizontal or vertical segments from different edges into
+/// symmetric `7.0 px` parallel lanes whenever obstacle-free, preserving strict orthogonality.
+pub(crate) fn separate_overlapping_orthogonal_lanes(
+    routed_edges: &mut [crate::types::RoutedEdge],
+    manual_flags: &[bool],
+    obstacles: &[(&str, Rect2)],
+) {
+    let mut horiz = Vec::new();
+    let mut vert = Vec::new();
+    for (edge_idx, edge) in routed_edges.iter().enumerate() {
+        if manual_flags.get(edge_idx).copied().unwrap_or(false) {
+            continue;
+        }
+        let len = edge.waypoints.len();
+        if len < 4 {
+            continue;
+        }
+        for seg_idx in 1..(len - 2) {
+            let a = edge.waypoints[seg_idx];
+            let b = edge.waypoints[seg_idx + 1];
+            let dx = (b.x - a.x).abs();
+            let dy = (b.y - a.y).abs();
+            if dy < 1.0 && dx > 4.0 {
+                horiz.push(OrthoSeg {
+                    edge_idx,
+                    seg_idx,
+                    axis_pos: (a.y + b.y) * 0.5,
+                    span_min: a.x.min(b.x),
+                    span_max: a.x.max(b.x),
+                });
+            } else if dx < 1.0 && dy > 4.0 {
+                vert.push(OrthoSeg {
+                    edge_idx,
+                    seg_idx,
+                    axis_pos: (a.x + b.x) * 0.5,
+                    span_min: a.y.min(b.y),
+                    span_max: a.y.max(b.y),
+                });
+            }
+        }
+    }
+    cluster_and_separate(&horiz, true, routed_edges, obstacles);
+    cluster_and_separate(&vert, false, routed_edges, obstacles);
+}
+
+/// Returns sorted interior crossing X coordinates where horizontal segment `a -> b` of `edge_idx`
+/// crosses a vertical segment of another routed edge, spaced by at least `2 * radius + 2.0`.
+pub fn horizontal_segment_crossings(
+    edge_idx: usize,
+    a: Point2,
+    b: Point2,
+    all_edges: &[crate::types::RoutedEdge],
+    radius: f32,
+) -> Vec<f32> {
+    if (a.y - b.y).abs() >= 1.0 || (b.x - a.x).abs() <= radius * 2.0 + 4.0 {
+        return Vec::new();
+    }
+    let hy = (a.y + b.y) * 0.5;
+    let min_x = a.x.min(b.x) + radius + 1.5;
+    let max_x = a.x.max(b.x) - radius - 1.5;
+    let mut xs = Vec::new();
+    for (other_idx, other) in all_edges.iter().enumerate() {
+        if other_idx == edge_idx {
+            continue;
+        }
+        for seg in other.waypoints.windows(2) {
+            let (c, d) = (seg[0], seg[1]);
+            if (c.x - d.x).abs() >= 1.0 {
+                continue;
+            }
+            let vx = (c.x + d.x) * 0.5;
+            let vy_min = c.y.min(d.y);
+            let vy_max = c.y.max(d.y);
+            if vx >= min_x && vx <= max_x && hy > vy_min + 1.5 && hy < vy_max - 1.5 {
+                xs.push(vx);
+            }
+        }
+    }
+    xs.sort_by(|u, v| u.total_cmp(v));
+    let min_gap = radius * 2.0 + 2.0;
+    let mut filtered: Vec<f32> = Vec::with_capacity(xs.len());
+    for x in xs {
+        if filtered
+            .last()
+            .is_none_or(|prev| (x - *prev).abs() >= min_gap)
+        {
+            filtered.push(x);
+        }
+    }
+    filtered
+}

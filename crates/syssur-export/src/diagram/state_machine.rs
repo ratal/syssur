@@ -89,7 +89,7 @@ pub(super) fn build_state_transition_layout(
                 roots.push(s);
             }
         }
-        ViewScope::SysmlView(_) => {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => {
             for st in graph.states.values() {
                 if filter.is_none_or(|f| f.matches_element(&st.id)) {
                     roots.push(st);

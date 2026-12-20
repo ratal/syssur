@@ -1353,3 +1353,175 @@ fn sequence_frame_gate_port_and_message_are_positioned() {
     assert!((edge.waypoints[0].x - fnode.rect.x).abs() < 1e-3);
     assert!(edge.waypoints[1].x > edge.waypoints[0].x);
 }
+
+#[test]
+fn distributes_multiple_non_port_edge_anchors_along_border_without_overlap() {
+    let hub = InstancePath::root(ElementId::new("Hub"));
+    let t1 = InstancePath::root(ElementId::new("T1"));
+    let t2 = InstancePath::root(ElementId::new("T2"));
+    let t3 = InstancePath::root(ElementId::new("T3"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: hub.clone(),
+                parent: None,
+                label: "Hub".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 120.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: t1.clone(),
+                parent: None,
+                label: "T1".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 50.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 11, 20),
+            },
+            LayoutNodeSpec {
+                path: t2.clone(),
+                parent: None,
+                label: "T2".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 50.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 21, 30),
+            },
+            LayoutNodeSpec {
+                path: t3.clone(),
+                parent: None,
+                label: "T3".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 50.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 31, 40),
+            },
+        ],
+        edges: vec![
+            LayoutEdgeSpec {
+                id: "e1".into(),
+                source_node: hub.clone(),
+                source_port: None,
+                target_node: t1,
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 41, 45),
+            },
+            LayoutEdgeSpec {
+                id: "e2".into(),
+                source_node: hub.clone(),
+                source_port: None,
+                target_node: t2,
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 46, 50),
+            },
+            LayoutEdgeSpec {
+                id: "e3".into(),
+                source_node: hub,
+                source_port: None,
+                target_node: t3,
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 51, 55),
+            },
+        ],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    assert_eq!(out.edges.len(), 3);
+    let starts: Vec<Point2> = out.edges.iter().map(|e| e.waypoints[0]).collect();
+    for i in 0..starts.len() {
+        for j in (i + 1)..starts.len() {
+            let dist = (starts[i].x - starts[j].x).hypot(starts[i].y - starts[j].y);
+            assert!(
+                dist > 5.0,
+                "expected distributed anchors on Hub border, got {:?}",
+                starts
+            );
+        }
+    }
+}
+
+#[test]
+fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
+    let mut edges = vec![
+        RoutedEdge {
+            id: "a".into(),
+            canonical_key: "a".into(),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            waypoints: vec![
+                Point2 { x: 0.0, y: 0.0 },
+                Point2 { x: 0.0, y: 50.0 },
+                Point2 { x: 100.0, y: 50.0 },
+                Point2 { x: 100.0, y: 0.0 },
+            ],
+        },
+        RoutedEdge {
+            id: "b".into(),
+            canonical_key: "b".into(),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            waypoints: vec![
+                Point2 { x: 20.0, y: 0.0 },
+                Point2 { x: 20.0, y: 50.0 },
+                Point2 { x: 120.0, y: 50.0 },
+                Point2 { x: 120.0, y: 0.0 },
+            ],
+        },
+    ];
+    crate::routing::separate_overlapping_orthogonal_lanes(&mut edges, &[false, false], &[]);
+    let y_sep = (edges[0].waypoints[1].y - edges[1].waypoints[1].y).abs();
+    assert!(
+        y_sep >= 6.5,
+        "expected lane separation >= 6.5px, got {y_sep}"
+    );
+
+    let cross_edges = vec![
+        RoutedEdge {
+            id: "h".into(),
+            canonical_key: "h".into(),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            waypoints: vec![Point2 { x: 0.0, y: 50.0 }, Point2 { x: 100.0, y: 50.0 }],
+        },
+        RoutedEdge {
+            id: "v".into(),
+            canonical_key: "v".into(),
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            waypoints: vec![Point2 { x: 40.0, y: 10.0 }, Point2 { x: 40.0, y: 90.0 }],
+        },
+    ];
+    let xs = horizontal_segment_crossings(
+        0,
+        cross_edges[0].waypoints[0],
+        cross_edges[0].waypoints[1],
+        &cross_edges,
+        4.5,
+    );
+    assert_eq!(xs, vec![40.0]);
+}

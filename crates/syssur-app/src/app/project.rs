@@ -959,6 +959,10 @@ impl SyssurApp {
                 }
                 self.status_line = format!("Created view '{view_name}' with saved layout");
             }
+            ViewScope::Workspace => {
+                self.status_line =
+                    "Save layout is not supported directly on the whole-workspace view".to_string();
+            }
         }
     }
 

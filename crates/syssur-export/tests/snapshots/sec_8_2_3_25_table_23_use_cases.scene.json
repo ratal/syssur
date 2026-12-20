@@ -117,8 +117,8 @@
     {
       "source": "UseCaseSpec::DriveVehicle::driver",
       "target": "UseCaseSpec::Driver",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

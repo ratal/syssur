@@ -824,6 +824,12 @@ fn render_generic_or_part_block(
                     SvgTextStyle::bold(12.5, pal.title, "start").with_italic(is_abs),
                     &format!("{stereo} {title}"),
                 );
+                if let Some(attrs) = meta
+                    .map(|m| m.attributes.as_slice())
+                    .filter(|a| a.iter().any(|l| l.starts_with("## ")))
+                {
+                    render_compartments(out, r, 28.0, attrs, 8, pal);
+                }
             } else {
                 let cx = r.x + r.w * 0.5;
                 let has_sub = meta.is_some_and(|m| {
@@ -861,44 +867,48 @@ fn render_generic_or_part_block(
                     } else {
                         PART_NAME_COMP_H
                     };
-                    let div_y = r.y + name_comp_h;
-                    if div_y + 12.0 < r.y + r.h {
-                        let _ = writeln!(
-                            out,
-                            r#"    <line x1="{:.1}" y1="{div_y:.1}" x2="{:.1}" y2="{div_y:.1}" stroke="{}" stroke-width="1" />"#,
-                            r.x + 1.0,
-                            r.x + r.w - 1.0,
-                            pal.divider
-                        );
-                        svg_text(
-                            out,
-                            cx,
-                            div_y + 3.0,
-                            SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
-                            "attributes",
-                        );
-                        let mut y = div_y + PART_ATTR_HEADER_H;
-                        for attr in attrs.iter().take(MAX_VISIBLE_BLOCK_ATTRS) {
-                            if y + PART_ATTR_ROW_H > r.y + r.h - PART_PARTS_DIV_PAD {
-                                break;
+                    if attrs.iter().any(|a| a.starts_with("## ")) {
+                        render_compartments(out, r, name_comp_h, attrs, 14, pal);
+                    } else {
+                        let div_y = r.y + name_comp_h;
+                        if div_y + 12.0 < r.y + r.h {
+                            let _ = writeln!(
+                                out,
+                                r#"    <line x1="{:.1}" y1="{div_y:.1}" x2="{:.1}" y2="{div_y:.1}" stroke="{}" stroke-width="1" />"#,
+                                r.x + 1.0,
+                                r.x + r.w - 1.0,
+                                pal.divider
+                            );
+                            svg_text(
+                                out,
+                                cx,
+                                div_y + 3.0,
+                                SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
+                                "attributes",
+                            );
+                            let mut y = div_y + PART_ATTR_HEADER_H;
+                            for attr in attrs.iter().take(MAX_VISIBLE_BLOCK_ATTRS) {
+                                if y + PART_ATTR_ROW_H > r.y + r.h - PART_PARTS_DIV_PAD {
+                                    break;
+                                }
+                                svg_text(
+                                    out,
+                                    r.x + 8.0,
+                                    y,
+                                    SvgTextStyle::mono(10.5, pal.attr_txt, "start"),
+                                    attr,
+                                );
+                                y += PART_ATTR_ROW_H;
                             }
-                            svg_text(
-                                out,
-                                r.x + 8.0,
-                                y,
-                                SvgTextStyle::mono(10.5, pal.attr_txt, "start"),
-                                attr,
-                            );
-                            y += PART_ATTR_ROW_H;
-                        }
-                        if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS && y + 12.0 <= r.y + r.h {
-                            svg_text(
-                                out,
-                                r.x + 8.0,
-                                y,
-                                SvgTextStyle::normal(9.5, pal.muted, "start"),
-                                &format!("+{} more", attrs.len() - MAX_VISIBLE_BLOCK_ATTRS),
-                            );
+                            if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS && y + 12.0 <= r.y + r.h {
+                                svg_text(
+                                    out,
+                                    r.x + 8.0,
+                                    y,
+                                    SvgTextStyle::normal(9.5, pal.muted, "start"),
+                                    &format!("+{} more", attrs.len() - MAX_VISIBLE_BLOCK_ATTRS),
+                                );
+                            }
                         }
                     }
                 }

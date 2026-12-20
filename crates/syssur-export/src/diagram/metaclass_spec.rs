@@ -19,7 +19,11 @@ pub enum EdgeArrowSpec {
     OpenV,
     FilledTriangle,
     HollowTriangle,
+    HollowTriangleColon,
+    HollowTriangleBar,
+    HollowTriangleDoubleColon,
     FilledDiamondStart,
+    HollowDiamondStart,
     CirclePlusStart,
 }
 
@@ -772,7 +776,12 @@ pub const fn edge_style_for(kind: RelationshipKind) -> EdgeVisualSpec {
         RelationshipKind::Specialization => EdgeVisualSpec {
             line: LineStyle::Solid,
             arrow: EdgeArrowSpec::HollowTriangle,
-            default_label: Some(":>"),
+            default_label: None,
+        },
+        RelationshipKind::FeatureTyping => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::HollowTriangleColon,
+            default_label: None,
         },
         RelationshipKind::Composition => EdgeVisualSpec {
             line: LineStyle::Solid,
@@ -784,8 +793,13 @@ pub const fn edge_style_for(kind: RelationshipKind) -> EdgeVisualSpec {
             arrow: EdgeArrowSpec::CirclePlusStart,
             default_label: None,
         },
+        RelationshipKind::ReferenceMembership => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::HollowDiamondStart,
+            default_label: None,
+        },
         RelationshipKind::Allocate => EdgeVisualSpec {
-            line: LineStyle::Dashed,
+            line: LineStyle::Solid,
             arrow: EdgeArrowSpec::OpenV,
             default_label: Some("«allocate»"),
         },
@@ -846,17 +860,17 @@ pub const fn edge_style_for(kind: RelationshipKind) -> EdgeVisualSpec {
         },
         RelationshipKind::Subsetting => EdgeVisualSpec {
             line: LineStyle::Solid,
-            arrow: EdgeArrowSpec::OpenV,
-            default_label: Some(":>"),
+            arrow: EdgeArrowSpec::HollowTriangle,
+            default_label: None,
         },
         RelationshipKind::Redefinition => EdgeVisualSpec {
             line: LineStyle::Solid,
-            arrow: EdgeArrowSpec::OpenV,
-            default_label: Some(":>>"),
+            arrow: EdgeArrowSpec::HollowTriangleBar,
+            default_label: None,
         },
         RelationshipKind::ReferenceSubsetting => EdgeVisualSpec {
             line: LineStyle::Solid,
-            arrow: EdgeArrowSpec::OpenV,
+            arrow: EdgeArrowSpec::HollowTriangleDoubleColon,
             default_label: None,
         },
     }

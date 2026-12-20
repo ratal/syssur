@@ -14,7 +14,9 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
+        "## attributes",
         "mass : Real = 1.2",
+        "## constraints",
         "assert constraint massCheck"
       ],
       "doc": null,

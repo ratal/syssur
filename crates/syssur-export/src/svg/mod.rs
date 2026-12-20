@@ -133,8 +133,8 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
         );
     }
     out.push_str("  </g>\n  <g id=\"edges\">\n");
-    for edge in &scene.layout.edges {
-        render_edge_geom(&mut out, edge, &pal);
+    for (edge_idx, edge) in scene.layout.edges.iter().enumerate() {
+        render_edge_geom(&mut out, edge_idx, edge, &scene.layout.edges, &pal);
     }
     out.push_str("  </g>\n  <g id=\"nodes\">\n");
     for node in &leaves {

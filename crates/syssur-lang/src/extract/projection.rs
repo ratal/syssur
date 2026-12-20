@@ -121,7 +121,7 @@ pub(crate) fn build_semantic_graph_from_resolved(
                     };
                     let (slot, rel_kind) = match rel_ty {
                         "FeatureTyping" | "ConjugatedPortTyping" => {
-                            (&mut type_refs, Some(RelationshipKind::Specialization))
+                            (&mut type_refs, Some(RelationshipKind::FeatureTyping))
                         }
                         "Subclassification" => {
                             (&mut specializes, Some(RelationshipKind::Specialization))

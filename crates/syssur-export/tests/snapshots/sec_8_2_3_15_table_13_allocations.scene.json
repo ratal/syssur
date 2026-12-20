@@ -164,6 +164,13 @@
   "edges": [
     {
       "source": "AllocationSpec::l",
+      "target": "AllocationSpec::Logical",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::l",
       "target": "AllocationSpec::p",
       "kind": "Allocate",
       "label": "«allocate» alloc1 : LogicalToPhysical",
@@ -174,6 +181,13 @@
       "target": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
       "kind": "Allocate",
       "label": "«allocate»",
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::p",
+      "target": "AllocationSpec::Physical",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

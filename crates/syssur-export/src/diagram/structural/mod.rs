@@ -57,6 +57,55 @@ pub(super) fn build_structural_layout(
                     max_part_defs: 48,
                     max_extras: usize::MAX,
                     active_view_id: Some(active_vid),
+                    show_root_packages: false,
+                },
+                &mut expanded_keys,
+                input,
+                meta,
+            );
+        }
+        ViewScope::Workspace => {
+            let mut expose_patterns = Vec::new();
+            for pkg in graph.packages.values() {
+                if !pkg.is_library
+                    && !pkg.span.file.starts_with("<stdlib>")
+                    && !pkg.id.as_str().contains("::")
+                {
+                    expose_patterns.push(pkg.id.as_str().to_string());
+                    expose_patterns.push(format!("{}::**", pkg.id.as_str()));
+                }
+            }
+            for id in graph
+                .part_defs
+                .keys()
+                .chain(graph.top_level_parts.keys())
+                .chain(graph.generic_elements.keys())
+                .chain(graph.actions.keys())
+                .chain(graph.states.keys())
+                .chain(graph.requirements.keys())
+                .chain(graph.port_defs.keys())
+                .chain(graph.views.keys())
+            {
+                if !id.as_str().contains("::") {
+                    expose_patterns.push(id.as_str().to_string());
+                }
+            }
+            let ws_filter = ViewFilter {
+                expose_patterns,
+                element_filters: Vec::new(),
+                filter_exprs: Vec::new(),
+                include_relationships: Vec::new(),
+            };
+            populate_filtered_structural_nodes(
+                graph,
+                &FilteredStructuralOpts {
+                    view_kind,
+                    include_root_parent,
+                    filter: &ws_filter,
+                    max_part_defs: 512,
+                    max_extras: 512,
+                    active_view_id: None,
+                    show_root_packages: true,
                 },
                 &mut expanded_keys,
                 input,
@@ -77,6 +126,7 @@ pub(super) fn build_structural_layout(
                         is_compound_root: include_root_parent,
                         filter: None,
                         expand_matched_descendants: view_kind == ViewKind::Interconnection,
+                        compact_leaf_parts: false,
                     },
                     &mut LayoutAccumulator {
                         seen_keys: &mut expanded_keys,
@@ -128,6 +178,7 @@ pub(super) fn build_structural_layout(
                         max_part_defs: 256,
                         max_extras: 256,
                         active_view_id: None,
+                        show_root_packages: false,
                     },
                     &mut expanded_keys,
                     input,
@@ -292,6 +343,7 @@ pub(super) fn build_structural_layout(
                                                 is_compound_root: false,
                                                 filter: None,
                                                 expand_matched_descendants: true,
+                                                compact_leaf_parts: false,
                                             },
                                             &mut LayoutAccumulator {
                                                 seen_keys: &mut expanded_keys,
@@ -355,8 +407,8 @@ pub(super) fn build_structural_layout(
                                     source_port: None,
                                     target_node: InstancePath::root(def_elem.id.clone()),
                                     target_port: None,
-                                    kind: RelationshipKind::Specialization,
-                                    label: Some("«type»".to_string()),
+                                    kind: RelationshipKind::FeatureTyping,
+                                    label: None,
                                     guard: None,
                                     span: g.span.clone(),
                                 });
@@ -529,6 +581,7 @@ pub(super) fn build_structural_layout(
                                     is_compound_root: include_root_parent,
                                     filter: None,
                                     expand_matched_descendants: false,
+                                    compact_leaf_parts: false,
                                 },
                                 &mut LayoutAccumulator {
                                     seen_keys: &mut expanded_keys,
@@ -589,7 +642,7 @@ pub(super) fn build_structural_layout(
     let mut external_alloc_notes: Vec<(InstancePath, String)> = Vec::new();
     let ad_hoc_root_id = match scope {
         ViewScope::AdHocRoot(id) => Some(id),
-        ViewScope::SysmlView(_) => None,
+        ViewScope::SysmlView(_) | ViewScope::Workspace => None,
     };
 
     for (idx, conn) in graph.connections.iter().enumerate() {
@@ -869,8 +922,8 @@ pub(super) fn build_structural_layout(
                                     source_port: None,
                                     target_node: dst_path,
                                     target_port: None,
-                                    kind: RelationshipKind::Specialization,
-                                    label: Some("typed by".to_string()),
+                                    kind: RelationshipKind::FeatureTyping,
+                                    label: None,
                                     guard: None,
                                     span: req.span.clone(),
                                 });
@@ -927,10 +980,111 @@ pub(super) fn build_structural_layout(
                             target_node: sup_node,
                             target_port: None,
                             kind: RelationshipKind::Specialization,
-                            label: Some(":>".to_string()),
+                            label: None,
                             guard: None,
                             span: pd.span.clone(),
                         });
+                    }
+                }
+            }
+        }
+
+        for (idx, p) in graph.top_level_parts.values().enumerate() {
+            let usage_path = InstancePath::root(p.id.clone());
+            if !expanded_keys.contains(&usage_path.canonical_key()) {
+                continue;
+            }
+            let usage_parent = input
+                .nodes
+                .iter()
+                .find(|n| n.path == usage_path)
+                .and_then(|n| n.parent.clone());
+            if filter.is_none_or(|f| {
+                f.allows_relationship(RelationshipKind::FeatureTyping)
+                    || f.allows_relationship(RelationshipKind::Specialization)
+            }) {
+                if let Some(ref td) = p.type_def {
+                    let def_node = graph
+                        .resolve_part_def(td)
+                        .map(|d| InstancePath::root(d.id.clone()))
+                        .filter(|dp| expanded_keys.contains(&dp.canonical_key()))
+                        .or_else(|| visible_by_short.get(td.short_name()).cloned());
+                    if let Some(def_node) = def_node {
+                        if def_node != usage_path {
+                            let def_parent = input
+                                .nodes
+                                .iter()
+                                .find(|n| n.path == def_node)
+                                .and_then(|n| n.parent.clone());
+                            let def_is_part_block = input
+                                .nodes
+                                .iter()
+                                .any(|n| n.path == def_node && n.shape == NodeShape::PartBlock);
+                            if def_is_part_block
+                                && def_parent == usage_parent
+                                && !def_node
+                                    .canonical_key()
+                                    .starts_with(&format!("{}/", usage_path.canonical_key()))
+                                && !usage_path
+                                    .canonical_key()
+                                    .starts_with(&format!("{}/", def_node.canonical_key()))
+                            {
+                                input.edges.push(LayoutEdgeSpec {
+                                    id: format!("part_type#{idx}#{}", td.short_name()),
+                                    source_node: usage_path.clone(),
+                                    source_port: None,
+                                    target_node: def_node,
+                                    target_port: None,
+                                    kind: RelationshipKind::FeatureTyping,
+                                    label: None,
+                                    guard: None,
+                                    span: p.span.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let origin_edge = match &p.origin {
+                FeatureOrigin::Subsetted(t) => Some((RelationshipKind::Subsetting, t)),
+                FeatureOrigin::Redefined(t) => Some((RelationshipKind::Redefinition, t)),
+                FeatureOrigin::Owned | FeatureOrigin::Inherited(_) => None,
+            };
+            if let Some((kind, target)) = origin_edge {
+                if filter.is_none_or(|f| f.allows_relationship(kind)) {
+                    let scope_prefix = p.id.as_str().rsplit_once("::").map(|(pr, _)| pr);
+                    let target_node = Some(InstancePath::root(target.clone()))
+                        .filter(|tp| expanded_keys.contains(&tp.canonical_key()))
+                        .or_else(|| {
+                            scope_prefix
+                                .map(|pr| {
+                                    InstancePath::root(ElementId::new(format!(
+                                        "{pr}::{}",
+                                        target.short_name()
+                                    )))
+                                })
+                                .filter(|tp| expanded_keys.contains(&tp.canonical_key()))
+                        })
+                        .or_else(|| visible_by_short.get(target.short_name()).cloned());
+                    if let Some(target_node) = target_node {
+                        let target_parent = input
+                            .nodes
+                            .iter()
+                            .find(|n| n.path == target_node)
+                            .and_then(|n| n.parent.clone());
+                        if target_node != usage_path && target_parent == usage_parent {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("part_orig#{idx}#{}", target.short_name()),
+                                source_node: usage_path.clone(),
+                                source_port: None,
+                                target_node,
+                                target_port: None,
+                                kind,
+                                label: None,
+                                guard: None,
+                                span: p.span.clone(),
+                            });
+                        }
                     }
                 }
             }
@@ -963,17 +1117,19 @@ pub(super) fn build_structural_layout(
                 }
                 visible_by_short.get(target.short_name()).cloned()
             };
+            let mut emitted_type_target: Option<InstancePath> = None;
             if let Some(ref tr) = elem.type_ref {
                 if let Some(target_node) = resolve_target(tr) {
                     if target_node != sub_node {
+                        emitted_type_target = Some(target_node.clone());
                         input.edges.push(LayoutEdgeSpec {
                             id: format!("gen_type#{idx}#{}", tr.short_name()),
                             source_node: sub_node.clone(),
                             source_port: None,
                             target_node,
                             target_port: None,
-                            kind: RelationshipKind::Specialization,
-                            label: Some("typed by".to_string()),
+                            kind: RelationshipKind::FeatureTyping,
+                            label: None,
                             guard: None,
                             span: elem.span.clone(),
                         });
@@ -982,7 +1138,7 @@ pub(super) fn build_structural_layout(
             }
             for sup in &elem.specializes {
                 if let Some(sup_node) = resolve_target(sup) {
-                    if sup_node != sub_node {
+                    if sup_node != sub_node && emitted_type_target.as_ref() != Some(&sup_node) {
                         input.edges.push(LayoutEdgeSpec {
                             id: format!("gen_spec#{idx}#{}", sup.short_name()),
                             source_node: sub_node.clone(),
@@ -990,7 +1146,7 @@ pub(super) fn build_structural_layout(
                             target_node: sup_node,
                             target_port: None,
                             kind: RelationshipKind::Specialization,
-                            label: Some(":>".to_string()),
+                            label: None,
                             guard: None,
                             span: elem.span.clone(),
                         });
@@ -1000,5 +1156,61 @@ pub(super) fn build_structural_layout(
         }
 
         emit_structural_extra_edges(graph, filter, &expanded_keys, input);
+
+        // Deduplicate edges preserving deterministic order and upgrading empty labels.
+        // For multi-instance connectors/allocations/flows, preserve distinct declarations
+        // (differing by label or AST span) so e.g. `allocation1` and `allocation2` both remain.
+        type EdgeDedupKey = (
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+            RelationshipKind,
+            Option<(String, usize, usize)>,
+        );
+        let mut seen_idx: std::collections::HashMap<EdgeDedupKey, usize> =
+            std::collections::HashMap::new();
+        let mut deduped: Vec<LayoutEdgeSpec> = Vec::with_capacity(input.edges.len());
+        for edge in input.edges.drain(..) {
+            let distinct_tag = matches!(
+                edge.kind,
+                RelationshipKind::Allocate
+                    | RelationshipKind::Connection
+                    | RelationshipKind::Interface
+                    | RelationshipKind::Flow
+                    | RelationshipKind::SuccessionFlow
+                    | RelationshipKind::Binding
+                    | RelationshipKind::Message
+            )
+            .then(|| {
+                (
+                    edge.label.clone().unwrap_or_default(),
+                    edge.span.start,
+                    edge.span.end,
+                )
+            });
+            let key = (
+                edge.source_node.canonical_key(),
+                edge.source_port.clone(),
+                edge.target_node.canonical_key(),
+                edge.target_port.clone(),
+                edge.kind,
+                distinct_tag,
+            );
+            if let Some(&pos) = seen_idx.get(&key) {
+                let has_better_label = deduped[pos]
+                    .label
+                    .as_deref()
+                    .is_none_or(|l| l.trim().is_empty())
+                    && edge.label.as_deref().is_some_and(|l| !l.trim().is_empty());
+                if has_better_label {
+                    deduped[pos].label = edge.label;
+                }
+            } else {
+                seen_idx.insert(key, deduped.len());
+                deduped.push(edge);
+            }
+        }
+        input.edges = deduped;
     }
 }

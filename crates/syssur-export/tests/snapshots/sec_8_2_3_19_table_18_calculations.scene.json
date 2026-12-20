@@ -40,8 +40,8 @@
     {
       "source": "CalcSpec::totalPower",
       "target": "CalcSpec::ComputePower",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

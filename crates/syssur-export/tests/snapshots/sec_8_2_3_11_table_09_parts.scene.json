@@ -102,5 +102,13 @@
       "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "PartSpec::vehicle",
+      "target": "PartSpec::Chassis",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

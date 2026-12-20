@@ -108,7 +108,7 @@ pub struct LayoutInput {
     pub edges: Vec<LayoutEdgeSpec>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PortSide {
     Top,
     Right,

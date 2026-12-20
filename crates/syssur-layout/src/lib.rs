@@ -15,13 +15,16 @@ mod types;
 mod tests;
 
 pub use overrides::LayoutOverrides;
-pub use routing::simplify_orthogonal_waypoints;
+pub use routing::{horizontal_segment_crossings, simplify_orthogonal_waypoints};
 pub use types::*;
 
 use components::{effective_aspect_ratio, pack_components_on_shelves, partition_components};
 use compound::expand_compound_parents;
-use ports::{build_port_edge_bias, pin_ports_on_border, resolve_edge_anchors};
-use routing::{is_ancestor_key, route_manual_orthogonal, route_orthogonal_astar};
+use ports::{build_port_edge_bias, pin_ports_on_border, resolve_all_edge_anchors};
+use routing::{
+    is_ancestor_key, route_manual_orthogonal, route_orthogonal_astar,
+    separate_overlapping_orthogonal_lanes,
+};
 use sequence::layout_sequence_diagram;
 use std::collections::BTreeMap;
 
@@ -256,9 +259,12 @@ pub fn compute_layout_with_full_overrides(
         Rect2::default()
     };
 
-    // 4. Route edges orthogonally between pinned port anchors around block obstacles, or honor
-    // manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
+    // 4. Route edges orthogonally between distributed anchors / pinned ports around block
+    // obstacles, or honor manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
+    let resolved_anchors =
+        resolve_all_edge_anchors(&edges, &edge_keys, &positioned_nodes, input.direction);
     let mut routed_edges = Vec::with_capacity(edges.len());
+    let mut manual_flags = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
     for (idx, (edge, (src_key, dst_key))) in edges.iter().zip(edge_keys.iter()).enumerate() {
         let (Some(src_node), Some(dst_node)) =
@@ -267,13 +273,7 @@ pub fn compute_layout_with_full_overrides(
             continue;
         };
 
-        let ((start, mut start_dir), (end, mut end_dir)) = resolve_edge_anchors(
-            src_node,
-            edge.source_port.as_deref(),
-            dst_node,
-            edge.target_port.as_deref(),
-            input.direction,
-        );
+        let ((start, mut start_dir), (end, mut end_dir)) = resolved_anchors[idx];
         let src_encloses_dst = is_ancestor_key(src_key, dst_key)
             || (src_key != dst_key && rect_encloses(src_node.rect, dst_node.rect));
         let dst_encloses_src = is_ancestor_key(dst_key, src_key)
@@ -295,6 +295,10 @@ pub fn compute_layout_with_full_overrides(
             .get(idx)
             .cloned()
             .unwrap_or_else(|| edge.id.clone());
+        let is_manual = overrides
+            .edge_waypoints
+            .get(&canonical_key)
+            .is_some_and(|w| !w.is_empty());
         let waypoints = if let Some(manual_bends) = overrides
             .edge_waypoints
             .get(&canonical_key)
@@ -325,6 +329,7 @@ pub fn compute_layout_with_full_overrides(
             )
         };
 
+        manual_flags.push(is_manual);
         routed_edges.push(RoutedEdge {
             id: edge.id.clone(),
             canonical_key,
@@ -334,6 +339,8 @@ pub fn compute_layout_with_full_overrides(
             waypoints,
         });
     }
+
+    separate_overlapping_orthogonal_lanes(&mut routed_edges, &manual_flags, &obstacles);
 
     let bounds = if min_x < max_x && min_y < max_y {
         Rect2 {

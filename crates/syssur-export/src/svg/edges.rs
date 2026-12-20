@@ -6,7 +6,11 @@ pub(super) enum ArrowStyle {
     OpenV,
     FilledTriangle,
     HollowTriangle,
+    HollowTriangleColon,
+    HollowTriangleBar,
+    HollowTriangleDoubleColon,
     FilledDiamondStart,
+    HollowDiamondStart,
     CirclePlusStart,
 }
 
@@ -27,10 +31,14 @@ pub(super) fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, 
             RelationshipKind::Annotation => "#a16207",
             RelationshipKind::Import => "#0369a1",
             RelationshipKind::Expose => "#0284c7",
-            RelationshipKind::Membership => "#475569",
+            RelationshipKind::Membership | RelationshipKind::ReferenceMembership => "#475569",
             RelationshipKind::Include => "#1d4ed8",
             RelationshipKind::Frame => "#0f766e",
-            RelationshipKind::Specialization => "#b45309",
+            RelationshipKind::Specialization
+            | RelationshipKind::FeatureTyping
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => "#b45309",
             RelationshipKind::Causation => "#dc2626",
             RelationshipKind::Derivation => "#c2410c",
             RelationshipKind::Refinement => "#0f766e",
@@ -52,10 +60,14 @@ pub(super) fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, 
             RelationshipKind::Annotation => "#d7c387",
             RelationshipKind::Import => "#8cb9e1",
             RelationshipKind::Expose => "#64c3eb",
-            RelationshipKind::Membership => "#c8d2e1",
+            RelationshipKind::Membership | RelationshipKind::ReferenceMembership => "#c8d2e1",
             RelationshipKind::Include => "#91b9f5",
             RelationshipKind::Frame => "#9bd2b9",
-            RelationshipKind::Specialization => "#dcb96e",
+            RelationshipKind::Specialization
+            | RelationshipKind::FeatureTyping
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => "#dcb96e",
             RelationshipKind::Causation => "#f06e6e",
             RelationshipKind::Derivation => "#f5af4b",
             RelationshipKind::Refinement => "#5ad7c8",
@@ -69,8 +81,20 @@ pub(super) fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, 
         crate::diagram::metaclass_spec::EdgeArrowSpec::OpenV => ArrowStyle::OpenV,
         crate::diagram::metaclass_spec::EdgeArrowSpec::FilledTriangle => ArrowStyle::FilledTriangle,
         crate::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangle => ArrowStyle::HollowTriangle,
+        crate::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleColon => {
+            ArrowStyle::HollowTriangleColon
+        }
+        crate::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleBar => {
+            ArrowStyle::HollowTriangleBar
+        }
+        crate::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleDoubleColon => {
+            ArrowStyle::HollowTriangleDoubleColon
+        }
         crate::diagram::metaclass_spec::EdgeArrowSpec::FilledDiamondStart => {
             ArrowStyle::FilledDiamondStart
+        }
+        crate::diagram::metaclass_spec::EdgeArrowSpec::HollowDiamondStart => {
+            ArrowStyle::HollowDiamondStart
         }
         crate::diagram::metaclass_spec::EdgeArrowSpec::CirclePlusStart => {
             ArrowStyle::CirclePlusStart
@@ -79,26 +103,77 @@ pub(super) fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, 
     (color, is_dashed, arrow)
 }
 
-pub(super) fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
+pub(super) fn render_edge_geom(
+    out: &mut String,
+    edge_idx: usize,
+    edge: &RoutedEdge,
+    all_edges: &[RoutedEdge],
+    pal: &Palette,
+) {
     if edge.waypoints.len() < 2 {
         return;
     }
     let (color, is_dashed, arrow) = edge_style(edge.kind, pal.light_mode);
-    let points_attr: String = edge
-        .waypoints
-        .iter()
-        .map(|p| format!("{:.1},{:.1}", p.x, p.y))
-        .collect::<Vec<_>>()
-        .join(" ");
     let dash_attr = if is_dashed {
         r#" stroke-dasharray="6 4""#
     } else {
         ""
     };
-    let _ = writeln!(
-        out,
-        r#"    <polyline points="{points_attr}" fill="none" stroke="{color}" stroke-width="1.6"{dash_attr} />"#
-    );
+    let jump_r = 4.5_f32;
+    let mut path_d: Option<String> = None;
+    for (seg_idx, seg) in edge.waypoints.windows(2).enumerate() {
+        let (a, b) = (seg[0], seg[1]);
+        let mut crossings =
+            syssur_layout::horizontal_segment_crossings(edge_idx, a, b, all_edges, jump_r);
+        if crossings.is_empty() {
+            if let Some(ref mut d) = path_d {
+                let _ = write!(d, " L {:.1},{:.1}", b.x, b.y);
+            }
+            continue;
+        }
+        let d = path_d.get_or_insert_with(|| {
+            let mut s = format!("M {:.1},{:.1}", edge.waypoints[0].x, edge.waypoints[0].y);
+            for prev in &edge.waypoints[1..=seg_idx] {
+                let _ = write!(s, " L {:.1},{:.1}", prev.x, prev.y);
+            }
+            s
+        });
+        let going_right = b.x >= a.x;
+        if !going_right {
+            crossings.reverse();
+        }
+        let sweep = u8::from(going_right);
+        for cx in crossings {
+            let (entry_x, exit_x) = if going_right {
+                (cx - jump_r, cx + jump_r)
+            } else {
+                (cx + jump_r, cx - jump_r)
+            };
+            let _ = write!(
+                d,
+                " L {entry_x:.1},{:.1} A {jump_r:.1},{jump_r:.1} 0 0,{sweep} {exit_x:.1},{:.1}",
+                a.y, a.y
+            );
+        }
+        let _ = write!(d, " L {:.1},{:.1}", b.x, b.y);
+    }
+    if let Some(d) = path_d {
+        let _ = writeln!(
+            out,
+            r#"    <path d="{d}" fill="none" stroke="{color}" stroke-width="1.6"{dash_attr} />"#
+        );
+    } else {
+        let points_attr: String = edge
+            .waypoints
+            .iter()
+            .map(|p| format!("{:.1},{:.1}", p.x, p.y))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let _ = writeln!(
+            out,
+            r#"    <polyline points="{points_attr}" fill="none" stroke="{color}" stroke-width="1.6"{dash_attr} />"#
+        );
+    }
 
     if matches!(
         edge.kind,
@@ -173,15 +248,73 @@ pub(super) fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palett
                 );
             }
         }
+        ArrowStyle::HollowTriangleColon => {
+            if let Some((a, b)) = arrowhead_wings(p_prev, p_end, 11.0, 5.5) {
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{}" stroke="{color}" stroke-width="1.6" />"#,
+                    p_end.x, p_end.y, a.0, a.1, b.0, b.1, pal.bg
+                );
+            }
+            if let Some(((ux, uy), (px, py))) = unit_dir_and_perp(p_prev, p_end) {
+                let bx = p_end.x - ux * 15.5;
+                let by = p_end.y - uy * 15.5;
+                for sign in [-1.0f32, 1.0f32] {
+                    let _ = writeln!(
+                        out,
+                        r#"    <circle cx="{:.1}" cy="{:.1}" r="1.8" fill="{color}" />"#,
+                        bx + px * 3.8 * sign,
+                        by + py * 3.8 * sign
+                    );
+                }
+            }
+        }
+        ArrowStyle::HollowTriangleBar => {
+            if let Some((a, b)) = arrowhead_wings(p_prev, p_end, 11.0, 5.5) {
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{}" stroke="{color}" stroke-width="1.6" />"#,
+                    p_end.x, p_end.y, a.0, a.1, b.0, b.1, pal.bg
+                );
+            }
+            if let Some(((ux, uy), (px, py))) = unit_dir_and_perp(p_prev, p_end) {
+                let bx = p_end.x - ux * 16.5;
+                let by = p_end.y - uy * 16.5;
+                let _ = writeln!(
+                    out,
+                    r#"    <line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{color}" stroke-width="1.6" />"#,
+                    bx - px * 6.0,
+                    by - py * 6.0,
+                    bx + px * 6.0,
+                    by + py * 6.0
+                );
+            }
+        }
+        ArrowStyle::HollowTriangleDoubleColon => {
+            if let Some((a, b)) = arrowhead_wings(p_prev, p_end, 11.0, 5.5) {
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{}" stroke="{color}" stroke-width="1.6" />"#,
+                    p_end.x, p_end.y, a.0, a.1, b.0, b.1, pal.bg
+                );
+            }
+            if let Some(((ux, uy), (px, py))) = unit_dir_and_perp(p_prev, p_end) {
+                for dist in [15.5f32, 21.0f32] {
+                    let bx = p_end.x - ux * dist;
+                    let by = p_end.y - uy * dist;
+                    for sign in [-1.0f32, 1.0f32] {
+                        let _ = writeln!(
+                            out,
+                            r#"    <circle cx="{:.1}" cy="{:.1}" r="1.7" fill="{color}" />"#,
+                            bx + px * 3.8 * sign,
+                            by + py * 3.8 * sign
+                        );
+                    }
+                }
+            }
+        }
         ArrowStyle::FilledDiamondStart => {
-            let dx = p_start.x - p_next.x;
-            let dy = p_start.y - p_next.y;
-            let len = (dx * dx + dy * dy).sqrt();
-            if len > 1e-3 {
-                let ux = dx / len;
-                let uy = dy / len;
-                let px = -uy;
-                let py = ux;
+            if let Some(((ux, uy), (px, py))) = unit_dir_and_perp(p_next, p_start) {
                 let tip = (p_start.x, p_start.y);
                 let back = (p_start.x - ux * 12.0, p_start.y - uy * 12.0);
                 let mid_l = (
@@ -196,6 +329,25 @@ pub(super) fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palett
                     out,
                     r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{color}" />"#,
                     tip.0, tip.1, mid_l.0, mid_l.1, back.0, back.1, mid_r.0, mid_r.1
+                );
+            }
+        }
+        ArrowStyle::HollowDiamondStart => {
+            if let Some(((ux, uy), (px, py))) = unit_dir_and_perp(p_next, p_start) {
+                let tip = (p_start.x, p_start.y);
+                let back = (p_start.x - ux * 12.0, p_start.y - uy * 12.0);
+                let mid_l = (
+                    p_start.x - ux * 6.0 + px * 4.5,
+                    p_start.y - uy * 6.0 + py * 4.5,
+                );
+                let mid_r = (
+                    p_start.x - ux * 6.0 - px * 4.5,
+                    p_start.y - uy * 6.0 - py * 4.5,
+                );
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{}" stroke="{color}" stroke-width="1.5" />"#,
+                    tip.0, tip.1, mid_l.0, mid_l.1, back.0, back.1, mid_r.0, mid_r.1, pal.bg
                 );
             }
         }
@@ -329,4 +481,19 @@ pub(super) fn render_edge_label(out: &mut String, edge: &RoutedEdge, pal: &Palet
             &txt,
         );
     }
+}
+
+fn unit_dir_and_perp(
+    from: syssur_layout::Point2,
+    to: syssur_layout::Point2,
+) -> Option<((f32, f32), (f32, f32))> {
+    let dx = to.x - from.x;
+    let dy = to.y - from.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len <= 1e-3 {
+        return None;
+    }
+    let ux = dx / len;
+    let uy = dy / len;
+    Some(((ux, uy), (-uy, ux)))
 }

@@ -99,8 +99,8 @@
     {
       "source": "OuterPkg::InnerUsages::Tyre",
       "target": "OuterPkg::InnerDefs::Wheel",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

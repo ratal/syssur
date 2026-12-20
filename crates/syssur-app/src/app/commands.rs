@@ -626,6 +626,7 @@ impl SyssurApp {
                         return (pkg.name.clone(), pkg.span.file.clone());
                     }
                 }
+                ViewScope::Workspace => {}
                 ViewScope::SysmlView(vid) => {
                     if let Some(view) = self.graph.views.get(vid) {
                         for pat in &view.expose_patterns {

@@ -14,10 +14,12 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "item pwrCmd : PwrCmd",
+        "## attributes",
         "timeslice cruise",
         "occurrence observer",
-        "event launch"
+        "event launch",
+        "## items",
+        "item pwrCmd : PwrCmd"
       ],
       "doc": null,
       "ports": []

@@ -9,8 +9,12 @@
     <polyline points="135.0,241.5 135.0,309.5" fill="none" stroke="#2563eb" stroke-width="1.6" />
     <polyline points="135.0,355.5 135.0,423.5" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="135.0,423.5 129.5,412.5 140.5,412.5" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="138.8" cy="408.0" r="1.8" fill="#b45309" />
+    <circle cx="131.2" cy="408.0" r="1.8" fill="#b45309" />
     <polyline points="135.0,78.0 135.0,146.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="135.0,146.0 129.5,135.0 140.5,135.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="138.8" cy="130.5" r="1.8" fill="#b45309" />
+    <circle cx="131.2" cy="130.5" r="1.8" fill="#b45309" />
   </g>
   <g id="nodes">
     <rect x="40.0" y="146.0" width="190.0" height="95.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
@@ -33,9 +37,5 @@
   <g id="ports">
   </g>
   <g id="edge-labels">
-    <rect x="104.0" y="377.2" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="135.0" y="389.3" font-size="10.5" fill="#b45309" text-anchor="middle" class="mono">typed by</text>
-    <rect x="104.0" y="99.8" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="135.0" y="111.8" font-size="10.5" fill="#b45309" text-anchor="middle" class="mono">typed by</text>
   </g>
 </svg>

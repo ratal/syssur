@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast_util::format_multiplicity;
 
 pub(crate) fn extract_members(
     file: &str,
@@ -636,12 +637,90 @@ pub(crate) fn extract_element_body_summary(
                 | SysmlElementKind::Flow => {
                     if u.prefix.is_end {
                         if let Some(n) = usage_name(u).or_else(|| end_target_display(u)) {
+                            let cross_part = u
+                                .prefix
+                                .end_cross
+                                .as_deref()
+                                .map(|cross| {
+                                    let cname = cross
+                                        .decl
+                                        .id
+                                        .name
+                                        .as_ref()
+                                        .or(cross.decl.id.short_name.as_ref())
+                                        .map(|id| id.value.as_str());
+                                    let cmult =
+                                        cross.decl.multiplicity.as_deref().map(format_multiplicity);
+                                    match (cname, cmult.as_deref()) {
+                                        (Some(cn), Some(cm)) => format!("{cn}{cm} "),
+                                        (Some(cn), None) => format!("{cn} "),
+                                        (None, Some(cm)) => format!("{cm} "),
+                                        (None, None) => String::new(),
+                                    }
+                                })
+                                .unwrap_or_default();
+                            let kind_kw = if u.prefix.end_cross.is_some()
+                                || u.declaration.multiplicity.is_some()
+                            {
+                                match u.kind {
+                                    UsageKind::Item => "item ",
+                                    UsageKind::Part => "part ",
+                                    UsageKind::Port => "port ",
+                                    _ => "",
+                                }
+                            } else {
+                                ""
+                            };
                             let ty = first_type_ref(u)
                                 .map(|(t, conj)| {
                                     format!(" : {}{}", if conj { "~" } else { "" }, t.short_name())
                                 })
                                 .unwrap_or_default();
-                            items.push(format!("end {n}{ty}"));
+                            let mult = u
+                                .declaration
+                                .multiplicity
+                                .as_deref()
+                                .map(format_multiplicity)
+                                .unwrap_or_default();
+                            items.push(format!("end {cross_part}{kind_kw}{n}{ty}{mult}"));
+                        }
+                    } else if matches!(
+                        u.kind,
+                        UsageKind::Attribute
+                            | UsageKind::Ref
+                            | UsageKind::Default
+                            | UsageKind::Item
+                            | UsageKind::Part
+                            | UsageKind::Constraint
+                            | UsageKind::AssertConstraint
+                    ) {
+                        if let Some(lbl) = format_param_usage(u) {
+                            let prefix = match u.kind {
+                                UsageKind::Part => "part ",
+                                UsageKind::Item => "item ",
+                                UsageKind::Constraint | UsageKind::AssertConstraint => {
+                                    "constraint "
+                                }
+                                _ => "",
+                            };
+                            items.push(format!("{prefix}{lbl}"));
+                        } else if let Some(redef) =
+                            u.declaration.specializations.iter().find_map(|s| match s {
+                                FeatureSpecialization::Redefines(t) => {
+                                    t.first().and_then(target_ref_to_element_id).map(|id| id.0)
+                                }
+                                _ => None,
+                            })
+                        {
+                            let ty = first_type_ref(u)
+                                .map(|(t, _)| format!(" : {}", t.short_name()))
+                                .unwrap_or_default();
+                            let val = u
+                                .value
+                                .as_ref()
+                                .map(|v| format!(" = {}", format_expr(&v.expr)))
+                                .unwrap_or_default();
+                            items.push(format!(":>> {redef}{ty}{val}"));
                         }
                     }
                 }
@@ -729,16 +808,70 @@ pub(crate) fn extract_element_body_summary(
             _ => {}
         }
     }
-    if !items.is_empty()
-        && matches!(
-            elem_kind,
+    if !items.is_empty() {
+        match elem_kind {
             SysmlElementKind::Item
-                | SysmlElementKind::Occurrence
-                | SysmlElementKind::Timeslice
-                | SysmlElementKind::Snapshot
-        )
-    {
-        items.insert(0, "## attributes".to_string());
+            | SysmlElementKind::Occurrence
+            | SysmlElementKind::Timeslice
+            | SysmlElementKind::Snapshot => {
+                let mut attrs = Vec::new();
+                let mut item_rows = Vec::new();
+                let mut part_rows = Vec::new();
+                for it in items {
+                    if it.starts_with("item ") {
+                        item_rows.push(it);
+                    } else if it.starts_with("part ") {
+                        part_rows.push(it);
+                    } else {
+                        attrs.push(it);
+                    }
+                }
+                let mut grouped = Vec::new();
+                if !attrs.is_empty() {
+                    grouped.push("## attributes".to_string());
+                    grouped.extend(attrs);
+                }
+                if !item_rows.is_empty() {
+                    grouped.push("## items".to_string());
+                    grouped.extend(item_rows);
+                }
+                if !part_rows.is_empty() {
+                    grouped.push("## parts".to_string());
+                    grouped.extend(part_rows);
+                }
+                items = grouped;
+            }
+            SysmlElementKind::Connection
+            | SysmlElementKind::Interface
+            | SysmlElementKind::Allocation
+            | SysmlElementKind::Flow => {
+                let has_end = items.iter().any(|it| it.starts_with("end "));
+                let has_non_end = items.iter().any(|it| !it.starts_with("end "));
+                if has_end && has_non_end {
+                    let mut member_rows = Vec::new();
+                    let mut end_rows = Vec::new();
+                    for it in items {
+                        if it.starts_with("end ") {
+                            end_rows.push(it);
+                        } else {
+                            member_rows.push(it);
+                        }
+                    }
+                    let all_items = member_rows.iter().all(|it| it.starts_with("item "));
+                    let mut grouped = Vec::new();
+                    grouped.push(if all_items {
+                        "## items".to_string()
+                    } else {
+                        "## members".to_string()
+                    });
+                    grouped.extend(member_rows);
+                    grouped.push("## ends".to_string());
+                    grouped.extend(end_rows);
+                    items = grouped;
+                }
+            }
+            _ => {}
+        }
     }
     (items, result_expr)
 }

@@ -7,6 +7,7 @@ pub(super) struct FilteredStructuralOpts<'a> {
     pub(super) max_part_defs: usize,
     pub(super) max_extras: usize,
     pub(super) active_view_id: Option<&'a ElementId>,
+    pub(super) show_root_packages: bool,
 }
 
 pub(super) fn populate_filtered_structural_nodes(
@@ -23,6 +24,7 @@ pub(super) fn populate_filtered_structural_nodes(
         max_part_defs,
         max_extras,
         active_view_id,
+        show_root_packages,
     } = *opts;
     let part_def_roots: Vec<ElementId> = graph
         .part_defs
@@ -63,7 +65,7 @@ pub(super) fn populate_filtered_structural_nodes(
                             || pkg.id.as_str().ends_with(&format!("::{prefix}"))
                     })
                 });
-                if is_recursive_root && !is_exact && !explicit_pkg_filter {
+                if !show_root_packages && is_recursive_root && !is_exact && !explicit_pkg_filter {
                     let has_child_pkgs = graph.packages.keys().any(|other| {
                         other != &pkg.id
                             && other
@@ -166,6 +168,7 @@ pub(super) fn populate_filtered_structural_nodes(
                             is_compound_root: include_root_parent,
                             filter: Some(filter),
                             expand_matched_descendants,
+                            compact_leaf_parts: show_root_packages,
                         },
                         &mut LayoutAccumulator {
                             seen_keys: expanded_keys,
@@ -199,6 +202,7 @@ pub(super) fn populate_filtered_structural_nodes(
                         is_compound_root: include_root_parent,
                         filter: Some(filter),
                         expand_matched_descendants,
+                        compact_leaf_parts: show_root_packages,
                     },
                     &mut LayoutAccumulator {
                         seen_keys: expanded_keys,
@@ -224,6 +228,7 @@ pub(super) fn populate_filtered_structural_nodes(
                         is_compound_root: include_root_parent,
                         filter: Some(filter),
                         expand_matched_descendants,
+                        compact_leaf_parts: show_root_packages,
                     },
                     &mut LayoutAccumulator {
                         seen_keys: expanded_keys,
@@ -621,27 +626,32 @@ pub(super) fn populate_filtered_structural_nodes(
     // owning occurrence, item, timeslice, or part block container.
     nest_occurrence_children(graph, input, meta);
 
-    // Nest root diagram elements inside their owning visible PackageFolder when present
-    // (e.g. `Definitions::Vehicle` inside `Definitions`, `Usages::vehicle` inside `Usages`).
-    let visible_pkg_ids: BTreeSet<ElementId> = input
+    // Nest root diagram elements (and deeply nested unparented nodes such as comments inside
+    // parts) inside their nearest visible owning PackageFolder when present.
+    let visible_pkg_paths: BTreeMap<ElementId, InstancePath> = input
         .nodes
         .iter()
         .filter(|n| n.shape == NodeShape::PackageFolder)
-        .filter_map(|n| n.path.leaf().cloned())
+        .filter_map(|n| Some((n.path.leaf()?.clone(), n.path.clone())))
         .collect();
-    if !visible_pkg_ids.is_empty() {
+    if !visible_pkg_paths.is_empty() {
         let mut pkgs_with_children: BTreeSet<ElementId> = BTreeSet::new();
         for node in &mut input.nodes {
             if node.parent.is_some() {
                 continue;
             }
-            if let Some(leaf) = node.path.leaf() {
-                if let Some((owner_pkg, _)) = leaf.as_str().rsplit_once("::") {
+            if let Some(leaf) = node.path.leaf().cloned() {
+                let mut cur = leaf.as_str();
+                while let Some((owner_pkg, _)) = cur.rsplit_once("::") {
                     let owner_id = ElementId::new(owner_pkg);
-                    if visible_pkg_ids.contains(&owner_id) {
-                        node.parent = Some(InstancePath::root(owner_id.clone()));
-                        pkgs_with_children.insert(owner_id);
+                    if let Some(pkg_path) = visible_pkg_paths.get(&owner_id) {
+                        if pkg_path != &node.path {
+                            node.parent = Some(pkg_path.clone());
+                            pkgs_with_children.insert(owner_id);
+                            break;
+                        }
                     }
+                    cur = owner_pkg;
                 }
             }
         }
@@ -684,21 +694,32 @@ pub(super) fn nest_occurrence_children(
         let Some(leaf) = node.path.leaf() else {
             continue;
         };
-        let is_table7_child = graph.generic_elements.get(leaf).is_some_and(|e| {
+        let is_nestable_child = graph.generic_elements.get(leaf).is_some_and(|e| {
             matches!(
                 e.kind,
                 SysmlElementKind::Occurrence
                     | SysmlElementKind::Timeslice
                     | SysmlElementKind::Snapshot
                     | SysmlElementKind::EventOccurrence
-            )
+            ) || (e.kind == SysmlElementKind::Connection && !e.is_def)
         });
-        if !is_table7_child {
+        if !is_nestable_child {
             continue;
         }
         if let Some((owner_raw, _)) = leaf.as_str().rsplit_once("::") {
             let owner_id = ElementId::new(owner_raw);
             if owner_id != *leaf {
+                let owner_is_connection = graph
+                    .generic_elements
+                    .get(&owner_id)
+                    .is_some_and(|e| e.kind == SysmlElementKind::Connection);
+                let is_connection_child = graph
+                    .generic_elements
+                    .get(leaf)
+                    .is_some_and(|e| e.kind == SysmlElementKind::Connection);
+                if is_connection_child && owner_is_connection {
+                    continue;
+                }
                 if let Some(owner_path) = visible_owners.get(&owner_id) {
                     node.parent = Some(owner_path.clone());
                     parent_keys_with_children.insert(owner_path.canonical_key());
@@ -713,12 +734,21 @@ pub(super) fn nest_occurrence_children(
             continue;
         }
         if node.shape == NodeShape::GenericElement {
-            let attr_count = meta.get(&key).map_or(0, |m| m.attributes.len().min(8));
-            let needed_hdr = if attr_count > 0 {
-                32.0 + (attr_count as f32) * 14.5 + 26.0
-            } else {
-                48.0
-            };
+            let needed_hdr = meta.get(&key).map_or(48.0, |m| {
+                if m.attributes.is_empty() {
+                    48.0
+                } else {
+                    let mut h = 34.0;
+                    for (idx, item) in m.attributes.iter().take(6).enumerate() {
+                        if item.starts_with("## ") {
+                            h += if idx > 0 { 16.0 } else { 13.0 };
+                        } else {
+                            h += 14.5;
+                        }
+                    }
+                    h + 14.0
+                }
+            });
             node.header_height = node.header_height.max(needed_hdr);
         } else if node.shape == NodeShape::PartBlock {
             node.header_height = node.header_height.max(46.0);

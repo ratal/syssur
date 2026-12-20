@@ -49,7 +49,7 @@ fn collect_rows_from_graph(graph: &DefinitionGraph, scope: &ViewScope) -> Vec<Ta
     let filter = view_filter_for_scope(graph, scope);
     let scope_root = match scope {
         ViewScope::AdHocRoot(id) => Some(id.as_str()),
-        ViewScope::SysmlView(_) => None,
+        ViewScope::SysmlView(_) | ViewScope::Workspace => None,
     };
     let matches_scope = |id: &syssur_model::ElementId| -> bool {
         if let Some(ref f) = filter {

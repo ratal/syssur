@@ -49,7 +49,7 @@ pub fn saved_layout_for_scope(
             .get(vid)
             .and_then(|v| v.layout_data.as_deref())
             .and_then(|raw| LayoutOverrides::parse_dsl(raw).ok()),
-        ViewScope::AdHocRoot(_) => None,
+        ViewScope::AdHocRoot(_) | ViewScope::Workspace => None,
     }
 }
 
@@ -127,6 +127,13 @@ pub fn resolve_view_scope(
     view_query: Option<&str>,
 ) -> Result<(ViewScope, ViewKind, String), String> {
     if let Some(q_raw) = view_query.map(str::trim).filter(|s| !s.is_empty()) {
+        if q_raw.eq_ignore_ascii_case("workspace") || q_raw == "*" {
+            return Ok((
+                ViewScope::Workspace,
+                ViewKind::General,
+                "Workspace".to_string(),
+            ));
+        }
         let qid = ElementId::new(q_raw);
         if let Some(v) = graph.views.get(&qid).or_else(|| {
             graph

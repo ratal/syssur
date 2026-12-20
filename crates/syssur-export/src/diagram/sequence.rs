@@ -36,7 +36,7 @@ pub(super) fn build_sequence_layout(
                 }
             }
         }
-        ViewScope::SysmlView(_) => {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => {
             for s in graph.sequences.values() {
                 if filter.is_none_or(|f| f.matches_element(&s.id)) {
                     seqs.push(s);

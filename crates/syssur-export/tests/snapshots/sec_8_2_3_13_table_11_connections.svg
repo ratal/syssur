@@ -8,7 +8,7 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="32.0,170.0 50.0,170.0 50.0,229.3 76.0,229.3" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    <path d="M 32.0,170.0 L 50.0,170.0 L 50.0,229.3 L 53.5,229.3 A 4.5,4.5 0 0,1 62.5,229.3 L 76.0,229.3" fill="none" stroke="#0d9488" stroke-width="1.6" />
     <polyline points="226.0,104.0 244.0,104.0 244.0,184.0 58.0,184.0 58.0,258.7 76.0,258.7" fill="none" stroke="#0d9488" stroke-width="1.6" />
   </g>
   <g id="nodes">

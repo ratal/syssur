@@ -47,6 +47,7 @@ impl SyssurApp {
                     RelationshipKind::Binding => "binding",
                     RelationshipKind::Interface => "interface",
                     RelationshipKind::Specialization => "specialization",
+                    RelationshipKind::FeatureTyping => "feature_typing",
                     RelationshipKind::Import => "import",
                     RelationshipKind::Expose => "expose",
                     _ => "connection",

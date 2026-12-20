@@ -45,7 +45,7 @@ fn scope_matches(
     metaclass: &str,
 ) -> bool {
     match scope {
-        ViewScope::SysmlView(_) => filter.is_none_or(|f| {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => filter.is_none_or(|f| {
             f.matches_element(id) && filter_allows_element(graph, f, id, metaclass)
         }),
         ViewScope::AdHocRoot(root_id) => {
@@ -295,6 +295,7 @@ fn rel_cell_badge(kind: RelationshipKind) -> (&'static str, Color32) {
         RelationshipKind::Causation => ("*", Color32::from_rgb(240, 110, 110)),
         RelationshipKind::Refinement => ("R", Color32::from_rgb(90, 215, 200)),
         RelationshipKind::Specialization => (":>", Color32::from_rgb(220, 185, 110)),
+        RelationshipKind::FeatureTyping => (":", Color32::from_rgb(220, 185, 110)),
         RelationshipKind::Dependency => ("Dep", Color32::from_rgb(165, 175, 190)),
         RelationshipKind::Import => ("Imp", Color32::from_rgb(140, 185, 225)),
         RelationshipKind::Expose => ("Exp", Color32::from_rgb(100, 195, 235)),

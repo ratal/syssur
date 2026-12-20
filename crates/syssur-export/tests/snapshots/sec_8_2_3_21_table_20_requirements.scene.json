@@ -77,8 +77,8 @@
     {
       "source": "ReqSpec::batteryEnergy",
       "target": "ReqSpec::EnergyReq",
-      "kind": "Specialization",
-      "label": "typed by",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

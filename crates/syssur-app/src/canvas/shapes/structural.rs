@@ -369,43 +369,95 @@ impl DiagramCanvas {
 
             if !attrs.is_empty() {
                 let div_y = rect.top() + name_comp_h * self.zoom;
-                text_painter.text(
-                    Pos2::new(rect.center().x, div_y + 3.0 * self.zoom),
-                    Align2::CENTER_TOP,
-                    "attributes",
-                    FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
-                    palette.text_muted,
-                );
-                let mut y_off = div_y + PART_ATTR_HEADER_H * self.zoom;
-                for attr in attrs.iter().take(MAX_VISIBLE_BLOCK_ATTRS) {
-                    if y_off + 12.0 * self.zoom > rect.bottom() {
-                        break;
+                let has_sections = attrs.iter().any(|a| a.starts_with("## "));
+                let mut y_off = div_y;
+                if has_sections {
+                    let max_show = if is_container { 8 } else { 14 };
+                    y_off += 5.0 * self.zoom;
+                    for (idx, item) in attrs.iter().take(max_show).enumerate() {
+                        if let Some(sec_name) = item.strip_prefix("## ") {
+                            if idx > 0 {
+                                if y_off + 4.0 * self.zoom > rect.bottom() {
+                                    break;
+                                }
+                                painter.line_segment(
+                                    [
+                                        Pos2::new(rect.left(), y_off),
+                                        Pos2::new(rect.right(), y_off),
+                                    ],
+                                    Stroke::new(1.0, border_color),
+                                );
+                                y_off += 3.0 * self.zoom;
+                            }
+                            if y_off + 12.0 * self.zoom > rect.bottom() {
+                                break;
+                            }
+                            text_painter.text(
+                                Pos2::new(rect.center().x, y_off),
+                                Align2::CENTER_TOP,
+                                sec_name,
+                                FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
+                                palette.text_muted,
+                            );
+                            y_off += 12.5 * self.zoom;
+                            continue;
+                        }
+                        if y_off + 12.0 * self.zoom > rect.bottom() {
+                            break;
+                        }
+                        let attr_col = if item.starts_with('^') {
+                            palette.text_muted
+                        } else {
+                            pc.attr_text
+                        };
+                        text_painter.text(
+                            Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
+                            Align2::LEFT_TOP,
+                            item,
+                            FontId::monospace((11.5 * self.zoom).clamp(8.5, 15.0)),
+                            attr_col,
+                        );
+                        y_off += 14.5 * self.zoom;
                     }
-                    let attr_col = if attr.starts_with('^') {
-                        palette.text_muted
-                    } else {
-                        pc.attr_text
-                    };
+                } else {
                     text_painter.text(
-                        Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
-                        Align2::LEFT_TOP,
-                        attr,
-                        FontId::monospace((11.5 * self.zoom).clamp(8.5, 15.0)),
-                        attr_col,
-                    );
-                    y_off += PART_ATTR_ROW_H * self.zoom;
-                }
-                if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS
-                    && y_off + 12.0 * self.zoom <= rect.bottom()
-                {
-                    text_painter.text(
-                        Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
-                        Align2::LEFT_TOP,
-                        format!("… (+{} more)", attrs.len() - MAX_VISIBLE_BLOCK_ATTRS),
-                        FontId::monospace((11.5 * self.zoom).clamp(8.5, 15.0)),
+                        Pos2::new(rect.center().x, div_y + 3.0 * self.zoom),
+                        Align2::CENTER_TOP,
+                        "attributes",
+                        FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
                         palette.text_muted,
                     );
-                    y_off += PART_ATTR_ROW_H * self.zoom;
+                    y_off = div_y + PART_ATTR_HEADER_H * self.zoom;
+                    for attr in attrs.iter().take(MAX_VISIBLE_BLOCK_ATTRS) {
+                        if y_off + 12.0 * self.zoom > rect.bottom() {
+                            break;
+                        }
+                        let attr_col = if attr.starts_with('^') {
+                            palette.text_muted
+                        } else {
+                            pc.attr_text
+                        };
+                        text_painter.text(
+                            Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
+                            Align2::LEFT_TOP,
+                            attr,
+                            FontId::monospace((11.5 * self.zoom).clamp(8.5, 15.0)),
+                            attr_col,
+                        );
+                        y_off += PART_ATTR_ROW_H * self.zoom;
+                    }
+                    if attrs.len() > MAX_VISIBLE_BLOCK_ATTRS
+                        && y_off + 12.0 * self.zoom <= rect.bottom()
+                    {
+                        text_painter.text(
+                            Pos2::new(rect.left() + 8.0 * self.zoom, y_off),
+                            Align2::LEFT_TOP,
+                            format!("… (+{} more)", attrs.len() - MAX_VISIBLE_BLOCK_ATTRS),
+                            FontId::monospace((11.5 * self.zoom).clamp(8.5, 15.0)),
+                            palette.text_muted,
+                        );
+                        y_off += PART_ATTR_ROW_H * self.zoom;
+                    }
                 }
                 if is_container {
                     let parts_div_y =

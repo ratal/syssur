@@ -17,6 +17,15 @@ fn with_alpha(c: Color32, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct EdgePaintCtx<'a> {
+    pub edge_idx: usize,
+    pub edge: &'a RoutedEdge,
+    pub all_edges: &'a [RoutedEdge],
+    pub selected: bool,
+    pub dimmed: bool,
+}
+
 impl DiagramCanvas {
     pub(super) fn edge_style(
         kind: RelationshipKind,
@@ -40,10 +49,16 @@ impl DiagramCanvas {
             RelationshipKind::Dependency => Color32::from_rgb(165, 175, 190),
             RelationshipKind::Annotation => Color32::from_rgb(215, 195, 135),
             RelationshipKind::Import => Color32::from_rgb(140, 185, 225),
-            RelationshipKind::Membership => Color32::from_rgb(200, 210, 225),
+            RelationshipKind::Membership | RelationshipKind::ReferenceMembership => {
+                Color32::from_rgb(200, 210, 225)
+            }
             RelationshipKind::Include => Color32::from_rgb(145, 185, 245),
             RelationshipKind::Frame => Color32::from_rgb(155, 210, 185),
-            RelationshipKind::Specialization => Color32::from_rgb(220, 185, 110),
+            RelationshipKind::Specialization
+            | RelationshipKind::FeatureTyping
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => Color32::from_rgb(220, 185, 110),
             RelationshipKind::Causation => Color32::from_rgb(240, 110, 110),
             RelationshipKind::Derivation => Color32::from_rgb(245, 175, 75),
             RelationshipKind::Refinement => Color32::from_rgb(90, 215, 200),
@@ -70,7 +85,7 @@ impl DiagramCanvas {
         // - Import / Derivation / Refinement: dashed line with open V arrowhead
         // - Membership (owned): solid line with circle-plus (⊕) at owner end
         // - Flow / Causation: solid line with filled triangle arrowhead
-        // - Allocate: dashed line with open V arrowhead (OMG SysML v2 Table 13)
+        // - Allocate: solid line with open V arrowhead (OMG SysML v2 Clause 7.15.1 Table 13)
         // - Satisfy / Verify / Include / Frame: solid line with open V arrowhead
         // - Transition: solid line with open V arrowhead
         // - Succession: dashed line with open V arrowhead
@@ -88,8 +103,20 @@ impl DiagramCanvas {
             syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangle => {
                 ArrowStyle::HollowTriangle
             }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleColon => {
+                ArrowStyle::HollowTriangleColon
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleBar => {
+                ArrowStyle::HollowTriangleBar
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangleDoubleColon => {
+                ArrowStyle::HollowTriangleDoubleColon
+            }
             syssur_export::diagram::metaclass_spec::EdgeArrowSpec::FilledDiamondStart => {
                 ArrowStyle::FilledDiamondStart
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowDiamondStart => {
+                ArrowStyle::HollowDiamondStart
             }
             syssur_export::diagram::metaclass_spec::EdgeArrowSpec::CirclePlusStart => {
                 ArrowStyle::CirclePlusStart
@@ -101,12 +128,17 @@ impl DiagramCanvas {
     pub(super) fn paint_edge_geometry(
         &self,
         painter: &egui::Painter,
-        edge: &RoutedEdge,
+        ctx: EdgePaintCtx<'_>,
         origin: Pos2,
-        selected: bool,
         palette: &ThemePalette,
-        dimmed: bool,
     ) {
+        let EdgePaintCtx {
+            edge_idx,
+            edge,
+            all_edges,
+            selected,
+            dimmed,
+        } = ctx;
         if edge.waypoints.len() < 2 {
             return;
         }
@@ -117,12 +149,69 @@ impl DiagramCanvas {
             .iter()
             .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
             .collect();
+        let stroke = Stroke::new(stroke_w, color);
+        let jump_r_world = 4.5_f32;
+        let jump_r_screen = jump_r_world * self.zoom;
 
-        for seg in pts.windows(2) {
+        for (seg_idx, seg) in pts.windows(2).enumerate() {
+            let wa = edge.waypoints[seg_idx];
+            let wb = edge.waypoints[seg_idx + 1];
+            let mut crossings = syssur_layout::horizontal_segment_crossings(
+                edge_idx,
+                wa,
+                wb,
+                all_edges,
+                jump_r_world,
+            );
+            if crossings.is_empty() {
+                if is_dashed {
+                    paint_dashed_line(painter, seg[0], seg[1], stroke);
+                } else {
+                    painter.line_segment([seg[0], seg[1]], stroke);
+                }
+                continue;
+            }
+            let going_right = wb.x >= wa.x;
+            if !going_right {
+                crossings.reverse();
+            }
+            let mut cur = seg[0];
+            let y = seg[0].y;
+            for wx in crossings {
+                let cx = self.world_to_screen(Pos2::new(wx, wa.y), origin).x;
+                let (entry_x, exit_x) = if going_right {
+                    (cx - jump_r_screen, cx + jump_r_screen)
+                } else {
+                    (cx + jump_r_screen, cx - jump_r_screen)
+                };
+                let entry = Pos2::new(entry_x, y);
+                if is_dashed {
+                    paint_dashed_line(painter, cur, entry, stroke);
+                } else {
+                    painter.line_segment([cur, entry], stroke);
+                }
+                let arc_steps = 8usize;
+                let mut prev_arc = entry;
+                for step in 1..=arc_steps {
+                    let frac = step as f32 / arc_steps as f32;
+                    let theta = if going_right {
+                        std::f32::consts::PI * (1.0 - frac)
+                    } else {
+                        std::f32::consts::PI * frac
+                    };
+                    let ap = Pos2::new(
+                        cx + theta.cos() * jump_r_screen,
+                        y - theta.sin() * jump_r_screen,
+                    );
+                    painter.line_segment([prev_arc, ap], stroke);
+                    prev_arc = ap;
+                }
+                cur = Pos2::new(exit_x, y);
+            }
             if is_dashed {
-                paint_dashed_line(painter, seg[0], seg[1], Stroke::new(stroke_w, color));
+                paint_dashed_line(painter, cur, seg[1], stroke);
             } else {
-                painter.line_segment([seg[0], seg[1]], Stroke::new(stroke_w, color));
+                painter.line_segment([cur, seg[1]], stroke);
             }
         }
         if matches!(
@@ -167,8 +256,45 @@ impl DiagramCanvas {
             ArrowStyle::HollowTriangle => {
                 paint_hollow_arrowhead(painter, pts[n - 2], pts[n - 1], color, palette.canvas_bg);
             }
+            ArrowStyle::HollowTriangleColon => {
+                paint_hollow_arrowhead(painter, pts[n - 2], pts[n - 1], color, palette.canvas_bg);
+                let dir = (pts[n - 1] - pts[n - 2]).normalized();
+                if dir.length_sq() >= 0.1 {
+                    let perp = Vec2::new(-dir.y, dir.x);
+                    let base = pts[n - 1] - dir * 15.5;
+                    painter.circle_filled(base + perp * 3.8, 1.9, color);
+                    painter.circle_filled(base - perp * 3.8, 1.9, color);
+                }
+            }
+            ArrowStyle::HollowTriangleBar => {
+                paint_hollow_arrowhead(painter, pts[n - 2], pts[n - 1], color, palette.canvas_bg);
+                let dir = (pts[n - 1] - pts[n - 2]).normalized();
+                if dir.length_sq() >= 0.1 {
+                    let perp = Vec2::new(-dir.y, dir.x);
+                    let bar = pts[n - 1] - dir * 16.5;
+                    painter.line_segment(
+                        [bar - perp * 6.0, bar + perp * 6.0],
+                        Stroke::new(stroke_w, color),
+                    );
+                }
+            }
+            ArrowStyle::HollowTriangleDoubleColon => {
+                paint_hollow_arrowhead(painter, pts[n - 2], pts[n - 1], color, palette.canvas_bg);
+                let dir = (pts[n - 1] - pts[n - 2]).normalized();
+                if dir.length_sq() >= 0.1 {
+                    let perp = Vec2::new(-dir.y, dir.x);
+                    for dist in [15.5f32, 21.0f32] {
+                        let base = pts[n - 1] - dir * dist;
+                        painter.circle_filled(base + perp * 3.8, 1.8, color);
+                        painter.circle_filled(base - perp * 3.8, 1.8, color);
+                    }
+                }
+            }
             ArrowStyle::FilledDiamondStart => {
                 paint_filled_diamond(painter, pts[1], pts[0], color);
+            }
+            ArrowStyle::HollowDiamondStart => {
+                paint_hollow_diamond(painter, pts[1], pts[0], color, palette.canvas_bg);
             }
             ArrowStyle::CirclePlusStart => {
                 paint_circle_plus(
@@ -307,7 +433,11 @@ pub(super) enum ArrowStyle {
     OpenV,
     FilledTriangle,
     HollowTriangle,
+    HollowTriangleColon,
+    HollowTriangleBar,
+    HollowTriangleDoubleColon,
     FilledDiamondStart,
+    HollowDiamondStart,
     CirclePlusStart,
 }
 
@@ -340,6 +470,27 @@ pub(super) fn paint_filled_diamond(painter: &egui::Painter, from: Pos2, tip: Pos
         vec![tip, mid + perp * 4.0, tail, mid - perp * 4.0],
         color,
         Stroke::NONE,
+    ));
+}
+
+pub(super) fn paint_hollow_diamond(
+    painter: &egui::Painter,
+    from: Pos2,
+    tip: Pos2,
+    stroke_color: Color32,
+    fill_color: Color32,
+) {
+    let dir = (tip - from).normalized();
+    if dir.length_sq() < 0.1 {
+        return;
+    }
+    let perp = Vec2::new(-dir.y, dir.x);
+    let mid = tip - dir * 6.0;
+    let tail = tip - dir * 12.0;
+    painter.add(egui::Shape::convex_polygon(
+        vec![tip, mid + perp * 4.5, tail, mid - perp * 4.5],
+        fill_color,
+        Stroke::new(1.5, stroke_color),
     ));
 }
 

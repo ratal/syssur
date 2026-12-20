@@ -562,3 +562,277 @@ package TrackBModel {
     );
     assert!(export_svg(&b_scene, &SvgOptions::default()).contains("«browser view» browserV"));
 }
+
+#[test]
+fn clause_7_6_1_table_4_typing_subsetting_redefinition_reference_glyphs() {
+    use syssur_layout::{
+        LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutOutput, NodeShape, Point2, Rect2,
+        RoutedEdge,
+    };
+    use syssur_model::{InstancePath, RelationshipKind, Span};
+
+    let render_single = |kind: RelationshipKind| -> String {
+        let a = InstancePath::root(syssur_model::ElementId::new("P::A"));
+        let b = InstancePath::root(syssur_model::ElementId::new("P::B"));
+        let input = LayoutInput {
+            direction: LayoutDirection::LeftToRight,
+            target_aspect_ratio: 1.5,
+            nodes: vec![
+                LayoutNodeSpec {
+                    path: a.clone(),
+                    parent: None,
+                    label: "A".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 80.0,
+                    height: 40.0,
+                    header_height: 0.0,
+                    ports: vec![],
+                    span: Span::default(),
+                },
+                LayoutNodeSpec {
+                    path: b.clone(),
+                    parent: None,
+                    label: "B".into(),
+                    shape: NodeShape::PartBlock,
+                    width: 80.0,
+                    height: 40.0,
+                    header_height: 0.0,
+                    ports: vec![],
+                    span: Span::default(),
+                },
+            ],
+            edges: vec![LayoutEdgeSpec {
+                id: "e0".into(),
+                source_node: a.clone(),
+                source_port: None,
+                target_node: b.clone(),
+                target_port: None,
+                kind,
+                label: None,
+                guard: None,
+                span: Span::default(),
+            }],
+        };
+        let mut nodes = std::collections::BTreeMap::new();
+        nodes.insert(
+            "P::A".into(),
+            syssur_layout::PositionedNode {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                rect: Rect2 {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 80.0,
+                    h: 40.0,
+                },
+                ports: vec![],
+            },
+        );
+        nodes.insert(
+            "P::B".into(),
+            syssur_layout::PositionedNode {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                rect: Rect2 {
+                    x: 160.0,
+                    y: 0.0,
+                    w: 80.0,
+                    h: 40.0,
+                },
+                ports: vec![],
+            },
+        );
+        let scene = syssur_export::DiagramScene {
+            title: "T4".into(),
+            view_kind: ViewKind::General,
+            direction: LayoutDirection::LeftToRight,
+            input,
+            layout: LayoutOutput {
+                bounds: Rect2 {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 240.0,
+                    h: 40.0,
+                },
+                nodes,
+                edges: vec![RoutedEdge {
+                    id: "e0".into(),
+                    canonical_key: "P::A->P::B".into(),
+                    kind,
+                    label: None,
+                    guard: None,
+                    waypoints: vec![Point2 { x: 80.0, y: 20.0 }, Point2 { x: 160.0, y: 20.0 }],
+                }],
+            },
+            meta: std::collections::BTreeMap::new(),
+        };
+        let svg = export_svg(&scene, &SvgOptions::default());
+        syssur_export::parse_svg_tree(&svg, None).expect("SVG must parse cleanly via usvg");
+        svg
+    };
+
+    let ft_svg = render_single(RelationshipKind::FeatureTyping);
+    assert_eq!(ft_svg.matches("<circle ").count(), 2);
+    assert!(ft_svg.contains("<polygon "));
+    assert!(!ft_svg.contains("typed by"));
+
+    let redef_svg = render_single(RelationshipKind::Redefinition);
+    assert_eq!(redef_svg.matches("<line ").count(), 1);
+    assert!(redef_svg.contains("<polygon "));
+    assert!(!redef_svg.contains(":&gt;&gt;"));
+
+    let ref_svg = render_single(RelationshipKind::ReferenceSubsetting);
+    assert_eq!(ref_svg.matches("<circle ").count(), 4);
+    assert!(ref_svg.contains("<polygon "));
+
+    let sub_svg = render_single(RelationshipKind::Subsetting);
+    assert_eq!(sub_svg.matches("<circle ").count(), 0);
+    assert!(sub_svg.contains("<polygon "));
+    assert!(!sub_svg.contains(":&gt;"));
+
+    let spec_svg = render_single(RelationshipKind::Specialization);
+    assert_eq!(spec_svg.matches("<circle ").count(), 0);
+    assert!(spec_svg.contains("<polygon "));
+    assert!(!spec_svg.contains(":&gt;"));
+}
+
+#[test]
+fn allocate_is_solid_ref_membership_is_hollow_diamond_and_crossings_emit_svg_arc_jumps() {
+    use syssur_layout::{
+        LayoutInput, LayoutOutput, NodeShape, Point2, PositionedNode, Rect2, RoutedEdge,
+    };
+    use syssur_model::{ElementId, InstancePath, RelationshipKind};
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![],
+        edges: vec![],
+    };
+    let mut nodes = std::collections::BTreeMap::new();
+    let na = InstancePath::root(ElementId::new("P::A"));
+    nodes.insert(
+        na.canonical_key(),
+        PositionedNode {
+            path: na,
+            parent: None,
+            label: "A".into(),
+            shape: NodeShape::PartBlock,
+            rect: Rect2 {
+                x: 0.0,
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+            },
+            ports: vec![],
+        },
+    );
+    let scene = syssur_export::DiagramScene {
+        title: "Crossings".into(),
+        view_kind: ViewKind::General,
+        direction: LayoutDirection::LeftToRight,
+        input,
+        layout: LayoutOutput {
+            bounds: Rect2 {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 120.0,
+            },
+            nodes,
+            edges: vec![
+                RoutedEdge {
+                    id: "alloc".into(),
+                    canonical_key: "A->B".into(),
+                    kind: RelationshipKind::Allocate,
+                    label: Some("«allocate»".into()),
+                    guard: None,
+                    waypoints: vec![Point2 { x: 10.0, y: 60.0 }, Point2 { x: 150.0, y: 60.0 }],
+                },
+                RoutedEdge {
+                    id: "ref_mem".into(),
+                    canonical_key: "C->D".into(),
+                    kind: RelationshipKind::ReferenceMembership,
+                    label: None,
+                    guard: None,
+                    waypoints: vec![Point2 { x: 80.0, y: 10.0 }, Point2 { x: 80.0, y: 110.0 }],
+                },
+            ],
+        },
+        meta: std::collections::BTreeMap::new(),
+    };
+    let svg = export_svg(&scene, &SvgOptions::default());
+    syssur_export::parse_svg_tree(&svg, None).expect("SVG must parse cleanly via usvg");
+    // Allocate is solid (no stroke-dasharray) and jumps over the vertical crossing with A 4.5,4.5.
+    assert!(
+        svg.contains("A 4.5,4.5 0 0,1"),
+        "expected upward semicircular SVG crossing jump, got:\n{svg}"
+    );
+    assert!(
+        !svg.contains(r#"stroke-dasharray="6 4""#),
+        "expected Allocate and ReferenceMembership to be solid, got:\n{svg}"
+    );
+    // ReferenceMembership renders a hollow diamond polygon filled with canvas bg.
+    assert!(
+        svg.contains("<polygon "),
+        "expected hollow diamond polygon for ReferenceMembership, got:\n{svg}"
+    );
+}
+
+#[test]
+fn geometry_comments_anchor_to_owner_and_part_block_renders_typed_compartments() {
+    use syssur_model::RelationshipKind;
+    let sysml = r#"
+package Geo {
+    part def Vehicle {
+        attribute mass = 1200;
+        item fuel;
+        part wheel;
+        comment /* chassis note */
+    }
+    part v : Vehicle;
+}
+"#;
+    let mut files = BTreeMap::new();
+    files.insert("geo.sysml".to_string(), sysml.to_string());
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let scene = build_scene_for_scope(
+        &graph,
+        &ViewScope::Workspace,
+        ViewKind::General,
+        LayoutDirection::TopToBottom,
+        "Geo".to_string(),
+    );
+    let has_anno = scene
+        .layout
+        .edges
+        .iter()
+        .any(|e| e.kind == RelationshipKind::Annotation);
+    assert!(
+        has_anno,
+        "expected unannotated comment to anchor to its owner with Annotation edge; edges={:?}",
+        scene.layout.edges
+    );
+    let vehicle_meta = scene
+        .meta
+        .values()
+        .find(|m| m.is_def && m.attributes.iter().any(|a| a.starts_with("## ")))
+        .expect("expected PartBlock Vehicle to group attributes/items/parts into ## sections");
+    assert!(
+        vehicle_meta.attributes.iter().any(|a| a == "## items"),
+        "expected ## items section, got {:?}",
+        vehicle_meta.attributes
+    );
+    assert!(
+        vehicle_meta.attributes.iter().any(|a| a == "## parts"),
+        "expected ## parts section, got {:?}",
+        vehicle_meta.attributes
+    );
+    let svg = export_svg(&scene, &SvgOptions::default());
+    syssur_export::parse_svg_tree(&svg, None).expect("SVG must parse cleanly via usvg");
+    assert!(svg.contains(">items<"));
+    assert!(svg.contains(">parts<"));
+}

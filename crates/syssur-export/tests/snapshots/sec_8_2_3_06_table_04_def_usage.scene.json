@@ -65,7 +65,14 @@
       "source": "DefUsageSpec::SpecialUnit",
       "target": "DefUsageSpec::BaseUnit",
       "kind": "Specialization",
-      "label": ":>",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "DefUsageSpec::unit",
+      "target": "DefUsageSpec::SpecialUnit",
+      "kind": "FeatureTyping",
+      "label": null,
       "guard": null
     }
   ]

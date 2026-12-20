@@ -24,3 +24,17 @@ python3 tools/omg-conformance/check_kebnf_coverage.py
 python3 tools/omg-conformance/generate_visual_gallery.py
 RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
 ```
+
+## Visual & Structural Comparison (PlantUML ↔ Syssur & CATIA Magic CE)
+
+Compares all 58 example workspaces in `SysML-v2-Release/sysml/src/examples/diagrams/` side by side with Syssur's exported SVG views, computes a structural diff (`puml_only_nodes`, `syssur_only_nodes`, edge counts, element count vs CATIA Magic CE's 500-element cap), and emits `target/omg-compare/compare_gallery.html` + `diff_report.{md,json}`.
+
+```bash
+cargo test -p syssur-export --test omg_examples_compare -- --ignored --nocapture
+python3 tools/omg-conformance/generate_plantuml_compare_gallery.py
+```
+
+Optional filters & Phase 3 CATIA Magic CE integration:
+- `SYSSUR_OMG_FILTER=ActionTest` to export a single workspace quickly.
+- `--catia-dir target/omg-compare/catia_magic` (and optional `--catia-notes target/omg-compare/catia_notes.json`) to add a 3rd column for CATIA Magic CE captures (`<slug>.{svg,png}` or `<slug>__<view>.{svg,png}`).
+- `--embed` to inline SVGs as data URIs instead of relative links.

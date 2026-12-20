@@ -89,6 +89,128 @@ pub(super) struct FilteredLayoutCollect<'a> {
     pub is_compound_root: bool,
     pub filter: Option<&'a ViewFilter>,
     pub expand_matched_descendants: bool,
+    pub compact_leaf_parts: bool,
+}
+
+fn is_part_referenced_in_connections(graph: &DefinitionGraph, child: &InstanceNode) -> bool {
+    let short = child.label.as_str();
+    let leaf_str = child.path.leaf().map(|id| id.as_str());
+    graph.connections.iter().any(|conn| {
+        let matches_endpoint = |ep: &str| {
+            ep == short
+                || leaf_str.is_some_and(|l| ep == l)
+                || ep.split(['.', ':']).any(|seg| seg == short)
+        };
+        matches_endpoint(&conn.source_path) || matches_endpoint(&conn.target_path)
+    })
+}
+
+fn has_owned_table7_occurrence(graph: &DefinitionGraph, leaf: &ElementId) -> bool {
+    let prefix = format!("{}::", leaf.as_str());
+    graph.generic_elements.iter().any(|(id, elem)| {
+        id.as_str().starts_with(&prefix)
+            && matches!(
+                elem.kind,
+                SysmlElementKind::Occurrence
+                    | SysmlElementKind::Timeslice
+                    | SysmlElementKind::Snapshot
+                    | SysmlElementKind::EventOccurrence
+            )
+    })
+}
+
+fn classify_compartment_section(entry: &str) -> &'static str {
+    let trimmed = entry.trim_start().trim_start_matches('^').trim_start();
+    let rest = trimmed
+        .strip_prefix("in ")
+        .or_else(|| trimmed.strip_prefix("out "))
+        .or_else(|| trimmed.strip_prefix("inout "))
+        .or_else(|| trimmed.strip_prefix("ref "))
+        .unwrap_or(trimmed);
+    if rest.starts_with("item ") {
+        "items"
+    } else if rest.starts_with("part ") {
+        "parts"
+    } else if rest.starts_with("constraint ") || rest.starts_with("assert ") {
+        "constraints"
+    } else if rest.starts_with("requirement ")
+        || rest.starts_with("satisfy ")
+        || rest.starts_with("verify ")
+    {
+        "requirements"
+    } else if rest.starts_with("action ") || rest.starts_with("perform ") {
+        "actions"
+    } else if rest.starts_with("state ") || rest.starts_with("exhibit ") {
+        "states"
+    } else {
+        "attributes"
+    }
+}
+
+fn format_single_line_doc(doc: &str) -> String {
+    let normalized = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.chars().count() > 56 {
+        let mut s: String = normalized.chars().take(53).collect();
+        s.push('…');
+        s
+    } else {
+        normalized
+    }
+}
+
+fn build_grouped_compartments(
+    raw_attrs: Vec<String>,
+    leaf_parts: Vec<String>,
+    doc_line: Option<String>,
+) -> Vec<String> {
+    let mut attrs = Vec::new();
+    let mut items = Vec::new();
+    let mut parts = Vec::new();
+    let mut constraints = Vec::new();
+    let mut requirements = Vec::new();
+    let mut actions = Vec::new();
+    let mut states = Vec::new();
+    for entry in raw_attrs {
+        match classify_compartment_section(&entry) {
+            "items" => items.push(entry),
+            "parts" => parts.push(entry),
+            "constraints" => constraints.push(entry),
+            "requirements" => requirements.push(entry),
+            "actions" => actions.push(entry),
+            "states" => states.push(entry),
+            _ => attrs.push(entry),
+        }
+    }
+    parts.extend(leaf_parts);
+    let has_extra_sections = !items.is_empty()
+        || !parts.is_empty()
+        || !constraints.is_empty()
+        || !requirements.is_empty()
+        || !actions.is_empty()
+        || !states.is_empty()
+        || doc_line.is_some();
+    if !has_extra_sections {
+        return attrs;
+    }
+    let mut out = Vec::new();
+    let push_sec = |out: &mut Vec<String>, title: &str, entries: Vec<String>| {
+        if !entries.is_empty() {
+            out.push(format!("## {title}"));
+            out.extend(entries);
+        }
+    };
+    push_sec(&mut out, "attributes", attrs);
+    push_sec(&mut out, "items", items);
+    push_sec(&mut out, "parts", parts);
+    push_sec(&mut out, "constraints", constraints);
+    push_sec(&mut out, "requirements", requirements);
+    push_sec(&mut out, "actions", actions);
+    push_sec(&mut out, "states", states);
+    if let Some(d) = doc_line {
+        out.push("## doc".to_string());
+        out.push(d);
+    }
+    out
 }
 
 pub(super) struct LayoutAccumulator<'a> {
@@ -108,6 +230,7 @@ pub(super) fn collect_layout_nodes_filtered(
         is_compound_root,
         filter,
         expand_matched_descendants,
+        compact_leaf_parts,
     } = opts;
     let leaf_id = node.path.leaf();
     let is_def =
@@ -128,6 +251,37 @@ pub(super) fn collect_layout_nodes_filtered(
         })
     });
 
+    let mut collapsed_child_indices = BTreeSet::new();
+    let mut leaf_parts = Vec::new();
+    if self_matches && compact_leaf_parts {
+        for (idx, child) in node.children.iter().enumerate() {
+            if !child.children.is_empty() || !child.ports.is_empty() {
+                continue;
+            }
+            if is_part_referenced_in_connections(graph, child) {
+                continue;
+            }
+            if let Some(cleaf) = child.path.leaf() {
+                if has_owned_table7_occurrence(graph, cleaf) {
+                    continue;
+                }
+            }
+            let mult = child
+                .path
+                .leaf()
+                .and_then(|l| find_part_multiplicity(graph, l))
+                .map(|m| format!("[{m}]"))
+                .unwrap_or_default();
+            let ty = child
+                .type_def
+                .as_ref()
+                .map(|d| format!(" : {}", d.short_name()))
+                .unwrap_or_default();
+            leaf_parts.push(format!("{}{ty}{mult}", child.label));
+            collapsed_child_indices.insert(idx);
+        }
+    }
+
     if self_matches {
         let key = node.path.canonical_key();
         if acc.seen_keys.insert(key.clone()) {
@@ -138,7 +292,7 @@ pub(super) fn collect_layout_nodes_filtered(
             let is_def = node.path.0.len() == 1
                 && leaf_id.is_some_and(|leaf| graph.part_defs.contains_key(leaf));
 
-            let mut attributes: Vec<String> = node
+            let mut raw_attributes: Vec<String> = node
                 .attributes
                 .iter()
                 .map(|a| {
@@ -162,10 +316,27 @@ pub(super) fn collect_layout_nodes_filtered(
                     .unwrap_or(&[])
             };
             for feat in owned_features {
-                if !attributes.contains(feat) {
-                    attributes.push(feat.clone());
+                if !raw_attributes.contains(feat) {
+                    raw_attributes.push(feat.clone());
                 }
             }
+
+            let doc = if is_def {
+                node.type_def
+                    .as_ref()
+                    .and_then(|td| graph.resolve_part_def(td))
+                    .and_then(|pd| pd.doc.clone())
+            } else {
+                None
+            };
+            let doc_line = if compact_leaf_parts {
+                doc.as_deref()
+                    .map(format_single_line_doc)
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            };
+            let attributes = build_grouped_compartments(raw_attributes, leaf_parts, doc_line);
 
             let ports: Vec<LayoutPortSpec> = node
                 .ports
@@ -237,15 +408,6 @@ pub(super) fn collect_layout_nodes_filtered(
                 .map(|pd| pd.span.file.clone())
                 .unwrap_or_else(|| node.span.file.clone());
 
-            let doc = if is_def {
-                node.type_def
-                    .as_ref()
-                    .and_then(|td| graph.resolve_part_def(td))
-                    .and_then(|pd| pd.doc.clone())
-            } else {
-                None
-            };
-
             acc.meta.insert(
                 key,
                 NodeMeta {
@@ -289,8 +451,12 @@ pub(super) fn collect_layout_nodes_filtered(
         is_compound_root: false,
         filter: child_filter,
         expand_matched_descendants,
+        compact_leaf_parts,
     };
-    for child in &node.children {
+    for (idx, child) in node.children.iter().enumerate() {
+        if collapsed_child_indices.contains(&idx) {
+            continue;
+        }
         collect_layout_nodes_filtered(graph, child, next_parent, child_opts, acc);
     }
 }

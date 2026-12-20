@@ -444,8 +444,13 @@ fn emit_puml_edges(out: &mut String, scene: &DiagramScene, ids: &BTreeMap<String
             continue;
         };
         let arrow = match edge.kind {
-            RelationshipKind::Specialization => "--|>",
+            RelationshipKind::Specialization
+            | RelationshipKind::Subsetting
+            | RelationshipKind::Redefinition
+            | RelationshipKind::ReferenceSubsetting => "--|>",
+            RelationshipKind::FeatureTyping => "..|>",
             RelationshipKind::Composition => "*--",
+            RelationshipKind::ReferenceMembership => "o--",
             RelationshipKind::Dependency
             | RelationshipKind::Import
             | RelationshipKind::Expose

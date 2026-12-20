@@ -261,11 +261,33 @@ impl DiagramCanvas {
         }
         for &(idx, edge) in &dimmed_edges {
             let is_selected = self.selected_edge == Some(idx);
-            self.paint_edge_geometry(clipped, edge, origin, is_selected, palette, true);
+            self.paint_edge_geometry(
+                clipped,
+                super::edges::EdgePaintCtx {
+                    edge_idx: idx,
+                    edge,
+                    all_edges: &layout.edges,
+                    selected: is_selected,
+                    dimmed: true,
+                },
+                origin,
+                palette,
+            );
         }
         for &(idx, edge) in &focused_edges {
             let is_selected = self.selected_edge == Some(idx);
-            self.paint_edge_geometry(clipped, edge, origin, is_selected, palette, false);
+            self.paint_edge_geometry(
+                clipped,
+                super::edges::EdgePaintCtx {
+                    edge_idx: idx,
+                    edge,
+                    all_edges: &layout.edges,
+                    selected: is_selected,
+                    dimmed: false,
+                },
+                origin,
+                palette,
+            );
         }
 
         // Layer 3: Opaque leaf blocks + their border ports ABOVE connectors

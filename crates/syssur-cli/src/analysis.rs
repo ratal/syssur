@@ -175,6 +175,7 @@ fn rel_kind_label(kind: RelationshipKind) -> &'static str {
         RelationshipKind::Flow => "flow",
         RelationshipKind::SuccessionFlow => "succession_flow",
         RelationshipKind::Specialization => "specialization",
+        RelationshipKind::FeatureTyping => "feature_typing",
         RelationshipKind::Frame => "frame",
         RelationshipKind::Import => "import",
         RelationshipKind::Binding => "binding",

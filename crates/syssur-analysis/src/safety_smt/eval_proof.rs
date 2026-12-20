@@ -396,6 +396,7 @@ pub(crate) fn direct_child_requirements<'a>(
                         l.kind,
                         RelationshipKind::Dependency
                             | RelationshipKind::Specialization
+                            | RelationshipKind::FeatureTyping
                             | RelationshipKind::Subsetting
                     )
                     && matches_parent(&l.target)

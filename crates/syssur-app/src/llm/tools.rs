@@ -61,6 +61,7 @@ pub fn build_live_context_summary(app: &SyssurApp) -> String {
         .map(|tab| match &tab.scope {
             ViewScope::SysmlView(vid) => format!("view {} ({:?})", vid.as_str(), tab.view_kind),
             ViewScope::AdHocRoot(rid) => format!("root {} ({:?})", rid.as_str(), tab.view_kind),
+            ViewScope::Workspace => format!("workspace ({:?})", tab.view_kind),
         })
         .unwrap_or_else(|| "none".to_string());
 

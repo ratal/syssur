@@ -24,7 +24,7 @@ fn matches_scope_or_filter(
     metaclass: &str,
 ) -> bool {
     match scope {
-        ViewScope::SysmlView(_) => filter.is_none_or(|f| {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => filter.is_none_or(|f| {
             f.matches_element(id) && filter_allows_element(graph, f, id, metaclass)
         }),
         ViewScope::AdHocRoot(root_id) => {

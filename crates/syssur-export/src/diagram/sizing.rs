@@ -2,6 +2,9 @@ use syssur_layout::{LayoutPortSpec, NodeShape};
 use syssur_model::{FeatureOrigin, PortDirection};
 
 pub const MAX_VISIBLE_BLOCK_ATTRS: usize = 8;
+pub const MAX_VISIBLE_SECTION_LINES: usize = 14;
+pub const PART_SECTION_HEADER_H: f32 = 14.0;
+pub const PART_SECTION_ROW_H: f32 = 14.5;
 pub const PART_NAME_COMP_H: f32 = 38.0;
 pub const PART_NAME_COMP_SUB_H: f32 = 52.0;
 pub const PART_ATTR_HEADER_H: f32 = 18.0;
@@ -83,10 +86,19 @@ pub fn fit_part_block_size(spec: &PartBlockSizing<'_>) -> (f32, f32) {
     } else {
         0.0
     };
+    let has_sections = attributes.iter().any(|a| a.starts_with("## "));
+    let max_lines = if has_sections {
+        MAX_VISIBLE_SECTION_LINES
+    } else {
+        MAX_VISIBLE_BLOCK_ATTRS
+    };
     let attr_w = attributes
         .iter()
-        .take(MAX_VISIBLE_BLOCK_ATTRS)
-        .map(|a| a.chars().count() as f32 * 7.4 + 26.0)
+        .take(max_lines)
+        .map(|a| {
+            let txt = a.strip_prefix("## ").unwrap_or(a.as_str());
+            txt.chars().count() as f32 * 7.4 + 26.0
+        })
         .fold(0.0_f32, f32::max);
     let port_w = 120.0 + (port_count.saturating_sub(2) as f32) * 24.0;
     let width = stereo_w
@@ -101,12 +113,29 @@ pub fn fit_part_block_size(spec: &PartBlockSizing<'_>) -> (f32, f32) {
     } else {
         PART_NAME_COMP_H
     };
-    let shown_attrs = attributes.len().min(MAX_VISIBLE_BLOCK_ATTRS);
-    let extra_more_row = usize::from(attributes.len() > MAX_VISIBLE_BLOCK_ATTRS);
-    let attrs_comp_h = if shown_attrs > 0 {
-        20.0 + (shown_attrs + extra_more_row) as f32 * PART_ATTR_ROW_H + 8.0
-    } else {
+    let attrs_comp_h = if attributes.is_empty() {
         4.0
+    } else if has_sections {
+        let mut h = 5.0_f32;
+        for (idx, item) in attributes
+            .iter()
+            .take(MAX_VISIBLE_SECTION_LINES)
+            .enumerate()
+        {
+            if item.starts_with("## ") {
+                if idx > 0 {
+                    h += 3.0;
+                }
+                h += PART_SECTION_HEADER_H;
+            } else {
+                h += PART_SECTION_ROW_H;
+            }
+        }
+        h + 8.0
+    } else {
+        let shown_attrs = attributes.len().min(MAX_VISIBLE_BLOCK_ATTRS);
+        let extra_more_row = usize::from(attributes.len() > MAX_VISIBLE_BLOCK_ATTRS);
+        20.0 + (shown_attrs + extra_more_row) as f32 * PART_ATTR_ROW_H + 8.0
     };
     let port_pad = (port_count.saturating_sub(2) as f32) * 8.0;
     let height = (name_comp_h + attrs_comp_h + port_pad).max(46.0);
@@ -120,6 +149,24 @@ pub fn part_block_container_top_inset(origin: &FeatureOrigin, attributes: &[Stri
     };
     if attributes.is_empty() {
         return (name_comp_h + 12.0).max(44.0);
+    }
+    if attributes.iter().any(|a| a.starts_with("## ")) {
+        let mut h = 5.0_f32;
+        for (idx, item) in attributes
+            .iter()
+            .take(MAX_VISIBLE_SECTION_LINES)
+            .enumerate()
+        {
+            if item.starts_with("## ") {
+                if idx > 0 {
+                    h += 3.0;
+                }
+                h += PART_SECTION_HEADER_H;
+            } else {
+                h += PART_SECTION_ROW_H;
+            }
+        }
+        return name_comp_h + h + PART_PARTS_DIV_PAD + PART_PARTS_HEADER_CLEARANCE;
     }
     let shown = attributes.len().min(MAX_VISIBLE_BLOCK_ATTRS);
     let extra_more_row = usize::from(attributes.len() > MAX_VISIBLE_BLOCK_ATTRS);

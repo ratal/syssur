@@ -58,7 +58,7 @@ fn scope_matches_geom(
     owner: &ElementId,
 ) -> bool {
     match scope {
-        ViewScope::SysmlView(_) => {
+        ViewScope::SysmlView(_) | ViewScope::Workspace => {
             filter.is_none_or(|f| f.matches_element(id) || f.matches_element(owner))
         }
         ViewScope::AdHocRoot(root_id) => {

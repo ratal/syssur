@@ -1103,8 +1103,7 @@ fn requirements_view_filter_hides_unfiltered_part_defs_and_links_typed_by() {
     assert!(layout
         .edges
         .iter()
-        .any(|e| e.kind == RelationshipKind::Specialization
-            && e.label.as_deref() == Some("typed by")));
+        .any(|e| e.kind == RelationshipKind::FeatureTyping && e.label.is_none()));
 }
 
 #[test]
@@ -1205,8 +1204,7 @@ fn requirements_traceability_resolves_alias_negated_satisfy_and_package_targets(
         layout
             .edges
             .iter()
-            .filter(|e| e.kind == RelationshipKind::Specialization
-                && e.label.as_deref() == Some("typed by"))
+            .filter(|e| e.kind == RelationshipKind::FeatureTyping && e.label.is_none())
             .count(),
         4
     );
@@ -2106,11 +2104,11 @@ fn semantic_metadata_custom_keyword_renders_stereotype_and_specialization() {
     assert_eq!(meta["CustomKw::batteryLow"].stereotype, "«#situation»");
     assert!(
         input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Specialization
+            e.kind == RelationshipKind::FeatureTyping
                 && e.source_node.canonical_key() == "CustomKw::batteryLow"
                 && e.target_node.canonical_key() == "CustomKw::Failure"
         }),
-        "expected typing/specialization edge from batteryLow to Failure, got {:?}",
+        "expected FeatureTyping edge from batteryLow to Failure, got {:?}",
         input.edges
     );
 }
@@ -2592,11 +2590,11 @@ fn table24_view_and_view_def_render_compartments_and_expose_satisfy_edges() {
 
     assert!(
         pkg_input.edges.iter().any(|e| {
-            e.kind == RelationshipKind::Specialization
+            e.kind == RelationshipKind::FeatureTyping
                 && e.source_node.leaf().map(|l| l.as_str()) == Some("Pkg::engineView")
                 && e.target_node.leaf().map(|l| l.as_str()) == Some("Pkg::BaseView")
         }),
-        "expected Specialization edge from engineView -> BaseView, got: {:?}",
+        "expected FeatureTyping edge from engineView -> BaseView, got: {:?}",
         pkg_input.edges
     );
     assert!(
@@ -3428,7 +3426,7 @@ package AllocationTest {
         l2p_meta.attributes
     );
 
-    // SVG renders dashed lines (`stroke-dasharray`) and `«allocate»` labels per Table 13
+    // SVG renders solid lines (no `stroke-dasharray`) and `«allocate»` labels per Clause 7.15.1
     let scene = syssur_export::build_scene_for_scope(
         &graph,
         &ViewScope::AdHocRoot(ElementId::new("AllocationTest")),
@@ -3438,8 +3436,8 @@ package AllocationTest {
     );
     let svg = syssur_export::export_svg(&scene, &syssur_export::SvgOptions::default());
     assert!(
-        svg.contains("stroke-dasharray=\"6 4\"") && svg.contains("«allocate»"),
-        "expected Table 13 dashed «allocate» arrows in SVG"
+        !svg.contains("stroke-dasharray=\"6 4\"") && svg.contains("«allocate»"),
+        "expected Clause 7.15.1 solid «allocate» arrows in SVG"
     );
 
     // 3. Single-part view (`root p`, Interconnection): deduplicated `assembly`/`element`

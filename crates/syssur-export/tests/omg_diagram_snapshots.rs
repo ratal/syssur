@@ -627,7 +627,7 @@ package AllocationSpec {
         "expected Allocate edge per Table 13"
     );
     let svg = assert_or_update_snapshot("sec_8_2_3_15_table_13_allocations", &scene);
-    assert!(svg.contains("allocate") && svg.contains("stroke-dasharray"));
+    assert!(svg.contains("allocate") && !svg.contains("stroke-dasharray"));
 }
 
 #[test]

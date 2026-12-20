@@ -225,6 +225,14 @@ pub(crate) fn format_owned_part_feature(u: &Usage) -> Option<String> {
     Some(format!("{prefix}{kw}{name}{ty}{val}"))
 }
 
+pub(crate) fn format_multiplicity(mult: &Multiplicity) -> String {
+    if let Some(ref lo) = mult.lower {
+        format!("[{}..{}]", format_expr(lo), format_expr(&mult.upper))
+    } else {
+        format!("[{}]", format_expr(&mult.upper))
+    }
+}
+
 pub(crate) fn format_param_usage(u: &Usage) -> Option<String> {
     let dir = u
         .prefix
@@ -239,12 +247,18 @@ pub(crate) fn format_param_usage(u: &Usage) -> Option<String> {
     let ty = first_type_ref(u)
         .map(|(t, _)| format!(" : {}", t.short_name()))
         .unwrap_or_default();
+    let mult = u
+        .declaration
+        .multiplicity
+        .as_deref()
+        .map(format_multiplicity)
+        .unwrap_or_default();
     let val = u
         .value
         .as_ref()
         .map(|v| format!(" = {}", format_expr(&v.expr)))
         .unwrap_or_default();
-    Some(format!("{dir}{name}{ty}{val}"))
+    Some(format!("{dir}{name}{ty}{mult}{val}"))
 }
 
 pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {

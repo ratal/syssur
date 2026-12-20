@@ -306,3 +306,197 @@ pub(crate) fn resolve_edge_anchors(
         custom_dst.unwrap_or(default_dst),
     )
 }
+
+fn rect_contains_rect(outer: Rect2, inner: Rect2) -> bool {
+    inner.x >= outer.x - 0.5
+        && inner.y >= outer.y - 0.5
+        && inner.x + inner.w <= outer.x + outer.w + 0.5
+        && inner.y + inner.h <= outer.y + outer.h + 0.5
+}
+
+fn is_ancestor_str(ancestor: &str, descendant: &str) -> bool {
+    descendant.len() > ancestor.len()
+        && descendant.starts_with(ancestor)
+        && descendant.as_bytes()[ancestor.len()] == b'/'
+}
+
+fn side_anchor_and_normal(rect: Rect2, side: PortSide, t: f32) -> (Point2, Point2) {
+    let u = t.clamp(0.15, 0.85);
+    match side {
+        PortSide::Top => (
+            Point2 {
+                x: rect.x + rect.w * u,
+                y: rect.y,
+            },
+            Point2 { x: 0.0, y: -1.0 },
+        ),
+        PortSide::Right => (
+            Point2 {
+                x: rect.x + rect.w,
+                y: rect.y + rect.h * u,
+            },
+            Point2 { x: 1.0, y: 0.0 },
+        ),
+        PortSide::Bottom => (
+            Point2 {
+                x: rect.x + rect.w * u,
+                y: rect.y + rect.h,
+            },
+            Point2 { x: 0.0, y: 1.0 },
+        ),
+        PortSide::Left => (
+            Point2 {
+                x: rect.x,
+                y: rect.y + rect.h * u,
+            },
+            Point2 { x: -1.0, y: 0.0 },
+        ),
+    }
+}
+
+fn choose_facing_sides(
+    src_rect: Rect2,
+    dst_rect: Rect2,
+    direction: LayoutDirection,
+) -> (PortSide, PortSide) {
+    let src_cx = src_rect.x + src_rect.w * 0.5;
+    let src_cy = src_rect.y + src_rect.h * 0.5;
+    let dst_cx = dst_rect.x + dst_rect.w * 0.5;
+    let dst_cy = dst_rect.y + dst_rect.h * 0.5;
+    let dx = dst_cx - src_cx;
+    let dy = dst_cy - src_cy;
+
+    let use_horizontal = if dx.abs() >= dy.abs() * 1.1 {
+        true
+    } else if dy.abs() >= dx.abs() * 1.1 {
+        false
+    } else {
+        direction == LayoutDirection::LeftToRight
+    };
+
+    if use_horizontal {
+        if dx >= 0.0 {
+            (PortSide::Right, PortSide::Left)
+        } else {
+            (PortSide::Left, PortSide::Right)
+        }
+    } else if dy >= 0.0 {
+        (PortSide::Bottom, PortSide::Top)
+    } else {
+        (PortSide::Top, PortSide::Bottom)
+    }
+}
+
+type SideAnchorGroups = BTreeMap<(String, PortSide), Vec<(usize, bool, f32)>>;
+
+/// Resolves anchor points and outward normals for all edges simultaneously, picking optimal border
+/// sides for non-port endpoints and distributing multiple edges on the same side along `15%..85%`
+/// sorted by opposite coordinate to avoid stacked lines and needless crossings.
+pub(crate) fn resolve_all_edge_anchors(
+    edges: &[LayoutEdgeSpec],
+    edge_keys: &[(String, String)],
+    positioned_nodes: &BTreeMap<String, PositionedNode>,
+    direction: LayoutDirection,
+) -> Vec<((Point2, Point2), (Point2, Point2))> {
+    let mut anchors: Vec<((Point2, Point2), (Point2, Point2))> = Vec::with_capacity(edges.len());
+    // Group non-port endpoints by `(node_key, side)` -> `(edge_idx, is_src, opp_coord)`.
+    let mut groups: SideAnchorGroups = BTreeMap::new();
+
+    for (idx, (edge, (src_k, dst_k))) in edges.iter().zip(edge_keys.iter()).enumerate() {
+        let (Some(src_node), Some(dst_node)) =
+            (positioned_nodes.get(src_k), positioned_nodes.get(dst_k))
+        else {
+            anchors.push((
+                (Point2 { x: 0.0, y: 0.0 }, Point2 { x: 1.0, y: 0.0 }),
+                (Point2 { x: 0.0, y: 0.0 }, Point2 { x: -1.0, y: 0.0 }),
+            ));
+            continue;
+        };
+
+        let custom_src = edge
+            .source_port
+            .as_deref()
+            .and_then(|name| src_node.ports.iter().find(|p| p.name == name))
+            .map(|p| (p.anchor, p.normal));
+        let custom_dst = edge
+            .target_port
+            .as_deref()
+            .and_then(|name| dst_node.ports.iter().find(|p| p.name == name))
+            .map(|p| (p.anchor, p.normal));
+
+        let enclosed = src_k == dst_k
+            || is_ancestor_str(src_k, dst_k)
+            || is_ancestor_str(dst_k, src_k)
+            || rect_contains_rect(src_node.rect, dst_node.rect)
+            || rect_contains_rect(dst_node.rect, src_node.rect);
+
+        if enclosed {
+            anchors.push(resolve_edge_anchors(
+                src_node,
+                edge.source_port.as_deref(),
+                dst_node,
+                edge.target_port.as_deref(),
+                direction,
+            ));
+            continue;
+        }
+
+        let (src_side, dst_side) = choose_facing_sides(src_node.rect, dst_node.rect, direction);
+        let src_cx = src_node.rect.x + src_node.rect.w * 0.5;
+        let src_cy = src_node.rect.y + src_node.rect.h * 0.5;
+        let dst_cx = dst_node.rect.x + dst_node.rect.w * 0.5;
+        let dst_cy = dst_node.rect.y + dst_node.rect.h * 0.5;
+
+        let src_pair = if let Some(c) = custom_src {
+            c
+        } else {
+            let opp = match src_side {
+                PortSide::Top | PortSide::Bottom => dst_cx,
+                PortSide::Left | PortSide::Right => dst_cy,
+            };
+            groups
+                .entry((src_k.clone(), src_side))
+                .or_default()
+                .push((idx, true, opp));
+            side_anchor_and_normal(src_node.rect, src_side, 0.5)
+        };
+        let dst_pair = if let Some(c) = custom_dst {
+            c
+        } else {
+            let opp = match dst_side {
+                PortSide::Top | PortSide::Bottom => src_cx,
+                PortSide::Left | PortSide::Right => src_cy,
+            };
+            groups
+                .entry((dst_k.clone(), dst_side))
+                .or_default()
+                .push((idx, false, opp));
+            side_anchor_and_normal(dst_node.rect, dst_side, 0.5)
+        };
+
+        anchors.push((src_pair, dst_pair));
+    }
+
+    for ((node_key, side), mut list) in groups {
+        let Some(node) = positioned_nodes.get(&node_key) else {
+            continue;
+        };
+        list.sort_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
+        let count = list.len();
+        for (i, (edge_idx, is_src, _)) in list.into_iter().enumerate() {
+            let t = if count == 1 {
+                0.5
+            } else {
+                0.15 + 0.70 * (i as f32 / (count - 1) as f32)
+            };
+            let pair = side_anchor_and_normal(node.rect, side, t);
+            if is_src {
+                anchors[edge_idx].0 = pair;
+            } else {
+                anchors[edge_idx].1 = pair;
+            }
+        }
+    }
+
+    anchors
+}

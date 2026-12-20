@@ -256,6 +256,7 @@ pub(super) fn build_diagrams_section(
                     continue;
                 }
             }
+            syssur_export::ViewScope::Workspace => {}
         }
 
         let scene =

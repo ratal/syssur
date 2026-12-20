@@ -38,6 +38,7 @@ impl PortDirection {
 pub enum RelationshipKind {
     Composition,
     Specialization,
+    FeatureTyping,
     Subsetting,
     Redefinition,
     Connection,
@@ -56,6 +57,7 @@ pub enum RelationshipKind {
     Annotation,
     Import,
     Membership,
+    ReferenceMembership,
     Include,
     Frame,
     Causation,

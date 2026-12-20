@@ -19,6 +19,8 @@
     <polyline points="138.8,373.0 143.3,382.0 147.8,373.0" fill="none" stroke="#0369a1" stroke-width="1.6" />
     <polyline points="143.3,166.0 143.3,186.0 62.3,186.0 62.3,408.0 143.3,408.0 143.3,426.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="143.3,426.0 137.8,415.0 148.8,415.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="147.1" cy="410.5" r="1.8" fill="#b45309" />
+    <circle cx="139.5" cy="410.5" r="1.8" fill="#b45309" />
   </g>
   <g id="nodes">
     <rect x="76.0" y="426.0" width="134.6" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
@@ -36,7 +38,5 @@
   <g id="edge-labels">
     <rect x="128.6" y="303.8" width="75.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
     <text x="166.1" y="315.8" font-size="10.5" fill="#0369a1" text-anchor="middle" class="mono">«import» *</text>
-    <rect x="31.3" y="284.8" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="62.3" y="296.8" font-size="10.5" fill="#b45309" text-anchor="middle" class="mono">typed by</text>
   </g>
 </svg>

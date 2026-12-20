@@ -284,6 +284,11 @@ pub fn relationship_kind_info(
             ":>",
             "Subclass/subdefinition inheritance of features and constraints",
         ),
+        RelationshipKind::FeatureTyping => (
+            "Defined By (Feature Typing)",
+            ":",
+            "Types a usage or feature by a definition (Clause 7.6.1 Table 4)",
+        ),
         RelationshipKind::Subsetting => (
             "Subsetting",
             ":>",
@@ -343,6 +348,11 @@ pub fn relationship_kind_info(
             "Owned Membership",
             "member",
             "Containment relationship with circle-plus marker on the owning namespace",
+        ),
+        RelationshipKind::ReferenceMembership => (
+            "Reference Membership",
+            "ref",
+            "Non-composite (reference) membership with hollow diamond marker (Clause 7.6.1 Table 4)",
         ),
         RelationshipKind::Include => (
             "Include Use Case",

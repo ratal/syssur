@@ -6,81 +6,123 @@ pub(super) fn emit_structural_extra_edges(
     expanded_keys: &BTreeSet<String>,
     input: &mut LayoutInput,
 ) {
-    // Annotation links from CommentNote elements with `about ...` (Table 2 / 8.2.3.4)
+    // Annotation links from CommentNote elements with `about ...` (Table 2 / 8.2.3.4),
+    // and implicit owner anchoring when a comment has no explicit `about` clause.
     if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Annotation)) {
-        let note_nodes: Vec<(InstancePath, ElementId, syssur_model::Span)> = input
+        let note_nodes: Vec<(
+            InstancePath,
+            ElementId,
+            Option<InstancePath>,
+            syssur_model::Span,
+        )> = input
             .nodes
             .iter()
             .filter(|n| n.shape == NodeShape::CommentNote)
             .filter_map(|n| {
                 let eid = n.path.leaf()?.clone();
                 let elem = graph.generic_elements.get(&eid)?;
-                if elem.annotated_elements.is_empty() {
-                    None
-                } else {
-                    Some((n.path.clone(), eid, elem.span.clone()))
-                }
+                Some((n.path.clone(), eid, n.parent.clone(), elem.span.clone()))
             })
             .collect();
         let mut seen_anno = BTreeSet::new();
-        for (note_path, elem_id, elem_span) in note_nodes {
-            if let Some(elem) = graph.generic_elements.get(&elem_id) {
-                for target_ref in &elem.annotated_elements {
-                    let target_raw = target_ref.as_str();
-                    let target_short = target_ref.short_name();
-                    let owner_seg = target_raw.split("::").next().unwrap_or(target_raw);
-                    let resolved = input
-                        .nodes
-                        .iter()
-                        .find(|n| {
+        for (note_path, elem_id, note_parent, elem_span) in note_nodes {
+            let Some(elem) = graph.generic_elements.get(&elem_id) else {
+                continue;
+            };
+            if elem.annotated_elements.is_empty() {
+                let mut cur = elem_id.as_str();
+                let mut owner_match: Option<InstancePath> = None;
+                let mut pkg_fallback: Option<InstancePath> = None;
+                while let Some((anc, _)) = cur.rsplit_once("::") {
+                    if let Some(target_node) = input.nodes.iter().find(|n| {
+                        n.path != note_path
+                            && n.shape != NodeShape::CommentNote
+                            && (n.path.leaf().is_some_and(|l| l.as_str() == anc)
+                                || n.path.canonical_key() == anc)
+                    }) {
+                        if target_node.shape != NodeShape::PackageFolder {
+                            owner_match = Some(target_node.path.clone());
+                            break;
+                        } else if pkg_fallback.is_none()
+                            && note_parent.as_ref() != Some(&target_node.path)
+                        {
+                            pkg_fallback = Some(target_node.path.clone());
+                        }
+                    }
+                    cur = anc;
+                }
+                if let Some(target_path) = owner_match.or(pkg_fallback) {
+                    if seen_anno.insert((note_path.canonical_key(), target_path.canonical_key())) {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("anno#{elem_id}#owner"),
+                            source_node: note_path,
+                            source_port: None,
+                            target_node: target_path,
+                            target_port: None,
+                            kind: RelationshipKind::Annotation,
+                            label: None,
+                            guard: None,
+                            span: elem_span,
+                        });
+                    }
+                }
+                continue;
+            }
+            for target_ref in &elem.annotated_elements {
+                let target_raw = target_ref.as_str();
+                let target_short = target_ref.short_name();
+                let owner_seg = target_raw.split("::").next().unwrap_or(target_raw);
+                let resolved = input
+                    .nodes
+                    .iter()
+                    .find(|n| {
+                        n.path != note_path
+                            && (n.path.leaf() == Some(target_ref)
+                                || n.path.canonical_key() == target_raw)
+                    })
+                    .or_else(|| {
+                        input.nodes.iter().find(|n| {
                             n.path != note_path
-                                && (n.path.leaf() == Some(target_ref)
-                                    || n.path.canonical_key() == target_raw)
+                                && n.path.leaf().is_some_and(|l| {
+                                    l.as_str().ends_with(&format!("::{target_raw}"))
+                                })
                         })
-                        .or_else(|| {
+                    })
+                    .or_else(|| {
+                        input.nodes.iter().find(|n| {
+                            n.path != note_path
+                                && (n.label == target_short
+                                    || n.path
+                                        .leaf()
+                                        .is_some_and(|l| l.short_name() == target_short))
+                        })
+                    })
+                    .or_else(|| {
+                        target_raw.contains("::").then(|| {
                             input.nodes.iter().find(|n| {
                                 n.path != note_path
-                                    && n.path.leaf().is_some_and(|l| {
-                                        l.as_str().ends_with(&format!("::{target_raw}"))
-                                    })
-                            })
-                        })
-                        .or_else(|| {
-                            input.nodes.iter().find(|n| {
-                                n.path != note_path
-                                    && (n.label == target_short
+                                    && (n.label == owner_seg
                                         || n.path
                                             .leaf()
-                                            .is_some_and(|l| l.short_name() == target_short))
+                                            .is_some_and(|l| l.short_name() == owner_seg))
                             })
-                        })
-                        .or_else(|| {
-                            target_raw.contains("::").then(|| {
-                                input.nodes.iter().find(|n| {
-                                    n.path != note_path
-                                        && (n.label == owner_seg
-                                            || n.path
-                                                .leaf()
-                                                .is_some_and(|l| l.short_name() == owner_seg))
-                                })
-                            })?
+                        })?
+                    });
+                if let Some(target_node) = resolved {
+                    if seen_anno
+                        .insert((note_path.canonical_key(), target_node.path.canonical_key()))
+                    {
+                        input.edges.push(LayoutEdgeSpec {
+                            id: format!("anno#{elem_id}#{}", seen_anno.len()),
+                            source_node: note_path.clone(),
+                            source_port: None,
+                            target_node: target_node.path.clone(),
+                            target_port: None,
+                            kind: RelationshipKind::Annotation,
+                            label: None,
+                            guard: None,
+                            span: elem_span.clone(),
                         });
-                    if let Some(target_node) = resolved {
-                        if seen_anno
-                            .insert((note_path.canonical_key(), target_node.path.canonical_key()))
-                        {
-                            input.edges.push(LayoutEdgeSpec {
-                                id: format!("anno#{elem_id}#{}", seen_anno.len()),
-                                source_node: note_path.clone(),
-                                source_port: None,
-                                target_node: target_node.path.clone(),
-                                target_port: None,
-                                kind: RelationshipKind::Annotation,
-                                label: None,
-                                guard: None,
-                                span: elem_span.clone(),
-                            });
-                        }
                     }
                 }
             }
@@ -172,7 +214,7 @@ pub(super) fn emit_structural_extra_edges(
                             target_node: sup_path,
                             target_port: None,
                             kind: RelationshipKind::Specialization,
-                            label: Some(":>".to_string()),
+                            label: None,
                             guard: None,
                             span: pd.span.clone(),
                         });
@@ -206,7 +248,7 @@ pub(super) fn emit_structural_extra_edges(
                             target_node: sup_path,
                             target_port: None,
                             kind: RelationshipKind::Specialization,
-                            label: Some(":>".to_string()),
+                            label: None,
                             guard: None,
                             span: act.span.clone(),
                         });
@@ -240,7 +282,7 @@ pub(super) fn emit_structural_extra_edges(
                             target_node: sup_path,
                             target_port: None,
                             kind: RelationshipKind::Specialization,
-                            label: Some(":>".to_string()),
+                            label: None,
                             guard: None,
                             span: st.span.clone(),
                         });
@@ -270,14 +312,19 @@ pub(super) fn emit_structural_extra_edges(
             }) {
                 let base_path = InstancePath::root(base_view.id.clone());
                 if base_view.id != view.id && expanded_keys.contains(&base_path.canonical_key()) {
+                    let vb_kind = if view.is_usage {
+                        RelationshipKind::FeatureTyping
+                    } else {
+                        RelationshipKind::Specialization
+                    };
                     input.edges.push(LayoutEdgeSpec {
                         id: format!("view_base#{vidx}#{bidx}"),
                         source_node: view_path.clone(),
                         source_port: None,
                         target_node: base_path,
                         target_port: None,
-                        kind: RelationshipKind::Specialization,
-                        label: Some(if view.is_usage { "«type»" } else { ":>" }.to_string()),
+                        kind: vb_kind,
+                        label: None,
                         guard: None,
                         span: view.span.clone(),
                     });
@@ -462,16 +509,26 @@ pub(super) fn emit_structural_extra_edges(
                 .unwrap_or(raw);
             node_by_label.get(&norm_sem(short)).cloned()
         };
+        let node_parents: BTreeMap<String, Option<String>> = input
+            .nodes
+            .iter()
+            .map(|n| {
+                (
+                    n.path.canonical_key(),
+                    n.parent.as_ref().map(InstancePath::canonical_key),
+                )
+            })
+            .collect();
         for (ridx, rel) in graph.semantic.relationships.iter().enumerate() {
-            if matches!(
+            let is_feature_rel = matches!(
                 rel.kind,
-                RelationshipKind::Subsetting | RelationshipKind::Redefinition
+                RelationshipKind::FeatureTyping
+                    | RelationshipKind::Subsetting
+                    | RelationshipKind::Redefinition
             ) || matches!(
                 rel.metaclass.as_str(),
                 "FeatureTyping" | "ConjugatedPortTyping"
-            ) {
-                continue;
-            }
+            );
             if filter.is_some_and(|f| !f.allows_relationship(rel.kind)) {
                 continue;
             }
@@ -485,15 +542,59 @@ pub(super) fn emit_structural_extra_edges(
             }
             let sk = src.canonical_key();
             let dk = dst.canonical_key();
+            if is_feature_rel {
+                // Only emit feature-level typing/subsetting/redefinition arrows between
+                // peer nodes in the same container (avoiding spaghetti across nested parts).
+                let sp = node_parents.get(&sk).and_then(|p| p.as_deref());
+                let dp = node_parents.get(&dk).and_then(|p| p.as_deref());
+                if sp != dp
+                    || sk.starts_with(&format!("{dk}/"))
+                    || dk.starts_with(&format!("{sk}/"))
+                    || existing_edge_keys.contains(&(
+                        sk.clone(),
+                        dk.clone(),
+                        RelationshipKind::Specialization,
+                    ))
+                    || existing_edge_keys.contains(&(
+                        dk.clone(),
+                        sk.clone(),
+                        RelationshipKind::Specialization,
+                    ))
+                    || existing_edge_keys.contains(&(
+                        sk.clone(),
+                        dk.clone(),
+                        RelationshipKind::FeatureTyping,
+                    ))
+                    || existing_edge_keys.contains(&(
+                        dk.clone(),
+                        sk.clone(),
+                        RelationshipKind::FeatureTyping,
+                    ))
+                {
+                    continue;
+                }
+            }
             if existing_edge_keys.contains(&(sk.clone(), dk.clone(), rel.kind))
                 || existing_edge_keys.contains(&(dk.clone(), sk.clone(), rel.kind))
             {
                 continue;
             }
             existing_edge_keys.insert((sk, dk, rel.kind));
-            let default_lbl = super::super::metaclass_spec::edge_style_for(rel.kind)
-                .default_label
-                .map(str::to_string);
+            let label = if matches!(
+                rel.kind,
+                RelationshipKind::Specialization
+                    | RelationshipKind::FeatureTyping
+                    | RelationshipKind::Subsetting
+                    | RelationshipKind::Redefinition
+                    | RelationshipKind::ReferenceSubsetting
+            ) {
+                None
+            } else {
+                let default_lbl = super::super::metaclass_spec::edge_style_for(rel.kind)
+                    .default_label
+                    .map(str::to_string);
+                rel.name.clone().or(default_lbl)
+            };
             input.edges.push(LayoutEdgeSpec {
                 id: format!("sem_rel#{ridx}"),
                 source_node: src,
@@ -501,7 +602,7 @@ pub(super) fn emit_structural_extra_edges(
                 target_node: dst,
                 target_port: None,
                 kind: rel.kind,
-                label: rel.name.clone().or(default_lbl),
+                label,
                 guard: None,
                 span: rel.span.clone(),
             });

@@ -596,6 +596,16 @@ fn audit_workspace(
                 if let Some(ref ty) = meta.type_name {
                     let tn = norm_name(ty);
                     if let Some(sn) = key_to_norm.get(key) {
+                        scene_edges.insert((
+                            sn.clone(),
+                            tn.clone(),
+                            RelationshipKind::FeatureTyping,
+                        ));
+                        scene_edges.insert((
+                            sn.clone(),
+                            tn.clone(),
+                            RelationshipKind::FeatureTyping,
+                        ));
                         scene_edges.insert((sn.clone(), tn, RelationshipKind::Specialization));
                     }
                 }
