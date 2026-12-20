@@ -688,6 +688,7 @@ pub(crate) fn extract_action_body(
     let mut params = Vec::new();
     let mut return_param: Option<String> = None;
     let mut prev_node: Option<String> = None;
+    let mut prev_is_branching = false;
     let mut has_start = false;
     let mut has_done = false;
     let mut synthetic_start_span = Span::new(file, 0, 0);
@@ -712,6 +713,7 @@ pub(crate) fn extract_action_body(
                     has_start = true;
                     synthetic_start_span = mspan.clone();
                     prev_node = Some("start".to_string());
+                    prev_is_branching = false;
                 } else {
                     has_start = true;
                     synthetic_start_span = mspan.clone();
@@ -724,6 +726,7 @@ pub(crate) fn extract_action_body(
                         span: mspan,
                     });
                     prev_node = Some(target_name);
+                    prev_is_branching = false;
                 }
             }
             MemberKind::Usage(u) => {
@@ -863,6 +866,7 @@ pub(crate) fn extract_action_body(
                         kind: nk,
                         is_def: false,
                         type_def,
+                        specializes: vec![],
                         params: child_params,
                         detail,
                         return_param: child_ret,
@@ -871,6 +875,7 @@ pub(crate) fn extract_action_body(
                         span: mspan,
                     });
                     prev_node = Some(name);
+                    prev_is_branching = matches!(nk, ActionNodeKind::Fork | ActionNodeKind::Decide);
                     continue;
                 }
 
@@ -916,7 +921,10 @@ pub(crate) fn extract_action_body(
                                 guard: None,
                                 span: mspan,
                             });
-                            prev_node = Some(dst_name);
+                            if !(source.is_none() && prev_is_branching) {
+                                prev_node = Some(dst_name);
+                                prev_is_branching = false;
+                            }
                         }
                     }
                     UsageDetail::Transition {
@@ -949,7 +957,10 @@ pub(crate) fn extract_action_body(
                                 guard: guard_text,
                                 span: mspan,
                             });
-                            prev_node = Some(dst_name);
+                            if !(source.is_none() && prev_is_branching) {
+                                prev_node = Some(dst_name);
+                                prev_is_branching = false;
+                            }
                         }
                     }
                     UsageDetail::Flow { .. }
@@ -975,6 +986,7 @@ pub(crate) fn extract_action_body(
                 kind: ActionNodeKind::Start,
                 is_def: false,
                 type_def: None,
+                specializes: vec![],
                 params: Vec::new(),
                 detail: None,
                 return_param: None,
@@ -991,6 +1003,7 @@ pub(crate) fn extract_action_body(
             kind: ActionNodeKind::Done,
             is_def: false,
             type_def: None,
+            specializes: vec![],
             params: Vec::new(),
             detail: None,
             return_param: None,

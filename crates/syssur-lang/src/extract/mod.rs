@@ -2,6 +2,7 @@ pub(crate) mod behavior;
 pub(crate) mod geometry;
 pub(crate) mod metadata;
 pub(crate) mod requirements;
+pub(crate) mod resolve;
 pub(crate) mod structure;
 pub(crate) mod views;
 
@@ -305,7 +306,24 @@ pub(crate) fn extract_members(
             MemberKind::RequirementVerification(u) => {
                 extract_verify_usage(scope, u, span, graph);
             }
-            _ => {}
+            MemberKind::Import(_)
+            | MemberKind::Doc(_)
+            | MemberKind::InitialNode(_)
+            | MemberKind::Subject(_)
+            | MemberKind::Actor(_)
+            | MemberKind::Stakeholder(_)
+            | MemberKind::Objective(_)
+            | MemberKind::RequirementConstraint { .. }
+            | MemberKind::FramedConcern(_)
+            | MemberKind::StateSubaction { .. }
+            | MemberKind::Expose(_)
+            | MemberKind::Render(_)
+            | MemberKind::Return(_)
+            | MemberKind::Result(_)
+            | MemberKind::Relationship(_)
+            | MemberKind::MultiplicityDecl(_) => {
+                // Handled by owning definition/usage extractors or non-graphical at root scope.
+            }
         }
     }
 }
@@ -347,6 +365,7 @@ pub(crate) fn extract_definition(
                 attributes: Vec::new(),
                 attribute_usages: Vec::new(),
                 owned_features: Vec::new(),
+                doc: extract_doc_from_members(def.body.as_deref()),
                 span,
             };
 
@@ -426,9 +445,15 @@ pub(crate) fn extract_definition(
                                     part_def.owned_features.push(lbl);
                                 }
                             }
-                            UsageKind::Ref | UsageKind::Event | UsageKind::AssertConstraint => {
+                            UsageKind::Ref
+                            | UsageKind::Event
+                            | UsageKind::Constraint
+                            | UsageKind::AssertConstraint => {
                                 if let Some(mut lbl) = format_owned_part_feature(usage) {
-                                    if usage.kind == UsageKind::AssertConstraint {
+                                    if matches!(
+                                        usage.kind,
+                                        UsageKind::Constraint | UsageKind::AssertConstraint
+                                    ) {
                                         if let Some(body_expr) =
                                             usage.body.as_deref().and_then(|ms| {
                                                 ms.iter().find_map(|m| match &m.kind {
@@ -565,6 +590,7 @@ pub(crate) fn extract_definition(
                                                 },
                                                 is_def: false,
                                                 type_def,
+                                                specializes: vec![],
                                                 params,
                                                 detail: None,
                                                 return_param,
@@ -576,7 +602,11 @@ pub(crate) fn extract_definition(
                                     }
                                 }
                             }
-                            UsageKind::Requirement => {
+                            UsageKind::Requirement
+                            | UsageKind::Include
+                            | UsageKind::Analysis
+                            | UsageKind::Verification
+                            | UsageKind::UseCase => {
                                 if let Some(lbl) = format_owned_part_feature(usage) {
                                     part_def.owned_features.push(lbl);
                                 }
@@ -591,10 +621,51 @@ pub(crate) fn extract_definition(
                             }
                             _ => {}
                         },
+                        MemberKind::Definition(nested_def) => {
+                            extract_definition(
+                                file,
+                                Some(&def_id),
+                                member.visibility,
+                                nested_def,
+                                mspan,
+                                graph,
+                            );
+                        }
                         MemberKind::RequirementVerification(u) => {
                             extract_verify_usage(Some(&def_id), u, mspan, graph);
                         }
-                        _ => {}
+                        MemberKind::Comment(_)
+                        | MemberKind::Alias(_)
+                        | MemberKind::TextualRep(_)
+                        | MemberKind::Dependency(_)
+                        | MemberKind::Package(_) => {
+                            extract_members(
+                                file,
+                                Some(&def_id),
+                                Some(&def_id),
+                                std::slice::from_ref(member),
+                                graph,
+                            );
+                        }
+                        MemberKind::Import(_)
+                        | MemberKind::Doc(_)
+                        | MemberKind::Filter(_)
+                        | MemberKind::InitialNode(_)
+                        | MemberKind::Subject(_)
+                        | MemberKind::Actor(_)
+                        | MemberKind::Stakeholder(_)
+                        | MemberKind::Objective(_)
+                        | MemberKind::RequirementConstraint { .. }
+                        | MemberKind::FramedConcern(_)
+                        | MemberKind::StateSubaction { .. }
+                        | MemberKind::Expose(_)
+                        | MemberKind::Render(_)
+                        | MemberKind::Return(_)
+                        | MemberKind::Result(_)
+                        | MemberKind::Relationship(_)
+                        | MemberKind::MultiplicityDecl(_) => {
+                            // Handled separately (doc/metadata) or non-graphical inside part def.
+                        }
                     }
                 }
                 let (lifelines, messages, orders) = extract_sequence_body(file, &def_id, body);
@@ -690,11 +761,17 @@ pub(crate) fn extract_definition(
                 }
             }
             extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
+            let specializes: Vec<ElementId> = def
+                .specializes
+                .iter()
+                .filter_map(target_ref_to_element_id)
+                .collect();
             graph.port_defs.insert(
                 def_id.clone(),
                 PortDef {
                     id: def_id,
                     name,
+                    specializes,
                     direction,
                     item_type,
                     features,
@@ -730,9 +807,18 @@ pub(crate) fn extract_definition(
         }
         DefKind::Action => {
             let doc = extract_doc_from_members(def.body.as_deref());
+            let amods = def_modifiers(None, def);
+            if amods.is_individual || amods.is_abstract || amods.is_variation || amods.is_variant {
+                graph.element_modifiers.insert(def_id.clone(), amods);
+            }
             extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             let (children, params, return_param) =
                 extract_action_body(file, &def_id, def.body.as_deref(), graph);
+            let specializes: Vec<ElementId> = def
+                .specializes
+                .iter()
+                .filter_map(target_ref_to_element_id)
+                .collect();
             graph.actions.insert(
                 def_id.clone(),
                 ActionNode {
@@ -741,6 +827,7 @@ pub(crate) fn extract_definition(
                     kind: ActionNodeKind::Action,
                     is_def: true,
                     type_def: None,
+                    specializes,
                     params,
                     detail: None,
                     return_param,
@@ -1062,6 +1149,7 @@ pub(crate) fn extract_top_level_usage(
                         kind: ActionNodeKind::Action,
                         is_def: false,
                         type_def,
+                        specializes: vec![],
                         params,
                         detail: None,
                         return_param,
@@ -1568,6 +1656,15 @@ pub(crate) fn extract_element_body_summary(
                 }
             }
             MemberKind::Objective(obj) => {
+                let obj_name = usage_name(obj);
+                let obj_ty = first_type_ref(obj).map(|(t, _)| t.short_name().to_string());
+                let header = match (obj_name.as_deref(), obj_ty.as_deref()) {
+                    (Some(n), Some(t)) => format!("objective {n} : {t}"),
+                    (Some(n), None) => format!("objective {n}"),
+                    (None, Some(t)) => format!("objective : {t}"),
+                    (None, None) => "objective".to_string(),
+                };
+                items.push(header);
                 if let Some(obj_members) = &obj.body {
                     for om in obj_members {
                         match &om.kind {
@@ -1591,6 +1688,44 @@ pub(crate) fn extract_element_body_summary(
                     }
                 }
             }
+            MemberKind::Subject(u) => {
+                let name = usage_name(u);
+                let ty = first_type_ref(u).map(|(t, _)| t.short_name().to_string());
+                let line = match (name.as_deref(), ty.as_deref()) {
+                    (Some(n), Some(t)) => format!("subject {n} : {t}"),
+                    (Some(n), None) => format!("subject {n}"),
+                    (None, Some(t)) => format!("subject : {t}"),
+                    (None, None) => "subject".to_string(),
+                };
+                items.push(line);
+            }
+            MemberKind::Actor(u) => {
+                if let Some(n) = usage_name(u) {
+                    let ty = first_type_ref(u)
+                        .map(|(t, _)| format!(" : {}", t.short_name()))
+                        .unwrap_or_default();
+                    items.push(format!("actor {n}{ty}"));
+                }
+            }
+            MemberKind::Stakeholder(u) => {
+                if let Some(n) = usage_name(u) {
+                    let ty = first_type_ref(u)
+                        .map(|(t, _)| format!(" : {}", t.short_name()))
+                        .unwrap_or_default();
+                    items.push(format!("stakeholder {n}{ty}"));
+                }
+            }
+            MemberKind::FramedConcern(u) => {
+                let name = usage_name(u);
+                let ty = first_type_ref(u).map(|(t, _)| t.short_name().to_string());
+                let line = match (name.as_deref(), ty.as_deref()) {
+                    (Some(n), Some(t)) => format!("frame {n} : {t}"),
+                    (Some(n), None) => format!("frame {n}"),
+                    (None, Some(t)) => format!("frame : {t}"),
+                    (None, None) => "frame".to_string(),
+                };
+                items.push(line);
+            }
             MemberKind::Usage(u) => match elem_kind {
                 SysmlElementKind::Enum => {
                     if let Some(n) = usage_name(u) {
@@ -1606,11 +1741,22 @@ pub(crate) fn extract_element_body_summary(
                     if u.prefix.direction.is_some()
                         || matches!(
                             u.kind,
-                            UsageKind::Attribute | UsageKind::Default | UsageKind::Ref
+                            UsageKind::Attribute
+                                | UsageKind::Default
+                                | UsageKind::Ref
+                                | UsageKind::Constraint
+                                | UsageKind::AssertConstraint
+                                | UsageKind::Calc
                         )
                     {
                         if let Some(lbl) = format_param_usage(u) {
-                            items.push(lbl);
+                            let prefix = match u.kind {
+                                UsageKind::Constraint => "constraint ",
+                                UsageKind::AssertConstraint => "assert constraint ",
+                                UsageKind::Calc => "calc ",
+                                _ => "",
+                            };
+                            items.push(format!("{prefix}{lbl}"));
                         }
                     }
                 }
@@ -1633,13 +1779,38 @@ pub(crate) fn extract_element_body_summary(
                 | SysmlElementKind::AnalysisCase
                 | SysmlElementKind::VerificationCase
                 | SysmlElementKind::UseCase => {
-                    if u.prefix.direction.is_some() {
+                    if u.prefix.direction.is_some()
+                        || matches!(
+                            u.kind,
+                            UsageKind::Attribute
+                                | UsageKind::Constraint
+                                | UsageKind::Calc
+                                | UsageKind::Action
+                                | UsageKind::Analysis
+                                | UsageKind::Verification
+                                | UsageKind::UseCase
+                                | UsageKind::Include
+                                | UsageKind::Perform
+                        )
+                    {
                         if let Some(lbl) = format_param_usage(u) {
-                            items.push(lbl);
+                            let prefix = match u.kind {
+                                UsageKind::Constraint => "constraint ",
+                                UsageKind::Calc => "calc ",
+                                UsageKind::Action => "action ",
+                                UsageKind::Analysis => "analysis ",
+                                UsageKind::Verification => "verification ",
+                                UsageKind::UseCase => "use case ",
+                                UsageKind::Include => "include ",
+                                UsageKind::Perform => "perform ",
+                                _ => "",
+                            };
+                            items.push(format!("{prefix}{lbl}"));
                         }
                     }
                 }
-                SysmlElementKind::Item
+                SysmlElementKind::Attribute
+                | SysmlElementKind::Item
                 | SysmlElementKind::Occurrence
                 | SysmlElementKind::Timeslice
                 | SysmlElementKind::Snapshot
@@ -1652,12 +1823,15 @@ pub(crate) fn extract_element_body_summary(
                                 | UsageKind::Default
                                 | UsageKind::Item
                                 | UsageKind::Part
+                                | UsageKind::Constraint
+                                | UsageKind::AssertConstraint
                         ) =>
                 {
                     if let Some(lbl) = format_param_usage(u) {
                         let prefix = match u.kind {
                             UsageKind::Part => "part ",
                             UsageKind::Item => "item ",
+                            UsageKind::Constraint | UsageKind::AssertConstraint => "constraint ",
                             _ => "",
                         };
                         items.push(format!("{prefix}{lbl}"));

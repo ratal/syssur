@@ -278,6 +278,7 @@ impl SysmlEngine {
 
         // Cross-file referential & semantic validation + constraint checks in one resolve pass.
         let mut resolved = ResolvedModel::build(&model);
+        extract::resolve::enrich_graph_from_resolved(&mut resolved, &unit_files, &mut graph);
         for (unit_idx, diag) in validate_model_with(&mut resolved, &model)
             .into_iter()
             .chain(validate_semantics_with(&mut resolved, &model))

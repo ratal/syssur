@@ -1,0 +1,67 @@
+{
+  "title": "VerifySpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "VerifySpec::ThermalReq",
+      "label": "ThermalReq",
+      "shape": "RequirementCard",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«requirement def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": "Temperature stays below 60 C.",
+      "ports": []
+    },
+    {
+      "key": "VerifySpec::ThermalTest",
+      "label": "ThermalTest",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«verification def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "objective thermalObj"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "VerifySpec::runThermal",
+      "label": "runThermal",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«verification»",
+      "type_name": "ThermalTest",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "VerifySpec::ThermalTest",
+      "target": "VerifySpec::ThermalReq",
+      "kind": "Verify",
+      "label": "«verify»",
+      "guard": null
+    },
+    {
+      "source": "VerifySpec::runThermal",
+      "target": "VerifySpec::ThermalTest",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

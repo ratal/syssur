@@ -1,0 +1,101 @@
+{
+  "title": "OccurrenceSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "OccurrenceSpec::Mission",
+      "label": "Mission",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«individual part def»",
+      "type_name": "Mission",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OccurrenceSpec::Mission::cruise",
+      "label": "cruise",
+      "shape": "GenericElement",
+      "parent": "OccurrenceSpec::Mission",
+      "is_def": false,
+      "stereotype": "«timeslice»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OccurrenceSpec::Mission::cruise::done",
+      "label": "done",
+      "shape": "GenericElement",
+      "parent": "OccurrenceSpec::Mission::cruise",
+      "is_def": false,
+      "stereotype": "«snapshot»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## attributes",
+        ":>> pwrCmd.pwrLevel = 0"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OccurrenceSpec::Mission::cruise::start",
+      "label": "start",
+      "shape": "GenericElement",
+      "parent": "OccurrenceSpec::Mission::cruise",
+      "is_def": false,
+      "stereotype": "«snapshot»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## attributes",
+        ":>> pwrCmd.pwrLevel = 1"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OccurrenceSpec::Mission::observer",
+      "label": "observer",
+      "shape": "GenericElement",
+      "parent": "OccurrenceSpec::Mission",
+      "is_def": false,
+      "stereotype": "«ref occurrence»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OccurrenceSpec::PwrCmd",
+      "label": "PwrCmd",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«item def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## attributes",
+        "pwrLevel : Integer"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

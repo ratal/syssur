@@ -1,0 +1,90 @@
+{
+  "title": "AnalysisSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "AnalysisSpec::RangeAnalysis",
+      "label": "RangeAnalysis",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«analysis def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "subject vehicle : Vehicle",
+        "objective rangeObjective",
+        "return rangeKm : Real"
+      ],
+      "doc": "Maximize vehicle range on a single charge.",
+      "ports": []
+    },
+    {
+      "key": "AnalysisSpec::RangeAnalysis::vehicle",
+      "label": "vehicle",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«subject»",
+      "type_name": "Vehicle",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AnalysisSpec::Vehicle",
+      "label": "Vehicle",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Vehicle",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AnalysisSpec::evRange",
+      "label": "evRange",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«analysis»",
+      "type_name": "RangeAnalysis",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "AnalysisSpec::RangeAnalysis",
+      "target": "AnalysisSpec::RangeAnalysis::vehicle",
+      "kind": "Connection",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AnalysisSpec::RangeAnalysis::vehicle",
+      "target": "AnalysisSpec::Vehicle",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    },
+    {
+      "source": "AnalysisSpec::evRange",
+      "target": "AnalysisSpec::RangeAnalysis",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "title": "FlowMsgSpec::PubSubSequence",
+  "view_kind": "Sequence",
+  "direction": "LeftToRight",
+  "nodes": [
+    {
+      "key": "FlowMsgSpec::PubSubSequence",
+      "label": "PubSubSequence",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer",
+      "label": "consumer",
+      "shape": "Lifeline",
+      "parent": "FlowMsgSpec::PubSubSequence",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "deliver_target_event",
+          "direction": "InOut",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    },
+    {
+      "key": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer",
+      "label": "producer",
+      "shape": "Lifeline",
+      "parent": "FlowMsgSpec::PubSubSequence",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "publish_source_event",
+          "direction": "InOut",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    },
+    {
+      "key": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server",
+      "label": "server",
+      "shape": "Lifeline",
+      "parent": "FlowMsgSpec::PubSubSequence",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "deliver_source_event",
+          "direction": "InOut",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        },
+        {
+          "name": "publish_target_event",
+          "direction": "InOut",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer",
+      "target": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server",
+      "kind": "Message",
+      "label": "publish_message",
+      "guard": null
+    },
+    {
+      "source": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server",
+      "target": "FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer",
+      "kind": "Message",
+      "label": "deliver_message",
+      "guard": null
+    }
+  ]
+}

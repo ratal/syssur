@@ -1,0 +1,125 @@
+{
+  "title": "UseCaseSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "UseCaseSpec::DriveVehicle",
+      "label": "DriveVehicle",
+      "shape": "CaseOval",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«use case def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "subject vehicle",
+        "actor driver : Driver",
+        "include startEngine"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "UseCaseSpec::DriveVehicle::driver",
+      "label": "driver",
+      "shape": "ActorStickFigure",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«actor»",
+      "type_name": "Driver",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "UseCaseSpec::DriveVehicle::startEngine",
+      "label": "startEngine",
+      "shape": "CaseOval",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«use case»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "UseCaseSpec::DriveVehicle::vehicle",
+      "label": "vehicle",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«subject»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "UseCaseSpec::Driver",
+      "label": "Driver",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Driver",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "UseCaseSpec::startEngine",
+      "label": "startEngine",
+      "shape": "CaseOval",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«use case»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "UseCaseSpec::DriveVehicle",
+      "target": "UseCaseSpec::DriveVehicle::startEngine",
+      "kind": "Include",
+      "label": "«include»",
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle",
+      "target": "UseCaseSpec::DriveVehicle::vehicle",
+      "kind": "Connection",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle::driver",
+      "target": "UseCaseSpec::DriveVehicle",
+      "kind": "Connection",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle::driver",
+      "target": "UseCaseSpec::Driver",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

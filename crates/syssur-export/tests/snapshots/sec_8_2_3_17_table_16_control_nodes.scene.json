@@ -1,0 +1,198 @@
+{
+  "title": "ControlNodeSpec::Pipeline",
+  "view_kind": "ActionFlow",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ControlNodeSpec::Pipeline",
+      "label": "Pipeline",
+      "shape": "ActionBox",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«action def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1",
+      "label": "d1",
+      "shape": "DecideDiamond",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Decide»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done",
+      "label": "done",
+      "shape": "DoneBullseye",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Done»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1",
+      "label": "f1",
+      "shape": "ForkJoinBar",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Fork»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1",
+      "label": "j1",
+      "shape": "ForkJoinBar",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Join»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1",
+      "label": "m1",
+      "shape": "MergeDiamond",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Merge»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::start",
+      "label": "start",
+      "shape": "StartCircle",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«Start»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA",
+      "label": "stepA",
+      "shape": "ActionBox",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB",
+      "label": "stepB",
+      "shape": "ActionBox",
+      "parent": "ControlNodeSpec::Pipeline",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1",
+      "kind": "Succession",
+      "label": null,
+      "guard": "true"
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::start",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB",
+      "target": "ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    }
+  ]
+}

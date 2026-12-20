@@ -1,0 +1,107 @@
+{
+  "title": "OuterPkg",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "OuterPkg",
+      "label": "OuterPkg",
+      "shape": "PackageFolder",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«package»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OuterPkg::InnerDefs",
+      "label": "InnerDefs",
+      "shape": "PackageFolder",
+      "parent": "OuterPkg",
+      "is_def": false,
+      "stereotype": "«package»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OuterPkg::InnerDefs::Wheel",
+      "label": "Wheel",
+      "shape": "PartBlock",
+      "parent": "OuterPkg::InnerDefs",
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Wheel",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OuterPkg::InnerUsages",
+      "label": "InnerUsages",
+      "shape": "PackageFolder",
+      "parent": "OuterPkg",
+      "is_def": false,
+      "stereotype": "«package»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OuterPkg::InnerUsages::Tyre",
+      "label": "Tyre",
+      "shape": "GenericElement",
+      "parent": "OuterPkg::InnerUsages",
+      "is_def": false,
+      "stereotype": "«alias»",
+      "type_name": "Wheel",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "OuterPkg::InnerUsages::frontWheel",
+      "label": "frontWheel",
+      "shape": "PartBlock",
+      "parent": "OuterPkg::InnerUsages",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "Wheel",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "OuterPkg::InnerUsages",
+      "target": "OuterPkg::InnerDefs",
+      "kind": "Import",
+      "label": "«import» *",
+      "guard": null
+    },
+    {
+      "source": "OuterPkg::InnerUsages::Tyre",
+      "target": "OuterPkg::InnerDefs::Wheel",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

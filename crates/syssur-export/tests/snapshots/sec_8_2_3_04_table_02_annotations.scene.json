@@ -1,0 +1,60 @@
+{
+  "title": "AnnotationSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "AnnotationSpec::Vehicle",
+      "label": "Vehicle",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Vehicle",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": "Vehicle primary structure.",
+      "ports": []
+    },
+    {
+      "key": "AnnotationSpec::c1",
+      "label": "c1",
+      "shape": "CommentNote",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«comment»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": "Review safety margins.",
+      "ports": []
+    },
+    {
+      "key": "AnnotationSpec::langRep",
+      "label": "langRep",
+      "shape": "CommentNote",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«rep»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "language=\"text\""
+      ],
+      "doc": "Vehicle mass <= 1500 kg",
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "AnnotationSpec::c1",
+      "target": "AnnotationSpec::Vehicle",
+      "kind": "Annotation",
+      "label": null,
+      "guard": null
+    }
+  ]
+}

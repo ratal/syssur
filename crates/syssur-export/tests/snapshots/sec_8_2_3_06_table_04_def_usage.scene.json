@@ -1,0 +1,72 @@
+{
+  "title": "DefUsageSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "DefUsageSpec::BaseUnit",
+      "label": "BaseUnit",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "BaseUnit",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "DefUsageSpec::DriveMode",
+      "label": "DriveMode",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«variation part def»",
+      "type_name": "DriveMode",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "DefUsageSpec::SpecialUnit",
+      "label": "SpecialUnit",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "SpecialUnit",
+      "specializes": "BaseUnit",
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "DefUsageSpec::unit",
+      "label": "unit",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "SpecialUnit",
+      "specializes": null,
+      "multiplicity": 4,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "DefUsageSpec::SpecialUnit",
+      "target": "DefUsageSpec::BaseUnit",
+      "kind": "Specialization",
+      "label": ":>",
+      "guard": null
+    }
+  ]
+}

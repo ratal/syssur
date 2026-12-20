@@ -1862,12 +1862,12 @@ fn tables_5_to_26_stereotypes_and_shapes_match_sysml_v2_spec() {
         (
             "SpecTables::MassAnalysis",
             "«analysis def»",
-            NodeShape::CaseOval,
+            NodeShape::GenericElement,
         ),
         (
             "SpecTables::LoadTest",
             "«verification def»",
-            NodeShape::CaseOval,
+            NodeShape::GenericElement,
         ),
         ("SpecTables::Drive", "«use case def»", NodeShape::CaseOval),
         (

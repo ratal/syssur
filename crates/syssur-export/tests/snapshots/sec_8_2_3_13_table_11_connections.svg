@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="378.0" height="396.0" viewBox="-28.0 -28.0 378.0 396.0">
+  <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
+  <rect x="-28.0" y="-28.0" width="378.0" height="396.0" fill="#ffffff" />
+  <g id="containers">
+    <rect x="32.0" y="32.0" width="258.0" height="276.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action» a2</text>
+  </g>
+  <g id="lifelines">
+  </g>
+  <g id="edges">
+    <polyline points="32.0,170.0 50.0,170.0 50.0,229.3 76.0,229.3" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    <polyline points="226.0,104.0 244.0,104.0 244.0,184.0 58.0,184.0 58.0,258.7 76.0,258.7" fill="none" stroke="#0d9488" stroke-width="1.6" />
+  </g>
+  <g id="nodes">
+    <rect x="96.0" y="76.0" width="130.0" height="56.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="161.0" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
+    <text x="161.0" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">aa</text>
+    <rect x="76.0" y="200.0" width="170.0" height="88.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="161.0" y="213.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
+    <text x="161.0" y="229.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">snd : Snd</text>
+  </g>
+  <g id="ports">
+    <rect x="27.5" y="165.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="24.0" y="173.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ s</text>
+    <rect x="221.5" y="99.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="234.0" y="107.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← target</text>
+    <rect x="71.5" y="224.8" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="68.0" y="232.5" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ payload</text>
+    <rect x="71.5" y="254.2" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="68.0" y="261.8" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ receiver</text>
+  </g>
+  <g id="edge-labels">
+    <rect x="40.8" y="192.4" width="18.4" height="14.5" rx="2" fill="#ffffff" />
+    <text x="50.0" y="204.2" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
+    <rect x="141.8" y="176.8" width="18.4" height="14.5" rx="2" fill="#ffffff" />
+    <text x="151.0" y="188.5" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
+  </g>
+</svg>

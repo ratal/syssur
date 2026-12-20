@@ -1,0 +1,74 @@
+{
+  "title": "InterfaceSpec::System",
+  "view_kind": "Interconnection",
+  "direction": "LeftToRight",
+  "nodes": [
+    {
+      "key": "InterfaceSpec::System",
+      "label": "System",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "System",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "InterfaceSpec::System/InterfaceSpec::System::proc",
+      "label": "proc",
+      "shape": "PartBlock",
+      "parent": "InterfaceSpec::System",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "Processor",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "dataIn",
+          "direction": "Out",
+          "type_label": "DataPort",
+          "is_conjugated": true,
+          "side": "Left"
+        }
+      ]
+    },
+    {
+      "key": "InterfaceSpec::System/InterfaceSpec::System::sensor",
+      "label": "sensor",
+      "shape": "PartBlock",
+      "parent": "InterfaceSpec::System",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "Sensor",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "dataOut",
+          "direction": "Out",
+          "type_label": "DataPort",
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": "InterfaceSpec::System/InterfaceSpec::System::sensor",
+      "target": "InterfaceSpec::System/InterfaceSpec::System::proc",
+      "kind": "Interface",
+      "label": "link : DataLink",
+      "guard": null
+    }
+  ]
+}

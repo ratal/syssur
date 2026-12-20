@@ -1,0 +1,85 @@
+{
+  "title": "ReqSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ReqSpec::Battery",
+      "label": "Battery",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Battery",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ReqSpec::EnergyReq",
+      "label": "EnergyReq",
+      "shape": "RequirementCard",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«requirement def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "subject battery : Battery",
+        "stakeholder safetyTeam"
+      ],
+      "doc": "Battery shall store at least 400 Wh.",
+      "ports": []
+    },
+    {
+      "key": "ReqSpec::SafetyConcern",
+      "label": "SafetyConcern",
+      "shape": "ConstraintCard",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«concern def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ReqSpec::batteryEnergy",
+      "label": "batteryEnergy",
+      "shape": "RequirementCard",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«requirement»",
+      "type_name": "EnergyReq",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "subject battery : Battery",
+        "stakeholder safetyTeam"
+      ],
+      "doc": "Battery shall store at least 400 Wh.",
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "ReqSpec::Battery",
+      "target": "ReqSpec::batteryEnergy",
+      "kind": "Satisfy",
+      "label": "«satisfy»",
+      "guard": null
+    },
+    {
+      "source": "ReqSpec::batteryEnergy",
+      "target": "ReqSpec::EnergyReq",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

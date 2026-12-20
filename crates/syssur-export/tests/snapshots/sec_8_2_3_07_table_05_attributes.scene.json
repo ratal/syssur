@@ -1,0 +1,39 @@
+{
+  "title": "AttributeSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "AttributeSpec::Motor",
+      "label": "Motor",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Motor",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "peakTorque : TorqueValue = 250.0",
+        "nominalVoltage : Real = 48.0"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AttributeSpec::TorqueValue",
+      "label": "TorqueValue",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«attribute def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

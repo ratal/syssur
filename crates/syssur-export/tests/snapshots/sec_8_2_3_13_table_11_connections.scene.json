@@ -1,0 +1,96 @@
+{
+  "title": "ConnectionSpec::a2",
+  "view_kind": "ActionFlow",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ConnectionSpec::a2",
+      "label": "a2",
+      "shape": "ActionBox",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "s",
+          "direction": "In",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        }
+      ]
+    },
+    {
+      "key": "ConnectionSpec::a2/ConnectionSpec::a2::aa",
+      "label": "aa",
+      "shape": "ActionBox",
+      "parent": "ConnectionSpec::a2",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "target",
+          "direction": "Out",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    },
+    {
+      "key": "ConnectionSpec::a2/ConnectionSpec::a2::snd",
+      "label": "snd",
+      "shape": "ActionBox",
+      "parent": "ConnectionSpec::a2",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": "Snd",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "payload",
+          "direction": "In",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        },
+        {
+          "name": "receiver",
+          "direction": "In",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": "ConnectionSpec::a2",
+      "target": "ConnectionSpec::a2/ConnectionSpec::a2::snd",
+      "kind": "Binding",
+      "label": "=",
+      "guard": null
+    },
+    {
+      "source": "ConnectionSpec::a2/ConnectionSpec::a2::aa",
+      "target": "ConnectionSpec::a2/ConnectionSpec::a2::snd",
+      "kind": "Binding",
+      "label": "=",
+      "guard": null
+    }
+  ]
+}

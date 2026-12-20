@@ -167,6 +167,7 @@ pub(crate) fn collect_nested_part_satisfies(
                                 },
                                 is_def: false,
                                 type_def,
+                                specializes: vec![],
                                 params,
                                 detail: None,
                                 return_param,

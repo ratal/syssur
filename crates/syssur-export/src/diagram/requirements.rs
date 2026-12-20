@@ -29,7 +29,7 @@ pub(super) fn resolve_trace_target_context(
     let head_short = head.rsplit("::").next().unwrap_or(head);
 
     let default_shape = if kind == RelationshipKind::Verify {
-        NodeShape::CaseOval
+        NodeShape::GenericElement
     } else {
         NodeShape::PartBlock
     };
@@ -57,8 +57,13 @@ pub(super) fn resolve_trace_target_context(
                 type_def: elem.type_ref.clone(),
                 attributes: vec![],
                 is_def: elem.is_def,
-                shape: NodeShape::CaseOval,
-                stereotype: "«verification»".to_string(),
+                shape: NodeShape::GenericElement,
+                stereotype: if elem.is_def {
+                    "«verification def»"
+                } else {
+                    "«verification»"
+                }
+                .to_string(),
                 source_file: elem.span.file.clone(),
                 span: elem.span.clone(),
             };

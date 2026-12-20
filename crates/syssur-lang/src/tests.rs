@@ -633,7 +633,7 @@ requirement workshopSpecification {
     let nested_p = &parsed.graph.requirements[&spec.children[0]];
     assert_eq!(
         nested_p.type_def.as_ref().map(|t| t.as_str()),
-        Some("SafePressure")
+        Some("CompressorRequirements::SafePressure")
     );
     assert_eq!(
         nested_p

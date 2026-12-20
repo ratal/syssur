@@ -143,173 +143,29 @@ pub(super) fn push_generic_element_node(
     let mods = graph.element_modifiers.get(&elem.id);
     let is_individual = mods.is_some_and(|m| m.is_individual);
     let is_ref = mods.is_some_and(|m| m.is_ref);
-    let (shape, stereo): (NodeShape, &str) = match elem.kind {
-        SysmlElementKind::Constraint => (
-            NodeShape::ConstraintCard,
-            if elem.is_def {
-                "«constraint def»"
-            } else {
-                "«constraint»"
-            },
-        ),
-        SysmlElementKind::AssertConstraint => (NodeShape::ConstraintCard, "«assert constraint»"),
-        SysmlElementKind::Concern => (
-            NodeShape::ConstraintCard,
-            if elem.is_def {
-                "«concern def»"
-            } else {
-                "«concern»"
-            },
-        ),
-        SysmlElementKind::Actor => (NodeShape::ActorStickFigure, "«actor»"),
-        SysmlElementKind::TerminateAction => (NodeShape::TerminateCross, "«terminate»"),
-        SysmlElementKind::UseCase
-        | SysmlElementKind::IncludeUseCase
-        | SysmlElementKind::AnalysisCase
-        | SysmlElementKind::VerificationCase
-        | SysmlElementKind::Case => (
-            NodeShape::CaseOval,
-            match elem.kind {
-                SysmlElementKind::UseCase => {
-                    if elem.is_def {
-                        "«use case def»"
-                    } else {
-                        "«use case»"
-                    }
-                }
-                SysmlElementKind::IncludeUseCase => "«use case»",
-                SysmlElementKind::AnalysisCase => {
-                    if elem.is_def {
-                        "«analysis def»"
-                    } else {
-                        "«analysis»"
-                    }
-                }
-                SysmlElementKind::VerificationCase => {
-                    if elem.is_def {
-                        "«verification def»"
-                    } else {
-                        "«verification»"
-                    }
-                }
-                _ => {
-                    if elem.is_def {
-                        "«case def»"
-                    } else {
-                        "«case»"
-                    }
-                }
-            },
-        ),
-        _ => (
-            NodeShape::GenericElement,
-            match elem.kind {
-                SysmlElementKind::Item => match (elem.is_def, is_individual) {
-                    (true, true) => "«individual item def»",
-                    (true, false) => "«item def»",
-                    (false, true) => "«individual item»",
-                    (false, false) => "«item»",
-                },
-                SysmlElementKind::Attribute => {
-                    if elem.is_def {
-                        "«attribute def»"
-                    } else {
-                        "«attribute»"
-                    }
-                }
-                SysmlElementKind::Enum => {
-                    if elem.is_def {
-                        "«enumeration def»"
-                    } else {
-                        "«enum»"
-                    }
-                }
-                SysmlElementKind::Occurrence => match (elem.is_def, is_individual, is_ref) {
-                    (true, true, _) => "«individual occurrence def»",
-                    (true, false, _) => "«occurrence def»",
-                    (false, true, true) => "«ref individual occurrence»",
-                    (false, true, false) => "«individual occurrence»",
-                    (false, false, true) => "«ref occurrence»",
-                    (false, false, false) => "«occurrence»",
-                },
-                SysmlElementKind::Timeslice => {
-                    if is_individual {
-                        "«individual timeslice»"
-                    } else {
-                        "«timeslice»"
-                    }
-                }
-                SysmlElementKind::Snapshot => {
-                    if is_individual {
-                        "«individual snapshot»"
-                    } else {
-                        "«snapshot»"
-                    }
-                }
-                SysmlElementKind::EventOccurrence => "«event occurrence»",
-                SysmlElementKind::Calc => {
-                    if elem.is_def {
-                        "«calc def»"
-                    } else {
-                        "«calc»"
-                    }
-                }
-                SysmlElementKind::Connection => {
-                    if elem.is_def {
-                        "«connection def»"
-                    } else {
-                        "«connection»"
-                    }
-                }
-                SysmlElementKind::Interface => {
-                    if elem.is_def {
-                        "«interface def»"
-                    } else {
-                        "«interface»"
-                    }
-                }
-                SysmlElementKind::Allocation => {
-                    if elem.is_def {
-                        "«allocation def»"
-                    } else {
-                        "«allocation»"
-                    }
-                }
-                SysmlElementKind::Flow => {
-                    if elem.is_def {
-                        "«flow def»"
-                    } else {
-                        "«flow»"
-                    }
-                }
-                SysmlElementKind::Viewpoint => {
-                    if elem.is_def {
-                        "«viewpoint def»"
-                    } else {
-                        "«viewpoint»"
-                    }
-                }
-                SysmlElementKind::Rendering => {
-                    if elem.is_def {
-                        "«rendering def»"
-                    } else {
-                        "«rendering»"
-                    }
-                }
-                SysmlElementKind::Metadata => "«metadata def»",
-                SysmlElementKind::PerformAction => "«perform action»",
-                SysmlElementKind::SendAction => "«send action»",
-                SysmlElementKind::AcceptAction => "«accept action»",
-                SysmlElementKind::AssignAction => "«assign»",
-                SysmlElementKind::LoopAction => "«loop»",
-                SysmlElementKind::IfAction => "«if»",
-                SysmlElementKind::ExhibitState => "«exhibit state»",
-                SysmlElementKind::Subject => "«subject»",
-                SysmlElementKind::Stakeholder => "«stakeholder»",
-                SysmlElementKind::Comment => "«comment»",
-                _ => "«element»",
-            },
-        ),
+    let base_spec = super::super::metaclass_spec::spec_for_generic(elem.kind, elem.is_def);
+    let shape = base_spec.shape;
+    let stereo: &str = match elem.kind {
+        SysmlElementKind::Item => match (elem.is_def, is_individual) {
+            (true, true) => "«individual item def»",
+            (true, false) => "«item def»",
+            (false, true) => "«individual item»",
+            (false, false) => "«item»",
+        },
+        SysmlElementKind::Occurrence => match (elem.is_def, is_individual, is_ref) {
+            (true, true, _) => "«individual occurrence def»",
+            (true, false, _) => "«occurrence def»",
+            (false, true, true) => "«ref individual occurrence»",
+            (false, true, false) => "«individual occurrence»",
+            (false, false, true) => "«ref occurrence»",
+            (false, false, false) => "«occurrence»",
+        },
+        SysmlElementKind::Timeslice if is_individual => "«individual timeslice»",
+        SysmlElementKind::Timeslice => "«timeslice»",
+        SysmlElementKind::Snapshot if is_individual => "«individual snapshot»",
+        SysmlElementKind::Snapshot => "«snapshot»",
+        SysmlElementKind::Allocation if !elem.is_def => "«allocation»",
+        _ => base_spec.stereotype,
     };
     let is_abstract = graph
         .element_modifiers

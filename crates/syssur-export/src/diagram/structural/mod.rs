@@ -398,6 +398,195 @@ fn populate_filtered_structural_nodes(
         }
     }
 
+    for pd in graph.port_defs.values() {
+        if extra_count >= max_extras {
+            break;
+        }
+        if !super::filter_allows_element(graph, filter, &pd.id, "PortDefinition")
+            || !filter.matches_element(&pd.id)
+        {
+            continue;
+        }
+        let path = InstancePath::root(pd.id.clone());
+        if !expanded_keys.insert(path.canonical_key()) {
+            continue;
+        }
+        extra_count += 1;
+        let specializes = if pd.specializes.is_empty() {
+            None
+        } else {
+            Some(
+                pd.specializes
+                    .iter()
+                    .map(|s| s.short_name())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+        };
+        let (mut width, mut height) = fit_generic_element_size(
+            "«port def»",
+            &pd.name,
+            specializes.as_deref(),
+            NodeShape::GenericElement,
+            false,
+        );
+        if !pd.features.is_empty() {
+            let feat_w = pd
+                .features
+                .iter()
+                .take(8)
+                .map(|f| f.chars().count() as f32 * 6.8 + 20.0)
+                .fold(0.0f32, f32::max);
+            width = width.max(feat_w).min(420.0);
+            let shown = pd.features.len().min(8) + usize::from(pd.features.len() > 8);
+            height = height.max(44.0 + shown as f32 * 14.5 + 8.0);
+        }
+        input.nodes.push(LayoutNodeSpec {
+            path: path.clone(),
+            parent: None,
+            label: pd.name.clone(),
+            shape: NodeShape::GenericElement,
+            width,
+            height,
+            header_height: 0.0,
+            ports: vec![],
+            span: pd.span.clone(),
+        });
+        meta.insert(
+            path.canonical_key(),
+            NodeMeta {
+                is_def: true,
+                type_name: None,
+                type_def: Some(pd.id.clone()),
+                specializes,
+                multiplicity: None,
+                source_file: pd.span.file.clone(),
+                origin: FeatureOrigin::Owned,
+                attributes: pd.features.clone(),
+                short_id: None,
+                doc: None,
+                stereotype: "«port def»".to_string(),
+                badges: super::badges_for_element(graph, &pd.id),
+            },
+        );
+    }
+
+    for act in graph.actions.values() {
+        if extra_count >= max_extras {
+            break;
+        }
+        // Keep only package/part-level actions in General view (skip internal control steps
+        // whose owning action is already present in `graph.actions`).
+        if act
+            .id
+            .as_str()
+            .rsplit_once("::")
+            .is_some_and(|(parent, _)| graph.actions.contains_key(&ElementId::new(parent)))
+        {
+            continue;
+        }
+        let act_meta = if act.is_def {
+            "ActionDefinition"
+        } else {
+            "ActionUsage"
+        };
+        if !super::filter_allows_element(graph, filter, &act.id, act_meta)
+            || !filter.matches_element(&act.id)
+        {
+            continue;
+        }
+        let path = InstancePath::root(act.id.clone());
+        if !expanded_keys.insert(path.canonical_key()) {
+            continue;
+        }
+        extra_count += 1;
+        let is_individual = graph
+            .element_modifiers
+            .get(&act.id)
+            .is_some_and(|m| m.is_individual);
+        let act_stereo = match (act.kind, act.is_def, is_individual) {
+            (_, true, true) => "«individual action def»",
+            (_, true, false) => "«action def»",
+            (syssur_model::ActionNodeKind::Perform, false, _) => "«perform action»",
+            (_, false, true) => "«individual action»",
+            (_, false, false) => "«action»",
+        };
+        let mut act_attrs = Vec::new();
+        for p in &act.params {
+            let dir = match p.direction {
+                syssur_model::PortDirection::In => "in ",
+                syssur_model::PortDirection::Out => "out ",
+                syssur_model::PortDirection::InOut => "inout ",
+            };
+            let ty = p
+                .port_def
+                .as_ref()
+                .map(|t| format!(" : {}", t.short_name()))
+                .unwrap_or_default();
+            act_attrs.push(format!("{dir}{}{ty}", p.name));
+        }
+        if let Some(ref ret) = act.return_param {
+            act_attrs.push(format!("return {ret}"));
+        }
+        if !act.children.is_empty() {
+            act_attrs.push("## actions".to_string());
+            for ch in act.children.iter().take(12) {
+                act_attrs.push(ch.name.clone());
+            }
+        }
+        let (mut width, mut height) =
+            fit_labeled_box_size(act_stereo, &act.name, !act.is_def, 130.0);
+        if !act_attrs.is_empty() {
+            let attr_w = act_attrs
+                .iter()
+                .take(10)
+                .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
+                .fold(0.0f32, f32::max);
+            width = width.max(attr_w).min(420.0);
+            let shown = act_attrs.len().min(10) + usize::from(act_attrs.len() > 10);
+            height = height.max(46.0 + shown as f32 * 14.5 + 8.0);
+        }
+        input.nodes.push(LayoutNodeSpec {
+            path: path.clone(),
+            parent: None,
+            label: act.name.clone(),
+            shape: NodeShape::ActionBox,
+            width,
+            height,
+            header_height: 0.0,
+            ports: vec![],
+            span: act.span.clone(),
+        });
+        let act_specializes = if act.specializes.is_empty() {
+            None
+        } else {
+            Some(
+                act.specializes
+                    .iter()
+                    .map(|s| s.short_name())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+        };
+        meta.insert(
+            path.canonical_key(),
+            NodeMeta {
+                is_def: act.is_def,
+                type_name: act.type_def.as_ref().map(|t| t.short_name().to_string()),
+                type_def: act.type_def.clone().or_else(|| Some(act.id.clone())),
+                specializes: act_specializes,
+                multiplicity: None,
+                source_file: act.span.file.clone(),
+                origin: FeatureOrigin::Owned,
+                attributes: act_attrs,
+                short_id: None,
+                doc: act.doc.clone(),
+                stereotype: act_stereo.to_string(),
+                badges: super::badges_for_element(graph, &act.id),
+            },
+        );
+    }
+
     for view in graph.views.values() {
         if extra_count >= max_extras {
             break;
@@ -617,8 +806,8 @@ pub(super) fn build_structural_layout(
                         view_kind,
                         include_root_parent,
                         filter: &pkg_filter,
-                        max_part_defs: 48,
-                        max_extras: 48,
+                        max_part_defs: 256,
+                        max_extras: 256,
                         active_view_id: None,
                     },
                     &mut expanded_keys,
@@ -1625,6 +1814,75 @@ pub(super) fn build_structural_layout(
                                     span: pkg.span.clone(),
                                 });
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Port definition specialization relationships (OMG SysML v2.0 Table 10)
+        if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Specialization)) {
+            for (pidx, pd) in graph.port_defs.values().enumerate() {
+                let pd_path = InstancePath::root(pd.id.clone());
+                if !expanded_keys.contains(&pd_path.canonical_key()) {
+                    continue;
+                }
+                for (sidx, sup_id) in pd.specializes.iter().enumerate() {
+                    let sup_short = sup_id.short_name();
+                    if let Some(sup_pd) = graph.port_defs.get(sup_id).or_else(|| {
+                        graph.port_defs.values().find(|cand| {
+                            cand.id != pd.id
+                                && (cand.name == sup_short || cand.id.short_name() == sup_short)
+                        })
+                    }) {
+                        let sup_path = InstancePath::root(sup_pd.id.clone());
+                        if sup_pd.id != pd.id && expanded_keys.contains(&sup_path.canonical_key()) {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("port_spec#{pidx}#{sidx}"),
+                                source_node: pd_path.clone(),
+                                source_port: None,
+                                target_node: sup_path,
+                                target_port: None,
+                                kind: RelationshipKind::Specialization,
+                                label: Some(":>".to_string()),
+                                guard: None,
+                                span: pd.span.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Action definition / usage specialization relationships (OMG SysML v2.0 Table 15)
+        if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Specialization)) {
+            for (aidx, act) in graph.actions.values().enumerate() {
+                let act_path = InstancePath::root(act.id.clone());
+                if !expanded_keys.contains(&act_path.canonical_key()) {
+                    continue;
+                }
+                for (sidx, sup_id) in act.specializes.iter().enumerate() {
+                    let sup_short = sup_id.short_name();
+                    if let Some(sup_act) = graph.actions.get(sup_id).or_else(|| {
+                        graph.actions.values().find(|cand| {
+                            cand.id != act.id
+                                && (cand.name == sup_short || cand.id.short_name() == sup_short)
+                        })
+                    }) {
+                        let sup_path = InstancePath::root(sup_act.id.clone());
+                        if sup_act.id != act.id && expanded_keys.contains(&sup_path.canonical_key())
+                        {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("act_spec#{aidx}#{sidx}"),
+                                source_node: act_path.clone(),
+                                source_port: None,
+                                target_node: sup_path,
+                                target_port: None,
+                                kind: RelationshipKind::Specialization,
+                                label: Some(":>".to_string()),
+                                guard: None,
+                                span: act.span.clone(),
+                            });
                         }
                     }
                 }

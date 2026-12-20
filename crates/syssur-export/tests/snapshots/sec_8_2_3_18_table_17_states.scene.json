@@ -1,0 +1,91 @@
+{
+  "title": "StateSpec::OperatingMode",
+  "view_kind": "StateTransition",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "StateSpec::OperatingMode",
+      "label": "OperatingMode",
+      "shape": "StateBox",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«state def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "label": "active",
+      "shape": "StateBox",
+      "parent": "StateSpec::OperatingMode",
+      "is_def": false,
+      "stereotype": "«parallel state»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "do / monitor"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "label": "idle",
+      "shape": "StateBox",
+      "parent": "StateSpec::OperatingMode",
+      "is_def": false,
+      "stereotype": "«state»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "entry / initIdle",
+        "exit / leaveIdle"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::start",
+      "label": "start",
+      "shape": "StartCircle",
+      "parent": "StateSpec::OperatingMode",
+      "is_def": false,
+      "stereotype": "«start»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "kind": "Transition",
+      "label": "StopCmd",
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "kind": "Transition",
+      "label": "StartCmd",
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::start",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "kind": "Transition",
+      "label": null,
+      "guard": null
+    }
+  ]
+}

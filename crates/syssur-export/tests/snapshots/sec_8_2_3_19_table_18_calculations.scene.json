@@ -1,0 +1,48 @@
+{
+  "title": "CalcSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "CalcSpec::ComputePower",
+      "label": "ComputePower",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«calc def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "in voltage : Real",
+        "in current : Real",
+        "return power : Real = voltage * current"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "CalcSpec::totalPower",
+      "label": "totalPower",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«calc»",
+      "type_name": "ComputePower",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "CalcSpec::totalPower",
+      "target": "CalcSpec::ComputePower",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

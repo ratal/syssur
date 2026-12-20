@@ -14,3 +14,4 @@ tiny-skia = { workspace = true }
 
 [dev-dependencies]
 syssur-lang = { workspace = true }
+serde_json = { workspace = true }

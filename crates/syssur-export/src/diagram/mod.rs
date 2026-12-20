@@ -1,4 +1,5 @@
 mod action_flow;
+pub mod metaclass_spec;
 mod requirements;
 mod sequence;
 pub mod sizing;
@@ -11,7 +12,7 @@ use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};
 use syssur_model::{
     ActionNode, DefinitionGraph, ElementId, FeatureOrigin, MetadataAnnotation, PartUsage,
-    PortUsage, SysmlElement, SysmlElementKind, ViewFilter, ViewKind,
+    PortUsage, SysmlElement, ViewFilter, ViewKind,
 };
 
 #[derive(Clone, Debug)]
@@ -126,45 +127,7 @@ pub fn filter_allows_element(
 }
 
 pub fn generic_element_metaclass(elem: &SysmlElement) -> &'static str {
-    match (elem.kind, elem.is_def) {
-        (SysmlElementKind::Attribute, true) => "AttributeDefinition",
-        (SysmlElementKind::Attribute, false) => "AttributeUsage",
-        (SysmlElementKind::Enum, true) => "EnumerationDefinition",
-        (SysmlElementKind::Enum, false) => "EnumerationUsage",
-        (SysmlElementKind::Item, true) => "ItemDefinition",
-        (SysmlElementKind::Item, false) => "ItemUsage",
-        (SysmlElementKind::Occurrence, true) => "OccurrenceDefinition",
-        (SysmlElementKind::Occurrence, false) => "OccurrenceUsage",
-        (SysmlElementKind::Connection, true) => "ConnectionDefinition",
-        (SysmlElementKind::Connection, false) => "ConnectionUsage",
-        (SysmlElementKind::Interface, true) => "InterfaceDefinition",
-        (SysmlElementKind::Interface, false) => "InterfaceUsage",
-        (SysmlElementKind::Allocation, true) => "AllocationDefinition",
-        (SysmlElementKind::Allocation, false) => "AllocationUsage",
-        (SysmlElementKind::Flow, true) => "FlowConnectionDefinition",
-        (SysmlElementKind::Flow, false) => "FlowConnectionUsage",
-        (SysmlElementKind::Constraint, true) => "ConstraintDefinition",
-        (SysmlElementKind::Constraint, false) => "ConstraintUsage",
-        (SysmlElementKind::Concern, true) => "ConcernDefinition",
-        (SysmlElementKind::Concern, false) => "ConcernUsage",
-        (SysmlElementKind::Calc, true) => "CalculationDefinition",
-        (SysmlElementKind::Calc, false) => "CalculationUsage",
-        (SysmlElementKind::Case, true) => "CaseDefinition",
-        (SysmlElementKind::Case, false) => "CaseUsage",
-        (SysmlElementKind::UseCase, true) => "UseCaseDefinition",
-        (SysmlElementKind::UseCase, false) => "UseCaseUsage",
-        (SysmlElementKind::AnalysisCase, true) => "AnalysisCaseDefinition",
-        (SysmlElementKind::AnalysisCase, false) => "AnalysisCaseUsage",
-        (SysmlElementKind::VerificationCase, true) => "VerificationCaseDefinition",
-        (SysmlElementKind::VerificationCase, false) => "VerificationCaseUsage",
-        (SysmlElementKind::Viewpoint, true) => "ViewpointDefinition",
-        (SysmlElementKind::Viewpoint, false) => "ViewpointUsage",
-        (SysmlElementKind::Rendering, true) => "RenderingDefinition",
-        (SysmlElementKind::Rendering, false) => "RenderingUsage",
-        (SysmlElementKind::Metadata, true) => "MetadataDefinition",
-        (SysmlElementKind::Metadata, false) => "MetadataUsage",
-        _ => "Usage",
-    }
+    metaclass_spec::metaclass_for_generic(elem.kind, elem.is_def)
 }
 
 fn parse_asil_badge(raw: &str) -> Option<(&'static str, &'static str, [u8; 3])> {

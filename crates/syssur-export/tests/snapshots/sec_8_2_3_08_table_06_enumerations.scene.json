@@ -1,0 +1,43 @@
+{
+  "title": "EnumSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "EnumSpec::GearPosition",
+      "label": "GearPosition",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«enumeration def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "park",
+        "reverse",
+        "neutral",
+        "drive"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "EnumSpec::Transmission",
+      "label": "Transmission",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Transmission",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "gear : GearPosition"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

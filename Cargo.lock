@@ -5815,6 +5815,7 @@ dependencies = [
  "epaint_default_fonts",
  "resvg",
  "serde",
+ "serde_json",
  "syssur-lang",
  "syssur-layout",
  "syssur-model",

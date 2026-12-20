@@ -1,0 +1,124 @@
+{
+  "title": "ViewSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ViewSpec::GraphRendering",
+      "label": "GraphRendering",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«rendering def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ViewSpec::Rover",
+      "label": "Rover",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Rover",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ViewSpec::StructureViewDef",
+      "label": "StructureViewDef",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«view def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## viewpoints",
+        "StructureViewpoint",
+        "## rendering",
+        "GraphRendering"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ViewSpec::StructureViewpoint",
+      "label": "StructureViewpoint",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«viewpoint def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": "Stakeholders inspecting structure.",
+      "ports": []
+    },
+    {
+      "key": "ViewSpec::roverView",
+      "label": "roverView",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«view»",
+      "type_name": "StructureViewDef",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## exposes",
+        "ViewSpec::Rover",
+        "## rendering",
+        "GraphRendering"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "ViewSpec::StructureViewDef",
+      "target": "ViewSpec::GraphRendering",
+      "kind": "Dependency",
+      "label": "«render»",
+      "guard": null
+    },
+    {
+      "source": "ViewSpec::StructureViewDef",
+      "target": "ViewSpec::StructureViewpoint",
+      "kind": "Satisfy",
+      "label": "«satisfy»",
+      "guard": null
+    },
+    {
+      "source": "ViewSpec::roverView",
+      "target": "ViewSpec::GraphRendering",
+      "kind": "Dependency",
+      "label": "«render»",
+      "guard": null
+    },
+    {
+      "source": "ViewSpec::roverView",
+      "target": "ViewSpec::Rover",
+      "kind": "Expose",
+      "label": "«expose»",
+      "guard": null
+    },
+    {
+      "source": "ViewSpec::roverView",
+      "target": "ViewSpec::StructureViewDef",
+      "kind": "Specialization",
+      "label": "«type»",
+      "guard": null
+    }
+  ]
+}

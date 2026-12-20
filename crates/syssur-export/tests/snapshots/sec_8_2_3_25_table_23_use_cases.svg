@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="764.0" height="489.5" viewBox="-28.0 -28.0 764.0 489.5">
+  <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
+  <rect x="-28.0" y="-28.0" width="764.0" height="489.5" fill="#ffffff" />
+  <g id="containers">
+  </g>
+  <g id="lifelines">
+  </g>
+  <g id="edges">
+    <polyline points="336.0,287.5 336.0,305.5 425.0,305.5 425.0,355.5" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    <polyline points="221.8,106.0 221.8,124.0 336.0,124.0 336.0,174.0" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    <polyline points="221.8,106.0 221.8,189.8 107.5,189.8 107.5,207.8" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="107.5,207.8 102.0,196.8 113.0,196.8" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <polyline points="336.0,287.5 336.0,337.5 247.0,337.5 247.0,355.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
+    <polyline points="242.5,346.5 247.0,355.5 251.5,346.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
+  </g>
+  <g id="nodes">
+    <ellipse cx="336.0" cy="230.8" rx="105.0" ry="56.8" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="336.0" y="189.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«use case def»</text>
+    <text x="336.0" y="205.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">DriveVehicle</text>
+    <circle cx="221.8" cy="46.0" r="9.0" fill="none" stroke="#0f172a" stroke-width="1.6" />
+    <line x1="221.8" y1="55.0" x2="221.8" y2="81.0" stroke="#0f172a" stroke-width="1.6" />
+    <line x1="207.8" y1="61.0" x2="235.8" y2="61.0" stroke="#0f172a" stroke-width="1.6" />
+    <line x1="221.8" y1="81.0" x2="209.8" y2="99.0" stroke="#0f172a" stroke-width="1.6" />
+    <line x1="221.8" y1="81.0" x2="233.8" y2="99.0" stroke="#0f172a" stroke-width="1.6" />
+    <text x="221.8" y="113.9" font-size="11.5" fill="#0f172a" text-anchor="middle" font-weight="bold">driver : Driver</text>
+    <ellipse cx="247.0" cy="378.5" rx="65.0" ry="23.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="247.0" y="371.1" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«use case»</text>
+    <text x="247.0" y="387.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">startEngine</text>
+    <rect x="360.0" y="355.5" width="130.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="425.0" y="369.1" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«subject»</text>
+    <text x="425.0" y="385.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">vehicle</text>
+    <rect x="32.0" y="207.8" width="151.0" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="107.5" y="221.4" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="107.5" y="237.5" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Driver : Driver</text>
+    <ellipse cx="611.0" cy="55.0" rx="65.0" ry="23.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="611.0" y="47.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«use case»</text>
+    <text x="611.0" y="63.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">startEngine</text>
+  </g>
+  <g id="ports">
+  </g>
+  <g id="edge-labels">
+    <rect x="133.6" y="177.5" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="164.6" y="189.5" font-size="10.5" fill="#b45309" text-anchor="middle" class="mono">typed by</text>
+    <rect x="257.2" y="325.2" width="68.6" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="291.5" y="337.3" font-size="10.5" fill="#1d4ed8" text-anchor="middle" class="mono">«include»</text>
+  </g>
+</svg>

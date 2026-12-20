@@ -1,0 +1,42 @@
+{
+  "title": "ConstraintSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ConstraintSpec::Drone",
+      "label": "Drone",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Drone",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "mass : Real = 1.2"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ConstraintSpec::MassLimit",
+      "label": "MassLimit",
+      "shape": "ConstraintCard",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«constraint def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "in actualMass : Real",
+        "in maxMass : Real",
+        "= actualMass <= maxMass"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

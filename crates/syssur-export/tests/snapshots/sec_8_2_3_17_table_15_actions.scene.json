@@ -1,0 +1,145 @@
+{
+  "title": "ActionSpec::RunMission",
+  "view_kind": "ActionFlow",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ActionSpec::RunMission",
+      "label": "RunMission",
+      "shape": "ActionBox",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«action def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "cmd",
+          "direction": "In",
+          "type_label": "Signal",
+          "is_conjugated": false,
+          "side": "Left"
+        },
+        {
+          "name": "status",
+          "direction": "Out",
+          "type_label": "Signal",
+          "is_conjugated": false,
+          "side": "Right"
+        }
+      ]
+    },
+    {
+      "key": "ActionSpec::RunMission/ActionSpec::RunMission::Terminate_2",
+      "label": "Terminate_2",
+      "shape": "TerminateCross",
+      "parent": "ActionSpec::RunMission",
+      "is_def": false,
+      "stereotype": "«Terminate»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ActionSpec::RunMission/ActionSpec::RunMission::execute",
+      "label": "execute",
+      "shape": "ActionBox",
+      "parent": "ActionSpec::RunMission",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ActionSpec::RunMission/ActionSpec::RunMission::execute/ActionSpec::RunMission::execute::send status via this to validate",
+      "label": "send status via this to validate",
+      "shape": "ActionBox",
+      "parent": "ActionSpec::RunMission/ActionSpec::RunMission::execute",
+      "is_def": false,
+      "stereotype": "«send action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "receiver",
+          "direction": "In",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        }
+      ]
+    },
+    {
+      "key": "ActionSpec::RunMission/ActionSpec::RunMission::validate",
+      "label": "validate",
+      "shape": "ActionBox",
+      "parent": "ActionSpec::RunMission",
+      "is_def": false,
+      "stereotype": "«action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "ok",
+          "direction": "Out",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Right"
+        },
+        {
+          "name": "s",
+          "direction": "In",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": "ActionSpec::RunMission",
+      "target": "ActionSpec::RunMission/ActionSpec::RunMission::validate",
+      "kind": "Binding",
+      "label": "=",
+      "guard": null
+    },
+    {
+      "source": "ActionSpec::RunMission/ActionSpec::RunMission::execute",
+      "target": "ActionSpec::RunMission/ActionSpec::RunMission::Terminate_2",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ActionSpec::RunMission/ActionSpec::RunMission::validate",
+      "target": "ActionSpec::RunMission/ActionSpec::RunMission::execute",
+      "kind": "Succession",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ActionSpec::RunMission/ActionSpec::RunMission::validate",
+      "target": "ActionSpec::RunMission/ActionSpec::RunMission::execute/ActionSpec::RunMission::execute::send status via this to validate",
+      "kind": "Binding",
+      "label": "=",
+      "guard": null
+    }
+  ]
+}

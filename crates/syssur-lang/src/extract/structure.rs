@@ -50,50 +50,125 @@ pub(crate) fn build_part_usage(
     if let Some(body) = &usage.body {
         for member in body {
             let mspan = Span::new(file, member.span.start as usize, member.span.end as usize);
-            if let MemberKind::Usage(child) = &member.kind {
-                if child.kind == UsageKind::Part {
-                    if let Some(np) = build_part_usage(file, &id, child, mspan.clone(), graph) {
-                        extract_prefix_metadata(&child.prefix.metadata, &np.id, &mspan, graph);
-                        nested_parts.push(np);
-                    }
-                } else if child.kind == UsageKind::Port {
-                    if let Some(port) = build_port_usage(&id, child, mspan.clone(), graph) {
-                        extract_prefix_metadata(&child.prefix.metadata, &port.id, &mspan, graph);
-                        ports.push(port);
-                    }
-                } else if child.kind == UsageKind::Attribute {
-                    if let Some(attr) = build_attribute_usage(&id, child, mspan.clone()) {
-                        let cmods = crate::ast_util::usage_modifiers(None, child);
-                        if cmods.is_variation || cmods.is_variant {
-                            graph.element_modifiers.insert(attr.id.clone(), cmods);
+            match &member.kind {
+                MemberKind::Definition(nested_def) => {
+                    super::extract_definition(
+                        file,
+                        Some(&id),
+                        member.visibility,
+                        nested_def,
+                        mspan,
+                        graph,
+                    );
+                }
+                MemberKind::Usage(child) => {
+                    if child.kind == UsageKind::Part {
+                        if let Some(np) = build_part_usage(file, &id, child, mspan.clone(), graph) {
+                            extract_prefix_metadata(&child.prefix.metadata, &np.id, &mspan, graph);
+                            nested_parts.push(np);
                         }
-                        extract_prefix_metadata(&child.prefix.metadata, &attr.id, &mspan, graph);
-                        attributes.push(attr);
-                    }
-                } else if child.kind == UsageKind::Metadata {
-                    extract_metadata_usage(&id, child, mspan.clone(), graph);
-                    insert_metadata_element_if_anchored(&id, child, mspan, graph);
-                } else if matches!(
-                    child.kind,
-                    UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
-                ) {
-                    extract_geometry_from_usage(&id, child, mspan, false, graph);
-                    if let Some(lbl) = format_owned_part_feature(child) {
-                        owned_features.push(lbl);
-                    }
-                } else if matches!(
-                    child.kind,
-                    UsageKind::Ref
-                        | UsageKind::Event
-                        | UsageKind::AssertConstraint
-                        | UsageKind::Exhibit
-                        | UsageKind::Perform
-                        | UsageKind::Extended
-                ) {
-                    if let Some(lbl) = format_owned_part_feature(child) {
-                        owned_features.push(lbl);
+                    } else if child.kind == UsageKind::Port {
+                        if let Some(port) = build_port_usage(&id, child, mspan.clone(), graph) {
+                            extract_prefix_metadata(
+                                &child.prefix.metadata,
+                                &port.id,
+                                &mspan,
+                                graph,
+                            );
+                            ports.push(port);
+                        }
+                    } else if child.kind == UsageKind::Attribute {
+                        if let Some(attr) = build_attribute_usage(&id, child, mspan.clone()) {
+                            let cmods = crate::ast_util::usage_modifiers(None, child);
+                            if cmods.is_variation || cmods.is_variant {
+                                graph.element_modifiers.insert(attr.id.clone(), cmods);
+                            }
+                            extract_prefix_metadata(
+                                &child.prefix.metadata,
+                                &attr.id,
+                                &mspan,
+                                graph,
+                            );
+                            attributes.push(attr);
+                        }
+                    } else if child.kind == UsageKind::Metadata {
+                        extract_metadata_usage(&id, child, mspan.clone(), graph);
+                        insert_metadata_element_if_anchored(&id, child, mspan, graph);
+                    } else if matches!(
+                        child.kind,
+                        UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
+                    ) {
+                        extract_geometry_from_usage(&id, child, mspan, false, graph);
+                        if let Some(lbl) = format_owned_part_feature(child) {
+                            owned_features.push(lbl);
+                        }
+                    } else if matches!(
+                        child.kind,
+                        UsageKind::State
+                            | UsageKind::Action
+                            | UsageKind::Perform
+                            | UsageKind::Exhibit
+                            | UsageKind::Analysis
+                            | UsageKind::Verification
+                            | UsageKind::Requirement
+                            | UsageKind::UseCase
+                            | UsageKind::Include
+                    ) {
+                        if let Some(lbl) = format_owned_part_feature(child) {
+                            owned_features.push(lbl);
+                        }
+                        super::extract_top_level_usage(
+                            file,
+                            Some(&id),
+                            member.visibility,
+                            child,
+                            mspan,
+                            graph,
+                        );
+                    } else if matches!(
+                        child.kind,
+                        UsageKind::Ref
+                            | UsageKind::Event
+                            | UsageKind::Constraint
+                            | UsageKind::AssertConstraint
+                            | UsageKind::Extended
+                    ) {
+                        if let Some(lbl) = format_owned_part_feature(child) {
+                            owned_features.push(lbl);
+                        }
                     }
                 }
+                MemberKind::Dependency(_)
+                | MemberKind::Comment(_)
+                | MemberKind::TextualRep(_)
+                | MemberKind::Alias(_)
+                | MemberKind::Package(_)
+                | MemberKind::RequirementVerification(_) => {
+                    super::extract_members(
+                        file,
+                        Some(&id),
+                        None,
+                        std::slice::from_ref(member),
+                        graph,
+                    );
+                }
+                MemberKind::Import(_)
+                | MemberKind::Doc(_)
+                | MemberKind::Filter(_)
+                | MemberKind::InitialNode(_)
+                | MemberKind::Subject(_)
+                | MemberKind::Actor(_)
+                | MemberKind::Stakeholder(_)
+                | MemberKind::Objective(_)
+                | MemberKind::RequirementConstraint { .. }
+                | MemberKind::FramedConcern(_)
+                | MemberKind::StateSubaction { .. }
+                | MemberKind::Expose(_)
+                | MemberKind::Render(_)
+                | MemberKind::Return(_)
+                | MemberKind::Result(_)
+                | MemberKind::Relationship(_)
+                | MemberKind::MultiplicityDecl(_) => {}
             }
         }
     }

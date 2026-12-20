@@ -1,0 +1,76 @@
+{
+  "title": "PortSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "PortSpec::Battery",
+      "label": "Battery",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Battery",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "powerOut",
+          "direction": "Out",
+          "type_label": "PowerPort",
+          "is_conjugated": false,
+          "side": "Bottom"
+        }
+      ]
+    },
+    {
+      "key": "PortSpec::Inverter",
+      "label": "Inverter",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Inverter",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": [
+        {
+          "name": "diagBus",
+          "direction": "InOut",
+          "type_label": null,
+          "is_conjugated": false,
+          "side": "Left"
+        },
+        {
+          "name": "powerIn",
+          "direction": "Out",
+          "type_label": "PowerPort",
+          "is_conjugated": true,
+          "side": "Top"
+        }
+      ]
+    },
+    {
+      "key": "PortSpec::PowerPort",
+      "label": "PowerPort",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«port def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "out item current",
+        "in item voltage"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

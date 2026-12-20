@@ -55,59 +55,7 @@ pub(super) fn format_part_stereotype(
 }
 
 pub(super) fn sysml_metaclass_for_generic(kind: SysmlElementKind, is_def: bool) -> &'static str {
-    match (kind, is_def) {
-        (SysmlElementKind::Constraint, true) => "ConstraintDefinition",
-        (SysmlElementKind::Constraint, false) => "ConstraintUsage",
-        (SysmlElementKind::Concern, true) => "ConcernDefinition",
-        (SysmlElementKind::Concern, false) => "ConcernUsage",
-        (SysmlElementKind::UseCase, true) => "UseCaseDefinition",
-        (SysmlElementKind::UseCase, false) => "UseCaseUsage",
-        (SysmlElementKind::IncludeUseCase, _) => "IncludeUseCaseUsage",
-        (SysmlElementKind::Actor, _) => "ActorMembership",
-        (SysmlElementKind::Subject, _) => "SubjectMembership",
-        (SysmlElementKind::Stakeholder, _) => "StakeholderMembership",
-        (SysmlElementKind::AnalysisCase, true) => "AnalysisCaseDefinition",
-        (SysmlElementKind::AnalysisCase, false) => "AnalysisCaseUsage",
-        (SysmlElementKind::VerificationCase, true) => "VerificationCaseDefinition",
-        (SysmlElementKind::VerificationCase, false) => "VerificationCaseUsage",
-        (SysmlElementKind::Case, true) => "CaseDefinition",
-        (SysmlElementKind::Case, false) => "CaseUsage",
-        (SysmlElementKind::Item, true) => "ItemDefinition",
-        (SysmlElementKind::Item, false) => "ItemUsage",
-        (SysmlElementKind::Attribute, true) => "AttributeDefinition",
-        (SysmlElementKind::Attribute, false) => "AttributeUsage",
-        (SysmlElementKind::Enum, true) => "EnumerationDefinition",
-        (SysmlElementKind::Enum, false) => "EnumerationUsage",
-        (SysmlElementKind::Occurrence, true) => "OccurrenceDefinition",
-        (SysmlElementKind::Occurrence, false)
-        | (
-            SysmlElementKind::Timeslice
-            | SysmlElementKind::Snapshot
-            | SysmlElementKind::EventOccurrence,
-            _,
-        ) => "OccurrenceUsage",
-        (SysmlElementKind::Calc, true) => "CalculationDefinition",
-        (SysmlElementKind::Calc, false) => "CalculationUsage",
-        (SysmlElementKind::Interface, true) => "InterfaceDefinition",
-        (SysmlElementKind::Interface, false) => "InterfaceUsage",
-        (SysmlElementKind::Viewpoint, true) => "ViewpointDefinition",
-        (SysmlElementKind::Viewpoint, false) => "ViewpointUsage",
-        (SysmlElementKind::Rendering, true) => "RenderingDefinition",
-        (SysmlElementKind::Rendering, false) => "RenderingUsage",
-        (SysmlElementKind::Metadata, true) => "MetadataDefinition",
-        (SysmlElementKind::Metadata, false) => "MetadataUsage",
-        (SysmlElementKind::Allocation, true) => "AllocationDefinition",
-        (SysmlElementKind::Allocation, false) => "AllocationUsage",
-        (SysmlElementKind::Connection, true) => "ConnectionDefinition",
-        (SysmlElementKind::Connection, false) => "ConnectionUsage",
-        (SysmlElementKind::Flow, true) => "FlowConnectionDefinition",
-        (SysmlElementKind::Flow, false) => "FlowConnectionUsage",
-        (SysmlElementKind::Comment, _) => "Comment",
-        (SysmlElementKind::TextualRep, _) => "TextualRepresentation",
-        (SysmlElementKind::Alias, _) => "Alias",
-        (SysmlElementKind::Filter, _) => "Filter",
-        _ => "Element",
-    }
+    super::super::metaclass_spec::metaclass_for_generic(kind, is_def)
 }
 
 #[derive(Clone, Copy)]
@@ -245,6 +193,15 @@ pub(super) fn collect_layout_nodes_filtered(
                 .map(|pd| pd.span.file.clone())
                 .unwrap_or_else(|| node.span.file.clone());
 
+            let doc = if is_def {
+                node.type_def
+                    .as_ref()
+                    .and_then(|td| graph.resolve_part_def(td))
+                    .and_then(|pd| pd.doc.clone())
+            } else {
+                None
+            };
+
             acc.meta.insert(
                 key,
                 NodeMeta {
@@ -257,7 +214,7 @@ pub(super) fn collect_layout_nodes_filtered(
                     origin: node.origin.clone(),
                     attributes,
                     short_id: None,
-                    doc: None,
+                    doc,
                     stereotype,
                     badges: base_leaf
                         .as_ref()
@@ -361,6 +318,31 @@ pub(super) fn resolve_connection_endpoint(
             .find(|n| path_matches_segments(&n.path, &full_segments))
         {
             return Some((found.path.clone(), None));
+        }
+        // Handle 3+ segment `part.port.feature` paths (e.g. `h.hallExit_to_Classroom.air`
+        // in RoomModel.sysml) by anchoring to the owning visible node + its port.
+        if full_segments.len() >= 3 {
+            for split_idx in (1..full_segments.len()).rev() {
+                let prefix = &full_segments[..split_idx];
+                let port_name = full_segments[split_idx];
+                if !owner_key.is_empty() {
+                    if let Some(found) = nodes.iter().find(|n| {
+                        path_matches_segments(&n.path, prefix)
+                            && n.path.0.iter().any(|seg| {
+                                seg.as_str() == owner_key || seg.short_name() == owner_short
+                            })
+                            && n.ports.iter().any(|p| p.name == port_name)
+                    }) {
+                        return Some((found.path.clone(), Some(port_name.to_string())));
+                    }
+                }
+                if let Some(found) = nodes.iter().find(|n| {
+                    path_matches_segments(&n.path, prefix)
+                        && n.ports.iter().any(|p| p.name == port_name)
+                }) {
+                    return Some((found.path.clone(), Some(port_name.to_string())));
+                }
+            }
         }
     }
     let (part_ref, port_opt) = split_port_ref(raw_path);

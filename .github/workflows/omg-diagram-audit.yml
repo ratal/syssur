@@ -1,0 +1,87 @@
+name: OMG Diagram Audit
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or ref of Systems-Modeling/SysML-v2-Release"
+        required: false
+        default: "master"
+        type: string
+      filter:
+        description: "Optional case-insensitive workspace substring filter"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  semantic-audit:
+    name: Strict Semantic Audit vs SysML-v2-Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Syssur
+        uses: actions/checkout@v4
+
+      - name: Sparse shallow clone of SysML-v2-Release (sysml/src/examples)
+        env:
+          TARGET_REF: ${{ inputs.ref || 'master' }}
+        run: |
+          mkdir -p examples
+          git clone \
+            --depth 1 \
+            --filter=blob:none \
+            --sparse \
+            --branch "${TARGET_REF}" \
+            https://github.com/Systems-Modeling/SysML-v2-Release.git \
+            examples/omg-sysml-v2-examples
+          git -C examples/omg-sysml-v2-examples sparse-checkout set sysml/src/examples
+          SHA="$(git -C examples/omg-sysml-v2-examples rev-parse HEAD)"
+          echo "Resolved SysML-v2-Release (${TARGET_REF}): ${SHA}"
+          echo "### SysML-v2-Release Snapshot" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Ref: \`${TARGET_REF}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`${SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Generate reference JSON manifest (no Java/PlantUML)
+        env:
+          FILTER: ${{ inputs.filter || '' }}
+        run: |
+          mkdir -p target/omg-diagram-audit
+          ARGS=(
+            --examples-dir examples/omg-sysml-v2-examples/sysml/src/examples
+            --json-manifest target/omg-diagram-audit/manifest.json
+            --write-puml
+          )
+          if [[ -n "${FILTER}" ]]; then
+            ARGS+=(--workspace "${FILTER}")
+          fi
+          python3 tools/omg-diagram-audit/generate_reference.py "${ARGS[@]}"
+
+      - name: Run strict semantic audit
+        env:
+          SYSSUR_OMG_EXAMPLES_DIR: examples/omg-sysml-v2-examples/sysml/src/examples
+          SYSSUR_OMG_MANIFEST: target/omg-diagram-audit/manifest.json
+          SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
+        run: cargo test -p syssur-export --test omg_semantic_audit -- --ignored --nocapture
+
+      - name: Upload audit report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: omg-diagram-audit-report
+          path: |
+            target/omg-diagram-audit/report.md
+            target/omg-diagram-audit/report.json
+            target/omg-diagram-audit/manifest.json

@@ -106,6 +106,8 @@ pub struct ActionNode {
     #[serde(default)]
     pub type_def: Option<ElementId>,
     #[serde(default)]
+    pub specializes: Vec<ElementId>,
+    #[serde(default)]
     pub params: Vec<PortUsage>,
     #[serde(default)]
     pub detail: Option<String>,
@@ -341,6 +343,8 @@ impl PackageNode {
 pub struct PortDef {
     pub id: ElementId,
     pub name: String,
+    #[serde(default)]
+    pub specializes: Vec<ElementId>,
     pub direction: PortDirection,
     pub item_type: Option<String>,
     #[serde(default)]
@@ -426,6 +430,8 @@ pub struct PartDef {
     pub attribute_usages: Vec<AttributeUsage>,
     #[serde(default)]
     pub owned_features: Vec<String>,
+    #[serde(default)]
+    pub doc: Option<String>,
     pub span: Span,
 }
 

@@ -55,6 +55,7 @@ mod tests {
                 attributes: vec![],
                 attribute_usages: vec![],
                 owned_features: vec![],
+                doc: None,
                 span: Span::new("chassis.sysml", 10, 40),
             },
         );
@@ -81,6 +82,7 @@ mod tests {
                 attributes: vec![],
                 attribute_usages: vec![],
                 owned_features: vec![],
+                doc: None,
                 span: Span::new("chassis.sysml", 50, 100),
             },
         );
@@ -142,6 +144,7 @@ mod tests {
             PortDef {
                 id: power_def.clone(),
                 name: "PowerPort".into(),
+                specializes: vec![],
                 direction: PortDirection::Out,
                 item_type: Some("PowerFlow".into()),
                 features: vec![],
@@ -154,6 +157,7 @@ mod tests {
             PortDef {
                 id: torque_def.clone(),
                 name: "DriveTorquePort".into(),
+                specializes: vec![],
                 direction: PortDirection::Out,
                 item_type: Some("Real".into()),
                 features: vec![],
@@ -240,6 +244,7 @@ mod tests {
                 attributes: vec![],
                 attribute_usages: vec![],
                 owned_features: vec![],
+                doc: None,
                 span: Span::default(),
             },
         );
@@ -268,6 +273,7 @@ mod tests {
                 kind: ActionNodeKind::Action,
                 is_def: false,
                 type_def: None,
+                specializes: vec![],
                 params: vec![],
                 detail: None,
                 return_param: None,

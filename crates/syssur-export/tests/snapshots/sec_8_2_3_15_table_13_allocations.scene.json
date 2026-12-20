@@ -1,0 +1,180 @@
+{
+  "title": "AllocationSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "AllocationSpec::Logical",
+      "label": "Logical",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Logical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::Logical/AllocationSpec::Logical::component",
+      "label": "component",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::Logical",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::LogicalToPhysical",
+      "label": "LogicalToPhysical",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«allocation def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "end logical : Logical",
+        "end physical : Physical"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::Physical",
+      "label": "Physical",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Physical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::Physical/AllocationSpec::Physical::assembly",
+      "label": "assembly",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::Physical",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::Physical/AllocationSpec::Physical::assembly/AllocationSpec::Physical::assembly::element",
+      "label": "element",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::Physical",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::l",
+      "label": "l",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "Logical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::l/AllocationSpec::l::component",
+      "label": "component",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::l",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::p",
+      "label": "p",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": "Physical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::p/AllocationSpec::p::assembly",
+      "label": "assembly",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::p",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
+      "label": "element",
+      "shape": "PartBlock",
+      "parent": "AllocationSpec::p",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "AllocationSpec::l",
+      "target": "AllocationSpec::p",
+      "kind": "Allocate",
+      "label": "«allocate» alloc1 : LogicalToPhysical",
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::l/AllocationSpec::l::component",
+      "target": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
+      "kind": "Allocate",
+      "label": "«allocate»",
+      "guard": null
+    }
+  ]
+}

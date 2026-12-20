@@ -1,0 +1,69 @@
+{
+  "title": "MetadataSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "MetadataSpec::BrakeController",
+      "label": "BrakeController",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "BrakeController",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "MetadataSpec::SafetyTag",
+      "label": "SafetyTag",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«metadata def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "level : String"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "MetadataSpec::SafetyTag_138",
+      "label": ": SafetyTag",
+      "shape": "CommentNote",
+      "parent": null,
+      "is_def": false,
+      "stereotype": "«metadata»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "level = \"ASIL-D\""
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "MetadataSpec::SafetyTag_138",
+      "target": "MetadataSpec::BrakeController",
+      "kind": "Annotation",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "MetadataSpec::SafetyTag_138",
+      "target": "MetadataSpec::SafetyTag",
+      "kind": "Specialization",
+      "label": "typed by",
+      "guard": null
+    }
+  ]
+}

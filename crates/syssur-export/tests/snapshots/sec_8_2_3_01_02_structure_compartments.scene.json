@@ -1,0 +1,69 @@
+{
+  "title": "StructureOverview",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "StructureOverview::Controller",
+      "label": "Controller",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Controller",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "frequency : Real = 50.0"
+      ],
+      "doc": null,
+      "ports": [
+        {
+          "name": "cmdIn",
+          "direction": "In",
+          "type_label": "SignalPort",
+          "is_conjugated": false,
+          "side": "Top"
+        },
+        {
+          "name": "cmdOut",
+          "direction": "In",
+          "type_label": "SignalPort",
+          "is_conjugated": true,
+          "side": "Bottom"
+        }
+      ]
+    },
+    {
+      "key": "StructureOverview::Controller/StructureOverview::Controller::core",
+      "label": "core",
+      "shape": "PartBlock",
+      "parent": "StructureOverview::Controller",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StructureOverview::SignalPort",
+      "label": "SignalPort",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«port def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "in item sig"
+      ],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}

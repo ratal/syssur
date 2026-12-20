@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="473.4" height="303.0" viewBox="-28.0 -28.0 473.4 303.0">
+  <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
+  <rect x="-28.0" y="-28.0" width="473.4" height="303.0" fill="#ffffff" />
+  <g id="containers">
+  </g>
+  <g id="lifelines">
+  </g>
+  <g id="edges">
+  </g>
+  <g id="nodes">
+    <rect x="218.0" y="32.0" width="167.4" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="301.7" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="301.7" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Battery : Battery</text>
+    <rect x="32.0" y="169.0" width="183.8" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="123.9" y="182.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="123.9" y="198.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Inverter : Inverter</text>
+    <rect x="32.0" y="32.0" width="130.0" height="81.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="97.0" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«port def»</text>
+    <text x="97.0" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">PowerPort</text>
+    <line x1="33.0" y1="71.0" x2="161.0" y2="71.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="40.0" y="85.0" font-size="10.5" fill="#1e293b" text-anchor="start">out item current</text>
+    <text x="40.0" y="99.5" font-size="10.5" fill="#1e293b" text-anchor="start">in item voltage</text>
+  </g>
+  <g id="ports">
+    <rect x="297.2" y="73.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="301.7" y="94.2" font-size="9.5" fill="#64748b" text-anchor="middle" class="mono">← powerOut: PowerPort</text>
+    <rect x="119.4" y="164.5" width="9.0" height="9.0" fill="#ea580c" stroke="#475569" stroke-width="1" />
+    <text x="123.9" y="159.2" font-size="9.5" fill="#64748b" text-anchor="middle" class="mono">← powerIn: PowerPort</text>
+    <rect x="27.5" y="187.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="24.0" y="195.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">↔ diagBus</text>
+  </g>
+  <g id="edge-labels">
+  </g>
+</svg>

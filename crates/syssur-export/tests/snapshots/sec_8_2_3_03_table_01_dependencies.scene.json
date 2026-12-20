@@ -1,0 +1,44 @@
+{
+  "title": "DependencySpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "DependencySpec::Client",
+      "label": "Client",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Client",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "DependencySpec::Supplier",
+      "label": "Supplier",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Supplier",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "DependencySpec::Client",
+      "target": "DependencySpec::Supplier",
+      "kind": "Dependency",
+      "label": "d1",
+      "guard": null
+    }
+  ]
+}

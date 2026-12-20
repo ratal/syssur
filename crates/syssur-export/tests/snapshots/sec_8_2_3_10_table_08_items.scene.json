@@ -1,0 +1,39 @@
+{
+  "title": "ItemSpec",
+  "view_kind": "General",
+  "direction": "TopToBottom",
+  "nodes": [
+    {
+      "key": "ItemSpec::Fuel",
+      "label": "Fuel",
+      "shape": "GenericElement",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«item def»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## attributes",
+        "octane : Integer = 95"
+      ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "ItemSpec::Tank",
+      "label": "Tank",
+      "shape": "PartBlock",
+      "parent": null,
+      "is_def": true,
+      "stereotype": "«part def»",
+      "type_name": "Tank",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    }
+  ],
+  "edges": []
+}
