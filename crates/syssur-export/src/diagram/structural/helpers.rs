@@ -301,7 +301,7 @@ pub(super) fn path_matches_segments(path: &InstancePath, segments: &[&str]) -> b
     path.0[path.0.len() - segments.len()..]
         .iter()
         .zip(segments.iter())
-        .all(|(id, seg)| id.short_name() == *seg)
+        .all(|(id, seg)| id.short_name().split('#').next().unwrap_or("") == *seg)
 }
 
 pub(super) fn resolve_connection_node_path(

@@ -1,7 +1,7 @@
 use super::sizing::fit_generic_element_size;
 use super::NodeMeta;
 use super::ViewScope;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
     DefinitionGraph, FeatureOrigin, InstancePath, PortDirection, RelationshipKind, SequenceNode,
@@ -63,6 +63,18 @@ pub(super) fn build_sequence_layout(
             NodeShape::GenericElement,
             seq.doc.is_some(),
         );
+        let gate_ports: Vec<LayoutPortSpec> = seq
+            .gates
+            .iter()
+            .map(|g| LayoutPortSpec {
+                name: g.name.clone(),
+                direction: PortDirection::InOut,
+                is_conjugated: false,
+                type_label: None,
+                span: g.span.clone(),
+            })
+            .collect();
+        let gate_names: BTreeSet<&str> = seq.gates.iter().map(|g| g.name.as_str()).collect();
         input.nodes.push(LayoutNodeSpec {
             path: frame_path.clone(),
             parent: None,
@@ -71,7 +83,7 @@ pub(super) fn build_sequence_layout(
             width: frame_w.max(240.0),
             height: frame_h.max(160.0),
             header_height: 48.0,
-            ports: Vec::new(),
+            ports: gate_ports,
             span: seq.span.clone(),
         });
         meta.insert(
@@ -142,12 +154,22 @@ pub(super) fn build_sequence_layout(
             lifeline_paths.insert(ll.name.clone(), ll_path);
         }
 
+        let resolve_seq_endpoint = |ep: &str| -> Option<(InstancePath, Option<String>)> {
+            let (ll_or_gate, ev_opt) = split_event_endpoint(ep);
+            if let Some(p) = lifeline_paths.get(ll_or_gate) {
+                Some((p.clone(), ev_opt.map(str::to_string)))
+            } else if ev_opt.is_none() && gate_names.contains(ll_or_gate) {
+                Some((frame_path.clone(), Some(ll_or_gate.to_string())))
+            } else {
+                None
+            }
+        };
+
         for (idx, msg) in seq.messages.iter().enumerate() {
-            let (src_ll, src_ev) = split_event_endpoint(&msg.source);
-            let (dst_ll, dst_ev) = split_event_endpoint(&msg.target);
-            let (Some(src_path), Some(dst_path)) =
-                (lifeline_paths.get(src_ll), lifeline_paths.get(dst_ll))
-            else {
+            let (Some((src_path, src_ev)), Some((dst_path, dst_ev))) = (
+                resolve_seq_endpoint(&msg.source),
+                resolve_seq_endpoint(&msg.target),
+            ) else {
                 continue;
             };
             let label = match (&msg.name, &msg.payload) {
@@ -158,10 +180,10 @@ pub(super) fn build_sequence_layout(
             };
             input.edges.push(LayoutEdgeSpec {
                 id: format!("{}#{idx}", msg.id),
-                source_node: src_path.clone(),
-                source_port: src_ev.map(str::to_string),
-                target_node: dst_path.clone(),
-                target_port: dst_ev.map(str::to_string),
+                source_node: src_path,
+                source_port: src_ev,
+                target_node: dst_path,
+                target_port: dst_ev,
                 kind: RelationshipKind::Message,
                 label,
                 guard: None,

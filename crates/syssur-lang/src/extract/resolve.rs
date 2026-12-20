@@ -416,6 +416,7 @@ pub(crate) fn enrich_graph_from_resolved(
                             entry_action: None,
                             do_action: None,
                             exit_action: None,
+                            owned_features: vec![],
                             doc,
                             children: vec![],
                             span,

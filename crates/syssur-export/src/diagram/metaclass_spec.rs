@@ -5,7 +5,30 @@
 //! role, shape, stereotype, and binary-edge behavior.
 
 use syssur_layout::NodeShape;
-use syssur_model::SysmlElementKind;
+use syssur_model::{RelationshipKind, SysmlElementKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineStyle {
+    Solid,
+    Dashed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeArrowSpec {
+    None,
+    OpenV,
+    FilledTriangle,
+    HollowTriangle,
+    FilledDiamondStart,
+    CirclePlusStart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EdgeVisualSpec {
+    pub line: LineStyle,
+    pub arrow: EdgeArrowSpec,
+    pub default_label: Option<&'static str>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetaclassRole {
@@ -598,4 +621,243 @@ pub fn metaclass_for_generic(kind: SysmlElementKind, is_def: bool) -> &'static s
 pub fn spec_for_generic(kind: SysmlElementKind, is_def: bool) -> &'static MetaclassSpec {
     let mc = metaclass_for_generic(kind, is_def);
     spec_for_metaclass(mc).unwrap_or(&FALLBACK_SPEC)
+}
+
+/// Normative OMG SysML v2.0 Section 8.2.3 clause for a Section 8.3 metaclass.
+pub fn clause_for_metaclass(metaclass: &str) -> &'static str {
+    match metaclass {
+        "Dependency" => "8.2.3.3",
+        "Comment" | "Documentation" | "TextualRepresentation" => "8.2.3.4",
+        "Package" | "LibraryPackage" | "Alias" | "Import" => "8.2.3.5",
+        "AttributeDefinition" | "AttributeUsage" => "8.2.3.7",
+        "EnumerationDefinition" | "EnumerationUsage" => "8.2.3.8",
+        "OccurrenceDefinition" | "OccurrenceUsage" | "EventOccurrenceUsage" => "8.2.3.9",
+        "ItemDefinition" | "ItemUsage" => "8.2.3.10",
+        "PartDefinition" | "PartUsage" => "8.2.3.11",
+        "PortDefinition"
+        | "PortUsage"
+        | "ConjugatedPortDefinition"
+        | "PortConjugation"
+        | "ConjugatedPortTyping" => "8.2.3.12",
+        "ConnectionDefinition" | "ConnectionUsage" | "BindingConnectorAsUsage" => "8.2.3.13",
+        "InterfaceDefinition" | "InterfaceUsage" => "8.2.3.14",
+        "AllocationDefinition" | "AllocationUsage" => "8.2.3.15",
+        "FlowDefinition" | "FlowUsage" | "SuccessionFlowUsage" => "8.2.3.16",
+        "ActionDefinition"
+        | "ActionUsage"
+        | "PerformActionUsage"
+        | "AcceptActionUsage"
+        | "SendActionUsage"
+        | "AssignmentActionUsage"
+        | "IfActionUsage"
+        | "WhileLoopActionUsage"
+        | "ForLoopActionUsage"
+        | "TerminateActionUsage"
+        | "ForkNode"
+        | "JoinNode"
+        | "DecisionNode"
+        | "MergeNode" => "8.2.3.17",
+        "StateDefinition" | "StateUsage" | "ExhibitStateUsage" | "TransitionUsage" => "8.2.3.18",
+        "CalculationDefinition" | "CalculationUsage" => "8.2.3.19",
+        "ConstraintDefinition" | "ConstraintUsage" | "AssertConstraintUsage" => "8.2.3.20",
+        "RequirementDefinition"
+        | "RequirementUsage"
+        | "SatisfyRequirementUsage"
+        | "ConcernDefinition"
+        | "ConcernUsage" => "8.2.3.21",
+        "CaseDefinition" | "CaseUsage" => "8.2.3.22",
+        "AnalysisCaseDefinition" | "AnalysisCaseUsage" => "8.2.3.23",
+        "VerificationCaseDefinition" | "VerificationCaseUsage" => "8.2.3.24",
+        "UseCaseDefinition" | "UseCaseUsage" | "IncludeUseCaseUsage" => "8.2.3.25",
+        "ViewDefinition"
+        | "ViewUsage"
+        | "ViewpointDefinition"
+        | "ViewpointUsage"
+        | "RenderingDefinition"
+        | "RenderingUsage" => "8.2.3.26",
+        "MetadataDefinition" | "MetadataUsage" => "8.2.3.27",
+        _ => "8.2.3.6",
+    }
+}
+
+/// Allowed normative graphical compartments (derived from `SysML-graphical-bnf.kgbnf`).
+pub fn allowed_compartments_for_metaclass(metaclass: &str) -> &'static [&'static str] {
+    match metaclass {
+        "PartDefinition" | "PartUsage" => &[
+            "attributes-compartment",
+            "parts-compartment",
+            "ports-compartment",
+            "actions-compartment",
+            "states-compartment",
+            "constraints-compartment",
+            "documentation-compartment",
+        ],
+        "StateDefinition" | "StateUsage" => &[
+            "entry-action-1",
+            "do-action",
+            "exit-action",
+            "states-compartment",
+            "attributes-compartment",
+            "constraints-compartment",
+            "documentation-compartment",
+        ],
+        "ActionDefinition" | "ActionUsage" => &[
+            "actions-compartment",
+            "directed-features-compartment",
+            "attributes-compartment",
+            "constraints-compartment",
+            "documentation-compartment",
+        ],
+        "RequirementDefinition" | "RequirementUsage" => &[
+            "assume-constraints-compartment",
+            "require-constraints-compartment",
+            "attributes-compartment",
+            "frames-compartment",
+            "actors-compartment",
+            "stakeholders-compartment",
+            "documentation-compartment",
+        ],
+        "ViewDefinition" | "ViewUsage" => &[
+            "exposes-compartment",
+            "filters-compartment",
+            "documentation-compartment",
+        ],
+        _ => &["attributes-compartment", "documentation-compartment"],
+    }
+}
+
+/// Single normative edge visual style table shared by SVG export and interactive canvas.
+pub const fn edge_style_for(kind: RelationshipKind) -> EdgeVisualSpec {
+    match kind {
+        RelationshipKind::Connection => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::None,
+            default_label: None,
+        },
+        RelationshipKind::Interface => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::None,
+            default_label: None,
+        },
+        RelationshipKind::Binding => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::None,
+            default_label: Some("="),
+        },
+        RelationshipKind::Annotation => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::None,
+            default_label: None,
+        },
+        RelationshipKind::Flow => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::FilledTriangle,
+            default_label: Some("«flow»"),
+        },
+        RelationshipKind::SuccessionFlow => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::FilledTriangle,
+            default_label: Some("«succession flow»"),
+        },
+        RelationshipKind::Message => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::FilledTriangle,
+            default_label: None,
+        },
+        RelationshipKind::Causation => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::FilledTriangle,
+            default_label: Some("«causation»"),
+        },
+        RelationshipKind::Specialization => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::HollowTriangle,
+            default_label: Some(":>"),
+        },
+        RelationshipKind::Composition => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::FilledDiamondStart,
+            default_label: None,
+        },
+        RelationshipKind::Membership => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::CirclePlusStart,
+            default_label: None,
+        },
+        RelationshipKind::Allocate => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«allocate»"),
+        },
+        RelationshipKind::Transition => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: None,
+        },
+        RelationshipKind::Succession => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«then»"),
+        },
+        RelationshipKind::Dependency => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«dependency»"),
+        },
+        RelationshipKind::Import => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«import»"),
+        },
+        RelationshipKind::Expose => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«expose»"),
+        },
+        RelationshipKind::Include => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«include»"),
+        },
+        RelationshipKind::Frame => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«frame»"),
+        },
+        RelationshipKind::Satisfy => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«satisfy»"),
+        },
+        RelationshipKind::Verify => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«verify»"),
+        },
+        RelationshipKind::Derivation => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«derivation»"),
+        },
+        RelationshipKind::Refinement => EdgeVisualSpec {
+            line: LineStyle::Dashed,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some("«refine»"),
+        },
+        RelationshipKind::Subsetting => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some(":>"),
+        },
+        RelationshipKind::Redefinition => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: Some(":>>"),
+        },
+        RelationshipKind::ReferenceSubsetting => EdgeVisualSpec {
+            line: LineStyle::Solid,
+            arrow: EdgeArrowSpec::OpenV,
+            default_label: None,
+        },
+    }
 }

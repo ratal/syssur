@@ -1281,3 +1281,75 @@ fn v2_absolute_anchoring_pins_exact_coords_rejects_v1_and_avoids_overlap_for_new
         "unpinned node C {rc:?} must not overlap pinned A {ra:?} or B {rb:?}"
     );
 }
+
+#[test]
+fn sequence_frame_gate_port_and_message_are_positioned() {
+    let frame = InstancePath::root(ElementId::new("AHF::MQTTforwarding"));
+    let target = frame.push(ElementId::new("AHF::MQTTforwarding::mqttsf"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: frame.clone(),
+                parent: None,
+                label: "MQTTforwarding".into(),
+                shape: NodeShape::GenericElement,
+                width: 240.0,
+                height: 160.0,
+                header_height: 48.0,
+                ports: vec![LayoutPortSpec {
+                    name: "mq".into(),
+                    direction: PortDirection::InOut,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("seq.sysml", 1, 10),
+                }],
+                span: Span::new("seq.sysml", 0, 50),
+            },
+            LayoutNodeSpec {
+                path: target.clone(),
+                parent: Some(frame.clone()),
+                label: "mqttsf".into(),
+                shape: NodeShape::Lifeline,
+                width: 140.0,
+                height: 160.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "receive_returnallitems".into(),
+                    direction: PortDirection::InOut,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("seq.sysml", 15, 35),
+                }],
+                span: Span::new("seq.sysml", 12, 40),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "gate_msg".into(),
+            source_node: frame.clone(),
+            source_port: Some("mq".into()),
+            target_node: target.clone(),
+            target_port: Some("receive_returnallitems".into()),
+            kind: RelationshipKind::Message,
+            label: Some("sendallitems1 : Return_AllItems".into()),
+            guard: None,
+            span: Span::new("seq.sysml", 42, 48),
+        }],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let fnode = &out.nodes[&frame.canonical_key()];
+    assert_eq!(fnode.ports.len(), 1);
+    let gate = &fnode.ports[0];
+    assert_eq!(gate.name, "mq");
+    assert_eq!(gate.side, PortSide::Left);
+    assert!((gate.anchor.x - fnode.rect.x).abs() < 1e-3);
+
+    assert_eq!(out.edges.len(), 1);
+    let edge = &out.edges[0];
+    assert_eq!(edge.id, "gate_msg");
+    assert_eq!(edge.waypoints.len(), 2);
+    assert!((edge.waypoints[0].x - fnode.rect.x).abs() < 1e-3);
+    assert!(edge.waypoints[1].x > edge.waypoints[0].x);
+}

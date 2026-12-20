@@ -313,13 +313,22 @@ fn populate_filtered_structural_nodes(
                 };
                 let mut st_attrs = Vec::new();
                 if let Some(ref e) = st.entry_action {
-                    st_attrs.push(format!("entry / {e}"));
+                    if e == "entry" {
+                        st_attrs.push("entry".to_string());
+                    } else {
+                        st_attrs.push(format!("entry / {e}"));
+                    }
                 }
                 if let Some(ref d) = st.do_action {
                     st_attrs.push(format!("do / {d}"));
                 }
                 if let Some(ref x) = st.exit_action {
                     st_attrs.push(format!("exit / {x}"));
+                }
+                for feat in &st.owned_features {
+                    if !st_attrs.contains(feat) {
+                        st_attrs.push(feat.clone());
+                    }
                 }
                 let (mut width, mut height) =
                     fit_labeled_box_size(&st_stereo, &st.name, false, 130.0);
@@ -542,7 +551,17 @@ fn populate_filtered_structural_nodes(
         if !act.children.is_empty() {
             act_attrs.push("## actions".to_string());
             for ch in act.children.iter().take(12) {
-                act_attrs.push(ch.name.clone());
+                if let Some(ref d) = ch.detail {
+                    if d.to_ascii_lowercase()
+                        .contains(&ch.name.to_ascii_lowercase())
+                    {
+                        act_attrs.push(d.clone());
+                    } else {
+                        act_attrs.push(format!("{}: {d}", ch.name));
+                    }
+                } else {
+                    act_attrs.push(ch.name.clone());
+                }
             }
         }
         let (mut width, mut height) =
@@ -760,7 +779,11 @@ pub(super) fn build_structural_layout(
             );
         }
         ViewScope::AdHocRoot(root_id) => {
-            if let Some(tree) = InstanceNode::expand_from_graph(graph, root_id, 4) {
+            let prefer_pkg = view_kind == ViewKind::General && graph.packages.contains_key(root_id);
+            if let Some(tree) = (!prefer_pkg)
+                .then(|| InstanceNode::expand_from_graph(graph, root_id, 4))
+                .flatten()
+            {
                 collect_layout_nodes_filtered(
                     graph,
                     &tree,
@@ -2085,6 +2108,116 @@ pub(super) fn build_structural_layout(
                         });
                     }
                 }
+            }
+        }
+
+        // Generic Section 8.3 SemanticRelationship pass (Strangler Fig onto `graph.semantic`).
+        // Emits any binary semantic relationship between two co-visible nodes not already
+        // represented by a specialized builder above.
+        if !graph.semantic.relationships.is_empty() {
+            let mut existing_edge_keys: std::collections::HashSet<(
+                String,
+                String,
+                RelationshipKind,
+            )> = input
+                .edges
+                .iter()
+                .map(|e| {
+                    (
+                        e.source_node.canonical_key(),
+                        e.target_node.canonical_key(),
+                        e.kind,
+                    )
+                })
+                .collect();
+            let norm_sem = |raw: &str| -> String {
+                raw.split("::")
+                    .map(|seg| seg.trim().trim_matches(|c| c == '\'' || c == '"'))
+                    .collect::<Vec<_>>()
+                    .join("::")
+                    .to_ascii_lowercase()
+            };
+            let node_by_id: BTreeMap<String, InstancePath> = input
+                .nodes
+                .iter()
+                .filter_map(|n| Some((norm_sem(n.path.leaf()?.as_str()), n.path.clone())))
+                .collect();
+            let mut node_by_label: BTreeMap<String, InstancePath> = BTreeMap::new();
+            for n in &input.nodes {
+                let full_lbl = norm_sem(&n.label);
+                node_by_label
+                    .entry(full_lbl.clone())
+                    .or_insert_with(|| n.path.clone());
+                let base_lbl = full_lbl.split('[').next().unwrap_or(&full_lbl).trim();
+                if base_lbl != full_lbl && !base_lbl.is_empty() {
+                    node_by_label
+                        .entry(base_lbl.to_string())
+                        .or_insert_with(|| n.path.clone());
+                }
+                if let Some((_, tail)) = base_lbl.rsplit_once('.') {
+                    node_by_label
+                        .entry(tail.to_string())
+                        .or_insert_with(|| n.path.clone());
+                }
+            }
+            let resolve_sem_node = |raw: &str| -> Option<InstancePath> {
+                let low = norm_sem(raw);
+                if let Some(p) = node_by_id.get(&low) {
+                    return Some(p.clone());
+                }
+                let short = raw
+                    .trim()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(raw)
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(raw);
+                node_by_label.get(&norm_sem(short)).cloned()
+            };
+            for (ridx, rel) in graph.semantic.relationships.iter().enumerate() {
+                if matches!(
+                    rel.kind,
+                    RelationshipKind::Subsetting | RelationshipKind::Redefinition
+                ) || matches!(
+                    rel.metaclass.as_str(),
+                    "FeatureTyping" | "ConjugatedPortTyping"
+                ) {
+                    continue;
+                }
+                if filter.is_some_and(|f| !f.allows_relationship(rel.kind)) {
+                    continue;
+                }
+                let (Some(src), Some(dst)) =
+                    (resolve_sem_node(&rel.source), resolve_sem_node(&rel.target))
+                else {
+                    continue;
+                };
+                if src == dst {
+                    continue;
+                }
+                let sk = src.canonical_key();
+                let dk = dst.canonical_key();
+                if existing_edge_keys.contains(&(sk.clone(), dk.clone(), rel.kind))
+                    || existing_edge_keys.contains(&(dk.clone(), sk.clone(), rel.kind))
+                {
+                    continue;
+                }
+                existing_edge_keys.insert((sk, dk, rel.kind));
+                let default_lbl = super::metaclass_spec::edge_style_for(rel.kind)
+                    .default_label
+                    .map(str::to_string);
+                input.edges.push(LayoutEdgeSpec {
+                    id: format!("sem_rel#{ridx}"),
+                    source_node: src,
+                    source_port: None,
+                    target_node: dst,
+                    target_port: None,
+                    kind: rel.kind,
+                    label: rel.name.clone().or(default_lbl),
+                    guard: None,
+                    span: rel.span.clone(),
+                });
             }
         }
     }

@@ -8,6 +8,7 @@ mod graph;
 mod ids;
 mod instance;
 pub mod policy;
+mod semantic;
 pub mod version;
 
 pub use elements::*;
@@ -15,6 +16,7 @@ pub use filter::*;
 pub use graph::*;
 pub use ids::*;
 pub use instance::*;
+pub use semantic::*;
 
 #[cfg(test)]
 mod tests {

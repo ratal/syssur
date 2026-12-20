@@ -77,45 +77,23 @@ impl DiagramCanvas {
         // - Dependency: dashed line with open V arrowhead
         // - Specialization: solid line with hollow triangle arrowhead
         // - Composition: solid line with filled diamond at owner end
-        let is_dashed = matches!(
-            kind,
-            RelationshipKind::Allocate
-                | RelationshipKind::Succession
-                | RelationshipKind::SuccessionFlow
-                | RelationshipKind::Dependency
-                | RelationshipKind::Annotation
-                | RelationshipKind::Import
-                | RelationshipKind::Expose
-                | RelationshipKind::Derivation
-                | RelationshipKind::Refinement
-        );
-        let arrow = match kind {
-            RelationshipKind::Connection
-            | RelationshipKind::Interface
-            | RelationshipKind::Binding
-            | RelationshipKind::Annotation => ArrowStyle::None,
-            RelationshipKind::Flow
-            | RelationshipKind::SuccessionFlow
-            | RelationshipKind::Message
-            | RelationshipKind::Causation => ArrowStyle::FilledTriangle,
-            RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
-            RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
-            RelationshipKind::Membership => ArrowStyle::CirclePlusStart,
-            RelationshipKind::Allocate
-            | RelationshipKind::Transition
-            | RelationshipKind::Succession
-            | RelationshipKind::Dependency
-            | RelationshipKind::Import
-            | RelationshipKind::Expose
-            | RelationshipKind::Include
-            | RelationshipKind::Frame
-            | RelationshipKind::Satisfy
-            | RelationshipKind::Verify
-            | RelationshipKind::Derivation
-            | RelationshipKind::Refinement
-            | RelationshipKind::Subsetting
-            | RelationshipKind::Redefinition
-            | RelationshipKind::ReferenceSubsetting => ArrowStyle::OpenV,
+        let spec = syssur_export::diagram::metaclass_spec::edge_style_for(kind);
+        let is_dashed = spec.line == syssur_export::diagram::metaclass_spec::LineStyle::Dashed;
+        let arrow = match spec.arrow {
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::None => ArrowStyle::None,
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::OpenV => ArrowStyle::OpenV,
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::FilledTriangle => {
+                ArrowStyle::FilledTriangle
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangle => {
+                ArrowStyle::HollowTriangle
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::FilledDiamondStart => {
+                ArrowStyle::FilledDiamondStart
+            }
+            syssur_export::diagram::metaclass_spec::EdgeArrowSpec::CirclePlusStart => {
+                ArrowStyle::CirclePlusStart
+            }
         };
         (color, stroke_w, is_dashed, arrow)
     }

@@ -62,6 +62,9 @@ pub(crate) fn insert_view_def(spec: ViewDefInsert<'_>, graph: &mut DefinitionGra
     let rendering = extract_view_rendering(body);
     let layout_data = extract_view_layout_data(body);
     let child_views = extract_child_views(file, &view_id, body, graph);
+    if let Some(members) = body {
+        crate::extract::extract_generic_body_members(file, &view_id, members, graph);
+    }
     graph.views.insert(
         view_id.clone(),
         ViewDef {

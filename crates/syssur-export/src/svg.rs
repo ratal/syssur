@@ -215,45 +215,19 @@ fn edge_style(kind: RelationshipKind, light: bool) -> (&'static str, bool, Arrow
             _ => "#a0a0a0",
         }
     };
-    let is_dashed = matches!(
-        kind,
-        RelationshipKind::Allocate
-            | RelationshipKind::Succession
-            | RelationshipKind::SuccessionFlow
-            | RelationshipKind::Dependency
-            | RelationshipKind::Annotation
-            | RelationshipKind::Import
-            | RelationshipKind::Expose
-            | RelationshipKind::Derivation
-            | RelationshipKind::Refinement
-    );
-    let arrow = match kind {
-        RelationshipKind::Connection
-        | RelationshipKind::Interface
-        | RelationshipKind::Binding
-        | RelationshipKind::Annotation => ArrowStyle::None,
-        RelationshipKind::Flow
-        | RelationshipKind::SuccessionFlow
-        | RelationshipKind::Message
-        | RelationshipKind::Causation => ArrowStyle::FilledTriangle,
-        RelationshipKind::Specialization => ArrowStyle::HollowTriangle,
-        RelationshipKind::Composition => ArrowStyle::FilledDiamondStart,
-        RelationshipKind::Membership => ArrowStyle::CirclePlusStart,
-        RelationshipKind::Allocate
-        | RelationshipKind::Transition
-        | RelationshipKind::Succession
-        | RelationshipKind::Dependency
-        | RelationshipKind::Import
-        | RelationshipKind::Expose
-        | RelationshipKind::Include
-        | RelationshipKind::Frame
-        | RelationshipKind::Satisfy
-        | RelationshipKind::Verify
-        | RelationshipKind::Derivation
-        | RelationshipKind::Refinement
-        | RelationshipKind::Subsetting
-        | RelationshipKind::Redefinition
-        | RelationshipKind::ReferenceSubsetting => ArrowStyle::OpenV,
+    let spec = crate::diagram::metaclass_spec::edge_style_for(kind);
+    let is_dashed = spec.line == crate::diagram::metaclass_spec::LineStyle::Dashed;
+    let arrow = match spec.arrow {
+        crate::diagram::metaclass_spec::EdgeArrowSpec::None => ArrowStyle::None,
+        crate::diagram::metaclass_spec::EdgeArrowSpec::OpenV => ArrowStyle::OpenV,
+        crate::diagram::metaclass_spec::EdgeArrowSpec::FilledTriangle => ArrowStyle::FilledTriangle,
+        crate::diagram::metaclass_spec::EdgeArrowSpec::HollowTriangle => ArrowStyle::HollowTriangle,
+        crate::diagram::metaclass_spec::EdgeArrowSpec::FilledDiamondStart => {
+            ArrowStyle::FilledDiamondStart
+        }
+        crate::diagram::metaclass_spec::EdgeArrowSpec::CirclePlusStart => {
+            ArrowStyle::CirclePlusStart
+        }
     };
     (color, is_dashed, arrow)
 }

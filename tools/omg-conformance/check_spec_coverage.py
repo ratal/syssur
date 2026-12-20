@@ -7,6 +7,7 @@ match arms inside crates/syssur-lang/src/extract/.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -16,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 XMI_PATH = REPO_ROOT / "docs" / "ptc-25-02-15.xmi"
 SPEC_RS = REPO_ROOT / "crates" / "syssur-export" / "src" / "diagram" / "metaclass_spec.rs"
 EXTRACT_DIR = REPO_ROOT / "crates" / "syssur-lang" / "src" / "extract"
+KGBNF_JSON = REPO_ROOT / "target" / "omg-conformance" / "kgbnf_rules.json"
 XMI_TYPE = "{http://www.omg.org/spec/XMI/20161101}type"
 
 
@@ -79,7 +81,18 @@ def main() -> int:
         if cnt:
             print(f"  {name:24s}: {cnt}")
 
-    return 0 if not missing else 1
+    clause_errors = 0
+    if KGBNF_JSON.is_file():
+        rules = json.loads(KGBNF_JSON.read_text(encoding="utf-8"))
+        valid_clauses = set(rules.get("clauses", {}).keys())
+        rs_clauses = set(re.findall(r'"(8\.2\.3\.\d+)"', SPEC_RS.read_text(encoding="utf-8")))
+        bad_clauses = sorted(rs_clauses - valid_clauses)
+        print(f"\n8.2.3 clauses referenced         : {len(rs_clauses)} (valid={len(rs_clauses) - len(bad_clauses)})")
+        if bad_clauses:
+            print(f"INVALID clauses: {', '.join(bad_clauses)}")
+            clause_errors = len(bad_clauses)
+
+    return 0 if (not missing and clause_errors == 0) else 1
 
 
 if __name__ == "__main__":

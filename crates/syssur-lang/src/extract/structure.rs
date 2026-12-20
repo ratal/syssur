@@ -99,6 +99,17 @@ pub(crate) fn build_part_usage(
                         UsageKind::Item | UsageKind::Occurrence | UsageKind::Default
                     ) {
                         extract_geometry_from_usage(&id, child, mspan, false, graph);
+                        if child.prefix.portion.is_some()
+                            || child.kind == UsageKind::Occurrence
+                            || child.prefix.is_individual
+                        {
+                            super::extract_generic_body_members(
+                                file,
+                                &id,
+                                std::slice::from_ref(member),
+                                graph,
+                            );
+                        }
                         if let Some(lbl) = format_owned_part_feature(child) {
                             owned_features.push(lbl);
                         }
@@ -106,6 +117,7 @@ pub(crate) fn build_part_usage(
                         child.kind,
                         UsageKind::State
                             | UsageKind::Action
+                            | UsageKind::Calc
                             | UsageKind::Perform
                             | UsageKind::Exhibit
                             | UsageKind::Analysis

@@ -58,13 +58,17 @@ pub(crate) fn layout_sequence_diagram(
             .collect();
         let lifeline_keys: BTreeSet<String> =
             lifelines.iter().map(|l| l.path.canonical_key()).collect();
+        let mut valid_endpoint_keys = lifeline_keys.clone();
+        if frame_spec.is_some() {
+            valid_endpoint_keys.insert(root_key.clone());
+        }
 
         let msg_edges: Vec<&LayoutEdgeSpec> = edges
             .iter()
             .filter(|e| {
                 e.kind == RelationshipKind::Message
-                    && lifeline_keys.contains(&e.source_node.canonical_key())
-                    && lifeline_keys.contains(&e.target_node.canonical_key())
+                    && valid_endpoint_keys.contains(&e.source_node.canonical_key())
+                    && valid_endpoint_keys.contains(&e.target_node.canonical_key())
             })
             .collect();
         let order_edges: Vec<&LayoutEdgeSpec> = edges
@@ -132,17 +136,24 @@ pub(crate) fn layout_sequence_diagram(
         }
 
         let mut row_of_event: BTreeMap<(String, String), usize> = BTreeMap::new();
+        let mut row_of_gate: BTreeMap<String, (usize, bool)> = BTreeMap::new();
         for (row, &msg_idx) in msg_order.iter().enumerate() {
             let e = msg_edges[msg_idx];
             if let Some(ref sp) = e.source_port {
                 row_of_event
                     .entry((e.source_node.canonical_key(), sp.clone()))
                     .or_insert(row);
+                if e.source_node.canonical_key() == root_key {
+                    row_of_gate.entry(sp.clone()).or_insert((row, true));
+                }
             }
             if let Some(ref tp) = e.target_port {
                 row_of_event
                     .entry((e.target_node.canonical_key(), tp.clone()))
                     .or_insert(row);
+                if e.target_node.canonical_key() == root_key {
+                    row_of_gate.entry(tp.clone()).or_insert((row, false));
+                }
             }
         }
 
@@ -303,6 +314,39 @@ pub(crate) fn layout_sequence_diagram(
             max_x = max_x.max(frame_rect.x + frame_rect.w);
             max_y = max_y.max(frame_rect.y + frame_rect.h);
             comp_max_y = comp_max_y.max(frame_rect.y + frame_rect.h);
+            let frame_ports: Vec<PositionedPort> = frame
+                .ports
+                .iter()
+                .enumerate()
+                .map(|(gidx, p)| {
+                    let (row, is_outgoing) = row_of_gate
+                        .get(&p.name)
+                        .copied()
+                        .unwrap_or((gidx.min(row_count.saturating_sub(1)), true));
+                    let side = if is_outgoing {
+                        PortSide::Left
+                    } else {
+                        PortSide::Right
+                    };
+                    let px = if is_outgoing {
+                        frame_rect.x
+                    } else {
+                        frame_rect.x + frame_rect.w
+                    };
+                    let py = base_y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H;
+                    let nx = if is_outgoing { -1.0 } else { 1.0 };
+                    PositionedPort {
+                        name: p.name.clone(),
+                        direction: p.direction,
+                        is_conjugated: p.is_conjugated,
+                        type_label: p.type_label.clone(),
+                        side,
+                        offset: ((py - frame_rect.y) / frame_rect.h).clamp(0.05, 0.95),
+                        anchor: Point2 { x: px, y: py },
+                        normal: Point2 { x: nx, y: 0.0 },
+                    }
+                })
+                .collect();
             positioned_nodes.insert(
                 fkey,
                 PositionedNode {
@@ -311,7 +355,7 @@ pub(crate) fn layout_sequence_diagram(
                     label: frame.label.clone(),
                     shape: frame.shape,
                     rect: frame_rect,
-                    ports: Vec::new(),
+                    ports: frame_ports,
                 },
             );
         }
@@ -326,10 +370,27 @@ pub(crate) fn layout_sequence_diagram(
             ) else {
                 continue;
             };
-            let src_cx = src_n.rect.x + src_n.rect.w * 0.5;
-            let dst_cx = dst_n.rect.x + dst_n.rect.w * 0.5;
-            let src_y = src_n.rect.y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H;
-            let dst_y = dst_n.rect.y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H;
+            let row_y = base_y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H;
+            let src_y = if src_key == root_key {
+                row_y
+            } else {
+                src_n.rect.y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H
+            };
+            let dst_y = if dst_key == root_key {
+                row_y
+            } else {
+                dst_n.rect.y + HEADER_H + FIRST_ROW_OFFSET + (row as f32) * ROW_H
+            };
+            let src_cx = if src_key == root_key {
+                src_n.rect.x
+            } else {
+                src_n.rect.x + src_n.rect.w * 0.5
+            };
+            let dst_cx = if dst_key == root_key {
+                dst_n.rect.x + dst_n.rect.w
+            } else {
+                dst_n.rect.x + dst_n.rect.w * 0.5
+            };
             let waypoints = if src_key == dst_key {
                 vec![
                     Point2 {

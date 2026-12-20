@@ -6,6 +6,7 @@ use crate::elements::{
     TraceLink, TradeStudyNode, TransitionEdge, ViewDef,
 };
 use crate::ids::ElementId;
+use crate::semantic::SemanticGraph;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,6 +44,8 @@ pub struct DefinitionGraph {
     pub semantic_metadata_defs: BTreeMap<ElementId, SemanticMetadataDef>,
     #[serde(default)]
     pub suspect_elements: BTreeMap<ElementId, SuspectImpact>,
+    #[serde(default)]
+    pub semantic: SemanticGraph,
 }
 
 impl DefinitionGraph {

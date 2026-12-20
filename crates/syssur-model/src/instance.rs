@@ -145,7 +145,7 @@ impl InstanceNode {
         let mut out = Vec::new();
         for usage in usages {
             if let Some(count) = usage.multiplicity {
-                if count > 1 && !subsetted_targets.is_empty() {
+                if count > 1 && subsetted_targets.contains(&usage.name) {
                     // Explicit subsetting usages (e.g. frontLeftWheel :> wheel) represent the slots.
                     continue;
                 }

@@ -145,6 +145,8 @@ pub struct StateNode {
     pub do_action: Option<String>,
     #[serde(default)]
     pub exit_action: Option<String>,
+    #[serde(default)]
+    pub owned_features: Vec<String>,
     pub doc: Option<String>,
     pub children: Vec<StateNode>,
     pub span: Span,
@@ -206,6 +208,8 @@ pub struct SequenceNode {
     pub lifelines: Vec<SequenceLifeline>,
     pub messages: Vec<SequenceMessage>,
     pub orders: Vec<SequenceOrder>,
+    #[serde(default)]
+    pub gates: Vec<SequenceEvent>,
     pub span: Span,
 }
 

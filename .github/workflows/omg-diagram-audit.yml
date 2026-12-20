@@ -1,6 +1,7 @@
-name: OMG Diagram Audit
+name: OMG SysML v2.0 Normative Conformance
 
 on:
+  pull_request:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -23,65 +24,114 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  semantic-audit:
-    name: Strict Semantic Audit vs SysML-v2-Release
+  pr-conformance:
+    name: PR Gate — Validation (56/56) & 8.2.3 Snapshots
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Syssur
         uses: actions/checkout@v4
 
-      - name: Sparse shallow clone of SysML-v2-Release (sysml/src/examples)
+      - name: Sparse shallow clone of SysML-v2-Release (bnf + validation)
         env:
           TARGET_REF: ${{ inputs.ref || 'master' }}
         run: |
-          mkdir -p examples
           git clone \
             --depth 1 \
             --filter=blob:none \
             --sparse \
             --branch "${TARGET_REF}" \
             https://github.com/Systems-Modeling/SysML-v2-Release.git \
-            examples/omg-sysml-v2-examples
-          git -C examples/omg-sysml-v2-examples sparse-checkout set sysml/src/examples
-          SHA="$(git -C examples/omg-sysml-v2-examples rev-parse HEAD)"
-          echo "Resolved SysML-v2-Release (${TARGET_REF}): ${SHA}"
-          echo "### SysML-v2-Release Snapshot" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Ref: \`${TARGET_REF}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Commit: \`${SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+            SysML-v2-Release
+          git -C SysML-v2-Release sparse-checkout set bnf sysml/src/validation
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Generate reference JSON manifest (no Java/PlantUML)
-        env:
-          FILTER: ${{ inputs.filter || '' }}
+      - name: Compile kgbnf rules & check 8.3/8.2.3 spec coverage
         run: |
-          mkdir -p target/omg-diagram-audit
-          ARGS=(
-            --examples-dir examples/omg-sysml-v2-examples/sysml/src/examples
-            --json-manifest target/omg-diagram-audit/manifest.json
-            --write-puml
-          )
-          if [[ -n "${FILTER}" ]]; then
-            ARGS+=(--workspace "${FILTER}")
-          fi
-          python3 tools/omg-diagram-audit/generate_reference.py "${ARGS[@]}"
+          python3 tools/omg-conformance/parse_kgbnf.py
+          python3 tools/omg-conformance/check_spec_coverage.py
 
-      - name: Run strict semantic audit
+      - name: Run Level 2 normative 8.2.3 snapshot tests
+        run: RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
+
+      - name: Run Level 1 strict conformance audit on validation suite (56 files)
         env:
-          SYSSUR_OMG_EXAMPLES_DIR: examples/omg-sysml-v2-examples/sysml/src/examples
-          SYSSUR_OMG_MANIFEST: target/omg-diagram-audit/manifest.json
+          SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
+          SYSSUR_OMG_SUITE: validation
           SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
-        run: cargo test -p syssur-export --test omg_semantic_audit -- --ignored --nocapture
+        run: cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
 
-      - name: Upload audit report artifacts
+      - name: Upload validation report artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: omg-diagram-audit-report
+          name: omg-validation-conformance-report
           path: |
-            target/omg-diagram-audit/report.md
-            target/omg-diagram-audit/report.json
-            target/omg-diagram-audit/manifest.json
+            target/omg-conformance/report.md
+            target/omg-conformance/report.json
+            target/omg-conformance/kgbnf_rules.json
+
+  full-corpus-conformance:
+    name: Full Corpus (252 .sysml + 94 XMI implied + Visual Gallery)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Syssur
+        uses: actions/checkout@v4
+
+      - name: Sparse shallow clone of full SysML-v2-Release normative corpus
+        env:
+          TARGET_REF: ${{ inputs.ref || 'master' }}
+        run: |
+          git clone \
+            --depth 1 \
+            --filter=blob:none \
+            --sparse \
+            --branch "${TARGET_REF}" \
+            https://github.com/Systems-Modeling/SysML-v2-Release.git \
+            SysML-v2-Release
+          git -C SysML-v2-Release sparse-checkout set bnf sysml/src sysml.library sysml.library.xmi.implied
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Parse kgbnf rules & check spec coverage
+        run: |
+          python3 tools/omg-conformance/parse_kgbnf.py
+          python3 tools/omg-conformance/check_spec_coverage.py
+
+      - name: Run 8.4 golden XMI implied oracle check (94 files)
+        env:
+          SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
+        run: cargo test -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
+
+      - name: Run full 252-file normative conformance audit
+        env:
+          SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
+          SYSSUR_OMG_SUITE: all
+          SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
+        run: cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+
+      - name: Generate 8.2.2 kebnf report & visual SVG gallery
+        if: always()
+        run: |
+          python3 tools/omg-conformance/check_kebnf_coverage.py
+          python3 tools/omg-conformance/generate_visual_gallery.py
+
+      - name: Upload full conformance report & gallery artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: omg-full-conformance-report
+          path: |
+            target/omg-conformance/report.md
+            target/omg-conformance/report.json
+            target/omg-conformance/kebnf_gaps.md
+            target/omg-conformance/xmi_implied_diff.md
+            target/omg-conformance/gallery.html
+            target/omg-conformance/kgbnf_rules.json

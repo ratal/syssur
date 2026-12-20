@@ -177,6 +177,7 @@ pub(crate) fn format_owned_part_feature(u: &Usage) -> Option<String> {
             UsageKind::State => "state ",
             UsageKind::Perform => "perform ",
             UsageKind::Action => "action ",
+            UsageKind::Calc => "calc ",
             UsageKind::Constraint => "constraint ",
             UsageKind::AssertConstraint => "assert constraint ",
             UsageKind::Extended => {

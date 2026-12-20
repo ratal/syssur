@@ -138,6 +138,7 @@ pub(crate) fn collect_nested_part_satisfies(
                                 entry_action: st_body.entry_action,
                                 do_action: st_body.do_action,
                                 exit_action: st_body.exit_action,
+                                owned_features: st_body.owned_features,
                                 doc,
                                 children: st_body.children,
                                 span: mspan,
@@ -380,11 +381,67 @@ pub(crate) fn extract_satisfy_usage(
             .unwrap_or_else(|| owner.short_name().to_string());
         graph.trace_links.push(TraceLink {
             kind: RelationshipKind::Satisfy,
-            requirement: req_id,
+            requirement: req_id.clone(),
             target,
             is_asserted: *asserted,
             is_negated: *negated,
-            span,
+            span: span.clone(),
         });
+        if let Some(body) = usage.body.as_deref() {
+            let resolved_req_opt = graph.resolve_requirement(&req_id).map(|r| r.id.clone());
+            let scope_base = resolved_req_opt.as_ref().unwrap_or(owner);
+            for m in body {
+                if let MemberKind::Usage(u) = &m.kind {
+                    if u.kind == UsageKind::Requirement {
+                        if let Some(rname) = usage_name(u) {
+                            let child_id = scope_base.child(&rname);
+                            let mspan =
+                                Span::new(&span.file, m.span.start as usize, m.span.end as usize);
+                            let rbody = extract_requirement_body(
+                                &span.file,
+                                &child_id,
+                                u.body.as_deref(),
+                                graph,
+                            );
+                            let child_id_clone = child_id.clone();
+                            graph.requirements.insert(
+                                child_id.clone(),
+                                RequirementNode {
+                                    id: child_id,
+                                    short_id: u
+                                        .declaration
+                                        .id
+                                        .short_name
+                                        .as_ref()
+                                        .map(|n| n.value.clone()),
+                                    name: rname,
+                                    type_def: first_type_ref(u).map(|(id, _)| id),
+                                    subject: rbody.subject,
+                                    attributes: rbody.attributes,
+                                    assume_constraints: rbody.assume_constraints,
+                                    require_constraints: rbody.require_constraints,
+                                    actors: rbody.actors,
+                                    stakeholders: rbody.stakeholders,
+                                    framed_concerns: rbody.framed_concerns,
+                                    children: rbody.children,
+                                    doc: extract_doc_from_members(u.body.as_deref()),
+                                    is_usage: true,
+                                    span: mspan,
+                                },
+                            );
+                            if let Some(resolved_req_id) = &resolved_req_opt {
+                                if let Some(parent_req) =
+                                    graph.requirements.get_mut(resolved_req_id)
+                                {
+                                    if !parent_req.children.contains(&child_id_clone) {
+                                        parent_req.children.push(child_id_clone);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

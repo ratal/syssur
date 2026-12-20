@@ -22,6 +22,14 @@ pub(crate) struct ExtractedStateBody {
     pub(crate) entry_action: Option<String>,
     pub(crate) do_action: Option<String>,
     pub(crate) exit_action: Option<String>,
+    pub(crate) owned_features: Vec<String>,
+}
+
+pub(crate) struct ExtractedSequenceBody {
+    pub(crate) lifelines: Vec<SequenceLifeline>,
+    pub(crate) messages: Vec<SequenceMessage>,
+    pub(crate) orders: Vec<SequenceOrder>,
+    pub(crate) gates: Vec<SequenceEvent>,
 }
 
 pub(crate) fn format_state_subaction(
@@ -53,12 +61,14 @@ pub(crate) fn extract_state_body(
             entry_action: None,
             do_action: None,
             exit_action: None,
+            owned_features: Vec::new(),
         };
     };
     let mut children = Vec::new();
     let mut entry_action = None;
     let mut do_action = None;
     let mut exit_action = None;
+    let mut owned_features = Vec::new();
     let mut prev_state: Option<String> = None;
 
     for m in members {
@@ -68,9 +78,7 @@ pub(crate) fn extract_state_body(
                 let lbl = format_state_subaction(*kind, action.as_ref());
                 match kind {
                     StateSubactionKind::Entry => {
-                        if lbl.is_some() {
-                            entry_action = lbl;
-                        }
+                        entry_action = lbl.or_else(|| Some("entry".to_string()));
                         prev_state = Some("start".to_string());
                     }
                     StateSubactionKind::Do => {
@@ -123,6 +131,7 @@ pub(crate) fn extract_state_body(
                         entry_action: nested.entry_action,
                         do_action: nested.do_action,
                         exit_action: nested.exit_action,
+                        owned_features: nested.owned_features,
                         doc,
                         children: nested.children,
                         span: mspan.clone(),
@@ -195,6 +204,50 @@ pub(crate) fn extract_state_body(
                         });
                         prev_state = Some(dst_name);
                     }
+                } else {
+                    match u.kind {
+                        UsageKind::Attribute => {
+                            if let Some(attr) = crate::extract::structure::build_attribute_usage(
+                                owner_state,
+                                u,
+                                mspan,
+                            ) {
+                                owned_features.push(attr.display_label());
+                            }
+                        }
+                        UsageKind::Send | UsageKind::Accept => {
+                            if let Some(lbl) =
+                                format_action_usage_detail(u).or_else(|| usage_name(u))
+                            {
+                                owned_features.push(lbl);
+                            }
+                        }
+                        UsageKind::Ref
+                        | UsageKind::Item
+                        | UsageKind::Occurrence
+                        | UsageKind::Action
+                        | UsageKind::Perform
+                        | UsageKind::Constraint
+                        | UsageKind::AssertConstraint
+                        | UsageKind::Default => {
+                            if let Some(lbl) = crate::ast_util::format_owned_part_feature(u) {
+                                owned_features.push(lbl);
+                            } else if matches!(
+                                u.kind,
+                                UsageKind::Constraint | UsageKind::AssertConstraint
+                            ) {
+                                if let Some(body_expr) = u.body.as_deref().and_then(|ms| {
+                                    ms.iter().find_map(|cm| match &cm.kind {
+                                        MemberKind::Result(e) => Some(format_expr(e)),
+                                        _ => None,
+                                    })
+                                }) {
+                                    owned_features.push(format!("constraint {{ {body_expr} }}"));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
             _ => {}
@@ -205,6 +258,7 @@ pub(crate) fn extract_state_body(
         entry_action,
         do_action,
         exit_action,
+        owned_features,
     }
 }
 
@@ -324,15 +378,12 @@ pub(crate) fn extract_sequence_body(
     file: &str,
     owner: &ElementId,
     body: &[Member],
-) -> (
-    Vec<SequenceLifeline>,
-    Vec<SequenceMessage>,
-    Vec<SequenceOrder>,
-) {
+) -> ExtractedSequenceBody {
     let mut lifelines = Vec::new();
     let mut messages = Vec::new();
     let mut flow_messages = Vec::new();
     let mut orders = Vec::new();
+    let mut gates = Vec::new();
     let mut msg_starts: BTreeMap<String, (String, Span)> = BTreeMap::new();
     let mut msg_dones: BTreeMap<String, String> = BTreeMap::new();
 
@@ -439,6 +490,15 @@ pub(crate) fn extract_sequence_body(
                     span: mspan,
                 });
             }
+            UsageKind::Event => {
+                if let Some(ev_name) = sequence_event_name(u) {
+                    gates.push(SequenceEvent {
+                        id: owner.child(&ev_name),
+                        name: ev_name,
+                        span: mspan,
+                    });
+                }
+            }
             UsageKind::Message | UsageKind::Flow | UsageKind::SuccessionFlow => {
                 let msg_name = sequence_usage_name(u);
                 let target_vec = if u.kind == UsageKind::Message {
@@ -523,6 +583,7 @@ pub(crate) fn extract_sequence_body(
     // so ordinary structural part definitions with item flows are not misclassified as sequences.
     let is_interaction = !messages.is_empty()
         || !orders.is_empty()
+        || !gates.is_empty()
         || lifelines.iter().any(|l| !l.events.is_empty());
     if is_interaction {
         for mut fm in flow_messages {
@@ -531,7 +592,12 @@ pub(crate) fn extract_sequence_body(
         }
     }
 
-    (lifelines, messages, orders)
+    ExtractedSequenceBody {
+        lifelines,
+        messages,
+        orders,
+        gates,
+    }
 }
 
 pub(crate) fn format_action_usage_detail(usage: &Usage) -> Option<String> {
@@ -734,6 +800,7 @@ pub(crate) fn extract_action_body(
             MemberKind::Usage(u) => {
                 let kind_opt = match u.kind {
                     UsageKind::Action => Some(ActionNodeKind::Action),
+                    UsageKind::Calc => Some(ActionNodeKind::Action),
                     UsageKind::Perform => Some(ActionNodeKind::Perform),
                     UsageKind::Accept => Some(ActionNodeKind::Accept),
                     UsageKind::Send => Some(ActionNodeKind::Send),
@@ -878,6 +945,18 @@ pub(crate) fn extract_action_body(
                     });
                     prev_node = Some(name);
                     prev_is_branching = matches!(nk, ActionNodeKind::Fork | ActionNodeKind::Decide);
+                    continue;
+                }
+
+                if matches!(u.kind, UsageKind::AssertConstraint | UsageKind::Constraint) {
+                    crate::extract::extract_top_level_usage(
+                        file,
+                        Some(owner_action),
+                        m.visibility,
+                        u,
+                        mspan,
+                        graph,
+                    );
                     continue;
                 }
 

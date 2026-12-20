@@ -1,6 +1,7 @@
 pub(crate) mod behavior;
 pub(crate) mod geometry;
 pub(crate) mod metadata;
+pub(crate) mod projection;
 pub(crate) mod requirements;
 pub(crate) mod resolve;
 pub(crate) mod structure;
@@ -545,6 +546,7 @@ pub(crate) fn extract_definition(
                                             entry_action: st_body.entry_action,
                                             do_action: st_body.do_action,
                                             exit_action: st_body.exit_action,
+                                            owned_features: st_body.owned_features,
                                             doc,
                                             children: st_body.children,
                                             span: mspan,
@@ -605,6 +607,7 @@ pub(crate) fn extract_definition(
                             }
                             UsageKind::Requirement
                             | UsageKind::Include
+                            | UsageKind::Calc
                             | UsageKind::Analysis
                             | UsageKind::Verification
                             | UsageKind::UseCase => {
@@ -669,10 +672,11 @@ pub(crate) fn extract_definition(
                         }
                     }
                 }
-                let (lifelines, messages, orders) = extract_sequence_body(file, &def_id, body);
-                let has_sequence = !messages.is_empty()
-                    || !orders.is_empty()
-                    || lifelines.iter().any(|l| !l.events.is_empty());
+                let seq = extract_sequence_body(file, &def_id, body);
+                let has_sequence = !seq.messages.is_empty()
+                    || !seq.orders.is_empty()
+                    || !seq.gates.is_empty()
+                    || seq.lifelines.iter().any(|l| !l.events.is_empty());
                 if has_sequence {
                     graph.sequences.insert(
                         def_id.clone(),
@@ -681,9 +685,10 @@ pub(crate) fn extract_definition(
                             name: part_def.name.clone(),
                             is_def: true,
                             doc: extract_doc_from_members(Some(body)),
-                            lifelines,
-                            messages,
-                            orders,
+                            lifelines: seq.lifelines,
+                            messages: seq.messages,
+                            orders: seq.orders,
+                            gates: seq.gates,
                             span: part_def.span.clone(),
                         },
                     );
@@ -758,6 +763,18 @@ pub(crate) fn extract_definition(
                             })
                             .unwrap_or_default();
                         features.push(format!("{dir_prefix}{kw}{name}{ty_lbl}"));
+                        if usage.kind == UsageKind::Ref {
+                            if let Some(sub_body) = usage.body.as_deref() {
+                                if !sub_body.is_empty() {
+                                    extract_generic_body_members(
+                                        file,
+                                        &def_id.child(&name),
+                                        sub_body,
+                                        graph,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -859,6 +876,7 @@ pub(crate) fn extract_definition(
                     entry_action: st_body.entry_action,
                     do_action: st_body.do_action,
                     exit_action: st_body.exit_action,
+                    owned_features: st_body.owned_features,
                     doc,
                     children: st_body.children,
                     span,
@@ -950,11 +968,11 @@ pub(crate) fn extract_definition(
                 if let Some(body) = &def.body {
                     extract_body_verifications(file, &def_id, body, graph);
                     if matches!(other_kind, DefKind::Occurrence | DefKind::Individual) {
-                        let (lifelines, messages, orders) =
-                            extract_sequence_body(file, &def_id, body);
-                        let has_sequence = !messages.is_empty()
-                            || !orders.is_empty()
-                            || lifelines.iter().any(|l| !l.events.is_empty());
+                        let seq = extract_sequence_body(file, &def_id, body);
+                        let has_sequence = !seq.messages.is_empty()
+                            || !seq.orders.is_empty()
+                            || !seq.gates.is_empty()
+                            || seq.lifelines.iter().any(|l| !l.events.is_empty());
                         if has_sequence {
                             graph.sequences.insert(
                                 def_id.clone(),
@@ -963,9 +981,10 @@ pub(crate) fn extract_definition(
                                     name: name.clone(),
                                     is_def: true,
                                     doc: doc.clone(),
-                                    lifelines,
-                                    messages,
-                                    orders,
+                                    lifelines: seq.lifelines,
+                                    messages: seq.messages,
+                                    orders: seq.orders,
+                                    gates: seq.gates,
                                     span: span.clone(),
                                 },
                             );
@@ -1074,10 +1093,11 @@ pub(crate) fn extract_top_level_usage(
                 extract_prefix_metadata(&usage.prefix.metadata, &pu.id, &span, graph);
                 collect_nested_part_satisfies(file, &pu.id, usage.body.as_deref(), graph);
                 if let Some(body) = &usage.body {
-                    let (lifelines, messages, orders) = extract_sequence_body(file, &pu.id, body);
-                    let has_sequence = !messages.is_empty()
-                        || !orders.is_empty()
-                        || lifelines.iter().any(|l| !l.events.is_empty());
+                    let seq = extract_sequence_body(file, &pu.id, body);
+                    let has_sequence = !seq.messages.is_empty()
+                        || !seq.orders.is_empty()
+                        || !seq.gates.is_empty()
+                        || seq.lifelines.iter().any(|l| !l.events.is_empty());
                     if has_sequence {
                         graph.sequences.insert(
                             pu.id.clone(),
@@ -1086,9 +1106,10 @@ pub(crate) fn extract_top_level_usage(
                                 name: pu.name.clone(),
                                 is_def: false,
                                 doc: extract_doc_from_members(Some(body)),
-                                lifelines,
-                                messages,
-                                orders,
+                                lifelines: seq.lifelines,
+                                messages: seq.messages,
+                                orders: seq.orders,
+                                gates: seq.gates,
                                 span: span.clone(),
                             },
                         );
@@ -1137,7 +1158,14 @@ pub(crate) fn extract_top_level_usage(
             }
         }
         UsageKind::Action => {
-            if let Some(name) = usage_name(usage) {
+            let synth_name = usage_name(usage).or_else(|| {
+                if usage.body.as_ref().is_some_and(|b| !b.is_empty()) {
+                    Some(format!("action_{}", span.start))
+                } else {
+                    None
+                }
+            });
+            if let Some(name) = synth_name {
                 let act_id = if owner.as_str().is_empty() {
                     ElementId::new(&name)
                 } else {
@@ -1199,6 +1227,7 @@ pub(crate) fn extract_top_level_usage(
                         entry_action: st_body.entry_action,
                         do_action: st_body.do_action,
                         exit_action: st_body.exit_action,
+                        owned_features: st_body.owned_features,
                         doc,
                         children: st_body.children,
                         span,
@@ -1250,6 +1279,10 @@ pub(crate) fn extract_top_level_usage(
                 let custom_keywords = all_custom_keywords(&usage.prefix.metadata);
                 let custom_keyword = custom_keywords.first().cloned();
                 extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
+                if let Some(body) = &usage.body {
+                    extract_body_verifications(file, &elem_id, body, graph);
+                    extract_generic_body_members(file, &elem_id, body, graph);
+                }
                 let (members, result_expr) = extract_element_body_summary(
                     SysmlElementKind::Occurrence,
                     usage.body.as_deref(),
@@ -1332,6 +1365,10 @@ pub(crate) fn extract_top_level_usage(
                         },
                     );
                 }
+            } else if let Some(body) = usage.body.as_deref() {
+                if !body.is_empty() {
+                    extract_generic_body_members(file, &owner, body, graph);
+                }
             }
         }
         other_kind => {
@@ -1351,6 +1388,29 @@ pub(crate) fn extract_top_level_usage(
                             extract_usage_ref_target(usage).map(|t| t.short_name().to_string())
                         })
                         .or_else(|| Some(format!("assert_{}", span.start)))
+                } else if elem_kind == SysmlElementKind::Calc {
+                    usage_name(usage).or_else(|| {
+                        usage
+                            .declaration
+                            .specializations
+                            .iter()
+                            .find_map(|spec| match spec {
+                                FeatureSpecialization::Redefines(ts)
+                                | FeatureSpecialization::Subsets(ts) => ts
+                                    .first()
+                                    .and_then(target_ref_to_element_id)
+                                    .map(|id| id.short_name().to_string()),
+                                _ => None,
+                            })
+                    })
+                } else if elem_kind == SysmlElementKind::Occurrence
+                    && usage.body.as_ref().is_some_and(|b| !b.is_empty())
+                {
+                    usage_name(usage).or_else(|| {
+                        first_type_ref(usage)
+                            .map(|(t, _)| format!("{}_{}", t.short_name(), span.start))
+                            .or_else(|| Some(format!("occurrence_{}", span.start)))
+                    })
                 } else {
                     usage_name(usage)
                 };
@@ -1381,12 +1441,49 @@ pub(crate) fn extract_top_level_usage(
                                 graph,
                             );
                         }
+                        if other_kind == UsageKind::UseCase {
+                            let has_ctrl = body.iter().any(|bm| {
+                                matches!(
+                                    &bm.kind,
+                                    MemberKind::Usage(bu)
+                                        if matches!(
+                                            bu.kind,
+                                            UsageKind::Fork
+                                                | UsageKind::Join
+                                                | UsageKind::Decide
+                                                | UsageKind::Merge
+                                                | UsageKind::Action
+                                        )
+                                )
+                            });
+                            if has_ctrl {
+                                let (children, params, return_param) =
+                                    extract_action_body(file, &elem_id, Some(body), graph);
+                                graph.actions.insert(
+                                    elem_id.clone(),
+                                    ActionNode {
+                                        id: elem_id.clone(),
+                                        name: name.clone(),
+                                        kind: ActionNodeKind::Action,
+                                        is_def: false,
+                                        type_def: type_ref.clone(),
+                                        specializes: extract_usage_specializes(usage),
+                                        params,
+                                        detail: None,
+                                        return_param,
+                                        doc: doc.clone(),
+                                        children,
+                                        span: span.clone(),
+                                    },
+                                );
+                            }
+                        }
                         if other_kind == UsageKind::Occurrence {
-                            let (lifelines, messages, orders) =
-                                extract_sequence_body(file, &elem_id, body);
-                            let has_sequence = !messages.is_empty()
-                                || !orders.is_empty()
-                                || lifelines.iter().any(|l| !l.events.is_empty());
+                            let seq = extract_sequence_body(file, &elem_id, body);
+                            let has_sequence = !seq.messages.is_empty()
+                                || !seq.orders.is_empty()
+                                || !seq.gates.is_empty()
+                                || seq.lifelines.iter().any(|l| !l.events.is_empty());
                             if has_sequence {
                                 graph.sequences.insert(
                                     elem_id.clone(),
@@ -1395,9 +1492,10 @@ pub(crate) fn extract_top_level_usage(
                                         name: name.clone(),
                                         is_def: false,
                                         doc: doc.clone(),
-                                        lifelines,
-                                        messages,
-                                        orders,
+                                        lifelines: seq.lifelines,
+                                        messages: seq.messages,
+                                        orders: seq.orders,
+                                        gates: seq.gates,
                                         span: span.clone(),
                                     },
                                 );
@@ -1410,6 +1508,7 @@ pub(crate) fn extract_top_level_usage(
                                 | SysmlElementKind::Case
                                 | SysmlElementKind::AnalysisCase
                                 | SysmlElementKind::VerificationCase
+                                | SysmlElementKind::Calc
                                 | SysmlElementKind::Concern
                                 | SysmlElementKind::Viewpoint
                                 | SysmlElementKind::Occurrence
@@ -1638,6 +1737,36 @@ pub(crate) fn extract_generic_body_members(
                         }
                     }
                 }
+            }
+            MemberKind::Usage(u)
+                if matches!(
+                    u.kind,
+                    UsageKind::State
+                        | UsageKind::Exhibit
+                        | UsageKind::Action
+                        | UsageKind::Perform
+                        | UsageKind::Part
+                        | UsageKind::Calc
+                        | UsageKind::Rendering
+                        | UsageKind::Viewpoint
+                        | UsageKind::Concern
+                        | UsageKind::View
+                        | UsageKind::Extended
+                        | UsageKind::Connection
+                        | UsageKind::Interface
+                        | UsageKind::Flow
+                        | UsageKind::SuccessionFlow
+                        | UsageKind::Allocation
+                        | UsageKind::Binding
+                ) =>
+            {
+                extract_top_level_usage(file, Some(owner), m.visibility, u, mspan, graph);
+            }
+            MemberKind::Render(u) if usage_name(u).is_some() => {
+                extract_top_level_usage(file, Some(owner), m.visibility, u, mspan, graph);
+            }
+            MemberKind::Definition(def) => {
+                extract_definition(file, Some(owner), m.visibility, def, mspan, graph);
             }
             _ => {}
         }

@@ -282,7 +282,7 @@ fn collect_action_nodes_recursive(
 
     let mut attrs = Vec::new();
     if let Some(ref d) = node.detail {
-        if d != &node.name {
+        if !d.is_empty() && d != &node.name && !attrs.contains(d) {
             attrs.push(d.clone());
         }
     }
