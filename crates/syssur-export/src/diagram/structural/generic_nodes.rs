@@ -135,6 +135,7 @@ pub(super) fn push_generic_element_node(
                 doc: elem.doc.clone(),
                 stereotype: stereo.to_string(),
                 badges: super::super::badges_for_element(graph, &elem.id),
+                icon_uri: None,
             },
         );
         return true;
@@ -284,6 +285,7 @@ pub(super) fn push_generic_element_node(
             doc: elem.doc.clone(),
             stereotype: stereo_owned,
             badges: super::super::badges_for_element(graph, &elem.id),
+            icon_uri: None,
         },
     );
     true
@@ -587,6 +589,7 @@ pub(super) fn push_view_node(
             doc: view.doc.clone(),
             stereotype: stereo.to_string(),
             badges: super::super::badges_for_element(graph, &view.id),
+            icon_uri: None,
         },
     );
     true

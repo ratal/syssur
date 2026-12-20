@@ -29,6 +29,7 @@ pub struct NodeMeta {
     pub doc: Option<String>,
     pub stereotype: String,
     pub badges: Vec<(String, [u8; 3])>,
+    pub icon_uri: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,20 +208,33 @@ pub fn badges_for_element(graph: &DefinitionGraph, id: &ElementId) -> Vec<(Strin
                 _ => ("@AsilDecomp".to_string(), [235, 135, 65]),
             }
         } else if lower == "risk" {
-            let level = ann
+            let raw_level = ann
                 .properties
                 .get("totalRisk")
                 .or_else(|| ann.properties.get("technicalRisk"))
-                .map(|s| s.to_ascii_lowercase())
+                .or_else(|| ann.properties.get("scheduleRisk"))
+                .or_else(|| ann.properties.get("costRisk"))
+                .map(|s| s.trim().trim_matches('"').to_ascii_lowercase())
                 .unwrap_or_default();
-            let c = if level.contains("high") {
-                [240, 105, 105]
-            } else if level.contains("medium") {
-                [240, 185, 85]
+            if raw_level.is_empty() {
+                ("@Risk".to_string(), [240, 185, 85])
+            } else if raw_level.contains("high") {
+                ("RISK:HIGH".to_string(), [220, 38, 38])
+            } else if raw_level.contains("medium") || raw_level.contains("med") {
+                ("RISK:MED".to_string(), [217, 119, 6])
+            } else if raw_level.contains("low") {
+                ("RISK:LOW".to_string(), [22, 163, 74])
+            } else if let Ok(v) = raw_level.parse::<f64>() {
+                if v >= 0.7 {
+                    ("RISK:HIGH".to_string(), [220, 38, 38])
+                } else if v >= 0.4 {
+                    ("RISK:MED".to_string(), [217, 119, 6])
+                } else {
+                    ("RISK:LOW".to_string(), [22, 163, 74])
+                }
             } else {
-                [120, 215, 145]
-            };
-            ("@Risk".to_string(), c)
+                ("@Risk".to_string(), [240, 185, 85])
+            }
         } else if lower == "statusinfo" {
             let st = ann
                 .properties
@@ -228,10 +242,10 @@ pub fn badges_for_element(graph: &DefinitionGraph, id: &ElementId) -> Vec<(Strin
                 .map(|s| s.rsplit("::").next().unwrap_or(s).to_string())
                 .unwrap_or_else(|| "Info".to_string());
             (format!("Status:{st}"), [135, 190, 240])
-        } else if lower == "mop" {
-            ("#mop".to_string(), [125, 220, 195])
-        } else if lower == "moe" {
-            ("#moe".to_string(), [135, 210, 245])
+        } else if lower == "mop" || lower == "measureofperformance" {
+            ("MOP".to_string(), [13, 148, 136])
+        } else if lower == "moe" || lower == "measureofeffectiveness" {
+            ("MOE".to_string(), [37, 99, 235])
         } else if lower == "safety" {
             ("@Safety".to_string(), [240, 185, 85])
         } else if lower == "hazardousevent" {
@@ -476,7 +490,53 @@ pub fn build_layout_input_for_view(
         }
     }
 
+    for (key, m) in &mut meta {
+        if m.icon_uri.is_none() {
+            m.icon_uri = icon_data_uri_for_element(graph, &ElementId::new(key));
+        }
+    }
+
     (input, meta)
+}
+
+/// Extracts a renderable `data:` or URI string from OMG `ImageMetadata::Icon` annotations.
+pub fn icon_data_uri_for_element(graph: &DefinitionGraph, id: &ElementId) -> Option<String> {
+    for ann in annotations_for_element(graph, id) {
+        let short = ann.metaclass.rsplit("::").next().unwrap_or(&ann.metaclass);
+        if !short.eq_ignore_ascii_case("icon") {
+            continue;
+        }
+        let clean = |k: &str| {
+            ann.properties
+                .get(k)
+                .map(|s| s.trim().trim_matches('"').to_string())
+                .filter(|s| !s.is_empty())
+        };
+        if let Some(loc) = clean("smallImage.location")
+            .or_else(|| clean("fullImage.location"))
+            .or_else(|| clean("location"))
+        {
+            return Some(loc);
+        }
+        if let Some(content) = clean("smallImage.content")
+            .or_else(|| clean("fullImage.content"))
+            .or_else(|| clean("content"))
+        {
+            let mime = clean("smallImage.type")
+                .or_else(|| clean("fullImage.type"))
+                .or_else(|| clean("type"))
+                .unwrap_or_else(|| "image/png".to_string());
+            let encoding = clean("smallImage.encoding")
+                .or_else(|| clean("fullImage.encoding"))
+                .or_else(|| clean("encoding"))
+                .unwrap_or_else(|| "base64".to_string());
+            if encoding.eq_ignore_ascii_case("base64") {
+                return Some(format!("data:{mime};base64,{content}"));
+            }
+            return Some(format!("data:{mime},{content}"));
+        }
+    }
+    None
 }
 
 /// Formats a node display title for SVG rendering (uses `:>>` when self-redefining).
@@ -584,6 +644,59 @@ mod tests {
         assert_eq!(
             badges_for_element(&graph, &trans_el),
             vec![("SUSPECT (T)".to_string(), [230, 185, 65])]
+        );
+    }
+
+    #[test]
+    fn badges_for_omg_domain_metadata_mop_moe_risk_and_icon() {
+        let mut graph = DefinitionGraph::default();
+        let el = ElementId::new("Domain::thruster");
+
+        let mk_ann = |metaclass: &str, pairs: &[(&str, &str)]| {
+            let mut properties = BTreeMap::new();
+            for (k, v) in pairs {
+                properties.insert((*k).to_string(), (*v).to_string());
+            }
+            MetadataAnnotation {
+                metaclass: metaclass.to_string(),
+                target: el.clone(),
+                is_prefix: false,
+                properties,
+                span: Span::new("d.sysml", 0, 1),
+            }
+        };
+
+        graph
+            .metadata_annotations
+            .push(mk_ann("MeasureOfEffectiveness", &[]));
+        graph.metadata_annotations.push(mk_ann("mop", &[]));
+        graph
+            .metadata_annotations
+            .push(mk_ann("Risk", &[("totalRisk", "high")]));
+        graph
+            .metadata_annotations
+            .push(mk_ann("Risk", &[("totalRisk", "0.5")]));
+        graph
+            .metadata_annotations
+            .push(mk_ann("Risk", &[("totalRisk", "low")]));
+        graph.metadata_annotations.push(mk_ann(
+            "ImageMetadata::Icon",
+            &[
+                ("smallImage.content", "iVBORw0KGgo="),
+                ("smallImage.encoding", "base64"),
+                ("smallImage.type", "image/png"),
+            ],
+        ));
+
+        let badges = badges_for_element(&graph, &el);
+        assert!(badges.contains(&("MOE".to_string(), [37, 99, 235])));
+        assert!(badges.contains(&("MOP".to_string(), [13, 148, 136])));
+        assert!(badges.contains(&("RISK:HIGH".to_string(), [220, 38, 38])));
+        assert!(badges.contains(&("RISK:MED".to_string(), [217, 119, 6])));
+        assert!(badges.contains(&("RISK:LOW".to_string(), [22, 163, 74])));
+        assert_eq!(
+            super::icon_data_uri_for_element(&graph, &el).as_deref(),
+            Some("data:image/png;base64,iVBORw0KGgo=")
         );
     }
 }

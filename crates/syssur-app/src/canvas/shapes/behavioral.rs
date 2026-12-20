@@ -31,48 +31,148 @@ impl DiagramCanvas {
         let border = if selected { sel_stroke } else { bs.border };
         let (stereo_col, text_col, div_col, meta_col) =
             (bs.stereo, bs.title, bs.divider, bs.meta_text);
-        painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(if selected { 2.2 } else { 1.4 }, border),
-            StrokeKind::Inside,
-        );
+        let is_abs = is_abstract_meta(meta);
+        let border_stroke = Stroke::new(if selected { 2.2 } else { 1.4 }, border);
+        let stereo = meta
+            .map(|m| m.stereotype.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(if is_def {
+                "«action def»"
+            } else {
+                "«action»"
+            });
+        let label_lower = node.label.trim_start().to_ascii_lowercase();
+        let trigger_body = label_lower.strip_prefix("accept ").unwrap_or(&label_lower);
+        let is_send = !is_container && stereo.contains("send");
+        let is_accept_raw = !is_container && stereo.contains("accept");
+        let is_time_trigger = is_accept_raw
+            && (trigger_body.starts_with("after ") || trigger_body.starts_with("at "));
+        let is_accept_signal = is_accept_raw && !is_time_trigger;
+        let notch = (16.0 * self.zoom)
+            .min(rect.width() * 0.18)
+            .min(rect.height() * 0.35);
+
+        if is_send {
+            // Table 15: Send signal action — convex-right pentagon.
+            let pts = vec![
+                rect.left_top(),
+                Pos2::new(rect.right() - notch, rect.top()),
+                Pos2::new(rect.right(), rect.center().y),
+                Pos2::new(rect.right() - notch, rect.bottom()),
+                rect.left_bottom(),
+            ];
+            painter.add(egui::Shape::convex_polygon(pts, fill, border_stroke));
+        } else if is_accept_signal {
+            // Table 15: Accept signal action — concave-left pentagon (filled via 2 convex parts + closed stroke).
+            let pts = vec![
+                rect.left_top(),
+                rect.right_top(),
+                rect.right_bottom(),
+                rect.left_bottom(),
+                Pos2::new(rect.left() + notch, rect.center().y),
+            ];
+            painter.add(egui::Shape::Path(egui::epaint::PathShape::convex_polygon(
+                vec![
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    Pos2::new(rect.left() + notch, rect.center().y),
+                ],
+                fill,
+                Stroke::NONE,
+            )));
+            painter.add(egui::Shape::Path(egui::epaint::PathShape::convex_polygon(
+                vec![
+                    rect.left_bottom(),
+                    rect.right_bottom(),
+                    Pos2::new(rect.left() + notch, rect.center().y),
+                ],
+                fill,
+                Stroke::NONE,
+            )));
+            painter.add(egui::Shape::closed_line(pts, border_stroke));
+        } else {
+            painter.rect_filled(rect, radius, fill);
+            if is_variation_meta(meta) {
+                paint_dashed_rect(painter, rect, border_stroke);
+            } else {
+                painter.rect_stroke(rect, radius, border_stroke, StrokeKind::Inside);
+            }
+            if is_time_trigger && lod != RenderLod::Macro {
+                let half = (6.0 * self.zoom).clamp(4.0, 9.0);
+                let cx = rect.left() + 14.0 * self.zoom;
+                let cy = rect.center().y;
+                let hg_stroke = Stroke::new(1.3, stereo_col);
+                painter.line_segment(
+                    [
+                        Pos2::new(cx - half, cy - half),
+                        Pos2::new(cx + half, cy - half),
+                    ],
+                    hg_stroke,
+                );
+                painter.line_segment(
+                    [
+                        Pos2::new(cx + half, cy - half),
+                        Pos2::new(cx - half, cy + half),
+                    ],
+                    hg_stroke,
+                );
+                painter.line_segment(
+                    [
+                        Pos2::new(cx - half, cy + half),
+                        Pos2::new(cx + half, cy + half),
+                    ],
+                    hg_stroke,
+                );
+                painter.line_segment(
+                    [
+                        Pos2::new(cx + half, cy + half),
+                        Pos2::new(cx - half, cy - half),
+                    ],
+                    hg_stroke,
+                );
+            }
+        }
         if lod != RenderLod::Macro {
-            let stereo = meta
-                .map(|m| m.stereotype.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(if is_def {
-                    "«action def»"
-                } else {
-                    "«action»"
-                });
             let type_suffix = meta
                 .and_then(|m| m.type_name.as_deref())
                 .map(|tn| format!(" : {tn}"))
                 .unwrap_or_default();
             if is_container {
-                painter.text(
+                paint_styled_text(
+                    painter,
                     rect.left_top() + Vec2::new(10.0 * self.zoom, 7.0 * self.zoom),
                     Align2::LEFT_TOP,
-                    format!("{stereo} {}{type_suffix}", node.label),
+                    &format!("{stereo} {}{type_suffix}", node.label),
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                     text_col,
+                    is_abs,
                 );
             } else {
+                let text_cx = if is_accept_signal {
+                    rect.left() + (rect.width() + notch * 0.5) * 0.5
+                } else if is_send {
+                    rect.left() + (rect.width() - notch * 0.5) * 0.5
+                } else if is_time_trigger {
+                    rect.left() + (rect.width() + 16.0 * self.zoom) * 0.5
+                } else {
+                    rect.center().x
+                };
                 painter.text(
-                    Pos2::new(rect.center().x, rect.top() + 5.0 * self.zoom),
+                    Pos2::new(text_cx, rect.top() + 5.0 * self.zoom),
                     Align2::CENTER_TOP,
                     stereo,
                     FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
                     stereo_col,
                 );
-                painter.text(
-                    Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
+                paint_styled_text(
+                    painter,
+                    Pos2::new(text_cx, rect.top() + 19.0 * self.zoom),
                     Align2::CENTER_TOP,
-                    format!("{}{type_suffix}", node.label),
+                    &format!("{}{type_suffix}", node.label),
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                     text_col,
+                    is_abs,
                 );
                 if lod == RenderLod::Micro {
                     if let Some(attrs) = meta
@@ -120,13 +220,14 @@ impl DiagramCanvas {
         let border = if selected { sel_stroke } else { bs.border };
         let (stereo_col, text_col, div_col, meta_col) =
             (bs.stereo, bs.title, bs.divider, bs.meta_text);
+        let is_abs = is_abstract_meta(meta);
+        let border_stroke = Stroke::new(if selected { 2.2 } else { 1.5 }, border);
         painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(if selected { 2.2 } else { 1.5 }, border),
-            StrokeKind::Inside,
-        );
+        if is_variation_meta(meta) {
+            paint_dashed_rect(painter, rect, border_stroke);
+        } else {
+            painter.rect_stroke(rect, radius, border_stroke, StrokeKind::Inside);
+        }
         if lod != RenderLod::Macro {
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
@@ -139,12 +240,14 @@ impl DiagramCanvas {
                 FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
                 stereo_col,
             );
-            painter.text(
+            paint_styled_text(
+                painter,
                 Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
                 Align2::CENTER_TOP,
                 &node.label,
                 FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                 text_col,
+                is_abs,
             );
             if stereo.contains("parallel") && is_container {
                 let sep_y = rect.top() + rect.height() * 0.55;
@@ -211,16 +314,17 @@ impl DiagramCanvas {
             .map(|m| m.stereotype.as_str())
             .filter(|s| !s.is_empty())
             .unwrap_or(default_stereo);
-        painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(
-                if selected { 2.2 } else { 1.4 },
-                if selected { sel_stroke } else { accent },
-            ),
-            StrokeKind::Inside,
+        let is_abs = is_abstract_meta(meta);
+        let req_stroke = Stroke::new(
+            if selected { 2.2 } else { 1.4 },
+            if selected { sel_stroke } else { accent },
         );
+        painter.rect_filled(rect, radius, fill);
+        if is_variation_meta(meta) {
+            paint_dashed_rect(painter, rect, req_stroke);
+        } else {
+            painter.rect_stroke(rect, radius, req_stroke, StrokeKind::Inside);
+        }
         let id_badge = meta
             .and_then(|m| m.short_id.as_deref())
             .map(|id| format!("<{id}> "))
@@ -236,12 +340,14 @@ impl DiagramCanvas {
             FontId::proportional((10.5 * self.zoom).clamp(8.5, 13.0)),
             accent,
         );
-        painter.text(
+        paint_styled_text(
+            painter,
             Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
             Align2::CENTER_TOP,
-            format!("{id_badge}{}{type_suffix}", node.label),
+            &format!("{id_badge}{}{type_suffix}", node.label),
             FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
             title_col,
+            is_abs,
         );
         if lod == RenderLod::Micro {
             let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
@@ -357,12 +463,14 @@ impl DiagramCanvas {
                 (None, Some(sp)) => format!("{} :> {sp}", node.label),
                 (None, None) => node.label.clone(),
             };
-            text_painter.text(
+            paint_styled_text(
+                &text_painter,
                 Pos2::new(cx, header_rect.top() + 19.0 * self.zoom),
                 Align2::CENTER_TOP,
-                title,
+                &title,
                 FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.5)),
                 title_col,
+                is_abstract_meta(meta),
             );
         }
 

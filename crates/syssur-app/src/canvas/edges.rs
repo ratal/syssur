@@ -125,6 +125,31 @@ impl DiagramCanvas {
                 painter.line_segment([seg[0], seg[1]], Stroke::new(stroke_w, color));
             }
         }
+        if matches!(
+            edge.kind,
+            RelationshipKind::Flow | RelationshipKind::SuccessionFlow
+        ) && pts.len() >= 2
+        {
+            // Table 14: filled directional flow triangle at midpoint of longest segment.
+            let mut best_seg = (pts[0], pts[1]);
+            let mut best_lsq = -1.0f32;
+            for seg in pts.windows(2) {
+                let lsq = seg[0].distance_sq(seg[1]);
+                if lsq > best_lsq {
+                    best_lsq = lsq;
+                    best_seg = (seg[0], seg[1]);
+                }
+            }
+            if best_lsq >= 25.0 {
+                let dir = (best_seg.1 - best_seg.0).normalized();
+                let mid = Pos2::new(
+                    (best_seg.0.x + best_seg.1.x) * 0.5,
+                    (best_seg.0.y + best_seg.1.y) * 0.5,
+                );
+                let tip = mid + dir * 5.0;
+                paint_arrowhead(painter, best_seg.0, tip, color);
+            }
+        }
         let n = pts.len();
         match arrow_style {
             ArrowStyle::None => {}

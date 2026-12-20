@@ -143,6 +143,7 @@ pub(crate) fn extract_definition(
                                 }
                             }
                             UsageKind::Connection
+                            | UsageKind::Connector
                             | UsageKind::Interface
                             | UsageKind::Flow
                             | UsageKind::SuccessionFlow

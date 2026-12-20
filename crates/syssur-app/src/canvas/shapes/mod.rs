@@ -31,6 +31,50 @@ mod control;
 mod misc;
 mod structural;
 
+pub(super) fn is_abstract_meta(meta: Option<&NodeMeta>) -> bool {
+    meta.is_some_and(|m| m.stereotype.contains("abstract"))
+}
+
+pub(super) fn is_variation_meta(meta: Option<&NodeMeta>) -> bool {
+    meta.is_some_and(|m| m.stereotype.contains("variation") || m.stereotype.contains("variant"))
+}
+
+pub(super) fn paint_dashed_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
+    paint_dashed_line(painter, rect.left_top(), rect.right_top(), stroke);
+    paint_dashed_line(painter, rect.right_top(), rect.right_bottom(), stroke);
+    paint_dashed_line(painter, rect.right_bottom(), rect.left_bottom(), stroke);
+    paint_dashed_line(painter, rect.left_bottom(), rect.left_top(), stroke);
+}
+
+pub(super) fn paint_styled_text(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: Align2,
+    text: &str,
+    font_id: FontId,
+    color: Color32,
+    italic: bool,
+) {
+    if !italic {
+        painter.text(pos, align, text, font_id, color);
+        return;
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat {
+            font_id,
+            color,
+            italics: true,
+            ..Default::default()
+        },
+    );
+    let galley = painter.layout_job(job);
+    let text_rect = align.anchor_size(pos, galley.size());
+    painter.galley(text_rect.min, galley, color);
+}
+
 impl DiagramCanvas {
     pub(super) fn paint_node(&self, ctx: &NodePaintCtx<'_>) {
         match ctx.node.shape {

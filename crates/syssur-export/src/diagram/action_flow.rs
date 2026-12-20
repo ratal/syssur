@@ -48,7 +48,9 @@ pub(super) fn build_action_flow_layout(
         meta,
     };
     for root in roots {
+        let start_idx = state.input.nodes.len();
         collect_action_nodes_recursive(graph, root, None, &mut state);
+        apply_swimlane_partitions(graph, root, start_idx, &mut state);
     }
     let visible_scopes = state.visible_scopes;
     let path_by_scope_id = state.path_by_scope_id;
@@ -351,6 +353,7 @@ fn collect_action_nodes_recursive(
             doc: node.doc.clone(),
             stereotype,
             badges: Vec::new(),
+            icon_uri: None,
         },
     );
     state.input.nodes.push(LayoutNodeSpec {
@@ -367,5 +370,164 @@ fn collect_action_nodes_recursive(
 
     for child in &node.children {
         collect_action_nodes_recursive(graph, child, Some(&path), state);
+    }
+}
+
+fn parse_perform_feature_line(line: &str) -> Option<(String, Option<String>)> {
+    let rest = line.trim().strip_prefix("perform ")?.trim();
+    let rest = rest.strip_prefix("action ").unwrap_or(rest).trim();
+    let (lhs, rhs) = match rest.split_once(':') {
+        Some((l, r)) => (
+            l.trim(),
+            Some(r.trim().trim_end_matches(';').trim().to_string()),
+        ),
+        None => (rest.trim_end_matches(';').trim(), None),
+    };
+    let name = lhs.split_whitespace().next()?.to_string();
+    if name.is_empty() {
+        None
+    } else {
+        Some((name, rhs.filter(|s| !s.is_empty())))
+    }
+}
+
+fn index_owned_performs(
+    owner_id: &ElementId,
+    owned_features: &[String],
+    out: &mut BTreeMap<String, (ElementId, String)>,
+) {
+    let lane_label = owner_id.short_name().to_string();
+    for feat in owned_features {
+        if let Some((name, ty_opt)) = parse_perform_feature_line(feat) {
+            out.entry(name)
+                .or_insert_with(|| (owner_id.clone(), lane_label.clone()));
+            if let Some(ty) = ty_opt {
+                let short = ty.rsplit("::").next().unwrap_or(&ty).to_string();
+                out.entry(short)
+                    .or_insert_with(|| (owner_id.clone(), lane_label.clone()));
+            }
+        }
+    }
+}
+
+/// Groups direct child actions of `root` into swimlane partition containers when 2+ distinct
+/// owning parts perform those actions via `perform action` declarations (Table 15 partitions).
+fn apply_swimlane_partitions(
+    graph: &DefinitionGraph,
+    root: &ActionNode,
+    start_idx: usize,
+    state: &mut ActionCollectState<'_>,
+) {
+    let mut part_by_action: BTreeMap<String, (ElementId, String)> = BTreeMap::new();
+    for pd in graph.part_defs.values() {
+        index_owned_performs(&pd.id, &pd.owned_features, &mut part_by_action);
+    }
+    for pu in graph.top_level_parts.values() {
+        index_owned_performs(&pu.id, &pu.owned_features, &mut part_by_action);
+        for sp in &pu.nested_parts {
+            index_owned_performs(&sp.id, &sp.owned_features, &mut part_by_action);
+        }
+    }
+    for act in graph.actions.values() {
+        if act.kind != ActionNodeKind::Perform {
+            continue;
+        }
+        let Some((owner_raw, _)) = act.id.as_str().rsplit_once("::") else {
+            continue;
+        };
+        let owner_id = ElementId::new(owner_raw);
+        let is_part = graph.part_defs.contains_key(&owner_id)
+            || graph.top_level_parts.contains_key(&owner_id)
+            || graph
+                .part_defs
+                .values()
+                .any(|pd| pd.parts.iter().any(|p| p.id == owner_id))
+            || graph
+                .top_level_parts
+                .values()
+                .any(|p| p.id == owner_id || p.nested_parts.iter().any(|sp| sp.id == owner_id));
+        if !is_part {
+            continue;
+        }
+        let lane_label = owner_id.short_name().to_string();
+        part_by_action.insert(act.name.clone(), (owner_id.clone(), lane_label.clone()));
+        if let Some(ref td) = act.type_def {
+            part_by_action.insert(
+                td.short_name().to_string(),
+                (owner_id.clone(), lane_label.clone()),
+            );
+            part_by_action.insert(
+                td.as_str().to_string(),
+                (owner_id.clone(), lane_label.clone()),
+            );
+        }
+    }
+    if part_by_action.is_empty() {
+        return;
+    }
+
+    let root_path = InstancePath::root(root.id.clone());
+    let mut child_lanes: Vec<(usize, ElementId, String)> = Vec::new();
+    let mut distinct_lanes: BTreeMap<ElementId, String> = BTreeMap::new();
+    for (idx, node) in state.input.nodes.iter().enumerate().skip(start_idx) {
+        if node.parent.as_ref() != Some(&root_path) || node.shape != NodeShape::ActionBox {
+            continue;
+        }
+        let matched = part_by_action.get(&node.label).or_else(|| {
+            node.path
+                .0
+                .last()
+                .and_then(|id| part_by_action.get(id.as_str()))
+        });
+        if let Some((owner_id, label)) = matched {
+            distinct_lanes.insert(owner_id.clone(), label.clone());
+            child_lanes.push((idx, owner_id.clone(), label.clone()));
+        }
+    }
+
+    if distinct_lanes.len() < 2 {
+        return;
+    }
+
+    let mut lane_paths: BTreeMap<ElementId, InstancePath> = BTreeMap::new();
+    for (owner_id, label) in distinct_lanes {
+        let lane_id = root.id.child(&format!("lane_{label}"));
+        let lane_path = root_path.push(lane_id.clone());
+        state.meta.insert(
+            lane_path.canonical_key(),
+            NodeMeta {
+                is_def: false,
+                type_name: None,
+                type_def: Some(owner_id.clone()),
+                specializes: None,
+                multiplicity: None,
+                source_file: root.span.file.clone(),
+                origin: FeatureOrigin::Owned,
+                attributes: Vec::new(),
+                short_id: None,
+                doc: None,
+                stereotype: "«swimlane»".to_string(),
+                badges: Vec::new(),
+                icon_uri: None,
+            },
+        );
+        state.input.nodes.push(LayoutNodeSpec {
+            path: lane_path.clone(),
+            parent: Some(root_path.clone()),
+            label,
+            shape: NodeShape::PartBlock,
+            width: 220.0,
+            height: 120.0,
+            header_height: 30.0,
+            ports: Vec::new(),
+            span: root.span.clone(),
+        });
+        lane_paths.insert(owner_id, lane_path);
+    }
+
+    for (idx, owner_id, _) in child_lanes {
+        if let Some(lp) = lane_paths.get(&owner_id) {
+            state.input.nodes[idx].parent = Some(lp.clone());
+        }
     }
 }

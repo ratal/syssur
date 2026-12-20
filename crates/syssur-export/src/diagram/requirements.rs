@@ -392,6 +392,7 @@ pub(super) fn push_requirement_node_recursive(
                 doc: eff_doc,
                 stereotype: stereo.to_string(),
                 badges: super::badges_for_element(graph, &req.id),
+                icon_uri: None,
             },
         );
 

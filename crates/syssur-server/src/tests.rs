@@ -1407,3 +1407,233 @@ async fn server_rbac_enforces_ws_blackbox_deny_verifier_oslc_policy_api_and_audi
     srv.abort();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
+    use syssur_auth::{
+        sign_hs_jwt, JwtAlgorithm, PackageVisibility, ProjectPolicyDocument, SubjectPolicyRule,
+    };
+
+    let secret = b"omg-v2-api-hs256-secret-key-bytes!!";
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mk_jwt = |sub: &str, uname: &str, roles: &[&str], groups: &[&str]| {
+        let claims = serde_json::json!({
+            "iss": "https://idp.omgv2.local",
+            "aud": "syssur-server",
+            "sub": sub,
+            "iat": now.saturating_sub(10),
+            "exp": now + 600,
+            "name": uname,
+            "preferred_username": uname,
+            "roles": roles,
+            "groups": groups,
+        });
+        sign_hs_jwt(JwtAlgorithm::Hs256, secret, None, &claims).unwrap()
+    };
+
+    let jwt_admin = mk_jwt("u-admin", "admin", &["syssur:admin"], &[]);
+    let jwt_editor = mk_jwt("u-editor", "editor", &["syssur:editor"], &[]);
+    let jwt_viewer = mk_jwt("u-viewer", "viewer", &[], &[]);
+    let jwt_supplier = mk_jwt("u-sup", "supplier", &[], &["tier1"]);
+
+    let root = std::env::temp_dir().join(format!("syssur_omg_v2_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let store = StoreBackend::connect(&format!("sqlite://{}", root.join("omg.db").display()), 4)
+        .await
+        .unwrap();
+    let auth = TokenValidator::new(AuthConfig {
+        mode: AuthMode::Required,
+        issuer: Some("https://idp.omgv2.local".to_string()),
+        audience: Some("syssur-server".to_string()),
+        hs_secret: Some(secret.to_vec()),
+        ..Default::default()
+    })
+    .unwrap();
+    let app = build_router_with_auth(store, root.clone(), root.join("deps"), auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // 1. POST /projects: Viewer gets 403, Editor gets 201
+    let create_proj = serde_json::json!({ "name": "RoverV2", "id": "rover-v2" }).to_string();
+    let (st_v, _, _) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects",
+        Some(&jwt_viewer),
+        &create_proj,
+    )
+    .await;
+    assert_eq!(st_v, 403);
+
+    let (st_e, _, proj_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects",
+        Some(&jwt_editor),
+        &create_proj,
+    )
+    .await;
+    assert_eq!(st_e, 201);
+    let proj: serde_json::Value = serde_json::from_str(&proj_body).unwrap();
+    assert_eq!(proj["@type"], "Project");
+    assert_eq!(proj["projectId"], "rover-v2");
+
+    // 2. GET /projects, /projects/{id}, /branches, /tags, /commits
+    let (st, _, body) = http_get_with_auth(addr, "/api/omg/v2/projects", Some(&jwt_viewer)).await;
+    assert_eq!(st, 200);
+    assert!(body.contains("rover-v2"));
+    let (st, _, _) =
+        http_get_with_auth(addr, "/api/omg/v2/projects/rover-v2", Some(&jwt_viewer)).await;
+    assert_eq!(st, 200);
+    let (st, _, body) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert!(body.contains("\"main\""));
+    let (st, _, body) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/tags",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert_eq!(body.trim(), "[]");
+    let (st, _, _) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(st, 200);
+
+    // 3. Set RBAC policy: Deny SecretPkg for tier1 suppliers, BlackBox PublicPkg
+    let mut sup_pkgs = BTreeMap::new();
+    sup_pkgs.insert("SecretPkg".to_string(), PackageVisibility::Deny);
+    sup_pkgs.insert("PublicPkg".to_string(), PackageVisibility::BlackBox);
+    let policy_doc = ProjectPolicyDocument {
+        project_id: "rover-v2".to_string(),
+        default_role: Role::Viewer,
+        default_visibility: PackageVisibility::WhiteBox,
+        default_packages: BTreeMap::new(),
+        rules: vec![SubjectPolicyRule {
+            group: Some("tier1".to_string()),
+            role: Role::Editor,
+            default_visibility: PackageVisibility::WhiteBox,
+            packages: sup_pkgs,
+            source: Some("manual".to_string()),
+            ..Default::default()
+        }],
+        updated_by: None,
+        updated_at_unix: 0,
+    };
+    let (pst, _, _) = http_put_with_auth(
+        addr,
+        "/api/v1/projects/rover-v2/policy",
+        Some(&jwt_admin),
+        &serde_json::to_string(&policy_doc).unwrap(),
+    )
+    .await;
+    assert_eq!(pst, 200);
+
+    // 4. POST /commits: Viewer gets 403, Editor gets 201
+    let commit_payload = serde_json::json!({
+        "description": "Add PublicPkg and SecretPkg",
+        "files": {
+            "public.sysml": "package PublicPkg { part def Chassis; requirement <'R-1'> MassReq; }\n",
+            "secret.sysml": "package SecretPkg { part def ClassifiedCore; }\n"
+        }
+    })
+    .to_string();
+    let (cst_v, _, _) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_viewer),
+        &commit_payload,
+    )
+    .await;
+    assert_eq!(cst_v, 403);
+
+    let (cst_e, _, cbody) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_admin),
+        &commit_payload,
+    )
+    .await;
+    assert_eq!(cst_e, 201);
+    let commit_val: serde_json::Value = serde_json::from_str(&cbody).unwrap();
+    let cid = commit_val["@id"].as_str().unwrap();
+
+    // 5. GET /commits/{cid}/elements with pagination + RBAC filtering
+    let (est, _, p1_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements?page[size]=2"),
+        Some(&jwt_admin),
+    )
+    .await;
+    assert_eq!(est, 200);
+    let p1: Vec<serde_json::Value> = serde_json::from_str(&p1_body).unwrap();
+    assert_eq!(p1.len(), 2);
+
+    let (est_sup, _, sup_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(est_sup, 200);
+    assert!(sup_body.contains("Chassis"));
+    assert!(!sup_body.contains("ClassifiedCore"));
+
+    // GET single element: 200 for allowed, 404 for denied
+    let (el_ok, _, _) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements/PublicPkg::Chassis"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(el_ok, 200);
+    let (el_hide, _, _) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements/SecretPkg::ClassifiedCore"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(el_hide, 404);
+
+    // 6. GET /roots and POST /query-results
+    let (rst, _, rbody) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/roots"),
+        Some(&jwt_admin),
+    )
+    .await;
+    assert_eq!(rst, 200);
+    assert!(rbody.contains("PublicPkg") && rbody.contains("SecretPkg"));
+
+    let qbody = serde_json::json!({
+        "where": { "property": "@type", "operator": "=", "value": "PartDefinition" },
+        "select": ["name", "qualifiedName"]
+    })
+    .to_string();
+    let (qst, _, qres) = http_post_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/query-results"),
+        Some(&jwt_supplier),
+        &qbody,
+    )
+    .await;
+    assert_eq!(qst, 200);
+    let qvals: Vec<serde_json::Value> = serde_json::from_str(&qres).unwrap();
+    assert!(qvals.iter().any(|v| v["name"] == "Chassis"));
+    assert!(!qvals.iter().any(|v| v["name"] == "ClassifiedCore"));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}

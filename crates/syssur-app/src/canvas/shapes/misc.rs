@@ -23,13 +23,13 @@ impl DiagramCanvas {
         let (fill, default_border, text_col, muted_col, div_col) =
             (cc.fill, cc.border, cc.title, cc.muted, cc.divider);
         let border_col = if selected { sel_stroke } else { default_border };
+        let case_stroke = Stroke::new(if selected { 2.2 } else { 1.4 }, border_col);
         painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(if selected { 2.2 } else { 1.4 }, border_col),
-            StrokeKind::Inside,
-        );
+        if is_variation_meta(meta) {
+            paint_dashed_rect(painter, rect, case_stroke);
+        } else {
+            painter.rect_stroke(rect, radius, case_stroke, StrokeKind::Inside);
+        }
         if lod != RenderLod::Macro {
             let text_painter = if rect.width() > 6.0 && rect.height() > 6.0 {
                 painter.with_clip_rect(rect.shrink(3.0))
@@ -55,12 +55,14 @@ impl DiagramCanvas {
                 (None, Some(sp)) => format!("{} :> {sp}", node.label),
                 (None, None) => node.label.clone(),
             };
-            text_painter.text(
+            paint_styled_text(
+                &text_painter,
                 Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
                 Align2::CENTER_TOP,
-                title,
+                &title,
                 FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.0)),
                 text_col,
+                is_abstract_meta(meta),
             );
             if lod == RenderLod::Micro {
                 if let Some(doc_text) = meta.and_then(|m| m.doc.as_deref()) {
@@ -158,12 +160,14 @@ impl DiagramCanvas {
                 (None, Some(sp)) => format!("{} :> {sp}", node.label),
                 (None, None) => node.label.clone(),
             };
-            painter.text(
+            paint_styled_text(
+                painter,
                 Pos2::new(cx, foot_y + 4.0 * self.zoom),
                 Align2::CENTER_TOP,
-                title,
+                &title,
                 FontId::proportional((12.0 * self.zoom).clamp(9.0, 16.0)),
                 palette.text_primary,
+                is_abstract_meta(meta),
             );
         }
     }

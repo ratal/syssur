@@ -161,6 +161,7 @@ pub trait ProjectStore: Send + Sync {
         project_id: &str,
         file_path: &str,
     ) -> Result<Option<StoredFileSnapshot>, StoreError>;
+    async fn list_projects(&self) -> Result<Vec<String>, StoreError>;
     async fn list_files(&self, project_id: &str) -> Result<Vec<StoredFileSnapshot>, StoreError>;
     async fn replace_trace_links(
         &self,
@@ -507,6 +508,13 @@ impl ProjectStore for StoreBackend {
         }
     }
 
+    async fn list_projects(&self) -> Result<Vec<String>, StoreError> {
+        match self {
+            Self::Sqlite(s) => s.list_projects().await,
+            Self::Postgres(p) => p.list_projects().await,
+        }
+    }
+
     async fn list_files(&self, project_id: &str) -> Result<Vec<StoredFileSnapshot>, StoreError> {
         match self {
             Self::Sqlite(s) => s.list_files(project_id).await,
@@ -702,6 +710,14 @@ impl ProjectStore for SqliteStore {
             content: r.get("content"),
             crdt_snapshot: r.get("crdt_snapshot"),
         }))
+    }
+
+    async fn list_projects(&self) -> Result<Vec<String>, StoreError> {
+        let rows =
+            sqlx::query("SELECT DISTINCT project_id FROM project_files ORDER BY project_id;")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().map(|r| r.get("project_id")).collect())
     }
 
     async fn list_files(&self, project_id: &str) -> Result<Vec<StoredFileSnapshot>, StoreError> {

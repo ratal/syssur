@@ -18,7 +18,7 @@ use sysmlv2_model::lift::{
 };
 use sysmlv2_model::model::Model;
 use sysmlv2_syntax::ast::{Dialect, MemberKind};
-use sysmlv2_syntax::parser::parse_source;
+use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
 use sysmlv2_syntax::print::print_source;
 use uuid::Uuid;
 
@@ -307,8 +307,119 @@ pub fn export_json_ld(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KparArchive {
     pub project_name: String,
+    pub metamodel: Option<String>,
     pub metadata_index: BTreeMap<String, String>,
+    pub checksums: BTreeMap<String, String>,
     pub files: Vec<(String, String)>,
+}
+
+/// Pure-Rust FIPS 180-4 SHA-256 returning 64 lowercase hex characters (`wasm32`-safe).
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = Vec::with_capacity((data.len() + 9 + 63) & !63);
+    msg.extend_from_slice(data);
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    let mut w = [0u32; 64];
+    for chunk in msg.as_chunks::<64>().0 {
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*word);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    format!(
+        "{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}",
+        h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn current_utc_iso8601() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    let hour = sod / 3_600;
+    let minute = (sod % 3_600) / 60;
+    let second = sod % 60;
+    // Howard Hinnant's civil_from_days algorithm.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn current_utc_iso8601() -> String {
+    "1970-01-01T00:00:00Z".to_string()
 }
 
 fn crc32_ieee(data: &[u8]) -> u32 {
@@ -525,8 +636,13 @@ pub fn export_kpar(
             .or_insert_with(|| content.clone());
     }
 
+    let mut checksum: BTreeMap<String, Value> = BTreeMap::new();
     for (path, content) in &all_sources {
-        let parsed = parse_source(content);
+        let parsed = if path.ends_with(".kerml") {
+            parse_kerml_source(content)
+        } else {
+            parse_source(content)
+        };
         for member in &parsed.unit.members {
             if let MemberKind::Package(pkg) = &member.kind {
                 if let Some(id) = pkg.id.name.as_ref().or(pkg.id.short_name.as_ref()) {
@@ -534,19 +650,28 @@ pub fn export_kpar(
                 }
             }
         }
+        checksum.insert(
+            path.clone(),
+            serde_json::json!({
+                "value": sha256_hex(content.as_bytes()),
+                "algorithm": "SHA256",
+            }),
+        );
     }
 
     let project_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": project_name,
-        "version": "1.0.0",
         "description": "OMG SysML v2.0 project interchange archive exported by Syssur",
-        "metamodel": "https://www.omg.org/spec/SysML/20250201",
+        "version": "1.0.0",
+        "usage": [],
     }))
     .map_err(|e| format!("Serialize .project.json failed: {e}"))?;
 
     let meta_json = serde_json::to_string_pretty(&serde_json::json!({
         "index": index,
-        "created": "2026-11-29T00:00:00Z",
+        "created": current_utc_iso8601(),
+        "metamodel": "https://www.omg.org/spec/SysML/20250201",
+        "checksum": checksum,
     }))
     .map_err(|e| format!("Serialize .meta.json failed: {e}"))?;
 
@@ -569,7 +694,10 @@ pub fn export_kpar(
 pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
     let entries = read_zip(bytes)?;
     let mut project_name = "kpar-project".to_string();
+    let mut metamodel: Option<String> = None;
     let mut metadata_index = BTreeMap::new();
+    let mut checksums = BTreeMap::new();
+    let mut raw_files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut files = Vec::new();
 
     for (name, raw) in entries {
@@ -584,6 +712,11 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
             }
         } else if base == ".meta.json" {
             if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
+                if let Some(mm) = v.get("metamodel").and_then(Value::as_str) {
+                    if !mm.is_empty() {
+                        metamodel = Some(mm.to_string());
+                    }
+                }
                 if let Some(idx) = v.get("index").and_then(Value::as_object) {
                     for (k, val) in idx {
                         if let Some(s) = val.as_str() {
@@ -591,12 +724,40 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
                         }
                     }
                 }
+                if let Some(cs_obj) = v.get("checksum").and_then(Value::as_object) {
+                    for (file_path, entry) in cs_obj {
+                        let alg = entry.get("algorithm").and_then(Value::as_str).unwrap_or("");
+                        let val = entry.get("value").and_then(Value::as_str).unwrap_or("");
+                        if (alg.eq_ignore_ascii_case("SHA256")
+                            || alg.eq_ignore_ascii_case("SHA-256"))
+                            && !val.is_empty()
+                        {
+                            checksums.insert(file_path.clone(), val.to_ascii_lowercase());
+                        }
+                    }
+                }
             }
         } else if name.ends_with(".sysml") || name.ends_with(".kerml") {
-            let text = String::from_utf8(raw)
-                .map_err(|e| format!("Non-UTF8 model file `{name}` in .kpar: {e}"))?;
-            files.push((name, text));
+            raw_files.push((name, raw));
         }
+    }
+
+    for (name, raw) in raw_files {
+        let lookup = checksums.get(&name).or_else(|| {
+            let stripped = name.strip_prefix("./").unwrap_or(&name);
+            checksums.get(stripped)
+        });
+        if let Some(expected_hex) = lookup {
+            let actual_hex = sha256_hex(&raw);
+            if actual_hex != *expected_hex {
+                return Err(format!(
+                    "SHA-256 checksum mismatch for `{name}` in .kpar archive (expected {expected_hex}, got {actual_hex})"
+                ));
+            }
+        }
+        let text = String::from_utf8(raw)
+            .map_err(|e| format!("Non-UTF8 model file `{name}` in .kpar: {e}"))?;
+        files.push((name, text));
     }
 
     if files.is_empty() {
@@ -605,7 +766,9 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
 
     Ok(KparArchive {
         project_name,
+        metamodel,
         metadata_index,
+        checksums,
         files,
     })
 }

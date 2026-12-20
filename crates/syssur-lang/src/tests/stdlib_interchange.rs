@@ -243,6 +243,8 @@ part def Robot {
     let kpar_bytes = interchange::export_kpar("my-robot", &user, &ext).expect("kpar export");
     let kpar_back = interchange::import_kpar(&kpar_bytes).expect("kpar import");
     assert_eq!(kpar_back.project_name, "my-robot");
+    assert!(kpar_back.metamodel.is_some());
+    assert!(kpar_back.checksums.contains_key("robot.sysml"));
     assert!(kpar_back.files.iter().any(|(n, _)| n == "robot.sysml"));
     assert!(kpar_back
         .files
@@ -252,6 +254,105 @@ part def Robot {
         kpar_back.metadata_index.get("MyRobot").map(String::as_str),
         Some("robot.sysml")
     );
+}
+
+#[test]
+fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "model.sysml".into(),
+        "package SysPkg { part def Wheel; }".into(),
+    );
+    files.insert(
+        "types.kerml".into(),
+        "standard library package KerPkg { datatype Scalar; }".into(),
+    );
+    let archive_bytes = interchange::export_kpar("kerml-demo", &files, &BTreeMap::new())
+        .expect("export kpar with sysml and kerml");
+
+    let entries = interchange::read_zip(&archive_bytes).expect("read zip");
+    let proj_raw = entries
+        .iter()
+        .find(|(n, _)| n == ".project.json")
+        .map(|(_, b)| b.clone())
+        .expect(".project.json");
+    let proj_json: serde_json::Value = serde_json::from_slice(&proj_raw).expect("project json");
+    assert_eq!(proj_json["name"], "kerml-demo");
+    assert!(
+        proj_json.get("metamodel").is_none(),
+        "KerML §10.3 puts metamodel in .meta.json, not .project.json"
+    );
+    assert!(proj_json["usage"].is_array());
+
+    let meta_raw = entries
+        .iter()
+        .find(|(n, _)| n == ".meta.json")
+        .map(|(_, b)| b.clone())
+        .expect(".meta.json");
+    let meta_json: serde_json::Value = serde_json::from_slice(&meta_raw).expect("meta json");
+    assert_eq!(meta_json["index"]["SysPkg"], "model.sysml");
+    assert_eq!(meta_json["index"]["KerPkg"], "types.kerml");
+    assert!(meta_json["metamodel"]
+        .as_str()
+        .is_some_and(|s| s.contains("omg.org/spec/")));
+    assert_eq!(meta_json["checksum"]["model.sysml"]["algorithm"], "SHA256");
+    assert_eq!(meta_json["checksum"]["types.kerml"]["algorithm"], "SHA256");
+    assert_eq!(
+        meta_json["checksum"]["model.sysml"]["value"]
+            .as_str()
+            .map(str::len),
+        Some(64)
+    );
+    assert_ne!(
+        meta_json["created"].as_str().unwrap_or(""),
+        "2026-11-29T00:00:00Z"
+    );
+
+    let parsed_kpar = interchange::import_kpar(&archive_bytes).expect("import valid kpar");
+    assert_eq!(parsed_kpar.checksums.len(), 2);
+
+    // Corrupt model.sysml while keeping valid ZIP CRCs to test SHA-256 verification.
+    let mut tampered_entries: Vec<(String, Vec<u8>)> = entries
+        .into_iter()
+        .map(|(n, b)| {
+            if n == "model.sysml" {
+                (n, b"package SysPkg { part def Tampered; }".to_vec())
+            } else {
+                (n, b)
+            }
+        })
+        .collect();
+    tampered_entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let refs: Vec<(&str, &[u8])> = tampered_entries
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let tampered_zip = interchange::write_zip(&refs).expect("re-zip tampered");
+    let err = interchange::import_kpar(&tampered_zip).expect_err("must reject SHA-256 mismatch");
+    assert!(err.contains("SHA-256 checksum mismatch"), "got: {err}");
+
+    // Verify all official OMG .kpar archives when SysML-v2-Release is present.
+    let omg_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../SysML-v2-Release/sysml.library.kpar");
+    if omg_dir.is_dir() {
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&omg_dir).expect("read omg kpar dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|s| s.to_str()) == Some("kpar") {
+                let bytes = std::fs::read(&path).expect("read omg kpar");
+                let imported = interchange::import_kpar(&bytes)
+                    .unwrap_or_else(|e| panic!("failed to import {}: {e}", path.display()));
+                assert!(imported.metamodel.is_some());
+                assert!(!imported.checksums.is_empty());
+                assert!(!imported.files.is_empty());
+                count += 1;
+            }
+        }
+        assert!(
+            count >= 10,
+            "expected >= 10 official .kpar archives, got {count}"
+        );
+    }
 }
 
 #[test]

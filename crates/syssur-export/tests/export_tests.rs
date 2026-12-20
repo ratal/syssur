@@ -432,3 +432,133 @@ package ColorDemo {
     );
     assert!(i_light.contains(r##"fill="#ecfdf5" stroke="#16a34a""##));
 }
+
+#[test]
+fn clause_8_2_3_actions_flow_triangle_swimlanes_and_tabular_exports() {
+    use syssur_export::{
+        export_browser_markdown, export_browser_svg, export_grid_markdown, export_grid_svg,
+    };
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        "track_b.sysml".to_string(),
+        r#"
+package TrackBModel {
+    private import StandardViewDefinitions::*;
+
+    item def SignalMsg;
+
+    action def Sense;
+    action def Actuate;
+
+    part def SensorUnit {
+        perform action sense : Sense;
+    }
+
+    part def ActuatorUnit {
+        perform action actuate : Actuate;
+    }
+
+    action def ControlLoop {
+        in item raw : SignalMsg;
+        action sense : Sense {
+            out item s : SignalMsg;
+        }
+        action actuate : Actuate {
+            in item cmd : SignalMsg;
+        }
+        accept sig : SignalMsg;
+        accept after 5[s];
+        send sig to ActuatorUnit;
+        flow from sense.s to actuate.cmd;
+    }
+
+    view gridV : GridView {
+        expose TrackBModel::**;
+    }
+
+    view browserV : BrowserView {
+        expose TrackBModel::**;
+    }
+}
+"#
+        .to_string(),
+    );
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+
+    let act_scene = build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(syssur_model::ElementId::new("TrackBModel::ControlLoop")),
+        ViewKind::ActionFlow,
+        LayoutDirection::TopToBottom,
+        "ControlLoop",
+    );
+    let act_svg = export_svg(&act_scene, &SvgOptions::default());
+    // Table 15 polygons: accept concave pentagon, send convex pentagon, and hourglass icon
+    let poly_count = act_svg.matches("<polygon ").count();
+    assert!(
+        poly_count >= 3,
+        "expected accept, send, hourglass, and/or flow triangle polygons, got {poly_count}:\n{act_svg}"
+    );
+    // Swimlanes synthesized for SensorUnit and ActuatorUnit
+    assert!(
+        act_svg.contains("«swimlane»"),
+        "expected swimlane partition containers for 2 performing parts:\n{act_svg}"
+    );
+    // Table 14 midpoint filled triangle on Flow edge
+    let has_flow_edge = act_scene
+        .layout
+        .edges
+        .iter()
+        .any(|e| e.kind == syssur_model::RelationshipKind::Flow);
+    if has_flow_edge {
+        assert!(
+            act_svg.contains(r##"fill="#0284c7""##),
+            "expected filled directional flow triangle on Flow edge:\n{act_svg}"
+        );
+    }
+
+    // Tabular GridView & BrowserView exports + dispatch via export_svg
+    let scope_pkg = ViewScope::AdHocRoot(syssur_model::ElementId::new("TrackBModel"));
+    let grid_svg = export_grid_svg(&graph, &scope_pkg, "TrackB", &SvgOptions::default());
+    assert!(grid_svg.contains("«grid view» TrackB"));
+    assert!(grid_svg.contains("ControlLoop"));
+    syssur_export::parse_svg_tree(&grid_svg, None).expect("grid SVG must parse cleanly via usvg");
+
+    let browser_svg = export_browser_svg(&graph, &scope_pkg, "TrackB", &SvgOptions::default());
+    assert!(browser_svg.contains("«browser view» TrackB"));
+    assert!(browser_svg.contains("SensorUnit"));
+    syssur_export::parse_svg_tree(&browser_svg, None)
+        .expect("browser SVG must parse cleanly via usvg");
+
+    let grid_md = export_grid_markdown(&graph, &scope_pkg, "TrackB");
+    assert!(grid_md.contains("| Name | Kind | Type / Spec | Documentation |"));
+    assert!(grid_md.contains("| ControlLoop |"));
+
+    let browser_md = export_browser_markdown(&graph, &scope_pkg, "TrackB");
+    assert!(browser_md.contains("# TrackB (BrowserView)"));
+    assert!(browser_md.contains("**SensorUnit**"));
+
+    let (g_scope, g_kind, g_title) = resolve_view_scope(&graph, Some("gridV")).expect("gridV");
+    assert_eq!(g_kind, ViewKind::Grid);
+    let g_scene = build_scene_for_scope(
+        &graph,
+        &g_scope,
+        g_kind,
+        LayoutDirection::LeftToRight,
+        g_title,
+    );
+    assert!(export_svg(&g_scene, &SvgOptions::default()).contains("«grid view» gridV"));
+
+    let (b_scope, b_kind, b_title) =
+        resolve_view_scope(&graph, Some("browserV")).expect("browserV");
+    assert_eq!(b_kind, ViewKind::Browser);
+    let b_scene = build_scene_for_scope(
+        &graph,
+        &b_scope,
+        b_kind,
+        LayoutDirection::LeftToRight,
+        b_title,
+    );
+    assert!(export_svg(&b_scene, &SvgOptions::default()).contains("«browser view» browserV"));
+}

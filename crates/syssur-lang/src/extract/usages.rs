@@ -268,6 +268,7 @@ pub(crate) fn extract_top_level_usage(
             }
         }
         UsageKind::Connection
+        | UsageKind::Connector
         | UsageKind::Interface
         | UsageKind::Flow
         | UsageKind::SuccessionFlow

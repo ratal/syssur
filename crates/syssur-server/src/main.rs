@@ -5,6 +5,7 @@
 
 mod alm_automation;
 mod alm_proxy;
+mod omg_api;
 mod oslc;
 mod rbac;
 
@@ -327,6 +328,54 @@ pub(crate) fn build_router_with_policy(
         .route(
             "/oslc/projects/{project_id}/trs/changelog",
             get(oslc::get_oslc_trs_changelog).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects",
+            get(omg_api::list_projects)
+                .post(omg_api::create_project)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}",
+            get(omg_api::get_project).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/branches",
+            get(omg_api::list_branches).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/tags",
+            get(omg_api::list_tags).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits",
+            get(omg_api::list_commits)
+                .post(omg_api::create_commit)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}",
+            get(omg_api::get_commit).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements",
+            get(omg_api::list_elements).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements/{element_id}",
+            get(omg_api::get_element).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/roots",
+            get(omg_api::list_roots).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/query-results",
+            post(omg_api::post_query_results_commit).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/query-results",
+            post(omg_api::post_query_results_project).options(cors_preflight),
         )
         .with_state(state)
 }

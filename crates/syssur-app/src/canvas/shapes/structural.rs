@@ -34,27 +34,15 @@ impl DiagramCanvas {
             bs.divider,
             bs.meta_text,
         );
-        let is_ref = meta.is_some_and(|m| m.stereotype.contains("ref "));
+        let is_abs = is_abstract_meta(meta);
+        let is_ref = meta.is_some_and(|m| m.stereotype.contains("ref ")) || is_variation_meta(meta);
         let border_stroke = Stroke::new(
             if selected { 2.2 } else { 1.2 },
             if selected { sel_stroke } else { default_border },
         );
         painter.rect_filled(rect, radius, fill);
         if is_ref {
-            paint_dashed_line(painter, rect.left_top(), rect.right_top(), border_stroke);
-            paint_dashed_line(
-                painter,
-                rect.right_top(),
-                rect.right_bottom(),
-                border_stroke,
-            );
-            paint_dashed_line(
-                painter,
-                rect.right_bottom(),
-                rect.left_bottom(),
-                border_stroke,
-            );
-            paint_dashed_line(painter, rect.left_bottom(), rect.left_top(), border_stroke);
+            paint_dashed_rect(painter, rect, border_stroke);
         } else {
             painter.rect_stroke(rect, radius, border_stroke, StrokeKind::Inside);
         }
@@ -73,12 +61,14 @@ impl DiagramCanvas {
                 (None, None) => node.label.clone(),
             };
             if is_container {
-                painter.text(
+                paint_styled_text(
+                    painter,
                     rect.left_top() + Vec2::new(10.0 * self.zoom, 7.0 * self.zoom),
                     Align2::LEFT_TOP,
-                    format!("{stereo} {title}"),
+                    &format!("{stereo} {title}"),
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 18.0)),
                     container_title_col,
+                    is_abs,
                 );
                 if lod == RenderLod::Micro {
                     let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
@@ -115,12 +105,14 @@ impl DiagramCanvas {
                     FontId::proportional((10.5 * self.zoom).clamp(8.5, 12.5)),
                     stereo_col,
                 );
-                painter.text(
+                paint_styled_text(
+                    painter,
                     Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
                     Align2::CENTER_TOP,
-                    title,
+                    &title,
                     FontId::proportional((13.0 * self.zoom).clamp(9.5, 17.0)),
                     title_col,
+                    is_abs,
                 );
                 if lod == RenderLod::Micro {
                     if let Some(attrs) = meta
@@ -264,13 +256,14 @@ impl DiagramCanvas {
         } else {
             CornerRadius::same((11.0 * self.zoom).clamp(4.0, 14.0) as u8)
         };
+        let is_abs = is_abstract_meta(meta);
+        let part_stroke = Stroke::new(if selected { 2.2 } else { 1.3 }, border_color);
         painter.rect_filled(rect, radius, fill);
-        painter.rect_stroke(
-            rect,
-            radius,
-            Stroke::new(if selected { 2.2 } else { 1.3 }, border_color),
-            StrokeKind::Inside,
-        );
+        if is_inherited || is_variation_meta(meta) {
+            paint_dashed_rect(painter, rect, part_stroke);
+        } else {
+            painter.rect_stroke(rect, radius, part_stroke, StrokeKind::Inside);
+        }
 
         if lod == RenderLod::Macro {
             return;
@@ -328,12 +321,14 @@ impl DiagramCanvas {
         } else {
             palette.text_primary
         };
-        text_painter.text(
+        paint_styled_text(
+            &text_painter,
             Pos2::new(rect.center().x, rect.top() + 19.0 * self.zoom),
             Align2::CENTER_TOP,
-            header_line,
+            &header_line,
             FontId::proportional((13.5 * self.zoom).clamp(10.0, 19.0)),
             header_color,
+            is_abs,
         );
 
         // Line 3 (optional): Subsets / Redefines subtitle

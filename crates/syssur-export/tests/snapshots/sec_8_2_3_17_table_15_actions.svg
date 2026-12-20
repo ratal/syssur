@@ -20,9 +20,9 @@
   <g id="nodes">
     <line x1="80.0" y1="406.0" x2="100.0" y2="426.0" stroke="#1e293b" stroke-width="2.2" />
     <line x1="100.0" y1="406.0" x2="80.0" y2="426.0" stroke="#1e293b" stroke-width="2.2" />
-    <rect x="150.0" y="244.0" width="283.6" height="56.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="291.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
-    <text x="291.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
+    <polygon points="150.0,244.0 417.6,244.0 433.6,272.0 417.6,300.0 150.0,300.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="287.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
+    <text x="287.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
     <rect x="307.7" y="76.0" width="170.0" height="66.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="392.7" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="392.7" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">validate</text>

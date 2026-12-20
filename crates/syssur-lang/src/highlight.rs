@@ -92,6 +92,7 @@ const KEYWORDS: &[&str] = &[
     "assign",
     "assoc",
     "assume",
+    "assumption",
     "at",
     "attribute",
     "behavior",
@@ -129,6 +130,7 @@ const KEYWORDS: &[&str] = &[
     "disjoint",
     "do",
     "doc",
+    "effect",
     "else",
     "end",
     "entry",
@@ -150,6 +152,7 @@ const KEYWORDS: &[&str] = &[
     "frame",
     "from",
     "function",
+    "guard",
     "hastype",
     "if",
     "implies",
@@ -231,6 +234,7 @@ const KEYWORDS: &[&str] = &[
     "timeslice",
     "to",
     "transition",
+    "trigger",
     "true",
     "type",
     "typed",
@@ -691,5 +695,17 @@ mod tests {
             .unwrap()
             .kind;
         assert_eq!(def_kind, HighlightKind::Keyword);
+    }
+
+    #[test]
+    fn highlights_kebnf_behavioral_and_requirement_keywords() {
+        assert!(KEYWORDS.windows(2).all(|w| w[0] < w[1]));
+        let src = "assumption effect guard trigger";
+        for kw in ["assumption", "effect", "guard", "trigger"] {
+            assert_eq!(
+                kinds_for_substrings(src, &[kw])[0].1,
+                HighlightKind::Keyword
+            );
+        }
     }
 }

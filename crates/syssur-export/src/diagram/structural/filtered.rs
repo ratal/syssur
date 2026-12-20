@@ -139,6 +139,7 @@ pub(super) fn populate_filtered_structural_nodes(
                     doc: None,
                     stereotype: pkg.stereotype().to_string(),
                     badges: super::super::badges_for_element(graph, &pkg.id),
+                    icon_uri: None,
                 },
             );
         }
@@ -350,6 +351,7 @@ pub(super) fn populate_filtered_structural_nodes(
                         doc: st.doc.clone(),
                         stereotype: st_stereo,
                         badges: super::super::badges_for_element(graph, &st.id),
+                        icon_uri: None,
                     },
                 );
             }
@@ -460,6 +462,7 @@ pub(super) fn populate_filtered_structural_nodes(
                 doc: None,
                 stereotype: "«port def»".to_string(),
                 badges: super::super::badges_for_element(graph, &pd.id),
+                icon_uri: None,
             },
         );
     }
@@ -586,6 +589,7 @@ pub(super) fn populate_filtered_structural_nodes(
                 doc: act.doc.clone(),
                 stereotype: act_stereo.to_string(),
                 badges: super::super::badges_for_element(graph, &act.id),
+                icon_uri: None,
             },
         );
     }

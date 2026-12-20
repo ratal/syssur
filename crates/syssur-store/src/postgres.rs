@@ -290,6 +290,14 @@ impl ProjectStore for PostgresStore {
         }))
     }
 
+    async fn list_projects(&self) -> Result<Vec<String>, StoreError> {
+        let rows =
+            sqlx::query("SELECT DISTINCT project_id FROM project_files ORDER BY project_id;")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().map(|r| r.get("project_id")).collect())
+    }
+
     async fn list_files(&self, project_id: &str) -> Result<Vec<StoredFileSnapshot>, StoreError> {
         let rows = sqlx::query(
             r#"

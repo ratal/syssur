@@ -6,6 +6,7 @@ pub(super) struct SvgTextStyle<'a> {
     fill: &'a str,
     anchor: &'a str,
     weight: &'a str,
+    italic: bool,
     class: Option<&'a str>,
 }
 
@@ -16,6 +17,7 @@ impl<'a> SvgTextStyle<'a> {
             fill,
             anchor,
             weight: "normal",
+            italic: false,
             class: None,
         }
     }
@@ -26,6 +28,7 @@ impl<'a> SvgTextStyle<'a> {
             fill,
             anchor,
             weight: "bold",
+            italic: false,
             class: None,
         }
     }
@@ -36,8 +39,51 @@ impl<'a> SvgTextStyle<'a> {
             fill,
             anchor,
             weight: "normal",
+            italic: false,
             class: Some("mono"),
         }
+    }
+
+    pub(super) const fn with_italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
+    }
+}
+
+fn is_abstract_meta(meta: Option<&NodeMeta>) -> bool {
+    meta.is_some_and(|m| m.stereotype.contains("abstract"))
+}
+
+fn is_variation_meta(meta: Option<&NodeMeta>) -> bool {
+    meta.is_some_and(|m| m.stereotype.contains("variation") || m.stereotype.contains("variant"))
+}
+
+fn is_time_trigger_label(label: &str) -> bool {
+    let lower = label.trim_start().to_ascii_lowercase();
+    let body = lower.strip_prefix("accept ").unwrap_or(&lower);
+    body.starts_with("after ") || body.starts_with("at ")
+}
+
+fn draw_hourglass_svg(out: &mut String, cx: f32, cy: f32, half: f32, stroke: &str) {
+    let _ = writeln!(
+        out,
+        r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="none" stroke="{stroke}" stroke-width="1.3" />"#,
+        cx - half,
+        cy - half,
+        cx + half,
+        cy - half,
+        cx - half,
+        cy + half,
+        cx + half,
+        cy + half,
+    );
+}
+
+fn dash_attr(dashed: bool) -> &'static str {
+    if dashed {
+        r#" stroke-dasharray="5 3""#
+    } else {
+        ""
     }
 }
 
@@ -47,6 +93,7 @@ pub(super) fn svg_text(out: &mut String, x: f32, y_top: f32, style: SvgTextStyle
         fill,
         anchor,
         weight,
+        italic,
         class,
     } = style;
     let baseline_y = y_top + size * 0.86;
@@ -58,9 +105,14 @@ pub(super) fn svg_text(out: &mut String, x: f32, y_top: f32, style: SvgTextStyle
     } else {
         format!(r#" font-weight="{weight}""#)
     };
+    let italic_attr = if italic {
+        r#" font-style="italic""#
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
-        r#"    <text x="{x:.1}" y="{baseline_y:.1}" font-size="{size:.1}" fill="{fill}" text-anchor="{anchor}"{weight_attr}{class_attr}>{}</text>"#,
+        r#"    <text x="{x:.1}" y="{baseline_y:.1}" font-size="{size:.1}" fill="{fill}" text-anchor="{anchor}"{weight_attr}{italic_attr}{class_attr}>{}</text>"#,
         xml_escape(txt)
     );
 }
@@ -99,6 +151,17 @@ pub(super) fn render_node(
         }
         NodeShape::GenericElement | NodeShape::PartBlock => {
             render_generic_or_part_block(out, node, meta, r, fill, is_container, pal)
+        }
+    }
+    if let Some(uri) = meta.and_then(|m| m.icon_uri.as_deref()) {
+        if r.w >= 28.0 && r.h >= 24.0 {
+            let ix = r.x + r.w - 20.0;
+            let iy = r.y + 4.0;
+            let _ = writeln!(
+                out,
+                r#"    <image x="{ix:.1}" y="{iy:.1}" width="16" height="16" href="{}" />"#,
+                xml_escape(uri)
+            );
         }
     }
 }
@@ -269,9 +332,10 @@ fn render_misc_node(
             let cy = r.y + r.h * 0.5;
             let rx = r.w * 0.5;
             let ry = r.h * 0.5;
+            let dash = dash_attr(is_variation_meta(meta));
             let _ = writeln!(
                 out,
-                r#"    <ellipse cx="{cx:.1}" cy="{cy:.1}" rx="{rx:.1}" ry="{ry:.1}" fill="{fill}" stroke="{b}" stroke-width="1.4" />"#,
+                r#"    <ellipse cx="{cx:.1}" cy="{cy:.1}" rx="{rx:.1}" ry="{ry:.1}" fill="{fill}" stroke="{b}" stroke-width="1.4"{dash} />"#,
                 b = pal.border
             );
             let stereo = meta
@@ -289,7 +353,7 @@ fn render_misc_node(
                 out,
                 cx,
                 r.y + 21.0,
-                SvgTextStyle::bold(12.5, pal.title, "middle"),
+                SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abstract_meta(meta)),
                 &format_node_title(node, meta),
             );
         }
@@ -330,7 +394,7 @@ fn render_misc_node(
                 out,
                 cx,
                 foot_y + 5.0,
-                SvgTextStyle::bold(11.5, pal.title, "middle"),
+                SvgTextStyle::bold(11.5, pal.title, "middle").with_italic(is_abstract_meta(meta)),
                 &format_node_title(node, meta),
             );
         }
@@ -403,7 +467,7 @@ fn render_misc_node(
                 out,
                 cx,
                 r.y + 19.0,
-                SvgTextStyle::bold(12.5, pal.title, "middle"),
+                SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abstract_meta(meta)),
                 &format_node_title(node, meta),
             );
             if r.h > hdr_h + 6.0 {
@@ -432,26 +496,82 @@ fn render_behavioral_or_card(
     match node.shape {
         NodeShape::ActionBox => {
             let rx = 10.0;
-            let _ = writeln!(
-                out,
-                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.4" />"#,
-                r.x, r.y, r.w, r.h, pal.border
-            );
+            let is_abs = is_abstract_meta(meta);
+            let dash = dash_attr(is_variation_meta(meta));
             let stereo = meta
                 .map(|m| m.stereotype.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("«action»");
             let title = format_node_title(node, meta);
+            let is_send = !is_container && stereo.contains("send");
+            let is_accept_raw = !is_container && stereo.contains("accept");
+            let is_time_trigger = is_accept_raw && is_time_trigger_label(&node.label);
+            let is_accept_signal = is_accept_raw && !is_time_trigger;
+            let notch = 16.0f32.min(r.w * 0.18).min(r.h * 0.35);
+
+            if is_send {
+                // Table 15: Send signal action — convex-right pentagon.
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{fill}" stroke="{}" stroke-width="1.4"{dash} />"#,
+                    r.x,
+                    r.y,
+                    r.x + r.w - notch,
+                    r.y,
+                    r.x + r.w,
+                    r.y + r.h * 0.5,
+                    r.x + r.w - notch,
+                    r.y + r.h,
+                    r.x,
+                    r.y + r.h,
+                    pal.border
+                );
+            } else if is_accept_signal {
+                // Table 15: Accept signal action — concave-left pentagon.
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{fill}" stroke="{}" stroke-width="1.4"{dash} />"#,
+                    r.x,
+                    r.y,
+                    r.x + r.w,
+                    r.y,
+                    r.x + r.w,
+                    r.y + r.h,
+                    r.x,
+                    r.y + r.h,
+                    r.x + notch,
+                    r.y + r.h * 0.5,
+                    pal.border
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.4"{dash} />"#,
+                    r.x, r.y, r.w, r.h, pal.border
+                );
+                if is_time_trigger {
+                    draw_hourglass_svg(out, r.x + 16.0, r.y + r.h * 0.5, 6.5, pal.stereo);
+                }
+            }
+
             if is_container {
                 svg_text(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    SvgTextStyle::bold(12.5, pal.title, "start"),
+                    SvgTextStyle::bold(12.5, pal.title, "start").with_italic(is_abs),
                     &format!("{stereo} {title}"),
                 );
             } else {
-                let cx = r.x + r.w * 0.5;
+                let cx = if is_accept_signal {
+                    r.x + (r.w + notch * 0.5) * 0.5
+                } else if is_send {
+                    r.x + (r.w - notch * 0.5) * 0.5
+                } else if is_time_trigger {
+                    r.x + (r.w + 18.0) * 0.5
+                } else {
+                    r.x + r.w * 0.5
+                };
                 svg_text(
                     out,
                     cx,
@@ -463,7 +583,7 @@ fn render_behavioral_or_card(
                     out,
                     cx,
                     r.y + 19.0,
-                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                     &title,
                 );
                 if let Some(attrs) = meta
@@ -475,9 +595,11 @@ fn render_behavioral_or_card(
             }
         }
         NodeShape::StateBox => {
+            let is_abs = is_abstract_meta(meta);
+            let dash = dash_attr(is_variation_meta(meta));
             let _ = writeln!(
                 out,
-                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="{fill}" stroke="{}" stroke-width="1.4" />"#,
+                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="14" fill="{fill}" stroke="{}" stroke-width="1.4"{dash} />"#,
                 r.x, r.y, r.w, r.h, pal.border
             );
             let stereo = meta
@@ -490,9 +612,19 @@ fn render_behavioral_or_card(
                     out,
                     r.x + 12.0,
                     r.y + 6.0,
-                    SvgTextStyle::bold(12.5, pal.title, "start"),
+                    SvgTextStyle::bold(12.5, pal.title, "start").with_italic(is_abs),
                     &format!("{stereo} {title}"),
                 );
+                if stereo.contains("parallel") {
+                    let sep_y = r.y + r.h * 0.55;
+                    let _ = writeln!(
+                        out,
+                        r#"    <line x1="{:.1}" y1="{sep_y:.1}" x2="{:.1}" y2="{sep_y:.1}" stroke="{}" stroke-width="1.1" stroke-dasharray="4 3" />"#,
+                        r.x + 6.0,
+                        r.x + r.w - 6.0,
+                        pal.divider
+                    );
+                }
             } else {
                 let cx = r.x + r.w * 0.5;
                 svg_text(
@@ -506,7 +638,7 @@ fn render_behavioral_or_card(
                     out,
                     cx,
                     r.y + 19.0,
-                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                     &title,
                 );
                 if let Some(attrs) = meta
@@ -519,10 +651,12 @@ fn render_behavioral_or_card(
         }
         NodeShape::RequirementCard | NodeShape::ConstraintCard => {
             let is_def = meta.is_some_and(|m| m.is_def);
+            let is_abs = is_abstract_meta(meta);
+            let dash = dash_attr(is_variation_meta(meta));
             let rx = if is_def { 0.0 } else { 10.0 };
             let _ = writeln!(
                 out,
-                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.4" />"#,
+                r#"    <rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{rx:.1}" fill="{fill}" stroke="{}" stroke-width="1.4"{dash} />"#,
                 r.x, r.y, r.w, r.h, pal.border
             );
             let stereo = meta
@@ -545,7 +679,7 @@ fn render_behavioral_or_card(
                 out,
                 cx,
                 r.y + 19.0,
-                SvgTextStyle::bold(12.5, pal.title, "middle"),
+                SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                 &title,
             );
             let mut y_off = 38.0;
@@ -590,8 +724,10 @@ fn render_generic_or_part_block(
     match node.shape {
         NodeShape::GenericElement => {
             let is_def = meta.is_some_and(|m| m.is_def);
-            let is_ref = meta.is_some_and(|m| m.stereotype.contains("ref "));
-            let dash = if is_ref {
+            let is_abs = is_abstract_meta(meta);
+            let is_dashed =
+                meta.is_some_and(|m| m.stereotype.contains("ref ")) || is_variation_meta(meta);
+            let dash = if is_dashed {
                 r#" stroke-dasharray="5,3""#
             } else {
                 ""
@@ -612,7 +748,7 @@ fn render_generic_or_part_block(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    SvgTextStyle::bold(12.5, pal.title, "start"),
+                    SvgTextStyle::bold(12.5, pal.title, "start").with_italic(is_abs),
                     &format!("{stereo} {title}"),
                 );
                 if let Some(attrs) = meta
@@ -634,7 +770,7 @@ fn render_generic_or_part_block(
                     out,
                     cx,
                     r.y + 19.0,
-                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                     &title,
                 );
                 if let Some(attrs) = meta
@@ -647,13 +783,11 @@ fn render_generic_or_part_block(
         }
         NodeShape::PartBlock => {
             let is_def = meta.is_some_and(|m| m.is_def);
-            let is_ref = meta.is_some_and(|m| matches!(m.origin, FeatureOrigin::Inherited(_)));
+            let is_abs = is_abstract_meta(meta);
+            let is_ref = meta.is_some_and(|m| matches!(m.origin, FeatureOrigin::Inherited(_)))
+                || is_variation_meta(meta);
             let rx = if is_def { 0.0 } else { 10.0 };
-            let dash = if is_ref {
-                r#" stroke-dasharray="5 3""#
-            } else {
-                ""
-            };
+            let dash = dash_attr(is_ref);
             let (part_fill, part_border, part_stereo) = match (is_def, is_container) {
                 (true, true) => (
                     pal.part_def_container_fill,
@@ -687,7 +821,7 @@ fn render_generic_or_part_block(
                     out,
                     r.x + 10.0,
                     r.y + 6.0,
-                    SvgTextStyle::bold(12.5, pal.title, "start"),
+                    SvgTextStyle::bold(12.5, pal.title, "start").with_italic(is_abs),
                     &format!("{stereo} {title}"),
                 );
             } else {
@@ -706,7 +840,7 @@ fn render_generic_or_part_block(
                     out,
                     cx,
                     r.y + 19.0,
-                    SvgTextStyle::bold(12.5, pal.title, "middle"),
+                    SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                     &title,
                 );
                 if let Some(sp) = meta.and_then(|m| m.specializes.as_deref()) {

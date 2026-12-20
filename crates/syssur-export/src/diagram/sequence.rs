@@ -101,6 +101,7 @@ pub(super) fn build_sequence_layout(
                 doc: seq.doc.clone(),
                 stereotype: frame_stereo.to_string(),
                 badges: Vec::new(),
+                icon_uri: None,
             },
         );
 
@@ -149,6 +150,7 @@ pub(super) fn build_sequence_layout(
                     doc: None,
                     stereotype: "«part»".to_string(),
                     badges: Vec::new(),
+                    icon_uri: None,
                 },
             );
             lifeline_paths.insert(ll.name.clone(), ll_path);

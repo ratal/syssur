@@ -169,6 +169,7 @@ pub(super) fn build_state_transition_layout(
                             doc: None,
                             stereotype: "«start»".to_string(),
                             badges: Vec::new(),
+                            icon_uri: None,
                         },
                     );
                     p
@@ -212,6 +213,7 @@ pub(super) fn build_state_transition_layout(
                             doc: None,
                             stereotype: "«done»".to_string(),
                             badges: Vec::new(),
+                            icon_uri: None,
                         },
                     );
                     p
@@ -365,6 +367,7 @@ fn collect_state_nodes_recursive(
             doc: node.doc.clone(),
             stereotype,
             badges: Vec::new(),
+            icon_uri: None,
         },
     );
     ctx.input.nodes.push(LayoutNodeSpec {

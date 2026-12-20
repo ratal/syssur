@@ -3,6 +3,7 @@
 //! Auto-Generated UI Mock-ups, Multiphysics Solver Bridges, and Monte-Carlo / Trade Studies.
 
 pub mod behavior;
+pub mod domain_libs;
 pub mod expr;
 pub mod fmi;
 pub mod mockup;
@@ -361,5 +362,77 @@ package EvThermalCruise {
         let xds = parse_xlsx("sensor.xlsx", &xlsx).unwrap();
         assert_eq!(xds.headers, vec!["time", "temp"]);
         assert_eq!(xds.rows.len(), 1);
+    }
+
+    #[test]
+    fn sampled_function_interpolation_and_state_space_simulation_work() {
+        use crate::domain_libs::{
+            extract_sampled_functions, SampledFunctionTable, StateSpaceMode, StateSpaceModel,
+        };
+
+        // Strictly increasing table
+        let inc =
+            SampledFunctionTable::new("dragCoeff", vec![(0.0, 0.25), (10.0, 0.35), (20.0, 0.55)]);
+        assert!((inc.evaluate_linear(5.0).unwrap() - 0.30).abs() < 1e-9);
+        assert!((inc.evaluate_linear(15.0).unwrap() - 0.45).abs() < 1e-9);
+        assert!(inc.evaluate_linear(-1.0).is_none());
+        assert!(inc.evaluate_linear(21.0).is_none());
+
+        // Strictly decreasing table (per SampledFunctions.sysml constraint)
+        let dec =
+            SampledFunctionTable::new("tempDerate", vec![(60.0, 0.5), (40.0, 1.0), (20.0, 1.0)]);
+        assert!((dec.evaluate_linear(50.0).unwrap() - 0.75).abs() < 1e-9);
+        assert!(dec.evaluate_linear(70.0).is_none());
+
+        // Graph extraction + Rhai SIL `eval_sampled`
+        let mut files = BTreeMap::new();
+        files.insert(
+            "sampled.sysml".to_string(),
+            r#"
+package SampledDemo {
+    private import SampledFunctions::*;
+    attribute torqueCurve : SampledFunction {
+        attribute samples = ((0.0, 100.0), (1000.0, 200.0), (2000.0, 180.0));
+    }
+}
+"#
+            .to_string(),
+        );
+        let g = SysmlEngine::parse_workspace(&files).graph;
+        let tables = extract_sampled_functions(&g);
+        if let Some(tbl) = tables.get("torqueCurve") {
+            assert!((tbl.evaluate_linear(500.0).unwrap() - 150.0).abs() < 1e-9);
+            let res = run_rhai_sil_script(&g, "eval_sampled(\"torqueCurve\", 500.0)");
+            assert!(res.success, "rhai eval_sampled failed: {:?}", res.error);
+            assert!((res.value.as_f64().unwrap() - 150.0).abs() < 1e-9);
+        }
+
+        // Continuous RK4: x' = -x + u, x(0) = 0, u = 1 => x(t) = 1 - e^(-t)
+        let cont = StateSpaceModel {
+            name: "firstOrderLag".into(),
+            mode: StateSpaceMode::Continuous,
+            a_matrix: vec![vec![-1.0]],
+            b_matrix: vec![vec![1.0]],
+        };
+        let inputs = vec![vec![1.0]; 10];
+        let traj = cont.simulate(&[0.0], &inputs, 0.1);
+        assert_eq!(traj.len(), 11);
+        let expected = 1.0 - (-1.0f64).exp();
+        assert!(
+            (traj[10][0] - expected).abs() < 1e-4,
+            "got {} vs exact {expected}",
+            traj[10][0]
+        );
+
+        // Discrete: x(k+1) = x(k) + (-0.5*x(k) + u(k))
+        let disc = StateSpaceModel {
+            name: "discreteLag".into(),
+            mode: StateSpaceMode::Discrete,
+            a_matrix: vec![vec![-0.5]],
+            b_matrix: vec![vec![1.0]],
+        };
+        let d_traj = disc.simulate(&[0.0], &[vec![1.0], vec![1.0]], 1.0);
+        assert!((d_traj[1][0] - 1.0).abs() < 1e-9);
+        assert!((d_traj[2][0] - 1.5).abs() < 1e-9);
     }
 }

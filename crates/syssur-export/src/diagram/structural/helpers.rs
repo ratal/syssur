@@ -264,6 +264,7 @@ pub(super) fn collect_layout_nodes_filtered(
                         .as_ref()
                         .map(|id| super::super::badges_for_element(graph, id))
                         .unwrap_or_default(),
+                    icon_uri: None,
                 },
             );
         }

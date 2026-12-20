@@ -100,6 +100,44 @@ pub(super) fn render_edge_geom(out: &mut String, edge: &RoutedEdge, pal: &Palett
         r#"    <polyline points="{points_attr}" fill="none" stroke="{color}" stroke-width="1.6"{dash_attr} />"#
     );
 
+    if matches!(
+        edge.kind,
+        RelationshipKind::Flow | RelationshipKind::SuccessionFlow
+    ) {
+        // Table 14: filled directional flow triangle at midpoint of longest segment.
+        let mut best_seg = (edge.waypoints[0], edge.waypoints[1]);
+        let mut best_lsq = -1.0f32;
+        for seg in edge.waypoints.windows(2) {
+            let dx = seg[1].x - seg[0].x;
+            let dy = seg[1].y - seg[0].y;
+            let lsq = dx * dx + dy * dy;
+            if lsq > best_lsq {
+                best_lsq = lsq;
+                best_seg = (seg[0], seg[1]);
+            }
+        }
+        if best_lsq >= 25.0 {
+            let mid = syssur_layout::Point2 {
+                x: (best_seg.0.x + best_seg.1.x) * 0.5,
+                y: (best_seg.0.y + best_seg.1.y) * 0.5,
+            };
+            let dx = best_seg.1.x - best_seg.0.x;
+            let dy = best_seg.1.y - best_seg.0.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            let tip = syssur_layout::Point2 {
+                x: mid.x + (dx / len) * 5.0,
+                y: mid.y + (dy / len) * 5.0,
+            };
+            if let Some((a, b)) = arrowhead_wings(best_seg.0, tip, 9.5, 4.5) {
+                let _ = writeln!(
+                    out,
+                    r#"    <polygon points="{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}" fill="{color}" />"#,
+                    tip.x, tip.y, a.0, a.1, b.0, b.1
+                );
+            }
+        }
+    }
+
     let n = edge.waypoints.len();
     let p_prev = edge.waypoints[n - 2];
     let p_end = edge.waypoints[n - 1];

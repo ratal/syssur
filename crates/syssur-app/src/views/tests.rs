@@ -1987,8 +1987,8 @@ fn library_packages_domain_badges_edges_and_new_views_populate_cleanly() {
         gen_meta[&"DomainLib::Sensor".to_string()]
             .badges
             .iter()
-            .any(|(b, _)| b == "@Risk"),
-        "expected @Risk badge on DomainLib::Sensor NodeMeta"
+            .any(|(b, _)| b == "RISK:HIGH"),
+        "expected RISK:HIGH badge on DomainLib::Sensor NodeMeta"
     );
 
     let grid_rows = crate::views::grid::collect_grid_rows(

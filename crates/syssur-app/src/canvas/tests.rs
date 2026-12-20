@@ -68,6 +68,7 @@ fn test_layout() -> (LayoutOutput, BTreeMap<String, NodeMeta>) {
                 doc: None,
                 stereotype: "«part def»".into(),
                 badges: Vec::new(),
+                icon_uri: None,
             },
         );
     }
@@ -714,6 +715,7 @@ fn clicking_connector_inside_compound_container_selects_edge() {
                 doc: None,
                 stereotype: if is_def { "«part def»" } else { "«part»" }.into(),
                 badges: Vec::new(),
+                icon_uri: None,
             },
         );
     }

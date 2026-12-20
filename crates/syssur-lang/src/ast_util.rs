@@ -75,7 +75,16 @@ pub(crate) fn map_def_kind(kind: DefKind) -> Option<SysmlElementKind> {
         DefKind::UseCase => SysmlElementKind::UseCase,
         DefKind::Viewpoint => SysmlElementKind::Viewpoint,
         DefKind::Rendering => SysmlElementKind::Rendering,
-        DefKind::Metadata => SysmlElementKind::Metadata,
+        DefKind::Metadata | DefKind::Metaclass => SysmlElementKind::Metadata,
+        // KerML 1.1 native type kinds
+        DefKind::Type | DefKind::Classifier | DefKind::Class | DefKind::Struct => {
+            SysmlElementKind::Item
+        }
+        DefKind::DataType => SysmlElementKind::Attribute,
+        DefKind::Assoc | DefKind::AssocStruct => SysmlElementKind::Connection,
+        DefKind::Behavior | DefKind::Interaction => SysmlElementKind::Occurrence,
+        DefKind::Function => SysmlElementKind::Calc,
+        DefKind::Predicate => SysmlElementKind::Constraint,
         _ => return None,
     })
 }
@@ -122,7 +131,12 @@ pub(crate) fn map_usage_kind(
         UsageKind::Include => SysmlElementKind::IncludeUseCase,
         UsageKind::AssertConstraint => SysmlElementKind::AssertConstraint,
         UsageKind::Event => SysmlElementKind::EventOccurrence,
-        UsageKind::Ref | UsageKind::Default => SysmlElementKind::RefUsage,
+        UsageKind::Ref | UsageKind::Default | UsageKind::Feature => SysmlElementKind::RefUsage,
+        // KerML 1.1 native feature kinds
+        UsageKind::Step => SysmlElementKind::PerformAction,
+        UsageKind::Expr => SysmlElementKind::Calc,
+        UsageKind::BoolExpr | UsageKind::Invariant => SysmlElementKind::Constraint,
+        UsageKind::Connector => SysmlElementKind::Connection,
         _ => return None,
     })
 }

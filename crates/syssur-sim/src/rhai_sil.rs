@@ -556,6 +556,24 @@ pub fn register_sil_functions(
         );
     }
 
+    {
+        let rt_c = rt.clone();
+        engine.register_fn(
+            "eval_sampled",
+            move |name: &str, x: f64| -> Result<f64, Box<EvalAltResult>> {
+                let st = rt_c
+                    .lock()
+                    .map_err(|_| rhai_err("SIL state lock poisoned"))?;
+                let tables = crate::domain_libs::extract_sampled_functions(&st.graph);
+                let tbl = tables
+                    .get(name)
+                    .ok_or_else(|| rhai_err(format!("Unknown SampledFunction '{name}'")))?;
+                tbl.evaluate_linear(x)
+                    .ok_or_else(|| rhai_err(format!("x={x} out of domain bounds for '{name}'")))
+            },
+        );
+    }
+
     capture
 }
 

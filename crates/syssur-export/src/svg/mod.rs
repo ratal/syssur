@@ -20,6 +20,13 @@ pub use self::palette::SvgOptions;
 use self::palette::{palette, truncate_chars, xml_escape, Palette};
 
 pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
+    match scene.view_kind {
+        syssur_model::ViewKind::Grid => return crate::tabular::export_scene_grid_svg(scene, opts),
+        syssur_model::ViewKind::Browser => {
+            return crate::tabular::export_scene_browser_svg(scene, opts);
+        }
+        _ => {}
+    }
     let pal = palette(opts.theme);
     let pad = opts.padding.max(8.0);
     let bounds = scene.layout.bounds;

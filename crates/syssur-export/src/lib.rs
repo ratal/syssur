@@ -3,6 +3,7 @@ pub mod mermaid;
 pub mod plantuml;
 pub mod png;
 pub mod svg;
+pub mod tabular;
 
 pub use diagram::{build_layout_input_for_view, default_direction_for_view, NodeMeta, ViewScope};
 pub use mermaid::export_mermaid;
@@ -11,6 +12,9 @@ pub use png::{export_png, parse_svg_tree, rasterize_svg_to_png_with_size, PngOpt
 pub use resvg::usvg;
 pub use svg::{export_svg, SvgOptions};
 pub use syssur_layout::{LayoutDirection, LayoutOverrides};
+pub use tabular::{
+    export_browser_markdown, export_browser_svg, export_grid_markdown, export_grid_svg,
+};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

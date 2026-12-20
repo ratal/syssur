@@ -164,6 +164,7 @@ pub(super) fn build_structural_layout(
                                     doc: None,
                                     stereotype: pkg.stereotype().to_string(),
                                     badges: super::badges_for_element(graph, &pkg.id),
+                                    icon_uri: None,
                                 },
                             );
                         }
@@ -427,6 +428,7 @@ pub(super) fn build_structural_layout(
                                         doc: None,
                                         stereotype: resolved.stereotype,
                                         badges: Vec::new(),
+                                        icon_uri: None,
                                     },
                                 );
                             }
@@ -817,6 +819,7 @@ pub(super) fn build_structural_layout(
                                     doc: None,
                                     stereotype: resolved.stereotype,
                                     badges: Vec::new(),
+                                    icon_uri: None,
                                 },
                             );
                         }
