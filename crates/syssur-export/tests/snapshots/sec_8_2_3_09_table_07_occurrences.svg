@@ -1,32 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="740.8" height="444.0" viewBox="-28.0 -28.0 740.8 444.0">
+<svg xmlns="http://www.w3.org/2000/svg" width="740.8" height="542.0" viewBox="-28.0 -28.0 740.8 542.0">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="740.8" height="444.0" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="740.8" height="542.0" fill="#ffffff" />
   <g id="containers">
-    <rect x="230.4" y="32.0" width="422.4" height="324.0" rx="0.0" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3" />
+    <rect x="230.4" y="32.0" width="422.4" height="422.0" rx="0.0" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3" />
     <text x="240.4" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«individual part def» Mission : Mission</text>
-    <rect x="252.4" y="82.0" width="220.4" height="254.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.3" />
-    <text x="262.4" y="98.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«timeslice» cruise</text>
+    <rect x="252.4" y="180.0" width="220.4" height="254.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.3" />
+    <text x="262.4" y="196.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«timeslice» cruise</text>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
   </g>
   <g id="nodes">
-    <rect x="274.4" y="235.0" width="176.4" height="81.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
-    <text x="362.6" y="248.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«snapshot»</text>
-    <text x="362.6" y="264.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">done</text>
-    <line x1="275.4" y1="274.0" x2="449.8" y2="274.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="362.6" y="287.2" font-size="9.5" fill="#334155" text-anchor="middle">attributes</text>
-    <text x="282.4" y="300.5" font-size="10.5" fill="#1e293b" text-anchor="start">:&gt;&gt; pwrCmd.pwrLevel = 0</text>
-    <rect x="274.4" y="130.0" width="176.4" height="81.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
-    <text x="362.6" y="143.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«snapshot»</text>
-    <text x="362.6" y="159.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">start</text>
-    <line x1="275.4" y1="169.0" x2="449.8" y2="169.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="362.6" y="182.2" font-size="9.5" fill="#334155" text-anchor="middle">attributes</text>
-    <text x="282.4" y="195.5" font-size="10.5" fill="#1e293b" text-anchor="start">:&gt;&gt; pwrCmd.pwrLevel = 1</text>
-    <rect x="496.8" y="82.0" width="134.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" stroke-dasharray="5,3" />
-    <text x="563.8" y="95.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«ref occurrence»</text>
-    <text x="563.8" y="111.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">observer</text>
+    <rect x="274.4" y="333.0" width="176.4" height="81.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="362.6" y="346.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«snapshot»</text>
+    <text x="362.6" y="362.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">done</text>
+    <line x1="275.4" y1="372.0" x2="449.8" y2="372.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="362.6" y="385.2" font-size="9.5" fill="#334155" text-anchor="middle">attributes</text>
+    <text x="282.4" y="398.5" font-size="10.5" fill="#1e293b" text-anchor="start">:&gt;&gt; pwrCmd.pwrLevel = 0</text>
+    <rect x="274.4" y="228.0" width="176.4" height="81.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="362.6" y="241.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«snapshot»</text>
+    <text x="362.6" y="257.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">start</text>
+    <line x1="275.4" y1="267.0" x2="449.8" y2="267.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="362.6" y="280.2" font-size="9.5" fill="#334155" text-anchor="middle">attributes</text>
+    <text x="282.4" y="293.5" font-size="10.5" fill="#1e293b" text-anchor="start">:&gt;&gt; pwrCmd.pwrLevel = 1</text>
+    <rect x="496.8" y="180.0" width="134.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" stroke-dasharray="5,3" />
+    <text x="563.8" y="193.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«ref occurrence»</text>
+    <text x="563.8" y="209.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">observer</text>
     <rect x="32.0" y="32.0" width="142.4" height="81.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="103.2" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«item def»</text>
     <text x="103.2" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">PwrCmd</text>

@@ -342,13 +342,24 @@ fn populate_filtered_structural_nodes(
                     ports: vec![],
                     span: st.span.clone(),
                 });
+                let st_specializes = if st.specializes.is_empty() {
+                    None
+                } else {
+                    Some(
+                        st.specializes
+                            .iter()
+                            .map(|s| s.short_name())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    )
+                };
                 meta.insert(
                     path.canonical_key(),
                     NodeMeta {
                         is_def: st.is_def,
                         type_name: st.type_def.as_ref().map(|t| t.short_name().to_string()),
                         type_def: st.type_def.clone().or_else(|| Some(st.id.clone())),
-                        specializes: None,
+                        specializes: st_specializes,
                         multiplicity: None,
                         source_file: st.span.file.clone(),
                         origin: FeatureOrigin::Owned,
@@ -1882,6 +1893,40 @@ pub(super) fn build_structural_layout(
                                 label: Some(":>".to_string()),
                                 guard: None,
                                 span: act.span.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // State definition / usage specialization relationships (OMG SysML v2.0 Table 17)
+        if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Specialization)) {
+            for (sidx, st) in graph.states.values().enumerate() {
+                let st_path = InstancePath::root(st.id.clone());
+                if !expanded_keys.contains(&st_path.canonical_key()) {
+                    continue;
+                }
+                for (spidx, sup_id) in st.specializes.iter().enumerate() {
+                    let sup_short = sup_id.short_name();
+                    if let Some(sup_st) = graph.states.get(sup_id).or_else(|| {
+                        graph.states.values().find(|cand| {
+                            cand.id != st.id
+                                && (cand.name == sup_short || cand.id.short_name() == sup_short)
+                        })
+                    }) {
+                        let sup_path = InstancePath::root(sup_st.id.clone());
+                        if sup_st.id != st.id && expanded_keys.contains(&sup_path.canonical_key()) {
+                            input.edges.push(LayoutEdgeSpec {
+                                id: format!("state_spec#{sidx}#{spidx}"),
+                                source_node: st_path.clone(),
+                                source_port: None,
+                                target_node: sup_path,
+                                target_port: None,
+                                kind: RelationshipKind::Specialization,
+                                label: Some(":>".to_string()),
+                                guard: None,
+                                span: st.span.clone(),
                             });
                         }
                     }

@@ -1,7 +1,7 @@
 use crate::ast_util::{
-    extract_doc_from_members, extract_usage_ref_target, first_type_ref, format_expr,
-    format_owned_part_feature, format_param_usage, format_req_constraint_line, target_ref_display,
-    target_ref_to_element_id, usage_modifiers, usage_name,
+    extract_doc_from_members, extract_usage_ref_target, extract_usage_specializes, first_type_ref,
+    format_expr, format_owned_part_feature, format_param_usage, format_req_constraint_line,
+    target_ref_display, target_ref_to_element_id, usage_modifiers, usage_name,
 };
 use crate::extract::behavior::{extract_action_body, extract_state_body};
 use crate::extract::metadata::{
@@ -133,6 +133,7 @@ pub(crate) fn collect_nested_part_satisfies(
                                 name: sname,
                                 is_def: false,
                                 type_def,
+                                specializes: extract_usage_specializes(u),
                                 is_parallel: u.is_parallel,
                                 entry_action: st_body.entry_action,
                                 do_action: st_body.do_action,

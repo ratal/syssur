@@ -540,6 +540,7 @@ pub(crate) fn extract_definition(
                                             name: sname,
                                             is_def: false,
                                             type_def,
+                                            specializes: extract_usage_specializes(usage),
                                             is_parallel: usage.is_parallel,
                                             entry_action: st_body.entry_action,
                                             do_action: st_body.do_action,
@@ -841,6 +842,11 @@ pub(crate) fn extract_definition(
             let doc = extract_doc_from_members(def.body.as_deref());
             extract_nested_metadata_from_body(&def_id, def.body.as_deref(), file, graph);
             let st_body = extract_state_body(file, &def_id, def.body.as_deref(), graph);
+            let specializes: Vec<ElementId> = def
+                .specializes
+                .iter()
+                .filter_map(target_ref_to_element_id)
+                .collect();
             graph.states.insert(
                 def_id.clone(),
                 StateNode {
@@ -848,6 +854,7 @@ pub(crate) fn extract_definition(
                     name,
                     is_def: true,
                     type_def: None,
+                    specializes,
                     is_parallel: def.is_parallel,
                     entry_action: st_body.entry_action,
                     do_action: st_body.do_action,
@@ -1187,6 +1194,7 @@ pub(crate) fn extract_top_level_usage(
                         name,
                         is_def: false,
                         type_def,
+                        specializes: extract_usage_specializes(usage),
                         is_parallel: usage.is_parallel,
                         entry_action: st_body.entry_action,
                         do_action: st_body.do_action,

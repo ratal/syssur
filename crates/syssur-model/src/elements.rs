@@ -136,6 +136,8 @@ pub struct StateNode {
     #[serde(default)]
     pub type_def: Option<ElementId>,
     #[serde(default)]
+    pub specializes: Vec<ElementId>,
+    #[serde(default)]
     pub is_parallel: bool,
     #[serde(default)]
     pub entry_action: Option<String>,

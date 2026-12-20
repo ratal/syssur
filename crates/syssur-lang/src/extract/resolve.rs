@@ -306,6 +306,9 @@ pub(crate) fn enrich_graph_from_resolved(
                     if let Some(a) = graph.actions.get_mut(&target_id) {
                         push_unique_id(&mut a.specializes, resolved_target.clone());
                     }
+                    if let Some(s) = graph.states.get_mut(&target_id) {
+                        push_unique_id(&mut s.specializes, resolved_target.clone());
+                    }
                     if let Some(g) = graph.generic_elements.get_mut(&target_id) {
                         push_unique_id(&mut g.specializes, resolved_target);
                     }
@@ -408,6 +411,7 @@ pub(crate) fn enrich_graph_from_resolved(
                             name,
                             is_def: false,
                             type_def: type_ref,
+                            specializes,
                             is_parallel: false,
                             entry_action: None,
                             do_action: None,
@@ -426,9 +430,16 @@ pub(crate) fn enrich_graph_from_resolved(
     // 2. Enrich Perform / Exhibit / Include references via `referenced_features` (8.4.15–8.4.20).
     for &e in &user_elems {
         let ty = resolved.element_type(e);
-        let rel_kind = match ty {
-            "PerformActionUsage" | "ExhibitStateUsage" => RelationshipKind::ReferenceSubsetting,
-            "IncludeUseCaseUsage" => RelationshipKind::Include,
+        let (rel_kind, rel_label) = match ty {
+            "PerformActionUsage" => (
+                RelationshipKind::ReferenceSubsetting,
+                Some("«perform»".to_string()),
+            ),
+            "ExhibitStateUsage" => (
+                RelationshipKind::ReferenceSubsetting,
+                Some("«exhibit»".to_string()),
+            ),
+            "IncludeUseCaseUsage" => (RelationshipKind::Include, None),
             _ => continue,
         };
         let Some(owner_id) = owner_element_id(resolved, e) else {
@@ -465,7 +476,7 @@ pub(crate) fn enrich_graph_from_resolved(
                     "resolved_{rel_kind:?}_{}",
                     graph.connections.len()
                 )),
-                name: None,
+                name: rel_label.clone(),
                 kind: rel_kind,
                 interface_def: None,
                 owner_scope: owner_id.clone(),

@@ -177,6 +177,8 @@ pub(crate) fn format_owned_part_feature(u: &Usage) -> Option<String> {
             UsageKind::State => "state ",
             UsageKind::Perform => "perform ",
             UsageKind::Action => "action ",
+            UsageKind::Constraint => "constraint ",
+            UsageKind::AssertConstraint => "assert constraint ",
             UsageKind::Extended => {
                 return first_custom_keyword(&u.prefix.metadata).and_then(|ck| {
                     let name = usage_name(u)?;

@@ -8,7 +8,9 @@ use syssur_export::{
     SvgOptions, ViewScope,
 };
 use syssur_lang::SysmlEngine;
-use syssur_model::{DefinitionGraph, ElementId, FeatureOrigin, RelationshipKind, ViewKind};
+use syssur_model::{
+    DefinitionGraph, ElementId, FeatureOrigin, RelationshipKind, SysmlElementKind, ViewKind,
+};
 
 #[derive(Debug, Deserialize)]
 struct ReferenceManifest {
@@ -211,6 +213,29 @@ fn normalize_member(raw: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     cleaned.to_ascii_lowercase()
+}
+
+fn syssur_edge_kind_with_label(kind: RelationshipKind, label: Option<&str>) -> &'static str {
+    if kind == RelationshipKind::ReferenceSubsetting {
+        if let Some(lbl) = label {
+            let low = lbl.to_ascii_lowercase();
+            if low.contains("perform") {
+                return "perform";
+            }
+            if low.contains("exhibit") {
+                return "exhibit";
+            }
+        }
+    }
+    syssur_edge_kind(kind)
+}
+
+struct EdgeEndpoints<'a> {
+    source_node: String,
+    source_port: Option<&'a str>,
+    target_node: String,
+    target_port: Option<&'a str>,
+    label: Option<&'a str>,
 }
 
 fn syssur_edge_kind(kind: RelationshipKind) -> &'static str {
@@ -463,30 +488,49 @@ fn audit_workspace(examples_dir: &Path, ws: &ReferenceWorkspace) -> WorkspaceAud
             }
         }
 
-        let endpoint_map: BTreeMap<&str, (String, String)> = scene
+        let endpoint_map: BTreeMap<&str, EdgeEndpoints<'_>> = scene
             .input
             .edges
             .iter()
             .map(|e| {
                 (
                     e.id.as_str(),
-                    (e.source_node.canonical_key(), e.target_node.canonical_key()),
+                    EdgeEndpoints {
+                        source_node: e.source_node.canonical_key(),
+                        source_port: e.source_port.as_deref(),
+                        target_node: e.target_node.canonical_key(),
+                        target_port: e.target_port.as_deref(),
+                        label: e.label.as_deref(),
+                    },
                 )
             })
             .collect();
 
         for edge in &scene.layout.edges {
-            if let Some((sk, tk)) = endpoint_map.get(edge.id.as_str()) {
+            if let Some(ep) = endpoint_map.get(edge.id.as_str()) {
                 let sname = key_to_norm
-                    .get(sk)
+                    .get(&ep.source_node)
                     .cloned()
-                    .unwrap_or_else(|| normalize_name(sk));
+                    .unwrap_or_else(|| normalize_name(&ep.source_node));
                 let tname = key_to_norm
-                    .get(tk)
+                    .get(&ep.target_node)
                     .cloned()
-                    .unwrap_or_else(|| normalize_name(tk));
+                    .unwrap_or_else(|| normalize_name(&ep.target_node));
+                let lbl = edge.label.as_deref().or(ep.label);
+                let kind_str = syssur_edge_kind_with_label(edge.kind, lbl).to_string();
                 if !sname.is_empty() && !tname.is_empty() {
-                    syssur_edges.insert((sname, tname, syssur_edge_kind(edge.kind).to_string()));
+                    syssur_edges.insert((sname.clone(), tname.clone(), kind_str.clone()));
+                }
+                let sp_norm = ep.source_port.map(normalize_name).filter(|s| !s.is_empty());
+                let tp_norm = ep.target_port.map(normalize_name).filter(|s| !s.is_empty());
+                if let (Some(ref sp), Some(ref tp)) = (&sp_norm, &tp_norm) {
+                    syssur_edges.insert((sp.clone(), tp.clone(), kind_str.clone()));
+                }
+                if let (Some(ref sp), false) = (&sp_norm, tname.is_empty()) {
+                    syssur_edges.insert((sp.clone(), tname.clone(), kind_str.clone()));
+                }
+                if let (false, Some(ref tp)) = (sname.is_empty(), &tp_norm) {
+                    syssur_edges.insert((sname.clone(), tp.clone(), kind_str.clone()));
                 }
             }
         }
@@ -524,6 +568,8 @@ fn audit_workspace(examples_dir: &Path, ws: &ReferenceWorkspace) -> WorkspaceAud
             && (actual_stereos.is_empty()
                 || actual_stereos.contains(&ref_stereo)
                 || (ref_stereo == "action" && actual_stereos.contains("perform action"))
+                || (ref_stereo == "state" && actual_stereos.contains("parallel state"))
+                || (ref_stereo == "state def" && actual_stereos.contains("parallel state def"))
                 || (ref_stereo == "individual"
                     && actual_stereos.contains("individual occurrence")));
         if !ref_stereo.is_empty() && !stereo_matched {
@@ -604,6 +650,22 @@ fn audit_workspace(examples_dir: &Path, ws: &ReferenceWorkspace) -> WorkspaceAud
         }
     }
 
+    let alias_targets: BTreeMap<String, String> = graph
+        .generic_elements
+        .values()
+        .filter(|g| g.kind == SysmlElementKind::Alias)
+        .filter_map(|g| {
+            let tr = g.type_ref.as_ref()?;
+            let key = normalize_name(&g.name);
+            let target = normalize_name(tr.as_str());
+            if key.is_empty() || target.is_empty() {
+                None
+            } else {
+                Some((key, target))
+            }
+        })
+        .collect();
+
     let mut missing_edges = Vec::new();
     for re in &ws.edges {
         let Some(src) = alias_to_norm_name.get(&re.src) else {
@@ -613,8 +675,23 @@ fn audit_workspace(examples_dir: &Path, ws: &ReferenceWorkspace) -> WorkspaceAud
             continue;
         };
         let ref_kind = re.kind.to_ascii_lowercase();
+        let alias_typing_match = ref_kind == "typing" && !re.label.is_empty() && {
+            let lbl_target = normalize_name(&re.label);
+            !lbl_target.is_empty()
+                && (syssur_edges.contains(&(src.clone(), lbl_target.clone(), "typing".to_string()))
+                    || alias_targets
+                        .get(&lbl_target)
+                        .is_some_and(|resolved_alias| {
+                            syssur_edges.contains(&(
+                                src.clone(),
+                                resolved_alias.clone(),
+                                "typing".to_string(),
+                            ))
+                        }))
+        };
         let matched = syssur_edges.contains(&(src.clone(), dst.clone(), ref_kind.clone()))
             || syssur_edges.contains(&(dst.clone(), src.clone(), ref_kind.clone()))
+            || alias_typing_match
             || (ref_kind == "composition"
                 && (syssur_stereos_by_name.contains_key(src)
                     && syssur_stereos_by_name.contains_key(dst)));

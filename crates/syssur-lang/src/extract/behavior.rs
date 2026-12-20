@@ -1,7 +1,8 @@
 use crate::ast_util::{
     detect_feature_origin, end_target_display, extract_doc_from_members, extract_usage_ref_target,
-    first_type_ref, format_expr, format_param_usage, format_payload_part, target_ref_display,
-    target_ref_to_element_id, unwrap_paren_expr, usage_name,
+    extract_usage_specializes, first_type_ref, format_expr, format_param_usage,
+    format_payload_part, target_ref_display, target_ref_to_element_id, unwrap_paren_expr,
+    usage_name,
 };
 use crate::extract::metadata::{extract_nested_metadata_from_body, extract_prefix_metadata};
 use crate::extract::structure::{build_connection_edges, build_port_usage};
@@ -117,6 +118,7 @@ pub(crate) fn extract_state_body(
                         name: name.clone(),
                         is_def: false,
                         type_def,
+                        specializes: extract_usage_specializes(u),
                         is_parallel: u.is_parallel,
                         entry_action: nested.entry_action,
                         do_action: nested.do_action,

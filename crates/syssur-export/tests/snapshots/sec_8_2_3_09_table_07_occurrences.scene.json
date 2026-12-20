@@ -13,7 +13,12 @@
       "type_name": "Mission",
       "specializes": null,
       "multiplicity": null,
-      "attributes": [],
+      "attributes": [
+        "item pwrCmd : PwrCmd",
+        "timeslice cruise",
+        "occurrence observer",
+        "event launch"
+      ],
       "doc": null,
       "ports": []
     },

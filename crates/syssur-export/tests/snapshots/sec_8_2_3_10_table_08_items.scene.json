@@ -30,7 +30,9 @@
       "type_name": "Tank",
       "specializes": null,
       "multiplicity": null,
-      "attributes": [],
+      "attributes": [
+        "item fuel : Fuel"
+      ],
       "doc": null,
       "ports": []
     }

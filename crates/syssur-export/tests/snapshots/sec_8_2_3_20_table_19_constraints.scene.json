@@ -14,7 +14,8 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "mass : Real = 1.2"
+        "mass : Real = 1.2",
+        "assert constraint massCheck"
       ],
       "doc": null,
       "ports": []

@@ -29,6 +29,32 @@ pub(super) fn find_part_multiplicity(graph: &DefinitionGraph, id: &ElementId) ->
         })
 }
 
+pub(super) fn find_part_owned_features<'a>(
+    graph: &'a DefinitionGraph,
+    id: &ElementId,
+) -> &'a [String] {
+    let base = id.as_str().split('#').next().unwrap_or(id.as_str());
+    let base_id = ElementId::new(base);
+    fn search<'a>(u: &'a syssur_model::PartUsage, id: &ElementId) -> Option<&'a [String]> {
+        if &u.id == id {
+            return Some(u.owned_features.as_slice());
+        }
+        u.nested_parts.iter().find_map(|c| search(c, id))
+    }
+    graph
+        .top_level_parts
+        .values()
+        .find_map(|u| search(u, &base_id))
+        .or_else(|| {
+            graph
+                .part_defs
+                .values()
+                .flat_map(|pd| pd.parts.iter())
+                .find_map(|u| search(u, &base_id))
+        })
+        .unwrap_or(&[])
+}
+
 pub(super) fn format_part_stereotype(
     is_def: bool,
     mods: Option<&syssur_model::ElementModifiers>,
@@ -105,7 +131,14 @@ pub(super) fn collect_layout_nodes_filtered(
     if self_matches {
         let key = node.path.canonical_key();
         if acc.seen_keys.insert(key.clone()) {
-            let attributes: Vec<String> = node
+            let leaf_id = node.path.leaf();
+            let base_leaf = leaf_id.map(|leaf| {
+                ElementId::new(leaf.as_str().split('#').next().unwrap_or(leaf.as_str()))
+            });
+            let is_def = node.path.0.len() == 1
+                && leaf_id.is_some_and(|leaf| graph.part_defs.contains_key(leaf));
+
+            let mut attributes: Vec<String> = node
                 .attributes
                 .iter()
                 .map(|a| {
@@ -116,6 +149,23 @@ pub(super) fn collect_layout_nodes_filtered(
                     }
                 })
                 .collect();
+
+            let owned_features: &[String] = if is_def {
+                leaf_id
+                    .and_then(|leaf| graph.part_defs.get(leaf))
+                    .map(|pd| pd.owned_features.as_slice())
+                    .unwrap_or(&[])
+            } else {
+                base_leaf
+                    .as_ref()
+                    .map(|id| find_part_owned_features(graph, id))
+                    .unwrap_or(&[])
+            };
+            for feat in owned_features {
+                if !attributes.contains(feat) {
+                    attributes.push(feat.clone());
+                }
+            }
 
             let ports: Vec<LayoutPortSpec> = node
                 .ports
@@ -129,12 +179,6 @@ pub(super) fn collect_layout_nodes_filtered(
                 })
                 .collect();
 
-            let leaf_id = node.path.leaf();
-            let base_leaf = leaf_id.map(|leaf| {
-                ElementId::new(leaf.as_str().split('#').next().unwrap_or(leaf.as_str()))
-            });
-            let is_def = node.path.0.len() == 1
-                && leaf_id.is_some_and(|leaf| graph.part_defs.contains_key(leaf));
             let mods = base_leaf
                 .as_ref()
                 .and_then(|id| graph.element_modifiers.get(id));
