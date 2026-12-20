@@ -365,24 +365,79 @@ fn collect_ordered_scenes(
         into.push((scope_id.as_str().to_string(), ktag.to_string(), scene));
     };
 
-    let user_root_pkg_count = graph
-        .packages
+    // Always emit the whole-workspace structural view first so every example has one.
+    let ws_scene = build_scene_for_scope(
+        graph,
+        &ViewScope::Workspace,
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "All packages",
+    );
+    if !ws_scene.input.nodes.is_empty() {
+        general.push((
+            "__workspace__".to_string(),
+            "workspace".to_string(),
+            ws_scene,
+        ));
+    }
+
+    // Emit workspace-level behavioral overview tabs when user files contain them.
+    let has_user_actions = graph
+        .actions
         .values()
-        .filter(|pkg| user_files.contains(&pkg.span.file) && !pkg.id.as_str().contains("::"))
-        .count();
-    if user_root_pkg_count >= 2 {
-        let ws_scene = build_scene_for_scope(
+        .any(|a| user_files.contains(&a.span.file));
+    if has_user_actions {
+        let ws_act = build_scene_for_scope(
             graph,
             &ViewScope::Workspace,
-            ViewKind::General,
-            default_direction_for_view(ViewKind::General),
-            "All packages",
+            ViewKind::ActionFlow,
+            default_direction_for_view(ViewKind::ActionFlow),
+            "All actions",
         );
-        if !ws_scene.input.nodes.is_empty() {
+        if !ws_act.input.nodes.is_empty() {
             general.push((
-                "__workspace__".to_string(),
-                "workspace".to_string(),
-                ws_scene,
+                "__workspace_actions__".to_string(),
+                "workspace_actions".to_string(),
+                ws_act,
+            ));
+        }
+    }
+    let has_user_states = graph
+        .states
+        .values()
+        .any(|s| user_files.contains(&s.span.file));
+    if has_user_states {
+        let ws_st = build_scene_for_scope(
+            graph,
+            &ViewScope::Workspace,
+            ViewKind::StateTransition,
+            default_direction_for_view(ViewKind::StateTransition),
+            "All states",
+        );
+        if !ws_st.input.nodes.is_empty() {
+            general.push((
+                "__workspace_states__".to_string(),
+                "workspace_states".to_string(),
+                ws_st,
+            ));
+        }
+    }
+    let has_user_seqs = graph.sequences.values().any(|s| {
+        user_files.contains(&s.span.file) && (!s.lifelines.is_empty() || !s.messages.is_empty())
+    });
+    if has_user_seqs {
+        let ws_seq = build_scene_for_scope(
+            graph,
+            &ViewScope::Workspace,
+            ViewKind::Sequence,
+            default_direction_for_view(ViewKind::Sequence),
+            "All sequences",
+        );
+        if !ws_seq.input.nodes.is_empty() {
+            general.push((
+                "__workspace_sequences__".to_string(),
+                "workspace_sequences".to_string(),
+                ws_seq,
             ));
         }
     }
@@ -493,7 +548,9 @@ fn collect_ordered_scenes(
         }
     }
     for seq in graph.sequences.values() {
-        if user_files.contains(&seq.span.file) {
+        if user_files.contains(&seq.span.file)
+            && (!seq.lifelines.is_empty() || !seq.messages.is_empty())
+        {
             push(
                 ViewScope::AdHocRoot(seq.id.clone()),
                 &seq.id,

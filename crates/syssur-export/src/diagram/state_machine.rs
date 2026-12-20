@@ -89,9 +89,30 @@ pub(super) fn build_state_transition_layout(
                 roots.push(s);
             }
         }
-        ViewScope::SysmlView(_) | ViewScope::Workspace => {
+        ViewScope::SysmlView(_) => {
             for st in graph.states.values() {
                 if filter.is_none_or(|f| f.matches_element(&st.id)) {
+                    roots.push(st);
+                }
+            }
+        }
+        ViewScope::Workspace => {
+            for st in graph.states.values() {
+                if st.span.file.starts_with("<stdlib>")
+                    || filter.is_some_and(|f| !f.matches_element(&st.id))
+                {
+                    continue;
+                }
+                let mut cur = st.id.as_str();
+                let mut has_parent = false;
+                while let Some((anc, _)) = cur.rsplit_once("::") {
+                    if graph.states.contains_key(&ElementId::new(anc)) {
+                        has_parent = true;
+                        break;
+                    }
+                    cur = anc;
+                }
+                if !has_parent {
                     roots.push(st);
                 }
             }

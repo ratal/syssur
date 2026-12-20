@@ -6,14 +6,14 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="409.5,287.5 409.5,305.5 425.0,305.5 425.0,355.5" fill="none" stroke="#2563eb" stroke-width="1.6" />
-    <polyline points="270.0,106.0 270.0,124.0 336.0,124.0 336.0,174.0" fill="none" stroke="#2563eb" stroke-width="1.6" />
-    <polyline points="173.4,106.0 173.4,189.8 107.5,189.8 107.5,207.8" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="107.5,207.8 102.0,196.8 113.0,196.8" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="111.3" cy="192.2" r="1.8" fill="#b45309" />
-    <circle cx="103.7" cy="192.2" r="1.8" fill="#b45309" />
-    <polyline points="262.5,287.5 262.5,337.5 247.0,337.5 247.0,355.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
-    <polyline points="242.5,346.5 247.0,355.5 251.5,346.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
+    <polyline points="409.5,287.5 409.5,337.5 394.5,337.5 394.5,355.5" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    <polyline points="270.0,106.0 270.0,156.0 266.3,156.0 266.3,174.0" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    <polyline points="173.4,106.0 173.4,124.0 201.0,124.0 201.0,230.8 183.0,230.8" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="183.0,230.8 194.0,225.2 194.0,236.2" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="198.5" cy="234.6" r="1.8" fill="#b45309" />
+    <circle cx="198.5" cy="226.9" r="1.8" fill="#b45309" />
+    <polyline points="262.5,287.5 262.5,337.5 277.5,337.5 277.5,355.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
+    <polyline points="273.0,346.5 277.5,355.5 282.0,346.5" fill="none" stroke="#1d4ed8" stroke-width="1.6" />
   </g>
   <g id="nodes">
     <ellipse cx="336.0" cy="230.8" rx="105.0" ry="56.8" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />

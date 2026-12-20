@@ -463,6 +463,20 @@ def render_markdown_report(summary: dict[str, Any], entries: list[dict[str, Any]
     return "\n".join(lines) + "\n"
 
 
+def view_kind_group(vk: str) -> str:
+    if vk == "workspace":
+        return "workspace"
+    if vk in ("workspace_actions", "action_flow"):
+        return "action"
+    if vk in ("workspace_states", "state_transition"):
+        return "state"
+    if vk in ("workspace_sequences", "sequence"):
+        return "sequence"
+    if vk == "interconnection":
+        return "interconnection"
+    return "general"
+
+
 def render_html_gallery(
     summary: dict[str, Any],
     entries: list[dict[str, Any]],
@@ -496,13 +510,18 @@ def render_html_gallery(
         # Right panel tabs for Syssur scenes
         tabs_html = []
         views_html = []
+        vk_groups: set[str] = set()
         for idx, sc in enumerate(e["scenes"]):
             active = " active" if idx == 0 else ""
-            vlabel = html.escape(sc["view_kind"].replace("_", " "))
+            vk_raw = sc["view_kind"]
+            vkg = view_kind_group(vk_raw)
+            vk_groups.add(vkg)
+            vlabel = html.escape(vk_raw.replace("_", " "))
             tname = html.escape(sc["title"])
             tab_title = f"{vlabel} · {tname} ({sc['node_count']}n/{sc['edge_count']}e)"
             tabs_html.append(
-                f'<button type="button" class="tab-btn{active}" data-tab="{idx}" title="{tab_title}">'
+                f'<button type="button" class="tab-btn vk-{vkg}{active}" data-tab="{idx}" '
+                f'data-vk="{vkg}" title="{tab_title}">'
                 f'{vlabel} <span class="tab-sub">{tname}</span> '
                 f'<span class="tab-cnt">{sc["node_count"]}/{sc["edge_count"]}</span></button>'
             )
@@ -605,6 +624,7 @@ def render_html_gallery(
   data-gaps="{len(d['puml_only_nodes'])}"
   data-elements="{e['semantic_element_count']}"
   data-catia="{'1' if e['catia_captures'] else '0'}"
+  data-view-kinds="{html.escape(','.join(sorted(vk_groups)))}"
   data-search="{html.escape(search_blob)}">
   <header class="card-hdr">
     <div class="card-title-row">
@@ -832,7 +852,7 @@ def render_html_gallery(
   }}
   .panel-title {{ font-size: 0.8rem; font-weight: 700; color: #334155; }}
   .panel-meta {{ font-size: 0.75rem; color: var(--muted); }}
-  .tabs {{ display: flex; gap: 4px; flex-wrap: wrap; max-width: 100%; }}
+  .tabs {{ display: flex; gap: 4px; flex-wrap: wrap; max-width: 100%; max-height: 84px; overflow-y: auto; padding-bottom: 2px; }}
   .tab-btn {{
     font-size: 0.72rem;
     padding: 2px 7px;
@@ -846,6 +866,11 @@ def render_html_gallery(
     text-overflow: ellipsis;
     white-space: nowrap;
   }}
+  .tab-btn.vk-workspace {{ background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }}
+  .tab-btn.vk-action {{ background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }}
+  .tab-btn.vk-state {{ background: #f5f3ff; border-color: #ddd6fe; color: #5b21b6; }}
+  .tab-btn.vk-sequence {{ background: #fff7ed; border-color: #fed7aa; color: #9a3412; }}
+  .tab-btn.vk-interconnection {{ background: #f0f9ff; border-color: #bae6fd; color: #075985; }}
   .tab-btn.active {{ background: var(--accent); color: #fff; border-color: var(--accent); }}
   .tab-sub {{ opacity: 0.85; font-weight: 600; }}
   .tab-cnt {{ opacity: 0.72; font-family: var(--mono); font-size: 0.68rem; }}
@@ -983,6 +1008,10 @@ def render_html_gallery(
     <div class="stats">
       <div class="stat"><div class="stat-val">{summary['total_workspaces']}</div><div class="stat-lbl">Workspaces</div></div>
       <div class="stat"><div class="stat-val">{summary['total_scenes']}</div><div class="stat-lbl">Vues Syssur</div></div>
+      <div class="stat"><div class="stat-val">{summary['workspace_views']}/{summary['total_workspaces']}</div><div class="stat-lbl">Workspace</div></div>
+      <div class="stat"><div class="stat-val">{summary['action_workspaces']}</div><div class="stat-lbl">Actions</div></div>
+      <div class="stat"><div class="stat-val">{summary['state_workspaces']}</div><div class="stat-lbl">States</div></div>
+      <div class="stat"><div class="stat-val">{summary['sequence_workspaces']}</div><div class="stat-lbl">Sequences</div></div>
       <div class="stat"><div class="stat-val">{summary['avg_coverage_pct']:.1f}%</div><div class="stat-lbl">Recouvrement moyen</div></div>
       <div class="stat"><div class="stat-val">{summary['match_workspaces']}</div><div class="stat-lbl">Match</div></div>
       <div class="stat"><div class="stat-val">{summary['delta_workspaces']}</div><div class="stat-lbl">Écarts</div></div>
@@ -995,6 +1024,15 @@ def render_html_gallery(
       <button type="button" class="active" data-cat="all">Tous</button>
       <button type="button" data-cat="Simple Tests">Simple Tests</button>
       <button type="button" data-cat="Example Workspaces">Example Workspaces</button>
+    </div>
+    <div class="seg" id="vk-seg">
+      <button type="button" class="active" data-vk-filter="all">Toutes vues</button>
+      <button type="button" data-vk-filter="workspace">Workspace</button>
+      <button type="button" data-vk-filter="general">General</button>
+      <button type="button" data-vk-filter="interconnection">Interconnection</button>
+      <button type="button" data-vk-filter="action">Actions</button>
+      <button type="button" data-vk-filter="state">States</button>
+      <button type="button" data-vk-filter="sequence">Sequences</button>
     </div>
     <label class="chk"><input type="checkbox" id="flt-delta" /> Écarts uniquement</label>
     {catia_filter_html}
@@ -1030,12 +1068,14 @@ def render_html_gallery(
   const cardsContainer = document.getElementById('cards');
   const cards = Array.from(cardsContainer.querySelectorAll('.card'));
   const catSeg = document.getElementById('cat-seg');
+  const vkSeg = document.getElementById('vk-seg');
   const fltDelta = document.getElementById('flt-delta');
   const fltCatia = document.getElementById('flt-catia');
   const searchBox = document.getElementById('search-box');
   const sortSel = document.getElementById('sort-sel');
   const shownCnt = document.getElementById('shown-cnt');
   let activeCat = 'all';
+  let activeVk = 'all';
 
   function applyFilters() {{
     const q = searchBox.value.trim().toLowerCase();
@@ -1045,11 +1085,26 @@ def render_html_gallery(
     for (const c of cards) {{
       let ok = true;
       if (activeCat !== 'all' && c.dataset.category !== activeCat) ok = false;
+      if (ok && activeVk !== 'all') {{
+        const vks = (c.dataset.viewKinds || '').split(',').filter(Boolean);
+        if (!vks.includes(activeVk)) ok = false;
+      }}
       if (ok && onlyDelta && Number(c.dataset.gaps) === 0 && c.dataset.status !== 'error') ok = false;
       if (ok && onlyCatia && c.dataset.catia !== '1') ok = false;
       if (ok && q && !c.dataset.search.includes(q)) ok = false;
       c.hidden = !ok;
-      if (ok) shown++;
+      if (ok) {{
+        shown++;
+        if (activeVk !== 'all') {{
+          const panel = c.querySelector('.syssur-panel');
+          const matchTab = panel && panel.querySelector(`.tab-btn[data-vk="${{activeVk}}"]`);
+          if (matchTab) {{
+            const idx = matchTab.dataset.tab;
+            panel.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === matchTab));
+            panel.querySelectorAll('.scene-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === idx));
+          }}
+        }}
+      }}
     }}
     shownCnt.textContent = `${{shown}} / ${{cards.length}} affichés`;
   }}
@@ -1070,6 +1125,13 @@ def render_html_gallery(
     if (!btn) return;
     activeCat = btn.dataset.cat;
     for (const b of catSeg.querySelectorAll('button')) b.classList.toggle('active', b === btn);
+    applyFilters();
+  }});
+  vkSeg.addEventListener('click', (ev) => {{
+    const btn = ev.target.closest('button[data-vk-filter]');
+    if (!btn) return;
+    activeVk = btn.dataset.vkFilter;
+    for (const b of vkSeg.querySelectorAll('button')) b.classList.toggle('active', b === btn);
     applyFilters();
   }});
   fltDelta.addEventListener('change', applyFilters);
@@ -1306,9 +1368,31 @@ def main() -> int:
         }
 
     total_ws = len(entries)
+    workspace_views = sum(
+        1 for e in entries if any(sc["view_kind"] == "workspace" for sc in e["scenes"])
+    )
+    action_workspaces = sum(
+        1
+        for e in entries
+        if any(view_kind_group(sc["view_kind"]) == "action" for sc in e["scenes"])
+    )
+    state_workspaces = sum(
+        1
+        for e in entries
+        if any(view_kind_group(sc["view_kind"]) == "state" for sc in e["scenes"])
+    )
+    sequence_workspaces = sum(
+        1
+        for e in entries
+        if any(view_kind_group(sc["view_kind"]) == "sequence" for sc in e["scenes"])
+    )
     summary = {
         "total_workspaces": total_ws,
         "total_scenes": total_scenes,
+        "workspace_views": workspace_views,
+        "action_workspaces": action_workspaces,
+        "state_workspaces": state_workspaces,
+        "sequence_workspaces": sequence_workspaces,
         "avg_coverage_pct": round(cov_sum / total_ws, 1) if total_ws else 0.0,
         "match_workspaces": match_ws,
         "delta_workspaces": delta_ws,

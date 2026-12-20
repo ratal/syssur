@@ -67,10 +67,7 @@ pub(super) fn build_structural_layout(
         ViewScope::Workspace => {
             let mut expose_patterns = Vec::new();
             for pkg in graph.packages.values() {
-                if !pkg.is_library
-                    && !pkg.span.file.starts_with("<stdlib>")
-                    && !pkg.id.as_str().contains("::")
-                {
+                if !pkg.span.file.starts_with("<stdlib>") && !pkg.id.as_str().contains("::") {
                     expose_patterns.push(pkg.id.as_str().to_string());
                     expose_patterns.push(format!("{}::**", pkg.id.as_str()));
                 }

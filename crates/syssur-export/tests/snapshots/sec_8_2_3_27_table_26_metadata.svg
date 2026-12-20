@@ -6,8 +6,8 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="284.1,89.0 284.1,107.0 359.3,107.0 359.3,167.2" fill="none" stroke="#a16207" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="172.1,89.0 172.1,139.0 97.0,139.0 97.0,157.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polyline points="269.5,89.0 269.5,167.2" fill="none" stroke="#a16207" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="148.1,60.5 97.0,60.5 97.0,157.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="97.0,157.0 91.5,146.0 102.5,146.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="100.8" cy="141.5" r="1.8" fill="#b45309" />
     <circle cx="93.2" cy="141.5" r="1.8" fill="#b45309" />

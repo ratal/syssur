@@ -20,6 +20,149 @@ pub(crate) fn segment_intersects_rect(a: Point2, b: Point2, rect: Rect2, pad: f3
     seg_max_x >= rx0 && seg_min_x <= rx1 && seg_max_y >= ry0 && seg_min_y <= ry1
 }
 
+pub(crate) fn count_direction_breaks(waypoints: &[Point2]) -> usize {
+    waypoints.len().saturating_sub(2)
+}
+
+pub(crate) fn polyline_manhattan_len(waypoints: &[Point2]) -> f32 {
+    waypoints
+        .windows(2)
+        .map(|s| (s[1].x - s[0].x).abs() + (s[1].y - s[0].y).abs())
+        .sum()
+}
+
+pub(crate) fn try_direct_orthogonal(
+    start: Point2,
+    start_dir: Point2,
+    end: Point2,
+    end_dir: Point2,
+    obstacles: &[Rect2],
+    pad: f32,
+) -> Option<Vec<Point2>> {
+    let s_in = Point2 {
+        x: start.x + start_dir.x * 2.0,
+        y: start.y + start_dir.y * 2.0,
+    };
+    let e_in = Point2 {
+        x: end.x + end_dir.x * 2.0,
+        y: end.y + end_dir.y * 2.0,
+    };
+    let seg_clear = |a: Point2, b: Point2| -> bool {
+        !obstacles
+            .iter()
+            .any(|&r| segment_intersects_rect(a, b, r, pad))
+    };
+
+    // 0-bend straight horizontal
+    if start_dir.x.abs() > 0.5
+        && end_dir.x.abs() > 0.5
+        && (start.y - end.y).abs() < 0.75
+        && (end.x - start.x) * start_dir.x >= 4.0
+        && (start.x - end.x) * end_dir.x >= 4.0
+        && seg_clear(s_in, e_in)
+    {
+        return Some(vec![start, end]);
+    }
+    // 0-bend straight vertical
+    if start_dir.y.abs() > 0.5
+        && end_dir.y.abs() > 0.5
+        && (start.x - end.x).abs() < 0.75
+        && (end.y - start.y) * start_dir.y >= 4.0
+        && (start.y - end.y) * end_dir.y >= 4.0
+        && seg_clear(s_in, e_in)
+    {
+        return Some(vec![start, end]);
+    }
+    // 1-bend L-turn: horizontal then vertical
+    if start_dir.x.abs() > 0.5 && end_dir.y.abs() > 0.5 {
+        let corner = Point2 {
+            x: end.x,
+            y: start.y,
+        };
+        if (corner.x - start.x) * start_dir.x >= 4.0
+            && (corner.y - end.y) * end_dir.y >= 4.0
+            && seg_clear(s_in, corner)
+            && seg_clear(corner, e_in)
+        {
+            return Some(vec![start, corner, end]);
+        }
+    }
+    // 1-bend L-turn: vertical then horizontal
+    if start_dir.y.abs() > 0.5 && end_dir.x.abs() > 0.5 {
+        let corner = Point2 {
+            x: start.x,
+            y: end.y,
+        };
+        if (corner.y - start.y) * start_dir.y >= 4.0
+            && (corner.x - end.x) * end_dir.x >= 4.0
+            && seg_clear(s_in, corner)
+            && seg_clear(corner, e_in)
+        {
+            return Some(vec![start, corner, end]);
+        }
+    }
+    None
+}
+
+pub(crate) fn try_two_bend_z_orthogonal(
+    start: Point2,
+    start_dir: Point2,
+    end: Point2,
+    end_dir: Point2,
+    obstacles: &[Rect2],
+    pad: f32,
+) -> Option<Vec<Point2>> {
+    let s_in = Point2 {
+        x: start.x + start_dir.x * 2.0,
+        y: start.y + start_dir.y * 2.0,
+    };
+    let e_in = Point2 {
+        x: end.x + end_dir.x * 2.0,
+        y: end.y + end_dir.y * 2.0,
+    };
+    let seg_clear = |a: Point2, b: Point2| -> bool {
+        !obstacles
+            .iter()
+            .any(|&r| segment_intersects_rect(a, b, r, pad))
+    };
+
+    // Horizontal -> Vertical -> Horizontal
+    if start_dir.x.abs() > 0.5
+        && end_dir.x.abs() > 0.5
+        && (end.x - start.x) * start_dir.x >= 8.0
+        && (start.x - end.x) * end_dir.x >= 8.0
+    {
+        let mid_x = (start.x + end.x) * 0.5;
+        let c1 = Point2 {
+            x: mid_x,
+            y: start.y,
+        };
+        let c2 = Point2 { x: mid_x, y: end.y };
+        if seg_clear(s_in, c1) && seg_clear(c1, c2) && seg_clear(c2, e_in) {
+            return Some(vec![start, c1, c2, end]);
+        }
+    }
+
+    // Vertical -> Horizontal -> Vertical
+    if start_dir.y.abs() > 0.5
+        && end_dir.y.abs() > 0.5
+        && (end.y - start.y) * start_dir.y >= 8.0
+        && (start.y - end.y) * end_dir.y >= 8.0
+    {
+        let mid_y = (start.y + end.y) * 0.5;
+        let c1 = Point2 {
+            x: start.x,
+            y: mid_y,
+        };
+        let c2 = Point2 { x: end.x, y: mid_y };
+        if seg_clear(s_in, c1) && seg_clear(c1, c2) && seg_clear(c2, e_in) {
+            return Some(vec![start, c1, c2, end]);
+        }
+    }
+
+    None
+}
+
 /// Orthogonal A* over visibility-grid channels built from obstacle margins + port coordinates.
 pub(crate) fn route_orthogonal_astar(
     start: Point2,
@@ -30,6 +173,12 @@ pub(crate) fn route_orthogonal_astar(
     global_bounds: Rect2,
     lane_offset: f32,
 ) -> Vec<Point2> {
+    if let Some(direct) =
+        try_direct_orthogonal(start, start_dir, end, end_dir, active_obstacles, 1.0)
+    {
+        return simplify_orthogonal(direct);
+    }
+
     let pick_stub = |anchor: Point2, dir: Point2| -> Point2 {
         for stub in [18.0, 12.0, 6.0] {
             let cand = Point2 {
@@ -260,7 +409,7 @@ fn astar_grid(
                 if same_axis {
                     0.0
                 } else {
-                    12.0
+                    40.0
                 }
             } else {
                 0.0

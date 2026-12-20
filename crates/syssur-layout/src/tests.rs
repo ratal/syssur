@@ -1525,3 +1525,217 @@ fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
     );
     assert_eq!(xs, vec![40.0]);
 }
+
+#[test]
+fn chooses_minimum_bend_l_turn_anchor_sides_for_diagonally_offset_boxes() {
+    let a = InstancePath::root(ElementId::new("A"));
+    let b = InstancePath::root(ElementId::new("B"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 11, 20),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "e".into(),
+            source_node: a.clone(),
+            source_port: None,
+            target_node: b.clone(),
+            target_port: None,
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 21, 30),
+        }],
+    };
+    let mut overrides = LayoutOverrides::default();
+    overrides
+        .node_positions
+        .insert(a.canonical_key(), Point2 { x: 0.0, y: 0.0 });
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 220.0, y: 180.0 });
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(out.edges.len(), 1);
+    assert_eq!(
+        out.edges[0].waypoints.len(),
+        3,
+        "expected 1-bend L-turn (3 waypoints) for diagonally offset boxes, got {:?}",
+        out.edges[0].waypoints
+    );
+}
+
+#[test]
+fn chooses_zero_bend_straight_anchor_when_boxes_overlap_vertically_or_horizontally() {
+    let a = InstancePath::root(ElementId::new("A"));
+    let b = InstancePath::root(ElementId::new("B"));
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                width: 120.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                width: 120.0,
+                height: 80.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 11, 20),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "e".into(),
+            source_node: a.clone(),
+            source_port: None,
+            target_node: b.clone(),
+            target_port: None,
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 21, 30),
+        }],
+    };
+    let mut overrides = LayoutOverrides::default();
+    overrides
+        .node_positions
+        .insert(a.canonical_key(), Point2 { x: 0.0, y: 0.0 });
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 240.0, y: 20.0 });
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(
+        out.edges[0].waypoints.len(),
+        2,
+        "expected 0-bend straight edge for vertically overlapping boxes, got {:?}",
+        out.edges[0].waypoints
+    );
+
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 20.0, y: 200.0 });
+    let out_v = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(
+        out_v.edges[0].waypoints.len(),
+        2,
+        "expected 0-bend straight edge for horizontally overlapping boxes, got {:?}",
+        out_v.edges[0].waypoints
+    );
+}
+
+#[test]
+fn avoids_obstacle_by_picking_lower_bend_anchor_side() {
+    let a = InstancePath::root(ElementId::new("A"));
+    let b = InstancePath::root(ElementId::new("B"));
+    let wall = InstancePath::root(ElementId::new("Wall"));
+    let input = LayoutInput {
+        direction: LayoutDirection::LeftToRight,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: wall.clone(),
+                parent: None,
+                label: "Wall".into(),
+                shape: NodeShape::PartBlock,
+                width: 80.0,
+                height: 120.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 11, 20),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                width: 100.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 21, 30),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "e".into(),
+            source_node: a.clone(),
+            source_port: None,
+            target_node: b.clone(),
+            target_port: None,
+            kind: RelationshipKind::Connection,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 31, 40),
+        }],
+    };
+    let mut overrides = LayoutOverrides::default();
+    overrides
+        .node_positions
+        .insert(a.canonical_key(), Point2 { x: 0.0, y: 0.0 });
+    overrides
+        .node_positions
+        .insert(wall.canonical_key(), Point2 { x: 180.0, y: -10.0 });
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 320.0, y: 120.0 });
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    let wall_rect = out.nodes[&wall.canonical_key()].rect;
+    let wp = &out.edges[0].waypoints;
+    assert_eq!(
+        wp.len(),
+        3,
+        "expected obstacle-free 1-bend L-turn via Bottom/Left around Wall, got {wp:?}"
+    );
+    for seg in wp.windows(2) {
+        assert!(
+            !crate::routing::segment_intersects_rect(seg[0], seg[1], wall_rect, 0.5),
+            "segment {:?} -> {:?} must not hit Wall {:?}",
+            seg[0],
+            seg[1],
+            wall_rect
+        );
+    }
+}

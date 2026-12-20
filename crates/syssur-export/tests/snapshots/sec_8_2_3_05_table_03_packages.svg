@@ -15,8 +15,8 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="166.1,268.0 166.1,364.0 143.3,364.0 143.3,382.0" fill="none" stroke="#0369a1" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="138.8,373.0 143.3,382.0 147.8,373.0" fill="none" stroke="#0369a1" stroke-width="1.6" />
+    <polyline points="147.5,268.0 147.5,382.0" fill="none" stroke="#0369a1" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="143.0,373.0 147.5,382.0 152.0,373.0" fill="none" stroke="#0369a1" stroke-width="1.6" />
     <polyline points="143.3,166.0 143.3,186.0 62.3,186.0 62.3,408.0 143.3,408.0 143.3,426.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="143.3,426.0 137.8,415.0 148.8,415.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="147.1" cy="410.5" r="1.8" fill="#b45309" />
@@ -36,7 +36,7 @@
   <g id="ports">
   </g>
   <g id="edge-labels">
-    <rect x="128.6" y="303.8" width="75.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="166.1" y="315.8" font-size="10.5" fill="#0369a1" text-anchor="middle" class="mono">«import» *</text>
+    <rect x="110.0" y="312.8" width="75.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="147.5" y="324.8" font-size="10.5" fill="#0369a1" text-anchor="middle" class="mono">«import» *</text>
   </g>
 </svg>

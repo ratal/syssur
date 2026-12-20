@@ -836,3 +836,125 @@ package Geo {
     assert!(svg.contains(">items<"));
     assert!(svg.contains(">parts<"));
 }
+
+#[test]
+fn workspace_view_includes_user_library_packages_and_behavioral_workspace_views() {
+    let sysml = r#"
+library package UserLib {
+    part def Sensor;
+}
+package AppPkg {
+    part s : UserLib::Sensor;
+    action def RunMission {
+        first start;
+        action init;
+        action work;
+        done;
+        succession first start then init;
+        succession first init then work;
+        succession first work then done;
+    }
+    state def Mode {
+        entry; then off;
+        state off;
+        state on;
+        transition off_to_on first off then on;
+    }
+    occurrence def PingPong {
+        part a {
+            event occurrence sent;
+            event occurrence recv;
+        }
+        part b {
+            event occurrence recv;
+            event occurrence sent;
+        }
+        message ping from a.sent to b.recv;
+        message pong from b.sent to a.recv;
+    }
+}
+"#;
+    let mut files = BTreeMap::new();
+    files.insert("app.sysml".to_string(), sysml.to_string());
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+
+    let ws_gen = build_scene_for_scope(
+        &graph,
+        &ViewScope::Workspace,
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "All packages",
+    );
+    let labels: Vec<&str> = ws_gen
+        .layout
+        .nodes
+        .values()
+        .map(|n| n.label.as_str())
+        .collect();
+    assert!(
+        labels.contains(&"UserLib"),
+        "expected user library package UserLib in Workspace General view, got {labels:?}"
+    );
+    assert!(
+        labels.contains(&"AppPkg"),
+        "expected AppPkg in Workspace General view, got {labels:?}"
+    );
+
+    let ws_act = build_scene_for_scope(
+        &graph,
+        &ViewScope::Workspace,
+        ViewKind::ActionFlow,
+        default_direction_for_view(ViewKind::ActionFlow),
+        "All actions",
+    );
+    let act_roots: Vec<&str> = ws_act
+        .layout
+        .nodes
+        .values()
+        .filter(|n| n.label == "RunMission")
+        .map(|n| n.label.as_str())
+        .collect();
+    assert_eq!(
+        act_roots.len(),
+        1,
+        "expected exactly 1 RunMission root action in Workspace ActionFlow, got {act_roots:?}"
+    );
+    assert!(!ws_act.layout.nodes.values().any(|n| n
+        .path
+        .0
+        .iter()
+        .any(|id| id.as_str().starts_with("Actions::"))));
+
+    let ws_st = build_scene_for_scope(
+        &graph,
+        &ViewScope::Workspace,
+        ViewKind::StateTransition,
+        default_direction_for_view(ViewKind::StateTransition),
+        "All states",
+    );
+    let st_roots: Vec<&str> = ws_st
+        .layout
+        .nodes
+        .values()
+        .filter(|n| n.label == "Mode")
+        .map(|n| n.label.as_str())
+        .collect();
+    assert_eq!(
+        st_roots.len(),
+        1,
+        "expected exactly 1 Mode root state in Workspace StateTransition, got {st_roots:?}"
+    );
+
+    let ws_seq = build_scene_for_scope(
+        &graph,
+        &ViewScope::Workspace,
+        ViewKind::Sequence,
+        default_direction_for_view(ViewKind::Sequence),
+        "All sequences",
+    );
+    assert!(
+        ws_seq.layout.nodes.values().any(|n| n.label == "PingPong"),
+        "expected PingPong in Workspace Sequence view"
+    );
+    assert!(!ws_seq.layout.edges.is_empty());
+}

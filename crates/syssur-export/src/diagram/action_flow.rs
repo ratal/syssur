@@ -30,9 +30,30 @@ pub(super) fn build_action_flow_layout(
                 }
             }
         }
-        ViewScope::SysmlView(_) | ViewScope::Workspace => {
+        ViewScope::SysmlView(_) => {
             for act in graph.actions.values() {
                 if filter.is_none_or(|f| f.matches_element(&act.id)) {
+                    roots.push(act);
+                }
+            }
+        }
+        ViewScope::Workspace => {
+            for act in graph.actions.values() {
+                if act.span.file.starts_with("<stdlib>")
+                    || filter.is_some_and(|f| !f.matches_element(&act.id))
+                {
+                    continue;
+                }
+                let mut cur = act.id.as_str();
+                let mut has_parent = false;
+                while let Some((anc, _)) = cur.rsplit_once("::") {
+                    if graph.actions.contains_key(&ElementId::new(anc)) {
+                        has_parent = true;
+                        break;
+                    }
+                    cur = anc;
+                }
+                if !has_parent {
                     roots.push(act);
                 }
             }

@@ -11,11 +11,11 @@
   </g>
   <g id="edges">
     <polyline points="32.0,241.0 120.0,241.0 120.0,109.0 307.7,109.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
-    <polyline points="333.2,142.0 333.2,182.0 291.7,182.0 291.8,200.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="287.3,191.0 291.8,200.0 296.2,191.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    <polyline points="333.2,142.0 333.2,160.0 369.8,160.0 369.8,200.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="365.3,191.0 369.8,200.0 374.3,191.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
     <polyline points="452.2,142.0 452.2,228.0 132.0,228.0 132.0,272.0 150.0,272.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
-    <polyline points="128.0,260.0 122.0,260.0 122.0,416.0 104.0,416.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="113.0,411.5 104.0,416.0 113.0,420.5" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    <polyline points="128.0,260.0 90.0,260.0 90.0,402.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="85.5,393.0 90.0,402.0 94.5,393.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
   </g>
   <g id="nodes">
     <line x1="80.0" y1="406.0" x2="100.0" y2="426.0" stroke="#1e293b" stroke-width="2.2" />

@@ -261,8 +261,14 @@ pub fn compute_layout_with_full_overrides(
 
     // 4. Route edges orthogonally between distributed anchors / pinned ports around block
     // obstacles, or honor manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
-    let resolved_anchors =
-        resolve_all_edge_anchors(&edges, &edge_keys, &positioned_nodes, input.direction);
+    let resolved_anchors = resolve_all_edge_anchors(
+        &edges,
+        &edge_keys,
+        &positioned_nodes,
+        &obstacles,
+        global_bounds,
+        input.direction,
+    );
     let mut routed_edges = Vec::with_capacity(edges.len());
     let mut manual_flags = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
