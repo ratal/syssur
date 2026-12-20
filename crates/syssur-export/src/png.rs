@@ -1,6 +1,6 @@
 use crate::svg::{export_svg, SvgOptions};
 use crate::{DiagramScene, ExportTheme};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PngOptions {
@@ -42,33 +42,35 @@ fn base_fontdb() -> resvg::usvg::fontdb::Database {
     db
 }
 
-fn shared_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
-    static DB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
-    DB.get_or_init(|| Arc::new(base_fontdb()))
+fn shared_font_resolver() -> &'static resvg::usvg::FontdbResolver {
+    static RESOLVER: OnceLock<resvg::usvg::FontdbResolver> = OnceLock::new();
+    RESOLVER.get_or_init(|| resvg::usvg::FontdbResolver::new(base_fontdb))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn shared_system_fontdb() -> &'static Arc<resvg::usvg::fontdb::Database> {
-    static SYS_DB: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
-    SYS_DB.get_or_init(|| {
-        let mut db = base_fontdb();
-        let candidates = [
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.ttf",
-            "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-            "/System/Library/Fonts/Hiragino Sans GB.ttc",
-            "C:\\Windows\\Fonts\\malgun.ttf",
-            "C:\\Windows\\Fonts\\YuGothR.ttc",
-        ];
-        for path in candidates {
-            if let Ok(bytes) = std::fs::read(path) {
-                db.load_font_data(bytes);
-                break;
+fn shared_system_font_resolver() -> &'static resvg::usvg::FontdbResolver {
+    static SYS_RESOLVER: OnceLock<resvg::usvg::FontdbResolver> = OnceLock::new();
+    SYS_RESOLVER.get_or_init(|| {
+        resvg::usvg::FontdbResolver::new(|| {
+            let mut db = base_fontdb();
+            let candidates = [
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.ttf",
+                "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+                "/System/Library/Fonts/Hiragino Sans GB.ttc",
+                "C:\\Windows\\Fonts\\malgun.ttf",
+                "C:\\Windows\\Fonts\\YuGothR.ttc",
+            ];
+            for path in candidates {
+                if let Ok(bytes) = std::fs::read(path) {
+                    db.load_font_data(bytes);
+                    break;
+                }
             }
-        }
-        Arc::new(db)
+            db
+        })
     })
 }
 
@@ -85,35 +87,41 @@ fn contains_cjk(s: &str) -> bool {
     })
 }
 
-fn select_fontdb(
-    svg_str: &str,
-    extra_font_bytes: Option<&[u8]>,
-) -> Arc<resvg::usvg::fontdb::Database> {
-    if let Some(bytes) = extra_font_bytes {
-        let mut db = base_fontdb();
-        db.load_font_data(bytes.to_vec());
-        return Arc::new(db);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    if contains_cjk(svg_str) {
-        return shared_system_fontdb().clone();
-    }
-    #[cfg(target_arch = "wasm32")]
-    let _ = contains_cjk(svg_str);
-    shared_fontdb().clone()
-}
-
 /// Parses an SVG string into a flattened `resvg::usvg::Tree` ready for either
 /// native PDF vector translation or PNG rasterization.
 pub fn parse_svg_tree(
     svg_str: &str,
     extra_font_bytes: Option<&[u8]>,
 ) -> Result<resvg::usvg::Tree, String> {
-    let usvg_opts = resvg::usvg::Options {
-        fontdb: select_fontdb(svg_str, extra_font_bytes),
+    let usvg_opts = resvg::usvg::Options::default();
+    let custom_resolver;
+    let font: &dyn resvg::usvg::FontResolver = if let Some(bytes) = extra_font_bytes {
+        let owned = bytes.to_vec();
+        custom_resolver = resvg::usvg::FontdbResolver::new(move || {
+            let mut db = base_fontdb();
+            db.load_font_data(owned);
+            db
+        });
+        &custom_resolver
+    } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        if contains_cjk(svg_str) {
+            shared_system_font_resolver()
+        } else {
+            shared_font_resolver()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = contains_cjk(svg_str);
+            shared_font_resolver()
+        }
+    };
+    let resolvers = resvg::usvg::Resolvers {
+        font,
         ..Default::default()
     };
-    resvg::usvg::Tree::from_str(svg_str, &usvg_opts).map_err(|e| format!("SVG parse error: {e}"))
+    resvg::usvg::Tree::from_str(svg_str, &usvg_opts, &resolvers)
+        .map_err(|e| format!("SVG parse error: {e}"))
 }
 
 /// Rasterizes an arbitrary SVG string to PNG bytes, returning `(width_px, height_px, png_bytes)`.
