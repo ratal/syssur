@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/syssur-model",
     "crates/syssur-lang",
+    "crates/syssur-analysis",
     "crates/syssur-layout",
     "crates/syssur-cmd",
     "crates/syssur-collab",
@@ -27,6 +28,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 syssur-model = { path = "crates/syssur-model" }
 syssur-lang = { path = "crates/syssur-lang" }
+syssur-analysis = { path = "crates/syssur-analysis" }
 syssur-layout = { path = "crates/syssur-layout" }
 syssur-cmd = { path = "crates/syssur-cmd" }
 syssur-collab = { path = "crates/syssur-collab" }

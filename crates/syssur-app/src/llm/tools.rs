@@ -64,7 +64,7 @@ pub fn build_live_context_summary(app: &SyssurApp) -> String {
         })
         .unwrap_or_else(|| "none".to_string());
 
-    let sel_desc = match &app.selected_target {
+    let sel_desc = match &app.inspector.selected_target {
         SelectedTarget::None => "none".to_string(),
         SelectedTarget::Node { path, element_id } => {
             format!("node {} (element {})", path.canonical_key(), element_id.as_str())
@@ -111,7 +111,7 @@ pub fn build_live_context_summary(app: &SyssurApp) -> String {
 }
 
 pub fn build_context_badge(app: &SyssurApp) -> String {
-    let sel = match &app.selected_target {
+    let sel = match &app.inspector.selected_target {
         SelectedTarget::None => String::new(),
         SelectedTarget::Node { element_id, .. } => format!(" | sel: {}", element_id.short_name()),
         SelectedTarget::Port { port_name, .. } => format!(" | port: {port_name}"),

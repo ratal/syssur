@@ -4,11 +4,11 @@ use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::theme::ThemePalette;
 use egui::{Button, Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeSet;
-use syssur_lang::req_engineering::{
+use syssur_analysis::req_engineering::{
     analyze_requirements, format_req_analysis_csv, format_req_analysis_markdown,
     FormalizationSuggestion, GlossaryEntry, GlossarySource, IdUniquenessStatus,
 };
-use syssur_lang::suspect::{
+use syssur_analysis::suspect::{
     analyze_suspect_links, format_suspect_csv, format_suspect_markdown, SuspectLinkItem,
     SuspectLinkKind, SuspectReport, SuspectStatus,
 };

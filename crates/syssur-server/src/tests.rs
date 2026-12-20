@@ -1,0 +1,1409 @@
+use super::*;
+use syssur_store::SqliteStore;
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message as WsMsg;
+
+async fn read_sync_msg(
+    rx: &mut futures_util::stream::SplitStream<
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    >,
+) -> SyncMessage {
+    while let Some(Ok(WsMsg::Text(txt))) = rx.next().await {
+        if let Ok(msg) = serde_json::from_str::<SyncMessage>(&txt) {
+            return msg;
+        }
+    }
+    panic!("websocket closed unexpectedly");
+}
+
+#[tokio::test]
+async fn multi_client_websocket_sync_and_git_snapshot_commit() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let git_root = std::env::temp_dir().join(format!("syssur_ws_git_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&git_root);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = build_router(store, git_root.clone());
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let url = format!("ws://{addr}/ws/projects/rover-test");
+    let (ws_a, _) = connect_async(&url).await.unwrap();
+    let (ws_b, _) = connect_async(&url).await.unwrap();
+    let (mut tx_a, mut rx_a) = ws_a.split();
+    let (_tx_b, mut rx_b) = ws_b.split();
+
+    // Both clients receive server's initial Hello.
+    assert!(matches!(
+        read_sync_msg(&mut rx_a).await,
+        SyncMessage::Hello { .. }
+    ));
+    assert!(matches!(
+        read_sync_msg(&mut rx_b).await,
+        SyncMessage::Hello { .. }
+    ));
+
+    // Client A creates/edits vehicle.sysml and pushes Delta.
+    let mut collab_a = ProjectCollab::default();
+    collab_a
+        .open_file(
+            "vehicle.sysml",
+            "package RoverSystem {\n    part def Rover {}\n}\n",
+        )
+        .unwrap();
+    let snap_bytes = collab_a.files["vehicle.sysml"].export_snapshot().unwrap();
+    let delta_msg = serde_json::to_string(&SyncMessage::Delta {
+        file: "vehicle.sysml".into(),
+        bytes: snap_bytes,
+    })
+    .unwrap();
+    tx_a.send(WsMsg::Text(delta_msg.into())).await.unwrap();
+
+    // Client B receives the Delta and converges to identical .sysml text.
+    let mut collab_b = ProjectCollab::default();
+    let got_b = read_sync_msg(&mut rx_b).await;
+    match got_b {
+        SyncMessage::Delta { file, bytes } => {
+            collab_b.import_file_delta(&file, &bytes).unwrap();
+        }
+        other => panic!("expected Delta on client B, got {other:?}"),
+    }
+    assert_eq!(collab_a.snapshot_texts(), collab_b.snapshot_texts());
+
+    // Drain broadcast echo on A, then trigger CommitSnapshot.
+    let _ = read_sync_msg(&mut rx_a).await;
+    let commit_req = serde_json::to_string(&SyncMessage::CommitSnapshot {
+        message: "Multi-client test snapshot".into(),
+    })
+    .unwrap();
+    tx_a.send(WsMsg::Text(commit_req.into())).await.unwrap();
+
+    let commit_res = read_sync_msg(&mut rx_b).await;
+    match commit_res {
+        SyncMessage::CommitResult { commit_id, files } => {
+            assert!(!commit_id.is_empty());
+            assert_eq!(files, vec!["vehicle.sysml".to_string()]);
+        }
+        other => panic!("expected CommitResult, got {other:?}"),
+    }
+
+    let committed_file = git_root.join("rover-test").join("vehicle.sysml");
+    assert!(committed_file.exists());
+    assert_eq!(
+        std::fs::read_to_string(&committed_file).unwrap(),
+        collab_a.files["vehicle.sysml"].text()
+    );
+    assert!(git_root.join("rover-test").join(".git").exists());
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&git_root);
+}
+
+async fn http_post_json(
+    addr: std::net::SocketAddr,
+    path: &str,
+    body: &str,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), payload.to_string())
+}
+
+#[tokio::test]
+async fn api_v1_verify_and_eval_endpoints_return_cors_json() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let git_root = std::env::temp_dir().join(format!("syssur_api_git_{}", std::process::id()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = build_router(store, git_root.clone());
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let verify_body = serde_json::json!({
+        "files": {
+            "model.sysml": "package P { attribute x : ScalarValues::Real = 15.0; requirement R { require constraint { x >= 10.0 } } }"
+        },
+        "use_z3": true
+    })
+    .to_string();
+    let (status, headers, payload) = http_post_json(addr, "/api/v1/verify", &verify_body).await;
+    assert_eq!(status, 200);
+    assert!(headers
+        .to_ascii_lowercase()
+        .contains("access-control-allow-origin: *"));
+    let verified: syssur_analysis::eval::SmtVerifyResponse =
+        serde_json::from_str(&payload).expect("valid SmtVerifyResponse JSON");
+    assert_eq!(verified.satisfied, 1);
+    assert_eq!(verified.violated, 0);
+
+    let eval_body = serde_json::json!({
+        "files": {
+            "model.sysml": "package P { attribute massKg : ScalarValues::Real = 42.5; }"
+        },
+        "scope": "P",
+        "expression": "massKg * 2.0"
+    })
+    .to_string();
+    let (e_status, _, e_payload) = http_post_json(addr, "/api/v1/eval", &eval_body).await;
+    assert_eq!(e_status, 200);
+    let eval_res: syssur_analysis::eval::EvalResult =
+        serde_json::from_str(&e_payload).expect("valid EvalResult JSON");
+    assert!(eval_res.error.is_none(), "eval error: {:?}", eval_res.error);
+    assert!(
+        eval_res.value.contains("85"),
+        "expected 85 in eval result, got {:?}",
+        eval_res
+    );
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&git_root);
+}
+
+async fn http_get(addr: std::net::SocketAddr, path: &str) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), payload.to_string())
+}
+
+#[tokio::test]
+async fn api_v1_deps_resolve_and_forge_sync_endpoints_work() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let root = std::env::temp_dir().join(format!("syssur_srv_deps_forge_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lib_repo = root.join("lib-repo");
+    std::fs::create_dir_all(&lib_repo).unwrap();
+    for args in [
+        vec!["init"],
+        vec!["config", "user.name", "Test"],
+        vec!["config", "user.email", "test@syssur.local"],
+    ] {
+        let ok = tokio::process::Command::new("git")
+            .args(&args)
+            .current_dir(&lib_repo)
+            .status()
+            .await
+            .unwrap()
+            .success();
+        assert!(ok);
+    }
+    std::fs::write(
+        lib_repo.join("sensors.sysml"),
+        "package RemoteSensors {\n    part def Radar;\n}\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["add", "-A"],
+        vec!["commit", "-m", "v1"],
+        vec!["tag", "v1.0.0"],
+    ] {
+        let ok = tokio::process::Command::new("git")
+            .args(&args)
+            .current_dir(&lib_repo)
+            .status()
+            .await
+            .unwrap()
+            .success();
+        assert!(ok);
+    }
+
+    // Mock GitHub endpoint on its own port
+    async fn mock_gh_perm() -> impl IntoResponse {
+        Json(serde_json::json!({ "permission": "write" }))
+    }
+    let mock_gh = Router::new().route(
+        "/repos/{owner}/{repo}/collaborators/{user}/permission",
+        get(mock_gh_perm),
+    );
+    let gh_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gh_addr = gh_listener.local_addr().unwrap();
+    let gh_task = tokio::spawn(async move {
+        let _ = axum::serve(gh_listener, mock_gh).await;
+    });
+
+    let git_root = root.join("git");
+    let deps_cache = root.join("deps-cache");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = build_router_with_cache(store, git_root, deps_cache);
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let resolve_body = serde_json::json!({
+        "files": {
+            "top.sysml": format!(
+                "@GitDependency {{ name = \"sensors\"; repo = \"file://{}\"; rev = \"v1.0.0\"; }}\n",
+                lib_repo.display()
+            )
+        }
+    })
+    .to_string();
+    let (d_status, _, d_payload) =
+        http_post_json(addr, "/api/v1/deps/resolve", &resolve_body).await;
+    assert_eq!(d_status, 200, "deps resolve payload: {d_payload}");
+    let dep_rep: syssur_store::git_deps::DependencyResolutionReport =
+        serde_json::from_str(&d_payload).unwrap();
+    assert_eq!(dep_rep.dependencies.len(), 1);
+    assert!(dep_rep
+        .library_files
+        .contains_key("deps/sensors/sensors.sysml"));
+
+    let sync_body = serde_json::json!({
+        "project_id": "rover-proj",
+        "config": {
+            "kind": "github",
+            "api_base_url": format!("http://{gh_addr}"),
+            "repo": "acme/rover",
+            "username": "bob",
+            "repo_packages": ["RoverSystem"]
+        }
+    })
+    .to_string();
+    let (f_status, _, f_payload) =
+        http_post_json(addr, "/api/v1/forge/sync-permissions", &sync_body).await;
+    assert_eq!(f_status, 200, "forge sync payload: {f_payload}");
+    let synced: ForgePermissionSyncResult = serde_json::from_str(&f_payload).unwrap();
+    assert_eq!(
+        synced.policy_for_user.unwrap().role,
+        syssur_store::forge::ForgeRole::Editor
+    );
+
+    let (g_status, _, g_payload) = http_get(addr, "/api/v1/forge/permissions/rover-proj").await;
+    assert_eq!(g_status, 200);
+    let cached: ForgePermissionSyncResult = serde_json::from_str(&g_payload).unwrap();
+    assert_eq!(cached.repo, "acme/rover");
+
+    gh_task.abort();
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn http_get_with_auth(
+    addr: std::net::SocketAddr,
+    path: &str,
+    bearer: Option<&str>,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth_line = bearer
+        .map(|tok| format!("Authorization: Bearer {tok}\r\n"))
+        .unwrap_or_default();
+    let req =
+        format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Connection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), payload.to_string())
+}
+
+async fn http_post_with_auth(
+    addr: std::net::SocketAddr,
+    path: &str,
+    bearer: Option<&str>,
+    body: &str,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth_line = bearer
+        .map(|tok| format!("Authorization: Bearer {tok}\r\n"))
+        .unwrap_or_default();
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), payload.to_string())
+}
+
+#[tokio::test]
+async fn oidc_jwt_auth_enforces_http_and_ws_and_propagates_identity() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use ring::rand::SystemRandom;
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use syssur_auth::{AuthMode, Jwk, JwkSet};
+    use syssur_collab::UserPresence;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let rng = SystemRandom::new();
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+    let kp =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+    let pub_bytes = kp.public_key().as_ref();
+    let jwk = Jwk {
+        kty: "EC".to_string(),
+        kid: Some("oidc-es256-1".to_string()),
+        alg: Some("ES256".to_string()),
+        r#use: Some("sig".to_string()),
+        crv: Some("P-256".to_string()),
+        x: Some(URL_SAFE_NO_PAD.encode(&pub_bytes[1..33])),
+        y: Some(URL_SAFE_NO_PAD.encode(&pub_bytes[33..65])),
+        ..Default::default()
+    };
+    let jwks = JwkSet { keys: vec![jwk] };
+
+    let oidc_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let oidc_addr = oidc_listener.local_addr().unwrap();
+    let issuer = format!("http://{oidc_addr}");
+    let issuer_for_route = issuer.clone();
+    let jwks_for_route = jwks.clone();
+    let oidc_app = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || {
+                let iss = issuer_for_route.clone();
+                async move {
+                    Json(serde_json::json!({
+                        "issuer": iss,
+                        "jwks_uri": format!("{iss}/jwks.json"),
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/jwks.json",
+            get(move || {
+                let set = jwks_for_route.clone();
+                async move { Json(set) }
+            }),
+        );
+    let oidc_task = tokio::spawn(async move {
+        let _ = axum::serve(oidc_listener, oidc_app).await;
+    });
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let claims = serde_json::json!({
+        "sub": "usr-alice-99",
+        "iss": issuer,
+        "aud": "syssur-server",
+        "exp": now + 600,
+        "name": "Alice OIDC",
+        "preferred_username": "alice",
+        "email": "alice.oidc@syssur.example",
+        "email_verified": true,
+        "roles": ["Editor"],
+        "groups": ["systems-team"],
+        "scope": "openid profile email"
+    });
+    let hdr = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "oidc-es256-1" });
+    let signing_input = format!(
+        "{}.{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&hdr).unwrap()),
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap())
+    );
+    let sig = kp.sign(&rng, signing_input.as_bytes()).unwrap();
+    let jwt = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()));
+
+    let root = std::env::temp_dir().join(format!("syssur_srv_oidc_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let auth = TokenValidator::new(AuthConfig {
+        mode: AuthMode::Required,
+        issuer: Some(issuer.clone()),
+        audience: Some("syssur-server".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+    let app = build_router_with_auth(store, root.clone(), root.join("deps-cache"), auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    // 1. /health remains public and reports auth_mode = "required"
+    let (h_status, _, h_payload) = http_get_with_auth(addr, "/health", None).await;
+    assert_eq!(h_status, 200);
+    let health_json: serde_json::Value = serde_json::from_str(&h_payload).unwrap();
+    assert_eq!(health_json["auth_mode"], "required");
+    assert_eq!(health_json["version"], syssur_model::version::APP_VERSION);
+    assert_eq!(health_json["git_sha"], syssur_model::version::GIT_SHA);
+
+    // 2. Unauthenticated & bad-token HTTP/WS requests fail with 401
+    let (unauth_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", None).await;
+    assert_eq!(unauth_me, 401);
+    let (bad_me, _, _) = http_get_with_auth(addr, "/api/v1/auth/me", Some("bad.jwt.token")).await;
+    assert_eq!(bad_me, 401);
+    let unauth_ws_err = connect_async(&format!("ws://{addr}/ws/projects/auth-proj"))
+        .await
+        .expect_err("unauthenticated websocket should be rejected");
+    match unauth_ws_err {
+        tokio_tungstenite::tungstenite::Error::Http(resp) => {
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        }
+        other => panic!("expected HTTP 401 WS rejection, got {other:?}"),
+    }
+
+    // 3. Valid JWT works on /api/v1/auth/me and /api/v1/verify with x-syssur-subject header
+    let (me_status, me_headers, me_payload) =
+        http_get_with_auth(addr, "/api/v1/auth/me", Some(&jwt)).await;
+    assert_eq!(me_status, 200);
+    assert!(me_headers
+        .to_ascii_lowercase()
+        .contains("x-syssur-subject: usr-alice-99"));
+    let me: UserIdentity = serde_json::from_str(&me_payload).unwrap();
+    assert_eq!(me.subject, "usr-alice-99");
+    assert_eq!(me.display_name, "Alice OIDC");
+    assert!(me.authenticated);
+
+    let verify_body = serde_json::json!({
+        "files": {
+            "m.sysml": "package P { attribute a : ScalarValues::Real = 5.0; }"
+        },
+        "use_z3": false
+    })
+    .to_string();
+    let (v_status, v_headers, _) =
+        http_post_with_auth(addr, "/api/v1/verify", Some(&jwt), &verify_body).await;
+    assert_eq!(v_status, 200);
+    assert!(v_headers
+        .to_ascii_lowercase()
+        .contains("x-syssur-subject: usr-alice-99"));
+
+    // 4. WebSocket connection via ?access_token= AND Authorization: Bearer header
+    let ws_url_query = format!("ws://{addr}/ws/projects/auth-proj?access_token={jwt}");
+    let (ws_q, _) = connect_async(&ws_url_query).await.unwrap();
+    let (mut tx_q, mut rx_q) = ws_q.split();
+    assert!(matches!(
+        read_sync_msg(&mut rx_q).await,
+        SyncMessage::Hello { .. }
+    ));
+
+    let mut req_hdr = format!("ws://{addr}/ws/projects/auth-proj")
+        .into_client_request()
+        .unwrap();
+    req_hdr
+        .headers_mut()
+        .insert("Authorization", format!("Bearer {jwt}").parse().unwrap());
+    let (ws_h, _) = connect_async(req_hdr).await.unwrap();
+    let (_tx_h, mut rx_h) = ws_h.split();
+    assert!(matches!(
+        read_sync_msg(&mut rx_h).await,
+        SyncMessage::Hello { .. }
+    ));
+
+    // 5. /api/v1/projects/{id}/sessions reports the authenticated sessions
+    let (s_status, _, s_payload) =
+        http_get_with_auth(addr, "/api/v1/projects/auth-proj/sessions", Some(&jwt)).await;
+    assert_eq!(s_status, 200);
+    let sessions: Vec<UserIdentity> = serde_json::from_str(&s_payload).unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions.iter().all(|s| s.subject == "usr-alice-99"));
+
+    // 6. Spoofed Presence is overwritten with the authenticated JWT identity
+    let spoofed = serde_json::to_string(&SyncMessage::Presence(UserPresence {
+        user_id: "spoofed-admin".to_string(),
+        display_name: "Mallory".to_string(),
+        active_file: Some("vehicle.sysml".to_string()),
+        selected_instance: None,
+        color_rgb: [0, 0, 0],
+        active_view: None,
+        cursor_world: None,
+    }))
+    .unwrap();
+    tx_q.send(WsMsg::Text(spoofed.into())).await.unwrap();
+    match read_sync_msg(&mut rx_h).await {
+        SyncMessage::Presence(p) => {
+            assert_eq!(p.user_id, "usr-alice-99");
+            assert_eq!(p.display_name, "Alice OIDC");
+        }
+        other => panic!("expected Presence, got {other:?}"),
+    }
+
+    // 7. CommitSnapshot attributes the Git commit to the authenticated JWT user
+    let mut collab = ProjectCollab::default();
+    collab
+        .open_file("vehicle.sysml", "package Vehicle { part def Rover; }\n")
+        .unwrap();
+    let snap = collab.files["vehicle.sysml"].export_snapshot().unwrap();
+    let delta_msg = serde_json::to_string(&SyncMessage::Delta {
+        file: "vehicle.sysml".into(),
+        bytes: snap,
+    })
+    .unwrap();
+    tx_q.send(WsMsg::Text(delta_msg.into())).await.unwrap();
+    let _ = read_sync_msg(&mut rx_h).await;
+
+    let commit_msg = serde_json::to_string(&SyncMessage::CommitSnapshot {
+        message: "Authenticated commit".into(),
+    })
+    .unwrap();
+    tx_q.send(WsMsg::Text(commit_msg.into())).await.unwrap();
+    match read_sync_msg(&mut rx_h).await {
+        SyncMessage::CommitResult { commit_id, .. } => assert!(!commit_id.is_empty()),
+        other => panic!("expected CommitResult, got {other:?}"),
+    }
+
+    let log_out = tokio::process::Command::new("git")
+        .args(["log", "-1", "--format=%an <%ae>"])
+        .current_dir(root.join("auth-proj"))
+        .output()
+        .await
+        .unwrap();
+    assert!(log_out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&log_out.stdout).trim(),
+        "Alice OIDC <alice.oidc@syssur.example>"
+    );
+
+    oidc_task.abort();
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn oslc_provider_trs_and_alm_proxy_work_end_to_end() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    store
+        .save_file_snapshot(&StoredFileSnapshot {
+            project_id: "rover".into(),
+            file_path: "reqs.sysml".into(),
+            content: r#"package ReqPkg {
+import ScalarValues::*;
+requirement <'R-10'> MaxRange {
+    doc /* Minimum range 50 km. */
+    attribute rangeKm : Real;
+    require constraint { rangeKm >= 50.0 }
+    @AlmItem {
+        provider = "codebeamer";
+        tracker = "77";
+        id = "901";
+        version = "2";
+        url = "https://cb.example/issue/901";
+        status = "Approved";
+        syncHash = "1234";
+    }
+}
+constraint def SpeedCap {
+    attribute speed : Real;
+    speed <= 25.0
+}
+}
+"#
+            .into(),
+            crdt_snapshot: vec![],
+        })
+        .await
+        .unwrap();
+
+    let root = std::env::temp_dir().join("syssur_srv_oslc_test");
+    let _ = std::fs::remove_dir_all(&root);
+    let app = build_router(store, root.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let base_http = format!("http://{addr}");
+    let (st_cat, _, cat_ttl) = http_get_with_auth(addr, "/oslc/catalog", None).await;
+    assert_eq!(st_cat, 200);
+    assert!(cat_ttl.contains("oslc:ServiceProviderCatalog"));
+
+    let (st_sp, _, sp_ttl) = http_get_with_auth(addr, "/oslc/projects/rover/sp", None).await;
+    assert_eq!(st_sp, 200);
+    assert!(sp_ttl.contains("/oslc/projects/rover/query"));
+    assert!(sp_ttl.contains("/oslc/projects/rover/trs"));
+
+    let (st_q, _, q_ttl) = http_get_with_auth(
+        addr,
+        "/oslc/projects/rover/query?oslc.where=rdf:type%3D%3Chttp://open-services.net/ns/rm%23Requirement%3E",
+        None,
+    )
+    .await;
+    assert_eq!(st_q, 200, "query body: {q_ttl}");
+    assert!(q_ttl.contains("MaxRange"));
+    assert!(!q_ttl.contains("SpeedCap"));
+
+    // Verify Compact Preview + RDF/XML + TRS feed
+    let parsed = SysmlEngine::parse_workspace(&BTreeMap::from([(
+        "reqs.sysml".to_string(),
+        r#"package ReqPkg {
+import ScalarValues::*;
+requirement <'R-10'> MaxRange {
+    attribute rangeKm : Real;
+    require constraint { rangeKm >= 50.0 }
+}
+}"#
+        .to_string(),
+    )]));
+    let uuid =
+        parsed.graph.element_uuids[&syssur_model::ElementId::new("ReqPkg::MaxRange")].clone();
+
+    // Use tokio::task::spawn_blocking with ehttp for custom Accept headers
+    let res_url = format!("{base_http}/oslc/projects/rover/resources/{uuid}");
+    let compact_body = tokio::task::spawn_blocking(move || {
+        let req = ehttp::Request {
+            method: ehttp::Method::GET,
+            url: res_url,
+            body: vec![],
+            headers: ehttp::Headers::new(&[("Accept", "application/x-oslc-compact+xml")]),
+            timeout: None,
+        };
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(r.status, 200);
+        assert_eq!(r.headers.get("oslc-core-version"), Some("2.0"));
+        String::from_utf8(r.bytes).unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(compact_body.contains("<oslc:Compact"));
+    assert!(compact_body.contains("MaxRange"));
+
+    let (st_trs, _, trs_ttl) = http_get_with_auth(addr, "/oslc/projects/rover/trs", None).await;
+    assert_eq!(st_trs, 200);
+    assert!(trs_ttl.contains("/trs/base"));
+    let (st_base, _, trs_base) =
+        http_get_with_auth(addr, "/oslc/projects/rover/trs/base", None).await;
+    assert_eq!(st_base, 200);
+    assert!(trs_base.contains("trs:Base"));
+
+    // Mock Codebeamer server for ALM proxy test
+    let cb_app = Router::new()
+        .route(
+            "/v3/projects/5",
+            get(|| async { Json(serde_json::json!({ "id": 5, "name": "CBProj" })) }),
+        )
+        .route(
+            "/v3/projects/5/trackers",
+            get(|| async {
+                Json(serde_json::json!([
+                    { "id": 77, "name": "System Requirements", "keyName": "REQ" }
+                ]))
+            }),
+        )
+        .route(
+            "/v3/items/query",
+            post(|| async {
+                Json(serde_json::json!({
+                    "total": 1,
+                    "items": [{
+                        "id": 902,
+                        "name": "NewRemoteReq",
+                        "description": "Pulled through proxy.",
+                        "version": 1,
+                        "tracker": { "id": 77 }
+                    }]
+                }))
+            }),
+        );
+    let cb_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cb_addr = cb_listener.local_addr().unwrap();
+    let cb_srv = tokio::spawn(async move {
+        let _ = axum::serve(cb_listener, cb_app).await;
+    });
+
+    let proxy_diff_url = format!("{base_http}/api/v1/alm/diff");
+    let diff_json = tokio::task::spawn_blocking(move || {
+        let payload = serde_json::json!({
+            "profile": {
+                "name": "cb",
+                "provider": "codebeamer",
+                "base_url": format!("http://{cb_addr}"),
+                "project_id": "5",
+                "auth": { "kind": "none" },
+                "trackers": [{
+                    "tracker_id": "77",
+                    "tracker_name": "System Requirements",
+                    "item_kind": "requirement",
+                    "target_file": "reqs.sysml",
+                    "target_package": "ReqPkg"
+                }]
+            },
+            "credentials": {},
+            "tracker_index": 0,
+            "direction": "bidirectional",
+            "files": { "reqs.sysml": "package ReqPkg {}\n" }
+        });
+        let mut req = ehttp::Request::new(
+            ehttp::Method::POST,
+            proxy_diff_url,
+            ehttp::Headers::new(&[("Content-Type", "application/json")]),
+        );
+        req.body = serde_json::to_vec(&payload).unwrap();
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(
+            r.status,
+            200,
+            "alm diff failed: {}",
+            String::from_utf8_lossy(&r.bytes)
+        );
+        serde_json::from_slice::<syssur_alm::SyncPlan>(&r.bytes).unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(diff_json.items.len(), 1);
+    assert_eq!(
+        diff_json.items[0].action,
+        syssur_alm::SyncActionKind::PullCreate
+    );
+
+    cb_srv.abort();
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn oslc_delegated_dialogs_field_proxy_and_alm_webhook_automation_work_end_to_end() {
+    let root = std::env::temp_dir().join(format!("syssur_srv_alm_ext_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let initial_sysml = "package RoverReqs {\n    requirement <'R-1'> InitialReq;\n}\n";
+    store
+        .save_file_snapshot(&StoredFileSnapshot {
+            project_id: "rover".into(),
+            file_path: "reqs.sysml".into(),
+            content: initial_sysml.into(),
+            crdt_snapshot: Vec::new(),
+        })
+        .await
+        .unwrap();
+
+    let app = build_router(store, root.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let base_http = format!("http://{addr}");
+
+    // 1. Service Provider advertises selection & creation delegated UI dialogs
+    let (st_sp, _, sp_body) =
+        http_get_with_auth(addr, "/oslc/projects/rover/sp", Some("application/ld+json")).await;
+    assert_eq!(st_sp, 200);
+    assert!(sp_body.contains("oslc:selectionDialog"));
+    assert!(sp_body.contains("oslc:creationDialog"));
+
+    // 2. Selection dialog HTML includes InitialReq and oslc-response postMessage logic
+    let (st_sel, _, sel_html) = http_get_with_auth(
+        addr,
+        "/oslc/projects/rover/dialogs/select",
+        Some("text/html"),
+    )
+    .await;
+    assert_eq!(st_sel, 200);
+    assert!(sel_html.contains("InitialReq"));
+    assert!(sel_html.contains("oslc-response:"));
+
+    // 3. Creation dialog GET HTML & POST creates a new requirement in CRDT + TRS
+    let (st_cre_get, _, cre_html) = http_get_with_auth(
+        addr,
+        "/oslc/projects/rover/dialogs/create",
+        Some("text/html"),
+    )
+    .await;
+    assert_eq!(st_cre_get, 200);
+    assert!(cre_html.contains("createForm"));
+
+    let create_url = format!("{base_http}/oslc/projects/rover/dialogs/create");
+    let created_json = tokio::task::spawn_blocking(move || {
+        let mut req = ehttp::Request::new(
+            ehttp::Method::POST,
+            create_url,
+            ehttp::Headers::new(&[("Content-Type", "application/json")]),
+        );
+        req.body = serde_json::to_vec(&serde_json::json!({
+            "kind": "requirement",
+            "file": "reqs.sysml",
+            "package": "RoverReqs",
+            "short_id": "R-2",
+            "name": "DialogCreatedReq",
+            "doc": "Created via OSLC Dialog",
+            "require_constraint": "voltageV >= 24.0"
+        }))
+        .unwrap();
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(
+            r.status,
+            201,
+            "create dialog failed: {}",
+            String::from_utf8_lossy(&r.bytes)
+        );
+        serde_json::from_slice::<serde_json::Value>(&r.bytes).unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        created_json["oslc:results"][0]["oslc:label"].as_str(),
+        Some("DialogCreatedReq")
+    );
+
+    let (st_sel2, _, sel_html2) =
+        http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", None).await;
+    assert_eq!(st_sel2, 200);
+    assert!(sel_html2.contains("DialogCreatedReq"));
+
+    // 4. Mock Codebeamer for /api/v1/alm/fields & HMAC-verified webhook pull
+    let cb_app = Router::new()
+        .route(
+            "/v3/projects/5",
+            get(|| async { Json(serde_json::json!({ "id": 5, "name": "CBProj" })) }),
+        )
+        .route(
+            "/v3/trackers/77/fields",
+            get(|| async {
+                Json(serde_json::json!([
+                    { "id": 3, "name": "Summary", "legacyRestName": "name", "type": "TextField" },
+                    { "id": 10050, "name": "SysML Require", "legacyRestName": "customField[0]", "type": "WikiTextField" }
+                ]))
+            }),
+        )
+        .route(
+            "/v3/items/query",
+            post(|| async {
+                Json(serde_json::json!({
+                    "total": 1,
+                    "items": [{
+                        "id": 903,
+                        "name": "WebhookPulledReq",
+                        "description": "Synced automatically from webhook.",
+                        "version": 1,
+                        "tracker": { "id": 77 }
+                    }]
+                }))
+            }),
+        );
+    let cb_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cb_addr = cb_listener.local_addr().unwrap();
+    let cb_srv = tokio::spawn(async move {
+        let _ = axum::serve(cb_listener, cb_app).await;
+    });
+
+    let fields_url = format!("{base_http}/api/v1/alm/fields");
+    let fields_resp = tokio::task::spawn_blocking(move || {
+        let mut req = ehttp::Request::new(
+            ehttp::Method::POST,
+            fields_url,
+            ehttp::Headers::new(&[("Content-Type", "application/json")]),
+        );
+        req.body = serde_json::to_vec(&serde_json::json!({
+            "profile": {
+                "name": "cb",
+                "provider": "codebeamer",
+                "base_url": format!("http://{cb_addr}"),
+                "project_id": "5",
+                "auth": { "kind": "none" },
+                "trackers": []
+            },
+            "credentials": {},
+            "tracker_id": "77"
+        }))
+        .unwrap();
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(r.status, 200);
+        serde_json::from_slice::<serde_json::Value>(&r.bytes).unwrap()
+    })
+    .await
+    .unwrap();
+    let fields_arr = fields_resp["fields"].as_array().unwrap();
+    assert_eq!(fields_arr.len(), 2);
+    assert_eq!(fields_arr[1]["custom"].as_bool(), Some(true));
+
+    // Register automation with webhook secret env var
+    std::env::set_var("SYSSUR_TEST_CB_WH_SECRET", "top-secret-hmac");
+    let reg_url = format!("{base_http}/api/v1/alm/automation/register");
+    let base_http_c = base_http.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut req = ehttp::Request::new(
+            ehttp::Method::POST,
+            reg_url,
+            ehttp::Headers::new(&[("Content-Type", "application/json")]),
+        );
+        req.body = serde_json::to_vec(&serde_json::json!({
+            "project_id": "rover",
+            "profile": {
+                "name": "cb",
+                "provider": "codebeamer",
+                "base_url": format!("http://{cb_addr}"),
+                "project_id": "5",
+                "auth": { "kind": "none" },
+                "trackers": [{
+                    "tracker_id": "77",
+                    "tracker_name": "System Requirements",
+                    "item_kind": "requirement",
+                    "target_file": "reqs.sysml",
+                    "target_package": "RoverReqs"
+                }],
+                "automation": {
+                    "enabled": true,
+                    "direction": "pull",
+                    "conflict_strategy": "skip",
+                    "webhook_secret_env": "SYSSUR_TEST_CB_WH_SECRET"
+                }
+            },
+            "credentials": {}
+        }))
+        .unwrap();
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(r.status, 200);
+
+        // Invalid signature rejected with 401
+        let wh_url = format!("{base_http_c}/api/v1/alm/webhooks/rover/cb");
+        let wh_payload = serde_json::to_vec(&serde_json::json!({ "trackerId": 77 })).unwrap();
+        let mut bad_req = ehttp::Request::new(
+            ehttp::Method::POST,
+            wh_url.clone(),
+            ehttp::Headers::new(&[
+                ("Content-Type", "application/json"),
+                ("X-Codebeamer-Signature", "sha256=deadbeef"),
+            ]),
+        );
+        bad_req.body = wh_payload.clone();
+        let bad_resp = ehttp::fetch_blocking(&bad_req).unwrap();
+        assert_eq!(bad_resp.status, 401);
+
+        // Valid HMAC-SHA256 signature accepted and pulls WebhookPulledReq
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"top-secret-hmac");
+        let tag = ring::hmac::sign(&key, &wh_payload);
+        let mut hex_sig = String::from("sha256=");
+        for b in tag.as_ref() {
+            hex_sig.push_str(&format!("{b:02x}"));
+        }
+        let mut ok_req = ehttp::Request::new(
+            ehttp::Method::POST,
+            wh_url,
+            ehttp::Headers::new(&[
+                ("Content-Type", "application/json"),
+                ("X-Codebeamer-Signature", &hex_sig),
+            ]),
+        );
+        ok_req.body = wh_payload;
+        let ok_resp = ehttp::fetch_blocking(&ok_req).unwrap();
+        assert_eq!(
+            ok_resp.status,
+            200,
+            "webhook failed: {}",
+            String::from_utf8_lossy(&ok_resp.bytes)
+        );
+        let run_json: serde_json::Value = serde_json::from_slice(&ok_resp.bytes).unwrap();
+        assert_eq!(run_json["pulled"].as_u64(), Some(1));
+    })
+    .await
+    .unwrap();
+
+    // Confirm pulled item now appears in OSLC selection dialog & automation run log
+    let (st_sel3, _, sel_html3) =
+        http_get_with_auth(addr, "/oslc/projects/rover/dialogs/select", None).await;
+    assert_eq!(st_sel3, 200);
+    assert!(sel_html3.contains("WebhookPulledReq"));
+
+    let (st_auto, _, auto_json_str) =
+        http_get_with_auth(addr, "/api/v1/alm/automation", None).await;
+    assert_eq!(st_auto, 200);
+    let auto_json: serde_json::Value = serde_json::from_str(&auto_json_str).unwrap();
+    assert_eq!(auto_json["registrations"].as_array().unwrap().len(), 1);
+    assert_eq!(auto_json["runs"].as_array().unwrap().len(), 1);
+
+    // Delete registration
+    let del_url = format!("{base_http}/api/v1/alm/automation/rover/cb");
+    tokio::task::spawn_blocking(move || {
+        let req = ehttp::Request::new(ehttp::Method::DELETE, del_url, ehttp::Headers::new(&[]));
+        let r = ehttp::fetch_blocking(&req).unwrap();
+        assert_eq!(r.status, 200);
+    })
+    .await
+    .unwrap();
+
+    std::env::remove_var("SYSSUR_TEST_CB_WH_SECRET");
+    cb_srv.abort();
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn api_v1_sim_capabilities_fmu_inspect_and_run_work() {
+    let root = std::env::temp_dir().join(format!("syssur_srv_sim_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let store = SqliteStore::connect(&format!("sqlite://{}", root.join("sim.db").display()))
+        .await
+        .unwrap();
+    let app = build_router(store, root.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let (st_cap, _, cap_body) = http_get(addr, "/api/v1/sim/capabilities").await;
+    assert_eq!(st_cap, 200);
+    assert!(cap_body.contains("OpenModelica"));
+
+    let fmu = syssur_sim::fmi::archive::build_fmi3_virtual_archive(
+        "SrvTestPlant",
+        &[
+            ("throttleCmd", "input", 0.5),
+            ("vehicleSpeedKph", "output", 0.0),
+        ],
+        true,
+    )
+    .unwrap();
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&fmu);
+    let insp_req = serde_json::json!({ "fmu_base64": b64 }).to_string();
+    let (st_i, _, insp_body) = http_post_json(addr, "/api/v1/sim/fmu/inspect", &insp_req).await;
+    assert_eq!(st_i, 200);
+    assert!(insp_body.contains("SrvTestPlant"));
+
+    let run_req = serde_json::json!({
+        "fmu_base64": b64,
+        "config": { "mode": "ModelExchange", "ode_method": "Rk4", "duration_s": 1.0, "step_size_s": 0.25, "parameters": {} }
+    })
+    .to_string();
+    let (st_r, _, run_body) = http_post_json(addr, "/api/v1/sim/fmu/run", &run_req).await;
+    assert_eq!(st_r, 200);
+    assert!(run_body.contains("vehicleSpeedKph"));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+async fn http_put_with_auth(
+    addr: std::net::SocketAddr,
+    path: &str,
+    token: Option<&str>,
+    body: &str,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth_hdr = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
+    let req = format!(
+        "PUT {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{auth_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut resp = Vec::new();
+    stream.read_to_end(&mut resp).await.unwrap();
+    let text = String::from_utf8_lossy(&resp).to_string();
+    let (head, body_out) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status: u16 = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), body_out.to_string())
+}
+
+#[tokio::test]
+async fn server_rbac_enforces_ws_blackbox_deny_verifier_oslc_policy_api_and_audit() {
+    use syssur_auth::{sign_hs_jwt, JwtAlgorithm, PackageVisibility, SubjectPolicyRule};
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let secret = b"phase6-rbac-test-signing-key-32b!";
+    let now = rbac::now_unix_secs() as i64;
+    let mk_jwt = |sub: &str, uname: &str, roles: &[&str], groups: &[&str]| {
+        let claims = serde_json::json!({
+            "sub": sub,
+            "iss": "https://idp.phase6.local",
+            "aud": "syssur-server",
+            "exp": now + 600,
+            "name": uname,
+            "preferred_username": uname,
+            "email": format!("{uname}@example.com"),
+            "roles": roles,
+            "groups": groups,
+        });
+        sign_hs_jwt(JwtAlgorithm::Hs256, secret, None, &claims).unwrap()
+    };
+
+    let jwt_admin = mk_jwt("u-admin", "alice-admin", &["syssur:admin"], &[]);
+    let jwt_supplier = mk_jwt("u-supplier", "tier1-bob", &[], &["tier1-suppliers"]);
+    let jwt_viewer = mk_jwt("u-viewer", "eve-viewer", &[], &[]);
+    let jwt_verifier = mk_jwt("u-verifier", "val-verifier", &["syssur:verifier"], &[]);
+
+    let root = std::env::temp_dir().join(format!("syssur_srv_p6_rbac_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let store = StoreBackend::connect(&format!("sqlite://{}", root.join("p6.db").display()), 4)
+        .await
+        .unwrap();
+    let auth = TokenValidator::new(AuthConfig {
+        mode: AuthMode::Required,
+        issuer: Some("https://idp.phase6.local".to_string()),
+        audience: Some("syssur-server".to_string()),
+        hs_secret: Some(secret.to_vec()),
+        ..Default::default()
+    })
+    .unwrap();
+    let app = build_router_with_auth(store, root.clone(), root.join("deps"), auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // 1. /health reports db_backend=sqlite and rbac_enforced=true
+    let (h_st, _, h_body) = http_get_with_auth(addr, "/health", None).await;
+    assert_eq!(h_st, 200);
+    let hj: serde_json::Value = serde_json::from_str(&h_body).unwrap();
+    assert_eq!(hj["db_backend"], "sqlite");
+    assert_eq!(hj["rbac_enforced"], true);
+
+    // 2. Viewer cannot PUT project policy (403); Admin persists BlackBox + Deny rules (200)
+    let mut supplier_pkgs = BTreeMap::new();
+    supplier_pkgs.insert("OemCore".to_string(), PackageVisibility::BlackBox);
+    supplier_pkgs.insert("TopSecret".to_string(), PackageVisibility::Deny);
+    let policy_doc = ProjectPolicyDocument {
+        project_id: "p6".to_string(),
+        default_role: Role::Viewer,
+        default_visibility: PackageVisibility::WhiteBox,
+        default_packages: BTreeMap::new(),
+        rules: vec![SubjectPolicyRule {
+            group: Some("tier1-suppliers".to_string()),
+            role: Role::Editor,
+            default_visibility: PackageVisibility::WhiteBox,
+            packages: supplier_pkgs,
+            source: Some("manual".to_string()),
+            ..Default::default()
+        }],
+        updated_by: None,
+        updated_at_unix: 0,
+    };
+    let policy_body = serde_json::to_string(&policy_doc).unwrap();
+    let (st_deny_put, _, _) = http_put_with_auth(
+        addr,
+        "/api/v1/projects/p6/policy",
+        Some(&jwt_viewer),
+        &policy_body,
+    )
+    .await;
+    assert_eq!(st_deny_put, 403);
+
+    let (st_ok_put, _, _) = http_put_with_auth(
+        addr,
+        "/api/v1/projects/p6/policy",
+        Some(&jwt_admin),
+        &policy_body,
+    )
+    .await;
+    assert_eq!(st_ok_put, 200);
+
+    // 3. Admin pushes oem.sysml (OemCore) and secret.sysml (TopSecret) over WS
+    let ws_connect = |jwt: &str| {
+        let mut req = format!("ws://{addr}/ws/projects/p6")
+            .into_client_request()
+            .unwrap();
+        req.headers_mut()
+            .insert("Authorization", format!("Bearer {jwt}").parse().unwrap());
+        req
+    };
+    let (ws_admin, _) = connect_async(ws_connect(&jwt_admin)).await.unwrap();
+    let (mut tx_admin, mut rx_admin) = ws_admin.split();
+    assert!(matches!(
+        read_sync_msg(&mut rx_admin).await,
+        SyncMessage::Hello { .. }
+    ));
+
+    let mut admin_collab = ProjectCollab::default();
+    admin_collab
+        .open_file(
+            "oem.sysml",
+            "package OemCore {\n    port def CanPort;\n    part def BmsController {\n        in port canIn : CanPort;\n        part proprietaryKalman;\n    }\n}\n",
+        )
+        .unwrap();
+    admin_collab
+        .open_file(
+            "secret.sysml",
+            "package TopSecret {\n    part def ClassifiedAlgo;\n}\n",
+        )
+        .unwrap();
+    for fname in ["oem.sysml", "secret.sysml"] {
+        let bytes = admin_collab.files[fname].export_snapshot().unwrap();
+        let msg = serde_json::to_string(&SyncMessage::Delta {
+            file: fname.to_string(),
+            bytes,
+        })
+        .unwrap();
+        tx_admin.send(WsMsg::Text(msg.into())).await.unwrap();
+        assert!(matches!(
+            read_sync_msg(&mut rx_admin).await,
+            SyncMessage::Delta { .. }
+        ));
+    }
+
+    // 4. Supplier connects & sends Hello -> receives PolicyInfo + BlackBox ReadOnlySnapshot for oem.sysml, ZERO secret.sysml
+    let (ws_sup, _) = connect_async(ws_connect(&jwt_supplier)).await.unwrap();
+    let (mut tx_sup, mut rx_sup) = ws_sup.split();
+    match read_sync_msg(&mut rx_sup).await {
+        SyncMessage::Hello { versions } => {
+            assert!(!versions.contains_key("oem.sysml"));
+            assert!(!versions.contains_key("secret.sysml"));
+        }
+        other => panic!("expected filtered Hello, got {other:?}"),
+    }
+    let client_hello = serde_json::to_string(&SyncMessage::Hello {
+        versions: BTreeMap::new(),
+    })
+    .unwrap();
+    tx_sup.send(WsMsg::Text(client_hello.into())).await.unwrap();
+
+    match read_sync_msg(&mut rx_sup).await {
+        SyncMessage::PolicyInfo { role, .. } => assert_eq!(role, "editor"),
+        other => panic!("expected PolicyInfo, got {other:?}"),
+    }
+    match read_sync_msg(&mut rx_sup).await {
+        SyncMessage::ReadOnlySnapshot { file, content } => {
+            assert_eq!(file, "oem.sysml");
+            assert!(content.contains("part def BmsController"));
+            assert!(content.contains("in port canIn : CanPort"));
+            assert!(!content.contains("proprietaryKalman"));
+        }
+        other => panic!("expected BlackBox ReadOnlySnapshot, got {other:?}"),
+    }
+
+    // Supplier attempting to edit BlackBox oem.sysml is rejected with SyncMessage::Error
+    let mut rogue = ProjectCollab::default();
+    rogue
+        .open_file("oem.sysml", "package OemCore { part def Hijacked; }\n")
+        .unwrap();
+    let rogue_delta = serde_json::to_string(&SyncMessage::Delta {
+        file: "oem.sysml".to_string(),
+        bytes: rogue.files["oem.sysml"].export_snapshot().unwrap(),
+    })
+    .unwrap();
+    tx_sup.send(WsMsg::Text(rogue_delta.into())).await.unwrap();
+    match read_sync_msg(&mut rx_sup).await {
+        SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+        other => panic!("expected forbidden Error for BlackBox write, got {other:?}"),
+    }
+
+    // 5. Viewer attempting Delta or CommitSnapshot is rejected with SyncMessage::Error
+    let (ws_view, _) = connect_async(ws_connect(&jwt_viewer)).await.unwrap();
+    let (mut tx_view, mut rx_view) = ws_view.split();
+    let _ = read_sync_msg(&mut rx_view).await;
+    let view_commit = serde_json::to_string(&SyncMessage::CommitSnapshot {
+        message: "Viewer should fail".into(),
+    })
+    .unwrap();
+    tx_view.send(WsMsg::Text(view_commit.into())).await.unwrap();
+    match read_sync_msg(&mut rx_view).await {
+        SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+        other => panic!("expected forbidden Error for Viewer commit, got {other:?}"),
+    }
+
+    // 6. Verifier cannot modify architecture (part def) but CAN add a requirement
+    let (ws_ver, _) = connect_async(ws_connect(&jwt_verifier)).await.unwrap();
+    let (mut tx_ver, mut rx_ver) = ws_ver.split();
+    let _ = read_sync_msg(&mut rx_ver).await;
+
+    let mut bad_arch = ProjectCollab::default();
+    bad_arch
+        .open_file(
+            "oem.sysml",
+            "package OemCore { part def BmsController; part def UnauthorizedPart; }\n",
+        )
+        .unwrap();
+    let bad_msg = serde_json::to_string(&SyncMessage::Delta {
+        file: "oem.sysml".to_string(),
+        bytes: bad_arch.files["oem.sysml"].export_snapshot().unwrap(),
+    })
+    .unwrap();
+    tx_ver.send(WsMsg::Text(bad_msg.into())).await.unwrap();
+    match read_sync_msg(&mut rx_ver).await {
+        SyncMessage::Error { code, .. } => assert_eq!(code, "forbidden"),
+        other => panic!("expected forbidden Error for Verifier arch edit, got {other:?}"),
+    }
+
+    let mut ok_req = ProjectCollab::default();
+    ok_req
+        .open_file("reqs.sysml", "package Reqs { requirement def SafeReq; }\n")
+        .unwrap();
+    let ok_msg = serde_json::to_string(&SyncMessage::Delta {
+        file: "reqs.sysml".to_string(),
+        bytes: ok_req.files["reqs.sysml"].export_snapshot().unwrap(),
+    })
+    .unwrap();
+    tx_ver.send(WsMsg::Text(ok_msg.into())).await.unwrap();
+    match read_sync_msg(&mut rx_ver).await {
+        SyncMessage::Delta { file, .. } => assert_eq!(file, "reqs.sysml"),
+        other => panic!("expected accepted Delta for Verifier req, got {other:?}"),
+    }
+
+    // 7. OSLC query filters Deny & redacts BlackBox for Supplier; OSLC create fails 403 for Viewer
+    let (oslc_st, _, oslc_body) =
+        http_get_with_auth(addr, "/oslc/projects/p6/query", Some(&jwt_supplier)).await;
+    assert_eq!(oslc_st, 200);
+    assert!(oslc_body.contains("BmsController"));
+    assert!(!oslc_body.contains("ClassifiedAlgo"));
+    assert!(!oslc_body.contains("proprietaryKalman"));
+
+    let create_body = serde_json::json!({
+        "kind": "requirement",
+        "package": "Reqs",
+        "name": "UnauthorizedReq"
+    })
+    .to_string();
+    let (cr_st, _, _) = http_post_with_auth(
+        addr,
+        "/oslc/projects/p6/dialogs/create",
+        Some(&jwt_viewer),
+        &create_body,
+    )
+    .await;
+    assert_eq!(cr_st, 403);
+
+    // 8. Persistent Audit Log: Viewer gets 403, Admin retrieves policy + denied entries
+    let (aud_deny, _, _) =
+        http_get_with_auth(addr, "/api/v1/projects/p6/audit", Some(&jwt_viewer)).await;
+    assert_eq!(aud_deny, 403);
+
+    let (aud_ok, _, aud_body) =
+        http_get_with_auth(addr, "/api/v1/projects/p6/audit?limit=50", Some(&jwt_admin)).await;
+    assert_eq!(aud_ok, 200);
+    assert!(aud_body.contains("policy.update"));
+    assert!(aud_body.contains("ws.delta"));
+    assert!(aud_body.contains("git.commit"));
+    assert!(aud_body.contains("oslc.create"));
+
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}

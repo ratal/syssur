@@ -259,7 +259,7 @@ fn selecting_connection_edge_populates_relationship_type_and_endpoints() {
     let ctx = egui::Context::default();
     app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
 
-    match &app.selected_target {
+    match &app.inspector.selected_target {
         SelectedTarget::Edge {
             source,
             target,
@@ -357,7 +357,7 @@ fn deleting_selected_edge_removes_connection_from_model() {
     app.handle_canvas_action(tab_id, CanvasAction::SelectEdge { index: edge_idx }, &ctx);
     assert!(
         matches!(
-            &app.selected_target,
+            &app.inspector.selected_target,
             SelectedTarget::Edge { span: Some(_), .. }
         ),
         "selected edge should carry source span for deletion"
@@ -369,7 +369,10 @@ fn deleting_selected_edge_removes_connection_from_model() {
         initial_conns - 1,
         "deleting selected edge must remove one connection from model"
     );
-    assert!(matches!(app.selected_target, SelectedTarget::None));
+    assert!(matches!(
+        app.inspector.selected_target,
+        SelectedTarget::None
+    ));
 }
 
 #[test]
@@ -1122,7 +1125,7 @@ fn editor_linter_toggle_and_quick_fix_are_undoable() {
 #[test]
 fn presence_tracks_remote_peers_ignores_self_expires_stale_and_clears_on_disconnect() {
     let mut app = SyssurApp::default();
-    let own_id = app.local_user_id.clone();
+    let own_id = app.net.local_user_id.clone();
 
     // Own presence messages must be ignored.
     let own_msg = syssur_collab::UserPresence {
@@ -1222,10 +1225,10 @@ package PkgB {
 
     // 2. Cut + Paste sub-package PkgA::SubPkg into PkgB
     app.cut_explorer_element(ElementId::new("PkgA::SubPkg"));
-    assert!(app.explorer_clipboard.is_some());
+    assert!(app.explorer.clipboard.is_some());
     assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
     assert!(
-        app.explorer_clipboard.is_none(),
+        app.explorer.clipboard.is_none(),
         "Cut+Paste should clear explorer clipboard after move"
     );
     assert!(app
@@ -1257,7 +1260,7 @@ package PkgB {
     app.copy_explorer_element(ElementId::new("PkgA::Controller"));
     assert!(app.paste_explorer_into_package(ElementId::new("PkgB")));
     assert!(
-        app.explorer_clipboard.is_some(),
+        app.explorer.clipboard.is_some(),
         "Copy+Paste should keep explorer clipboard for repeated pastes"
     );
     assert!(app
@@ -1351,12 +1354,13 @@ package System {
 
     app.open_split_package_dialog(ElementId::new("System::Propulsion"));
     let dlg = app
+        .modals
         .split_package_dialog
         .as_ref()
         .expect("split dialog opened");
     assert_eq!(dlg.new_filename, "propulsion.sysml");
     assert!(dlg.is_subpackage);
-    app.split_package_dialog = None;
+    app.modals.split_package_dialog = None;
 
     app.extract_package_to_new_file(
         &ElementId::new("System::Propulsion"),
@@ -1434,17 +1438,17 @@ fn alm_modal_renders_and_applies_text_edits_with_single_step_undo() {
     let initial_src = "package Sys {\n    requirement def ReqA;\n}\n";
     app.open_imported_files(vec![("model.sysml".into(), initial_src.into())], true);
 
-    app.alm_modal.open = true;
+    app.modals.alm.open = true;
     let ctx = egui::Context::default();
     let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
         let texts = app.collab.snapshot_texts();
         let _ = crate::ui::alm::show_alm_modal(
             ui.ctx(),
-            &mut app.alm_modal,
+            &mut app.modals.alm,
             &crate::ui::alm::AlmModalContext {
                 files: &texts,
                 graph: &app.graph,
-                ws_url: &app.ws_url,
+                ws_url: &app.net.ws_url,
                 workspace_dir: None,
                 locale: app.settings.locale,
                 theme: app.settings.theme,
@@ -1581,8 +1585,8 @@ fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces()
 #[test]
 fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
     let mut app = SyssurApp::default();
-    app.alm_modal.open = true;
-    app.alm_modal.config.connections[0].auth = syssur_alm::AlmAuthConfig::OAuth2 {
+    app.modals.alm.open = true;
+    app.modals.alm.config.connections[0].auth = syssur_alm::AlmAuthConfig::OAuth2 {
         auth_url: "https://cb.example/oauth/authorize".into(),
         token_url: "https://cb.example/oauth/token".into(),
         client_id: "syssur".into(),
@@ -1591,7 +1595,7 @@ fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
         use_pkce: true,
         redirect_port: None,
     };
-    app.alm_modal.fetched_fields = vec![syssur_alm::AlmFieldInfo {
+    app.modals.alm.fetched_fields = vec![syssur_alm::AlmFieldInfo {
         id: "10001".into(),
         name: "SysML Require".into(),
         legacy_rest_name: Some("customField[0]".into()),
@@ -1606,11 +1610,11 @@ fn alm_modal_renders_oauth2_and_discovered_fields_cleanly() {
         let texts = app.collab.snapshot_texts();
         let _ = crate::ui::alm::show_alm_modal(
             ui.ctx(),
-            &mut app.alm_modal,
+            &mut app.modals.alm,
             &crate::ui::alm::AlmModalContext {
                 files: &texts,
                 graph: &app.graph,
-                ws_url: &app.ws_url,
+                ws_url: &app.net.ws_url,
                 workspace_dir: None,
                 locale: app.settings.locale,
                 theme: app.settings.theme,
@@ -1627,13 +1631,13 @@ fn migrate_ui_supports_new_workspace_extend_and_single_step_undo() {
     assert!(app.collab.files.contains_key("model.sysml"));
 
     // 0. Headless render of migrate modal should not panic
-    app.migrate_modal.open = true;
+    app.modals.migrate.open = true;
     let ctx = egui::Context::default();
     let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
         let texts = app.collab.snapshot_texts();
         let _ = crate::ui::migrate::show_migrate_modal(
             ui.ctx(),
-            &mut app.migrate_modal,
+            &mut app.modals.migrate,
             &texts,
             app.settings.locale,
             app.settings.theme,
@@ -1692,7 +1696,7 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
         "AutomotiveAebSafety preset must load with 0 errors/warnings, got: {err_or_warn:?}"
     );
 
-    let rows = syssur_lang::safety::extract_hara_rows(&app.graph);
+    let rows = syssur_analysis::safety::extract_hara_rows(&app.graph);
     assert_eq!(rows.len(), 4);
     assert!(rows.iter().all(|r| !r.has_asil_mismatch()));
     assert!(app
@@ -1700,7 +1704,7 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
         .iter_all_tabs()
         .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Hara)));
 
-    let rep = syssur_lang::eval::verify_workspace_with_solver(
+    let rep = syssur_analysis::eval::verify_workspace_with_solver(
         &app.collab.snapshot_texts(),
         &app.external_libraries,
         true,
@@ -1715,9 +1719,9 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
         "All AutomotiveAebSafety ASIL decompositions must verify cleanly: {:?}",
         rep.asil_decompositions
     );
-    app.verification.solver_report = Some(rep);
+    app.panels.verification.solver_report = Some(rep);
 
-    let fmea = syssur_lang::safety_analysis::generate_fmea(&app.graph);
+    let fmea = syssur_analysis::safety_analysis::generate_fmea(&app.graph);
     assert!(
         fmea.rows.len() >= 4,
         "Expected >= 4 FMECA rows on AutomotiveAebSafety, got {:?}",
@@ -1726,9 +1730,9 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
     assert!(fmea.max_rpn.is_some());
     assert!(fmea.total_residual_fit.is_some());
 
-    let fta = syssur_lang::safety_analysis::generate_fta(
+    let fta = syssur_analysis::safety_analysis::generate_fta(
         &app.graph,
-        syssur_lang::safety_analysis::DEFAULT_MISSION_HOURS,
+        syssur_analysis::safety_analysis::DEFAULT_MISSION_HOURS,
     );
     assert!(!fta.trees.is_empty());
     let he01 = fta
@@ -1752,8 +1756,8 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
         "HE-01 PMHF must meet < 10 FIT ASIL D target, got {:?}",
         he01.computed_pmhf_fit
     );
-    assert!(syssur_lang::safety_analysis::format_fta_svg(he01).contains("<svg"));
-    assert!(syssur_lang::safety_analysis::format_fta_open_psa_xml(he01).contains("<opsa-mef>"));
+    assert!(syssur_analysis::safety_analysis::format_fta_svg(he01).contains("<svg"));
+    assert!(syssur_analysis::safety_analysis::format_fta_open_psa_xml(he01).contains("<opsa-mef>"));
 
     let ctx = egui::Context::default();
     for theme in [
@@ -1766,14 +1770,14 @@ fn automotive_aeb_safety_preset_loads_cleanly_and_renders_hara_tab() {
             crate::ui::hara::SafetySubView::Fmea,
             crate::ui::hara::SafetySubView::Fta,
         ] {
-            app.hara_state.sub_view = sub;
+            app.panels.hara.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::hara::show_hara_view(
                         ui,
                         &app.graph,
-                        &mut app.hara_state,
-                        app.verification.solver_report.as_ref(),
+                        &mut app.panels.hara,
+                        app.panels.verification.solver_report.as_ref(),
                         crate::i18n::Locale::En,
                     );
                 });
@@ -1816,7 +1820,7 @@ fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
         .iter_all_tabs()
         .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Tara)));
 
-    let tara = syssur_lang::cyber::generate_tara(&app.graph);
+    let tara = syssur_analysis::cyber::generate_tara(&app.graph);
     assert!(tara.assets.len() >= 3);
     assert!(tara.threats.len() >= 4);
     assert_eq!(
@@ -1826,7 +1830,7 @@ fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
     );
     assert!(tara.safety_linked_count >= 1);
 
-    let paths = syssur_lang::cyber::generate_attack_paths(&app.graph);
+    let paths = syssur_analysis::cyber::generate_attack_paths(&app.graph);
     assert!(
         paths
             .multi_hop_paths
@@ -1836,7 +1840,7 @@ fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
         paths.multi_hop_paths
     );
 
-    let comp = syssur_lang::cyber::generate_compliance_report(&app.graph);
+    let comp = syssur_analysis::cyber::generate_compliance_report(&app.graph);
     assert!(
         comp.findings.is_empty(),
         "expected 0 compliance findings: {:?}",
@@ -1854,13 +1858,13 @@ fn connected_vehicle_tara_preset_loads_cleanly_and_renders_tara_tab() {
             crate::ui::tara::TaraSubView::AttackPaths,
             crate::ui::tara::TaraSubView::Compliance,
         ] {
-            app.tara_state.sub_view = sub;
+            app.panels.tara.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::tara::show_tara_view(
                         ui,
                         &app.graph,
-                        &mut app.tara_state,
+                        &mut app.panels.tara,
                         crate::i18n::Locale::En,
                     );
                 });
@@ -1891,7 +1895,7 @@ fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
         .iter_all_tabs()
         .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::Variability)));
 
-    let model = syssur_lang::variability::extract_variability_model(&app.graph);
+    let model = syssur_analysis::variability::extract_variability_model(&app.graph);
     assert!(
         model.points.len() >= 4,
         "expected >=4 variation points in VehicleProductLine preset, got: {:?}",
@@ -1900,12 +1904,13 @@ fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
     assert!(model.configurations.len() >= 3);
 
     // Selecting electricDrive blocks fuelTank in real-time CSP evaluation
-    app.variability_state
+    app.panels
+        .variability
         .active_selections
         .insert("powertrain".to_string(), "electricDrive".to_string());
-    let eval = syssur_lang::variability::evaluate_configuration(
+    let eval = syssur_analysis::variability::evaluate_configuration(
         &model,
-        &app.variability_state.active_selections,
+        &app.panels.variability.active_selections,
     );
     assert!(eval
         .blocked_choices
@@ -1913,12 +1918,12 @@ fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
         .any(|b| b.point_name == "energyStorage" && b.variant_name == "fuelTank"));
 
     // Auto-complete and test Materialization + Undo
-    let completed = syssur_lang::variability::autocomplete_configuration(
+    let completed = syssur_analysis::variability::autocomplete_configuration(
         &model,
-        &app.variability_state.active_selections,
+        &app.panels.variability.active_selections,
     )
     .expect("autocomplete must find valid EV completion");
-    let snippet = syssur_lang::variability::materialize_configuration_sysml(
+    let snippet = syssur_analysis::variability::materialize_configuration_sysml(
         &model,
         "materializedEv",
         "VehicleProductLine",
@@ -1953,13 +1958,13 @@ fn vehicle_product_line_preset_loads_cleanly_and_renders_variability_tab() {
             crate::ui::variability::VariabilitySubView::Matrix,
             crate::ui::variability::VariabilitySubView::Constraints,
         ] {
-            app.variability_state.sub_view = sub;
+            app.panels.variability.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::variability::show_variability_view(
                         ui,
                         &app.graph,
-                        &mut app.variability_state,
+                        &mut app.panels.variability,
                         crate::i18n::Locale::En,
                     );
                 });
@@ -1975,7 +1980,7 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
     app.load_preset(ProjectPreset::RoverSystem);
 
     let before_baseline = app.collab.snapshot_texts();
-    let edits = syssur_lang::suspect::plan_baseline_edits(
+    let edits = syssur_analysis::suspect::plan_baseline_edits(
         &before_baseline,
         &app.graph,
         "tester",
@@ -2002,7 +2007,7 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
         app.graph.diagnostics
     );
 
-    let rep_clean = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+    let rep_clean = syssur_analysis::suspect::analyze_suspect_links(&app.graph);
     assert_eq!(rep_clean.total_suspect_count(), 0);
 
     // Modify an upstream requirement doc in workspace file -> triggers DirectSuspect
@@ -2024,7 +2029,7 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
     );
     app.apply_and_broadcast_text(&req_file, &mutated_src);
 
-    let rep_drift = syssur_lang::suspect::analyze_suspect_links(&app.graph);
+    let rep_drift = syssur_analysis::suspect::analyze_suspect_links(&app.graph);
     assert!(
         rep_drift.direct_suspect_count >= 1,
         "expected DirectSuspect after requirement doc change: {rep_drift:?}"
@@ -2042,13 +2047,13 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
             crate::ui::traceability::TraceabilitySubView::Matrix,
             crate::ui::traceability::TraceabilitySubView::SuspectLinks,
         ] {
-            app.traceability_state.sub_view = sub;
+            app.panels.traceability.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::traceability::show_traceability_view(
                         ui,
                         &app.graph,
-                        &mut app.traceability_state,
+                        &mut app.panels.traceability,
                         "tester",
                         crate::i18n::Locale::En,
                     );
@@ -2066,7 +2071,7 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
         .filter(|l| l.status.is_suspect())
         .map(|l| l.id.clone())
         .collect();
-    let ack_updates = syssur_lang::suspect::plan_acknowledge_edits(
+    let ack_updates = syssur_analysis::suspect::plan_acknowledge_edits(
         &texts_pre_ack,
         &app.graph,
         &suspect_ids,
@@ -2093,12 +2098,12 @@ fn suspect_links_workflow_renders_and_supports_atomic_undo() {
         .collect();
     app.apply_and_broadcast_texts(&ack_pairs);
     assert_eq!(
-        syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count(),
+        syssur_analysis::suspect::analyze_suspect_links(&app.graph).total_suspect_count(),
         0
     );
 
     app.undo();
-    assert!(syssur_lang::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1);
+    assert!(syssur_analysis::suspect::analyze_suspect_links(&app.graph).total_suspect_count() >= 1);
 }
 
 #[test]
@@ -2126,7 +2131,7 @@ fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
     // Assign missing IDs on RoverSystem usages (powerBudgetReq, mobilityReq) with HistoryEntry + Undo
     let before_num = app.collab.snapshot_texts();
     let num_updates =
-        syssur_lang::req_engineering::plan_assign_missing_ids(&before_num, &app.graph);
+        syssur_analysis::req_engineering::plan_assign_missing_ids(&before_num, &app.graph);
     assert!(!num_updates.is_empty());
     let deltas: Vec<syssur_cmd::FileTextDelta> = num_updates
         .iter()
@@ -2146,7 +2151,7 @@ fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     app.apply_and_broadcast_texts(&pairs);
-    let rep_after = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+    let rep_after = syssur_analysis::req_engineering::analyze_requirements(&app.graph);
     assert_eq!(rep_after.missing_id_count, 0);
     assert_eq!(rep_after.duplicate_id_count, 0);
 
@@ -2157,14 +2162,14 @@ fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
         crate::ui::theme::ThemeMode::Light,
     ] {
         crate::ui::theme::apply_theme(&ctx, theme);
-        app.traceability_state.sub_view =
+        app.panels.traceability.sub_view =
             crate::ui::traceability::TraceabilitySubView::RequirementsQuality;
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 let _ = crate::ui::traceability::show_traceability_view(
                     ui,
                     &app.graph,
-                    &mut app.traceability_state,
+                    &mut app.panels.traceability,
                     "tester",
                     crate::i18n::Locale::En,
                 );
@@ -2175,7 +2180,7 @@ fn req_engineering_quality_numbering_glossary_and_formalization_undo() {
 
     // Undo restores missing IDs cleanly
     app.undo();
-    let rep_undone = syssur_lang::req_engineering::analyze_requirements(&app.graph);
+    let rep_undone = syssur_analysis::req_engineering::analyze_requirements(&app.graph);
     assert!(rep_undone.missing_id_count >= 1);
 }
 
@@ -2238,8 +2243,8 @@ fn autosar_vehicle_ecu_preset_loads_cleanly_and_exports_valid_arxml() {
     let ctx = egui::Context::default();
     let texts = app.collab.snapshot_texts();
     let active_scene = app.active_diagram_scene();
-    app.io_modal.open = true;
-    app.io_modal.kind = crate::io::IoModalKind::Export;
+    app.modals.io.open = true;
+    app.modals.io.kind = crate::io::IoModalKind::Export;
     for theme in [
         crate::ui::theme::ThemeMode::Dark,
         crate::ui::theme::ThemeMode::Light,
@@ -2248,7 +2253,7 @@ fn autosar_vehicle_ecu_preset_loads_cleanly_and_exports_valid_arxml() {
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             let _ = crate::io::show_io_modal(
                 ui.ctx(),
-                &mut app.io_modal,
+                &mut app.modals.io,
                 &crate::io::IoModalContext {
                     project_name: &app.project_name,
                     active_file: &app.active_file,
@@ -2291,9 +2296,10 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
         .any(|(_, t)| matches!(t, crate::ui::dock::CenterTab::TradeStudies)));
 
     // Step native SysML v2 behavior & produce live canvas animation state
-    app.simulation_state.ensure_engine(&app.graph);
+    app.panels.simulation.ensure_engine(&app.graph);
     let eng = app
-        .simulation_state
+        .panels
+        .simulation
         .engine
         .as_mut()
         .expect("behavior engine initialized");
@@ -2304,7 +2310,8 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
         .iter()
         .any(|i| i.short_name() == "Cruising"));
     let anim = app
-        .simulation_state
+        .panels
+        .simulation
         .canvas_animation()
         .expect("canvas animation active");
     assert!(anim.active);
@@ -2315,7 +2322,7 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
         syssur_sim::rhai_sil::DEFAULT_EV_SIL_RHAI_SCRIPT,
     );
     assert!(sil.success, "Rhai SIL failed: {:?}", sil.error);
-    app.simulation_state.sil_result = Some(sil);
+    app.panels.simulation.sil_result = Some(sil);
 
     // Render both Simulation and TradeStudies views (all subviews) in Dark & Light themes
     let ctx = egui::Context::default();
@@ -2328,13 +2335,13 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
             crate::ui::simulation::SimulationSubView::ExecutionMockup,
             crate::ui::simulation::SimulationSubView::FmiRhaiSil,
         ] {
-            app.simulation_state.sub_view = sub;
+            app.panels.simulation.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::simulation::show_simulation_view(
                         ui,
                         &app.graph,
-                        &mut app.simulation_state,
+                        &mut app.panels.simulation,
                         crate::i18n::Locale::En,
                     );
                 });
@@ -2346,13 +2353,13 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
             crate::ui::trade_studies::TradeStudiesSubView::MonteCarlo,
             crate::ui::trade_studies::TradeStudiesSubView::SolversAndSensors,
         ] {
-            app.trade_studies_state.sub_view = sub;
+            app.panels.trade_studies.sub_view = sub;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let _ = crate::ui::trade_studies::show_trade_studies_view(
                         ui,
                         &app.graph,
-                        &mut app.trade_studies_state,
+                        &mut app.panels.trade_studies,
                         crate::i18n::Locale::En,
                     );
                 });
@@ -2366,11 +2373,12 @@ fn ev_thermal_cruise_sil_preset_animates_and_renders_simulation_and_trade_studie
 fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() {
     let mut app = SyssurApp::default();
     app.load_preset(crate::app::ProjectPreset::RoverSystem);
-    app.docgen_modal
+    app.modals
+        .docgen
         .open_for_project(&app.project_name, crate::i18n::Locale::Fr);
-    app.docgen_modal.refresh_outline(&app.graph);
-    assert!(!app.docgen_modal.outline.sections.is_empty());
-    assert!(app.docgen_modal.outline.total_figures >= 1);
+    app.modals.docgen.refresh_outline(&app.graph);
+    assert!(!app.modals.docgen.outline.sections.is_empty());
+    assert!(app.modals.docgen.outline.total_figures >= 1);
 
     let ctx = egui::Context::default();
     for (theme, locale, doc_loc) in [
@@ -2386,8 +2394,8 @@ fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() 
         ),
     ] {
         crate::ui::theme::apply_theme(&ctx, theme);
-        app.docgen_modal.spec.locale = doc_loc;
-        app.docgen_modal.outline_dirty = true;
+        app.modals.docgen.spec.locale = doc_loc;
+        app.modals.docgen.outline_dirty = true;
         let dctx = crate::ui::docgen::DocGenModalContext {
             graph: &app.graph,
             project_name: &app.project_name,
@@ -2396,7 +2404,7 @@ fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() 
             theme,
         };
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let _ = crate::ui::docgen::show_docgen_modal(ui.ctx(), &mut app.docgen_modal, &dctx);
+            let _ = crate::ui::docgen::show_docgen_modal(ui.ctx(), &mut app.modals.docgen, &dctx);
         });
         out.textures_delta.clear();
     }
@@ -2406,7 +2414,7 @@ fn docgen_wizard_modal_renders_and_previews_outline_across_themes_and_locales() 
 fn governance_policy_read_only_guard_and_modal_render_across_themes() {
     let mut app = SyssurApp::default();
     app.load_preset(crate::app::ProjectPreset::RoverSystem);
-    app.conn_status = crate::app::sync::ConnStatus::Online;
+    app.net.conn_status = crate::app::sync::ConnStatus::Online;
 
     // 1. PolicyInfo + ReadOnlySnapshot lock the file against local commands
     let mut pkgs = std::collections::BTreeMap::new();
@@ -2419,8 +2427,8 @@ fn governance_policy_read_only_guard_and_modal_render_across_themes() {
         },
         1.0,
     );
-    assert!(app.governance.can_commit_git());
-    assert!(!app.governance.is_viewer());
+    assert!(app.modals.governance.can_commit_git());
+    assert!(!app.modals.governance.is_viewer());
 
     let changed = app.apply_server_sync_message(
         syssur_collab::SyncMessage::ReadOnlySnapshot {
@@ -2450,8 +2458,8 @@ fn governance_policy_read_only_guard_and_modal_render_across_themes() {
     assert!(app.status_line.contains("forbidden"));
 
     // 3. Governance modal renders cleanly in Dark and Light themes (Admin mode)
-    app.governance.open = true;
-    app.governance.has_admin_doc = true;
+    app.modals.governance.open = true;
+    app.modals.governance.has_admin_doc = true;
     let ctx = egui::Context::default();
     for theme in [
         crate::ui::theme::ThemeMode::Dark,
@@ -2462,9 +2470,9 @@ fn governance_policy_read_only_guard_and_modal_render_across_themes() {
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             crate::ui::governance::show_governance_modal(
                 ui.ctx(),
-                &mut app.governance,
-                &app.ws_url,
-                app.conn_status,
+                &mut app.modals.governance,
+                &app.net.ws_url,
+                app.net.conn_status,
                 &app.graph,
                 crate::i18n::Locale::Fr,
                 &palette,

@@ -196,7 +196,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn clear_edge_selection(&mut self) {
-        self.selected_target = SelectedTarget::None;
+        self.inspector.selected_target = SelectedTarget::None;
         for tab in self.view_tabs.values_mut() {
             tab.canvas.selected_edge = None;
         }

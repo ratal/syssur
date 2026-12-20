@@ -4,7 +4,7 @@ use crate::ui::inspector::{InspectorTab, SelectedTarget};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
 use std::collections::BTreeSet;
 use std::sync::mpsc;
-use syssur_lang::eval::{evaluate_expression, EvalResult, SmtVerifyResponse};
+use syssur_analysis::eval::{evaluate_expression, EvalResult, SmtVerifyResponse};
 use syssur_lang::units::{
     convert_unit_quantity, parse_quantity_to_si_hint, supported_units_by_dimension,
 };
@@ -84,23 +84,23 @@ pub(crate) fn derive_verify_http_url(ws_url: &str) -> Result<String, String> {
 impl SyssurApp {
     pub(crate) fn poll_server_verify(&mut self) {
         let mut finished = None;
-        if let Some(ref rx) = self.verification.server_verify_rx {
+        if let Some(ref rx) = self.panels.verification.server_verify_rx {
             if let Ok(res) = rx.try_recv() {
                 finished = Some(res);
             }
         }
         if let Some(res) = finished {
-            self.verification.server_verify_in_flight = false;
-            self.verification.server_verify_rx = None;
+            self.panels.verification.server_verify_in_flight = false;
+            self.panels.verification.server_verify_rx = None;
             let locale = self.settings.locale;
             match res {
                 Ok(report) => {
-                    self.verification.solver_error = None;
-                    self.verification.solver_report = Some(report);
+                    self.panels.verification.solver_error = None;
+                    self.panels.verification.solver_report = Some(report);
                     self.status_line = tr(locale, TextKey::VerifyServerCompleted).to_string();
                 }
                 Err(err) => {
-                    self.verification.solver_error = Some(err.clone());
+                    self.panels.verification.solver_error = Some(err.clone());
                     self.status_line = tr_args(
                         locale,
                         "verify-server-failed",
@@ -112,22 +112,23 @@ impl SyssurApp {
     }
 
     pub(crate) fn trigger_server_verify(&mut self, ctx: &egui::Context) {
-        let url = match derive_verify_http_url(&self.ws_url) {
+        let url = match derive_verify_http_url(&self.net.ws_url) {
             Ok(u) => u,
             Err(err) => {
-                self.verification.solver_error = Some(err);
+                self.panels.verification.solver_error = Some(err);
                 return;
             }
         };
         let payload = serde_json::json!({
             "files": self.collab.snapshot_texts(),
             "external_libraries": self.external_libraries,
-            "use_z3": self.verification.use_z3,
+            "use_z3": self.panels.verification.use_z3,
         });
         let body = match serde_json::to_vec(&payload) {
             Ok(b) => b,
             Err(err) => {
-                self.verification.solver_error = Some(format!("Failed to encode request: {err}"));
+                self.panels.verification.solver_error =
+                    Some(format!("Failed to encode request: {err}"));
                 return;
             }
         };
@@ -143,9 +144,9 @@ impl SyssurApp {
         req.timeout = Some(std::time::Duration::from_secs(30));
 
         let (tx, rx) = mpsc::channel();
-        self.verification.server_verify_in_flight = true;
-        self.verification.server_verify_rx = Some(rx);
-        self.verification.solver_error = None;
+        self.panels.verification.server_verify_in_flight = true;
+        self.panels.verification.server_verify_rx = Some(rx);
+        self.panels.verification.solver_error = None;
         let ctx_clone = ctx.clone();
 
         ehttp::fetch(req, move |res| {
@@ -380,7 +381,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut app.verification.use_z3, tr(locale, TextKey::VerifyUseZ3));
+            ui.checkbox(&mut app.panels.verification.use_z3, tr(locale, TextKey::VerifyUseZ3));
             #[cfg(not(target_arch = "wasm32"))]
             if ui
                 .button(tr(locale, TextKey::VerifyRunLocal))
@@ -388,17 +389,17 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                 .clicked()
             {
                 let texts = app.collab.snapshot_texts();
-                let res = syssur_lang::eval::verify_workspace_with_solver(
+                let res = syssur_analysis::eval::verify_workspace_with_solver(
                     &texts,
                     &app.external_libraries,
-                    app.verification.use_z3,
+                    app.panels.verification.use_z3,
                 );
-                app.verification.solver_error = None;
-                app.verification.solver_report = Some(res);
+                app.panels.verification.solver_error = None;
+                app.panels.verification.solver_report = Some(res);
                 app.status_line = tr(locale, TextKey::VerifyLocalCompleted).to_string();
             }
 
-            let srv_label = if app.verification.server_verify_in_flight {
+            let srv_label = if app.panels.verification.server_verify_in_flight {
                 tr(locale, TextKey::VerifyRunningServer)
             } else {
                 #[cfg(target_arch = "wasm32")]
@@ -412,7 +413,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             };
             if ui
                 .add_enabled(
-                    !app.verification.server_verify_in_flight,
+                    !app.panels.verification.server_verify_in_flight,
                     egui::Button::new(srv_label),
                 )
                 .on_hover_text(tr(locale, TextKey::VerifyRunServerTip))
@@ -422,7 +423,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             }
         });
 
-        if let Some(ref err) = app.verification.solver_error {
+        if let Some(ref err) = app.panels.verification.solver_error {
             let err_msg = tr_args(
                 locale,
                 "verify-solver-error",
@@ -431,7 +432,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             ui.label(RichText::new(err_msg).color(Color32::from_rgb(245, 100, 100)));
         }
 
-        if let Some(ref report) = app.verification.solver_report {
+        if let Some(ref report) = app.panels.verification.solver_report {
             ui.add_space(4.0);
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -600,27 +601,27 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         ui.horizontal_wrapped(|ui| {
             ui.strong(tr(locale, TextKey::VerifyReqsHeading));
             ui.selectable_value(
-                &mut app.verification.filter,
+                &mut app.panels.verification.filter,
                 VerificationFilter::All,
                 tr(locale, TextKey::VerifyFilterAll),
             );
             ui.selectable_value(
-                &mut app.verification.filter,
+                &mut app.panels.verification.filter,
                 VerificationFilter::Violated,
                 tr(locale, TextKey::VerdictViolated),
             );
             ui.selectable_value(
-                &mut app.verification.filter,
+                &mut app.panels.verification.filter,
                 VerificationFilter::Satisfied,
                 tr(locale, TextKey::VerdictSatisfied),
             );
             ui.selectable_value(
-                &mut app.verification.filter,
+                &mut app.panels.verification.filter,
                 VerificationFilter::Undecided,
                 tr(locale, TextKey::VerdictUndecidedShort),
             );
             ui.selectable_value(
-                &mut app.verification.filter,
+                &mut app.panels.verification.filter,
                 VerificationFilter::Unlinked,
                 tr(locale, TextKey::VerifyFilterUnlinked),
             );
@@ -647,7 +648,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     })
                 });
                 if !verdict_rank_matches(
-                    app.verification.filter,
+                    app.panels.verification.filter,
                     is_linked,
                     req_verdict.map(|v| &v.status),
                 ) {
@@ -697,14 +698,14 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
         });
 
         if let Some(id) = select_req {
-            app.selected_target = SelectedTarget::Element(id);
+            app.inspector.selected_target = SelectedTarget::Element(id);
         }
         if let Some((file, start, end)) = jump_req {
             if app.collab.files.contains_key(&file) {
                 app.active_file = file.clone();
-                app.inspector_open = true;
-                app.inspector_tab = InspectorTab::Code;
-                app.inspector_draft.code_editor.pending_jump = Some((file, start, end));
+                app.inspector.open = true;
+                app.inspector.tab = InspectorTab::Code;
+                app.inspector.draft.code_editor.pending_jump = Some((file, start, end));
             }
         }
 
@@ -724,26 +725,26 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             let mut run_eval = false;
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(locale, TextKey::VerifyScopeLabel));
-                let scope_lbl = if app.verification.expr_scope.is_empty() {
+                let scope_lbl = if app.panels.verification.expr_scope.is_empty() {
                     tr(locale, TextKey::VerifyWorkspaceRoot).to_string()
                 } else {
-                    app.verification.expr_scope.clone()
+                    app.panels.verification.expr_scope.clone()
                 };
                 egui::ComboBox::from_id_salt("eval_scope_combo")
                     .selected_text(scope_lbl)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
-                            &mut app.verification.expr_scope,
+                            &mut app.panels.verification.expr_scope,
                             String::new(),
                             tr(locale, TextKey::VerifyWorkspaceRoot),
                         );
                         for opt in &scope_options {
-                            ui.selectable_value(&mut app.verification.expr_scope, opt.clone(), opt);
+                            ui.selectable_value(&mut app.panels.verification.expr_scope, opt.clone(), opt);
                         }
                     });
 
                 let resp = ui.add(
-                    TextEdit::singleline(&mut app.verification.expr_input)
+                    TextEdit::singleline(&mut app.panels.verification.expr_input)
                         .desired_width(300.0)
                         .hint_text(tr(locale, TextKey::VerifyExprHint)),
                 );
@@ -760,15 +761,15 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                 let res = evaluate_expression(
                     &texts,
                     &app.external_libraries,
-                    (!app.verification.expr_scope.trim().is_empty())
-                        .then_some(app.verification.expr_scope.as_str()),
-                    &app.verification.expr_input,
+                    (!app.panels.verification.expr_scope.trim().is_empty())
+                        .then_some(app.panels.verification.expr_scope.as_str()),
+                    &app.panels.verification.expr_input,
                 );
-                app.verification.eval_history.insert(0, res);
-                app.verification.eval_history.truncate(20);
+                app.panels.verification.eval_history.insert(0, res);
+                app.panels.verification.eval_history.truncate(20);
             }
 
-            if !app.verification.eval_history.is_empty() {
+            if !app.panels.verification.eval_history.is_empty() {
                 ui.add_space(4.0);
                 egui::Grid::new("eval_history_grid").striped(true).show(ui, |ui| {
                     ui.strong(tr(locale, TextKey::VerifyColExpression));
@@ -776,7 +777,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     ui.strong(tr(locale, TextKey::VerifyColResultSi));
                     ui.end_row();
 
-                    for item in &app.verification.eval_history {
+                    for item in &app.panels.verification.eval_history {
                         ui.label(RichText::new(&item.expression).monospace());
                         ui.label(item.scope.as_deref().unwrap_or("<root>"));
                         if let Some(ref err) = item.error {
@@ -800,18 +801,18 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(tr(locale, TextKey::VerifyUnitConverter));
                 ui.add(
-                    TextEdit::singleline(&mut app.verification.unit_val_input).desired_width(80.0),
+                    TextEdit::singleline(&mut app.panels.verification.unit_val_input).desired_width(80.0),
                 );
 
                 egui::ComboBox::from_id_salt("unit_from_combo")
-                    .selected_text(&app.verification.unit_from)
+                    .selected_text(&app.panels.verification.unit_from)
                     .width(90.0)
                     .show_ui(ui, |ui| {
                         for (dim, units) in supported_units_by_dimension() {
                             ui.label(RichText::new(*dim).small().strong());
                             for u in *units {
                                 ui.selectable_value(
-                                    &mut app.verification.unit_from,
+                                    &mut app.panels.verification.unit_from,
                                     (*u).to_string(),
                                     *u,
                                 );
@@ -820,14 +821,14 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     });
                 ui.label("->");
                 egui::ComboBox::from_id_salt("unit_to_combo")
-                    .selected_text(&app.verification.unit_to)
+                    .selected_text(&app.panels.verification.unit_to)
                     .width(90.0)
                     .show_ui(ui, |ui| {
                         for (dim, units) in supported_units_by_dimension() {
                             ui.label(RichText::new(*dim).small().strong());
                             for u in *units {
                                 ui.selectable_value(
-                                    &mut app.verification.unit_to,
+                                    &mut app.panels.verification.unit_to,
                                     (*u).to_string(),
                                     *u,
                                 );
@@ -837,6 +838,7 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
 
                 if ui.button(tr(locale, TextKey::VerifyConvert)).clicked() {
                     let parsed = app
+                        .panels
                         .verification
                         .unit_val_input
                         .trim()
@@ -845,31 +847,31 @@ pub(crate) fn show_verification_panel(ui: &mut Ui, app: &mut SyssurApp) {
                     let outcome = match parsed {
                         Ok(val) => convert_unit_quantity(
                             val,
-                            &app.verification.unit_from,
-                            &app.verification.unit_to,
+                            &app.panels.verification.unit_from,
+                            &app.panels.verification.unit_to,
                         )
                         .map(|converted| {
                             let hint = parse_quantity_to_si_hint(&format!(
                                 "{converted} [{}]",
-                                app.verification.unit_to
+                                app.panels.verification.unit_to
                             ));
                             match hint {
                                 Some(si) => format!(
                                     "{val} {} = {converted:.6} {} (SI: {si})",
-                                    app.verification.unit_from, app.verification.unit_to
+                                    app.panels.verification.unit_from, app.panels.verification.unit_to
                                 ),
                                 None => format!(
                                     "{val} {} = {converted:.6} {}",
-                                    app.verification.unit_from, app.verification.unit_to
+                                    app.panels.verification.unit_from, app.panels.verification.unit_to
                                 ),
                             }
                         }),
                         Err(_) => Err(tr(locale, TextKey::VerifyInvalidNumber).to_string()),
                     };
-                    app.verification.unit_result = Some(outcome);
+                    app.panels.verification.unit_result = Some(outcome);
                 }
 
-                if let Some(ref res) = app.verification.unit_result {
+                if let Some(ref res) = app.panels.verification.unit_result {
                     match res {
                         Ok(msg) => {
                             ui.label(

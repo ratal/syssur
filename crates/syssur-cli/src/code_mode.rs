@@ -81,9 +81,12 @@ struct TransactionState {
 impl TransactionState {
     fn ensure_graph(&mut self) {
         if self.dirty_graph {
-            self.graph =
-                SysmlEngine::parse_workspace_with_libraries(&self.files, &self.external_libraries)
-                    .graph;
+            self.graph = syssur_analysis::parse_and_analyze_workspace(
+                &self.files,
+                &self.external_libraries,
+                &syssur_lang::lint::LintOptions::default(),
+            )
+            .graph;
             self.dirty_graph = false;
         }
     }

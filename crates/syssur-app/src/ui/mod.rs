@@ -17,5 +17,6 @@ pub(crate) mod tara;
 pub(crate) mod theme;
 pub(crate) mod traceability;
 pub(crate) mod trade_studies;
+pub(crate) mod tree_canvas;
 pub(crate) mod variability;
 pub(crate) mod verification;

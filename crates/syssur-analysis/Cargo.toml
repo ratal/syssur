@@ -1,0 +1,16 @@
+[package]
+name = "syssur-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+syssur-model = { workspace = true }
+syssur-lang = { workspace = true }
+sysmlv2-syntax = { workspace = true }
+sysmlv2-model = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sysmlv2-solve = { workspace = true }

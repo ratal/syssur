@@ -220,12 +220,12 @@ impl TabViewer for CenterTabViewer<'_> {
                                 ui.horizontal(|ui| {
                                     ui.label(tr(locale, TextKey::ExportThemeLabel));
                                     ui.selectable_value(
-                                        &mut self.app.io_modal.diagram_theme,
+                                        &mut self.app.modals.io.diagram_theme,
                                         syssur_export::ExportTheme::Light,
                                         tr(locale, TextKey::ExportThemeLight),
                                     );
                                     ui.selectable_value(
-                                        &mut self.app.io_modal.diagram_theme,
+                                        &mut self.app.modals.io.diagram_theme,
                                         syssur_export::ExportTheme::Dark,
                                         tr(locale, TextKey::ExportThemeDark),
                                     );
@@ -234,7 +234,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                     ui.label("PNG:");
                                     for sc in [1.0f32, 2.0, 3.0] {
                                         ui.selectable_value(
-                                            &mut self.app.io_modal.png_scale,
+                                            &mut self.app.modals.io.png_scale,
                                             sc,
                                             format!("{}x", sc as u32),
                                         );
@@ -264,8 +264,8 @@ impl TabViewer for CenterTabViewer<'_> {
                 if let Some(req) = export_req {
                     if let Some(scene) = self.app.scene_for_tab(tab_id) {
                         let stem = crate::io::safe_diagram_stem(&scene.title);
-                        let theme = self.app.io_modal.diagram_theme;
-                        let scale = self.app.io_modal.png_scale;
+                        let theme = self.app.modals.io.diagram_theme;
+                        let scale = self.app.modals.io.png_scale;
                         self.app.status_line = match req {
                             ToolbarExport::SaveSvg => {
                                 let s = syssur_export::export_svg(
@@ -367,8 +367,8 @@ impl TabViewer for CenterTabViewer<'_> {
                         };
                     }
                     if let Some(elem_id) = picked_id {
-                        self.app.selected_target = SelectedTarget::Element(elem_id);
-                        self.app.inspector_tab = InspectorTab::Details;
+                        self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                        self.app.inspector.tab = InspectorTab::Details;
                     }
                     return;
                 }
@@ -444,7 +444,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             vtab.needs_fit = false;
                         }
                     }
-                    let sim_anim = self.app.simulation_state.canvas_animation();
+                    let sim_anim = self.app.panels.simulation.canvas_animation();
                     vtab.canvas.show(
                         ui,
                         &crate::canvas::CanvasViewInput {
@@ -472,24 +472,24 @@ impl TabViewer for CenterTabViewer<'_> {
                 }
             }
             CenterTab::Traceability => {
-                let default_rev = self.app.local_display_name.clone();
+                let default_rev = self.app.net.local_display_name.clone();
                 if let Some(action) = crate::ui::traceability::show_traceability_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.traceability_state,
+                    &mut self.app.panels.traceability,
                     &default_rev,
                     locale,
                 ) {
                     match action {
                         crate::ui::traceability::TraceabilityAction::SelectElement(elem_id) => {
-                            self.app.selected_target = SelectedTarget::Element(elem_id);
-                            self.app.inspector_draft.invalidate();
-                            self.app.inspector_open = true;
+                            self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector.draft.invalidate();
+                            self.app.inspector.open = true;
                         }
                         crate::ui::traceability::TraceabilityAction::InitializeBaseline => {
                             let texts = self.app.collab.snapshot_texts();
-                            let ts = syssur_lang::suspect::utc_timestamp_now();
-                            let updates = syssur_lang::suspect::plan_baseline_edits(
+                            let ts = syssur_analysis::suspect::utc_timestamp_now();
+                            let updates = syssur_analysis::suspect::plan_baseline_edits(
                                 &texts,
                                 &self.app.graph,
                                 &default_rev,
@@ -508,8 +508,8 @@ impl TabViewer for CenterTabViewer<'_> {
                             rationale,
                         } => {
                             let texts = self.app.collab.snapshot_texts();
-                            let ts = syssur_lang::suspect::utc_timestamp_now();
-                            let updates = syssur_lang::suspect::plan_acknowledge_edits(
+                            let ts = syssur_analysis::suspect::utc_timestamp_now();
+                            let updates = syssur_analysis::suspect::plan_acknowledge_edits(
                                 &texts,
                                 &self.app.graph,
                                 &link_ids,
@@ -523,11 +523,11 @@ impl TabViewer for CenterTabViewer<'_> {
                                 updates,
                                 format!("Acknowledge {} suspect link(s)", link_ids.len()),
                             );
-                            self.app.traceability_state.selected_links.clear();
+                            self.app.panels.traceability.selected_links.clear();
                         }
                         crate::ui::traceability::TraceabilityAction::ReflagLinks { link_ids } => {
                             let texts = self.app.collab.snapshot_texts();
-                            let updates = syssur_lang::suspect::plan_reflag_edits(
+                            let updates = syssur_analysis::suspect::plan_reflag_edits(
                                 &texts,
                                 &self.app.graph,
                                 &link_ids,
@@ -541,7 +541,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
                         crate::ui::traceability::TraceabilityAction::AssignMissingIds => {
                             let texts = self.app.collab.snapshot_texts();
-                            let updates = syssur_lang::req_engineering::plan_assign_missing_ids(
+                            let updates = syssur_analysis::req_engineering::plan_assign_missing_ids(
                                 &texts,
                                 &self.app.graph,
                             );
@@ -554,7 +554,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
                         crate::ui::traceability::TraceabilityAction::FixDuplicateIds => {
                             let texts = self.app.collab.snapshot_texts();
-                            let updates = syssur_lang::req_engineering::plan_fix_duplicate_ids(
+                            let updates = syssur_analysis::req_engineering::plan_fix_duplicate_ids(
                                 &texts,
                                 &self.app.graph,
                             );
@@ -571,7 +571,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         } => {
                             let texts = self.app.collab.snapshot_texts();
                             let term_lbl = entry.term.clone();
-                            let updates = syssur_lang::req_engineering::plan_add_glossary_term(
+                            let updates = syssur_analysis::req_engineering::plan_add_glossary_term(
                                 &texts,
                                 &self.app.graph,
                                 &pkg_id,
@@ -591,7 +591,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             let texts = self.app.collab.snapshot_texts();
                             let req_name = req_id.short_name().to_string();
                             let updates =
-                                syssur_lang::req_engineering::plan_insert_formalized_constraint(
+                                syssur_analysis::req_engineering::plan_insert_formalized_constraint(
                                     &texts,
                                     &self.app.graph,
                                     &req_id,
@@ -614,24 +614,24 @@ impl TabViewer for CenterTabViewer<'_> {
                 if let Some(action) = crate::ui::hara::show_hara_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.hara_state,
-                    self.app.verification.solver_report.as_ref(),
+                    &mut self.app.panels.hara,
+                    self.app.panels.verification.solver_report.as_ref(),
                     locale,
                 ) {
                     match action {
                         crate::ui::hara::HaraAction::SelectElement(elem_id) => {
-                            self.app.selected_target = SelectedTarget::Element(elem_id);
-                            self.app.inspector_draft.invalidate();
-                            self.app.inspector_open = true;
+                            self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector.draft.invalidate();
+                            self.app.inspector.open = true;
                         }
                         crate::ui::hara::HaraAction::TriggerSmtVerify => {
                             #[cfg(not(target_arch = "wasm32"))]
                             {
                                 let texts = self.app.collab.snapshot_texts();
-                                let res = syssur_lang::eval::verify_workspace_with_solver(
+                                let res = syssur_analysis::eval::verify_workspace_with_solver(
                                     &texts,
                                     &self.app.external_libraries,
-                                    self.app.verification.use_z3,
+                                    self.app.panels.verification.use_z3,
                                 );
                                 let ok_cnt = res
                                     .asil_decompositions
@@ -639,9 +639,9 @@ impl TabViewer for CenterTabViewer<'_> {
                                     .filter(|d| d.overall_valid)
                                     .count();
                                 let total = res.asil_decompositions.len();
-                                self.app.verification.solver_error = None;
-                                self.app.verification.solver_report = Some(res);
-                                self.app.hara_state.status_msg = Some(format!(
+                                self.app.panels.verification.solver_error = None;
+                                self.app.panels.verification.solver_report = Some(res);
+                                self.app.panels.hara.status_msg = Some(format!(
                                     "ASIL SMT: {ok_cnt}/{total} decomposition(s) verified"
                                 ));
                             }
@@ -651,7 +651,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             }
                         }
                         crate::ui::hara::HaraAction::OpenVerificationTab => {
-                            self.app.hara_state.open_verification_requested = true;
+                            self.app.panels.hara.open_verification_requested = true;
                         }
                     }
                 }
@@ -660,48 +660,49 @@ impl TabViewer for CenterTabViewer<'_> {
                 if let Some(elem_id) = crate::ui::tara::show_tara_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.tara_state,
+                    &mut self.app.panels.tara,
                     locale,
                 ) {
-                    self.app.selected_target = SelectedTarget::Element(elem_id);
-                    self.app.inspector_draft.invalidate();
-                    self.app.inspector_open = true;
+                    self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                    self.app.inspector.draft.invalidate();
+                    self.app.inspector.open = true;
                 }
             }
             CenterTab::Variability => {
                 if let Some(action) = crate::ui::variability::show_variability_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.variability_state,
+                    &mut self.app.panels.variability,
                     locale,
                 ) {
                     match action {
                         crate::ui::variability::VariabilityAction::SelectElement(elem_id) => {
-                            self.app.selected_target = SelectedTarget::Element(elem_id);
-                            self.app.inspector_draft.invalidate();
-                            self.app.inspector_open = true;
+                            self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector.draft.invalidate();
+                            self.app.inspector.open = true;
                         }
                         crate::ui::variability::VariabilityAction::VerifyZ3 => {
-                            let model = syssur_lang::variability::extract_variability_model(
+                            let model = syssur_analysis::variability::extract_variability_model(
                                 &self.app.graph,
                             );
                             #[cfg(not(target_arch = "wasm32"))]
                             {
-                                let res = syssur_lang::variability::verify_configuration_with_z3(
-                                    &model,
-                                    &self.app.variability_state.active_selections,
-                                );
-                                self.app.variability_state.status_msg =
+                                let res =
+                                    syssur_analysis::variability::verify_configuration_with_z3(
+                                        &model,
+                                        &self.app.panels.variability.active_selections,
+                                    );
+                                self.app.panels.variability.status_msg =
                                     Some(format!("{} [{}]", res.sat_status, res.engine));
-                                self.app.variability_state.z3_result = Some(res);
+                                self.app.panels.variability.z3_result = Some(res);
                             }
                             #[cfg(target_arch = "wasm32")]
                             {
-                                let eval = syssur_lang::variability::evaluate_configuration(
+                                let eval = syssur_analysis::variability::evaluate_configuration(
                                     &model,
-                                    &self.app.variability_state.active_selections,
+                                    &self.app.panels.variability.active_selections,
                                 );
-                                self.app.variability_state.status_msg =
+                                self.app.panels.variability.status_msg =
                                     Some(if eval.is_consistent {
                                         "CSP/SAT Consistent (Browser)".to_string()
                                     } else {
@@ -714,15 +715,16 @@ impl TabViewer for CenterTabViewer<'_> {
                             base_def,
                             selections,
                         } => {
-                            let model = syssur_lang::variability::extract_variability_model(
+                            let model = syssur_analysis::variability::extract_variability_model(
                                 &self.app.graph,
                             );
-                            let snippet = syssur_lang::variability::materialize_configuration_sysml(
-                                &model,
-                                &name,
-                                &base_def,
-                                &selections,
-                            );
+                            let snippet =
+                                syssur_analysis::variability::materialize_configuration_sysml(
+                                    &model,
+                                    &name,
+                                    &base_def,
+                                    &selections,
+                                );
                             let target_file = model
                                 .points
                                 .first()
@@ -745,7 +747,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                     after.clone(),
                                 ));
                                 self.app.apply_and_broadcast_text(&target_file, &after);
-                                self.app.variability_state.status_msg =
+                                self.app.panels.variability.status_msg =
                                     Some(format!("Materialized `{name}` into {target_file}"));
                             }
                         }
@@ -756,14 +758,14 @@ impl TabViewer for CenterTabViewer<'_> {
                 if let Some(action) = crate::ui::simulation::show_simulation_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.simulation_state,
+                    &mut self.app.panels.simulation,
                     locale,
                 ) {
                     match action {
                         crate::ui::simulation::SimulationAction::SelectElement(elem_id) => {
-                            self.app.selected_target = SelectedTarget::Element(elem_id);
-                            self.app.inspector_draft.invalidate();
-                            self.app.inspector_open = true;
+                            self.app.inspector.selected_target = SelectedTarget::Element(elem_id);
+                            self.app.inspector.draft.invalidate();
+                            self.app.inspector.open = true;
                         }
                         crate::ui::simulation::SimulationAction::ExportText {
                             filename,
@@ -771,7 +773,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             content,
                         } => {
                             let msg = crate::io::export_text_ext(&filename, &ext, &content);
-                            self.app.simulation_state.status_msg = Some(msg);
+                            self.app.panels.simulation.status_msg = Some(msg);
                         }
                     }
                 }
@@ -780,7 +782,7 @@ impl TabViewer for CenterTabViewer<'_> {
                 if let Some(action) = crate::ui::trade_studies::show_trade_studies_view(
                     ui,
                     &self.app.graph,
-                    &mut self.app.trade_studies_state,
+                    &mut self.app.panels.trade_studies,
                     locale,
                 ) {
                     match action {
@@ -790,7 +792,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             content,
                         } => {
                             let msg = crate::io::export_text_ext(&filename, &ext, &content);
-                            self.app.trade_studies_state.status_msg = Some(msg);
+                            self.app.panels.trade_studies.status_msg = Some(msg);
                         }
                     }
                 }
@@ -806,7 +808,7 @@ fn apply_suspect_updates(
     summary: impl Into<String>,
 ) {
     if updates.is_empty() {
-        app.traceability_state.status_msg = Some("No traceability edits needed".to_string());
+        app.panels.traceability.status_msg = Some("No traceability edits needed".to_string());
         return;
     }
     let deltas: Vec<syssur_cmd::FileTextDelta> = updates
@@ -827,7 +829,7 @@ fn apply_suspect_updates(
         })
         .collect();
     if deltas.is_empty() {
-        app.traceability_state.status_msg = Some("No traceability edits needed".to_string());
+        app.panels.traceability.status_msg = Some("No traceability edits needed".to_string());
         return;
     }
     let summary_str = summary.into();
@@ -840,5 +842,5 @@ fn apply_suspect_updates(
         .collect();
     let count = pairs.len();
     app.apply_and_broadcast_texts(&pairs);
-    app.traceability_state.status_msg = Some(format!("{summary_str} ({count} file(s))"));
+    app.panels.traceability.status_msg = Some(format!("{summary_str} ({count} file(s))"));
 }

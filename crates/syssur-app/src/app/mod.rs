@@ -509,6 +509,59 @@ fn shift_orthogonal_endpoint(waypoints: &mut Vec<Point2>, is_start: bool, dx: f3
     }
 }
 
+pub(crate) struct ExplorerUiState {
+    pub(crate) open: bool,
+    pub(crate) tab: ExplorerTab,
+    pub(crate) filter: String,
+    pub(crate) search: String,
+    pub(crate) clipboard: Option<ExplorerClipboard>,
+    pub(crate) lib_browser_search: String,
+    pub(crate) cached_lib_symbols: BTreeMap<String, Vec<LibrarySymbol>>,
+}
+
+pub(crate) struct InspectorUiState {
+    pub(crate) open: bool,
+    pub(crate) tab: InspectorTab,
+    pub(crate) selected_target: SelectedTarget,
+    pub(crate) draft: InspectorDraft,
+}
+
+pub(crate) struct CollabClientState {
+    pub(crate) ws_url: String,
+    pub(crate) ws_client: Option<WsClient>,
+    pub(crate) conn_status: ConnStatus,
+    pub(crate) auto_reconnect: bool,
+    pub(crate) last_reconnect_attempt: f64,
+    pub(crate) local_user_id: String,
+    pub(crate) local_display_name: String,
+    pub(crate) local_user_color: [u8; 3],
+    pub(crate) presence_last_seen: BTreeMap<String, f64>,
+    pub(crate) last_presence_sent: f64,
+    pub(crate) last_sent_presence: Option<syssur_collab::UserPresence>,
+}
+
+#[derive(Default)]
+pub(crate) struct ModalRegistry {
+    pub(crate) io: IoModalState,
+    pub(crate) alm: AlmModalState,
+    pub(crate) migrate: MigrateModalState,
+    pub(crate) docgen: DocGenModalState,
+    pub(crate) governance: GovernanceModalState,
+    pub(crate) rename_dialog: Option<RenameDialog>,
+    pub(crate) split_package_dialog: Option<SplitPackageDialog>,
+}
+
+#[derive(Default)]
+pub(crate) struct DomainViewStates {
+    pub(crate) verification: crate::ui::verification::VerificationPanelState,
+    pub(crate) hara: crate::ui::hara::HaraViewState,
+    pub(crate) tara: crate::ui::tara::TaraViewState,
+    pub(crate) traceability: crate::ui::traceability::TraceabilityViewState,
+    pub(crate) variability: crate::ui::variability::VariabilityViewState,
+    pub(crate) simulation: crate::ui::simulation::SimulationViewState,
+    pub(crate) trade_studies: crate::ui::trade_studies::TradeStudiesViewState,
+}
+
 pub struct SyssurApp {
     pub(crate) project_name: String,
     pub(crate) collab: ProjectCollab,
@@ -516,18 +569,9 @@ pub struct SyssurApp {
     pub(crate) active_root: ElementId,
     pub(crate) wire_mode: WireMode,
     pub(crate) graph: DefinitionGraph,
-    pub(crate) explorer_open: bool,
-    pub(crate) explorer_tab: ExplorerTab,
-    pub(crate) explorer_filter: String,
-    pub(crate) explorer_search: String,
-    pub(crate) explorer_clipboard: Option<ExplorerClipboard>,
     pub(crate) external_libraries: BTreeMap<String, String>,
-    pub(crate) lib_browser_search: String,
-    pub(crate) cached_lib_symbols: BTreeMap<String, Vec<LibrarySymbol>>,
-    pub(crate) inspector_open: bool,
-    pub(crate) inspector_tab: InspectorTab,
-    pub(crate) selected_target: SelectedTarget,
-    pub(crate) inspector_draft: InspectorDraft,
+    pub(crate) explorer: ExplorerUiState,
+    pub(crate) inspector: InspectorUiState,
     pub(crate) view_tabs: BTreeMap<usize, ViewTabState>,
     pub(crate) next_tab_id: usize,
     pub(crate) active_view_tab: Option<usize>,
@@ -535,35 +579,13 @@ pub struct SyssurApp {
     pub(crate) history: CommandHistory,
     pub(crate) command_palette: CommandPaletteState,
     pub(crate) responsive_layout_applied: bool,
-    pub(crate) ws_url: String,
-    pub(crate) ws_client: Option<WsClient>,
-    pub(crate) conn_status: ConnStatus,
-    pub(crate) auto_reconnect: bool,
-    pub(crate) last_reconnect_attempt: f64,
+    pub(crate) net: CollabClientState,
     pub(crate) settings: AppSettings,
-    pub(crate) io_modal: IoModalState,
-    pub(crate) alm_modal: AlmModalState,
-    pub(crate) migrate_modal: MigrateModalState,
-    pub(crate) docgen_modal: DocGenModalState,
-    pub(crate) governance: GovernanceModalState,
-    pub(crate) rename_dialog: Option<RenameDialog>,
-    pub(crate) split_package_dialog: Option<SplitPackageDialog>,
+    pub(crate) modals: ModalRegistry,
+    pub(crate) panels: DomainViewStates,
     pub(crate) save_target: Option<SaveTarget>,
     pub(crate) has_unsaved_changes: bool,
     pub(crate) llm: crate::llm::LlmAssistantState,
-    pub(crate) verification: crate::ui::verification::VerificationPanelState,
-    pub(crate) hara_state: crate::ui::hara::HaraViewState,
-    pub(crate) tara_state: crate::ui::tara::TaraViewState,
-    pub(crate) traceability_state: crate::ui::traceability::TraceabilityViewState,
-    pub(crate) variability_state: crate::ui::variability::VariabilityViewState,
-    pub(crate) simulation_state: crate::ui::simulation::SimulationViewState,
-    pub(crate) trade_studies_state: crate::ui::trade_studies::TradeStudiesViewState,
-    pub(crate) local_user_id: String,
-    pub(crate) local_display_name: String,
-    pub(crate) local_user_color: [u8; 3],
-    pub(crate) presence_last_seen: BTreeMap<String, f64>,
-    pub(crate) last_presence_sent: f64,
-    pub(crate) last_sent_presence: Option<syssur_collab::UserPresence>,
     pub(crate) cjk_fonts: crate::i18n::CjkFontManager,
     #[cfg(target_arch = "wasm32")]
     pub(crate) pending_dropped_files: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
@@ -603,18 +625,22 @@ impl SyssurApp {
             active_root: ElementId::new("RoverSystem::Rover"),
             wire_mode: WireMode::Connect,
             graph: DefinitionGraph::default(),
-            explorer_open: true,
-            explorer_tab: ExplorerTab::Model,
-            explorer_filter: String::new(),
-            explorer_search: String::new(),
-            explorer_clipboard: None,
             external_libraries: BTreeMap::new(),
-            lib_browser_search: String::new(),
-            cached_lib_symbols: BTreeMap::new(),
-            inspector_open: true,
-            inspector_tab: InspectorTab::Details,
-            selected_target: SelectedTarget::None,
-            inspector_draft: InspectorDraft::default(),
+            explorer: ExplorerUiState {
+                open: true,
+                tab: ExplorerTab::Model,
+                filter: String::new(),
+                search: String::new(),
+                clipboard: None,
+                lib_browser_search: String::new(),
+                cached_lib_symbols: BTreeMap::new(),
+            },
+            inspector: InspectorUiState {
+                open: true,
+                tab: InspectorTab::Details,
+                selected_target: SelectedTarget::None,
+                draft: InspectorDraft::default(),
+            },
             view_tabs: BTreeMap::new(),
             next_tab_id: 1,
             active_view_tab: None,
@@ -622,35 +648,25 @@ impl SyssurApp {
             history: CommandHistory::default(),
             command_palette: CommandPaletteState::default(),
             responsive_layout_applied: false,
-            ws_url: "ws://127.0.0.1:8090/ws/projects/rover-system".to_string(),
-            ws_client: None,
-            conn_status: ConnStatus::Offline,
-            auto_reconnect: false,
-            last_reconnect_attempt: 0.0,
+            net: CollabClientState {
+                ws_url: "ws://127.0.0.1:8090/ws/projects/rover-system".to_string(),
+                ws_client: None,
+                conn_status: ConnStatus::Offline,
+                auto_reconnect: false,
+                last_reconnect_attempt: 0.0,
+                local_user_id,
+                local_display_name,
+                local_user_color,
+                presence_last_seen: BTreeMap::new(),
+                last_presence_sent: -100.0,
+                last_sent_presence: None,
+            },
             settings: AppSettings::load_initial(),
-            io_modal: IoModalState::default(),
-            alm_modal: AlmModalState::default(),
-            migrate_modal: MigrateModalState::default(),
-            docgen_modal: DocGenModalState::default(),
-            governance: GovernanceModalState::default(),
-            rename_dialog: None,
-            split_package_dialog: None,
+            modals: ModalRegistry::default(),
+            panels: DomainViewStates::default(),
             save_target: None,
             has_unsaved_changes: false,
             llm: crate::llm::LlmAssistantState::load(),
-            verification: crate::ui::verification::VerificationPanelState::default(),
-            hara_state: crate::ui::hara::HaraViewState::default(),
-            tara_state: crate::ui::tara::TaraViewState::default(),
-            traceability_state: crate::ui::traceability::TraceabilityViewState::default(),
-            variability_state: crate::ui::variability::VariabilityViewState::default(),
-            simulation_state: crate::ui::simulation::SimulationViewState::default(),
-            trade_studies_state: crate::ui::trade_studies::TradeStudiesViewState::default(),
-            local_user_id,
-            local_display_name,
-            local_user_color,
-            presence_last_seen: BTreeMap::new(),
-            last_presence_sent: -100.0,
-            last_sent_presence: None,
             cjk_fonts: crate::i18n::CjkFontManager::default(),
             #[cfg(target_arch = "wasm32")]
             pending_dropped_files: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
@@ -788,9 +804,9 @@ impl SyssurApp {
     fn handle_palette_outcome(&mut self, outcome: PaletteOutcome, ctx: &egui::Context) {
         match outcome {
             PaletteOutcome::SelectElement(id) => {
-                self.selected_target = SelectedTarget::Element(id);
-                self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Details;
+                self.inspector.selected_target = SelectedTarget::Element(id);
+                self.inspector.open = true;
+                self.inspector.tab = InspectorTab::Details;
             }
             PaletteOutcome::OpenView(vid) => {
                 self.open_or_focus_view(&vid);
@@ -826,8 +842,8 @@ impl SyssurApp {
                     save_theme_mode(self.settings.theme);
                     self.settings.save();
                 }
-                PaletteCommand::ToggleExplorer => self.explorer_open = !self.explorer_open,
-                PaletteCommand::ToggleInspector => self.inspector_open = !self.inspector_open,
+                PaletteCommand::ToggleExplorer => self.explorer.open = !self.explorer.open,
+                PaletteCommand::ToggleInspector => self.inspector.open = !self.inspector.open,
                 PaletteCommand::OpenVerification => self.focus_center_tab(CenterTab::Verification),
                 PaletteCommand::OpenTraceability => self.focus_center_tab(CenterTab::Traceability),
                 PaletteCommand::OpenHara => self.focus_center_tab(CenterTab::Hara),
@@ -836,8 +852,8 @@ impl SyssurApp {
                 PaletteCommand::OpenSimulation => self.focus_center_tab(CenterTab::Simulation),
                 PaletteCommand::OpenTradeStudies => self.focus_center_tab(CenterTab::TradeStudies),
                 PaletteCommand::OpenAi => {
-                    self.inspector_open = true;
-                    self.inspector_tab = InspectorTab::Ai;
+                    self.inspector.open = true;
+                    self.inspector.tab = InspectorTab::Ai;
                 }
                 PaletteCommand::OpenSettings => {
                     self.settings.settings_open = true;
@@ -848,13 +864,14 @@ impl SyssurApp {
                     }
                 }
                 PaletteCommand::OpenAlm => {
-                    self.alm_modal.open = true;
+                    self.modals.alm.open = true;
                 }
                 PaletteCommand::ImportSysmlV1 => {
-                    self.migrate_modal.open = true;
+                    self.modals.migrate.open = true;
                 }
                 PaletteCommand::OpenDocGen => {
-                    self.docgen_modal
+                    self.modals
+                        .docgen
                         .open_for_project(&self.project_name, self.settings.locale);
                 }
                 PaletteCommand::ToggleFocusMode => {
@@ -986,7 +1003,7 @@ impl eframe::App for SyssurApp {
             if !cfg!(test) {
                 let w = ctx.content_rect().width();
                 if w > 100.0 && w < 1280.0 {
-                    self.inspector_open = false;
+                    self.inspector.open = false;
                 }
             }
         }
@@ -1008,22 +1025,22 @@ impl eframe::App for SyssurApp {
         self.poll_ws(now);
         self.poll_llm(&ctx);
         self.poll_server_verify();
-        self.simulation_state.tick_playback(&self.graph, now);
-        if let Some(alm_act) = self.alm_modal.poll() {
+        self.panels.simulation.tick_playback(&self.graph, now);
+        if let Some(alm_act) = self.modals.alm.poll() {
             self.apply_alm_ui_action(alm_act);
         }
         self.cjk_fonts
             .poll_and_ensure(&ctx, self.settings.locale, self.settings.settings_open);
-        if self.conn_status != ConnStatus::Offline
-            || self.auto_reconnect
-            || self.simulation_state.playing
+        if self.net.conn_status != ConnStatus::Offline
+            || self.net.auto_reconnect
+            || self.panels.simulation.playing
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         } else if self.llm.is_busy()
             || self.llm.detection_in_progress
             || self.llm.models_fetch_in_progress
-            || self.verification.server_verify_in_flight
-            || self.alm_modal.busy
+            || self.panels.verification.server_verify_in_flight
+            || self.modals.alm.busy
             || self.cjk_fonts.is_loading()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -1039,13 +1056,13 @@ impl eframe::App for SyssurApp {
         self.show_settings_window(&ctx);
         self.show_rename_window(&ctx);
         self.show_split_package_window(&ctx);
-        if self.io_modal.open {
+        if self.modals.io.open {
             paint_modal_backdrop(&ctx, self.settings.theme);
             let texts = self.collab.snapshot_texts();
             let active_scene = self.active_diagram_scene();
             if let Some(io_act) = show_io_modal(
                 &ctx,
-                &mut self.io_modal,
+                &mut self.modals.io,
                 &crate::io::IoModalContext {
                     project_name: &self.project_name,
                     active_file: &self.active_file,
@@ -1081,21 +1098,21 @@ impl eframe::App for SyssurApp {
                 }
             }
         }
-        if self.alm_modal.open {
+        if self.modals.alm.open {
             let workspace_dir = match &self.save_target {
                 Some(SaveTarget::Folder(dir)) => Some(dir.as_path()),
                 Some(SaveTarget::SingleFile { path, .. }) => path.parent(),
                 _ => None,
             };
-            self.alm_modal.maybe_load_workspace_config(workspace_dir);
+            self.modals.alm.maybe_load_workspace_config(workspace_dir);
             let texts = self.collab.snapshot_texts();
             if let Some(alm_act) = show_alm_modal(
                 &ctx,
-                &mut self.alm_modal,
+                &mut self.modals.alm,
                 &crate::ui::alm::AlmModalContext {
                     files: &texts,
                     graph: &self.graph,
-                    ws_url: &self.ws_url,
+                    ws_url: &self.net.ws_url,
                     workspace_dir,
                     locale: self.settings.locale,
                     theme: self.settings.theme,
@@ -1104,11 +1121,11 @@ impl eframe::App for SyssurApp {
                 self.apply_alm_ui_action(alm_act);
             }
         }
-        if self.migrate_modal.open {
+        if self.modals.migrate.open {
             let texts = self.collab.snapshot_texts();
             if let Some(mig_act) = show_migrate_modal(
                 &ctx,
-                &mut self.migrate_modal,
+                &mut self.modals.migrate,
                 &texts,
                 self.settings.locale,
                 self.settings.theme,
@@ -1116,8 +1133,8 @@ impl eframe::App for SyssurApp {
                 self.apply_migrate_ui_action(mig_act);
             }
         }
-        if self.docgen_modal.open {
-            let cjk_script = match self.docgen_modal.spec.locale {
+        if self.modals.docgen.open {
+            let cjk_script = match self.modals.docgen.spec.locale {
                 syssur_docgen::DocLocale::Ko => Some(crate::i18n::fonts::CjkScript::Korean),
                 syssur_docgen::DocLocale::Ja => Some(crate::i18n::fonts::CjkScript::Japanese),
                 syssur_docgen::DocLocale::ZhCn => {
@@ -1134,7 +1151,7 @@ impl eframe::App for SyssurApp {
                 locale: self.settings.locale,
                 theme: self.settings.theme,
             };
-            if let Some(status) = show_docgen_modal(&ctx, &mut self.docgen_modal, &dctx) {
+            if let Some(status) = show_docgen_modal(&ctx, &mut self.modals.docgen, &dctx) {
                 self.status_line = status;
             }
         }
@@ -1142,9 +1159,9 @@ impl eframe::App for SyssurApp {
             let palette = crate::ui::theme::ThemePalette::for_mode(self.settings.theme);
             show_governance_modal(
                 &ctx,
-                &mut self.governance,
-                &self.ws_url,
-                self.conn_status,
+                &mut self.modals.governance,
+                &self.net.ws_url,
+                self.net.conn_status,
                 &self.graph,
                 self.settings.locale,
                 &palette,
@@ -1161,8 +1178,8 @@ impl eframe::App for SyssurApp {
                     .style(dock_style(theme, ui.style().as_ref()))
                     .show_inside(ui, &mut viewer);
                 self.center_dock = dock;
-                if self.hara_state.open_verification_requested {
-                    self.hara_state.open_verification_requested = false;
+                if self.panels.hara.open_verification_requested {
+                    self.panels.hara.open_verification_requested = false;
                     self.focus_center_tab(CenterTab::Verification);
                 }
             });
@@ -1272,8 +1289,8 @@ impl SyssurApp {
             if files.is_empty() {
                 self.collab = ProjectCollab::default();
                 self.history = CommandHistory::default();
-                self.selected_target = SelectedTarget::None;
-                self.inspector_draft.invalidate();
+                self.inspector.selected_target = SelectedTarget::None;
+                self.inspector.draft.invalidate();
                 self.active_file.clear();
                 self.has_unsaved_changes = false;
                 self.reparse_and_relayout();
@@ -1324,7 +1341,7 @@ impl SyssurApp {
             self.active_file = self.collab.files.keys().next().cloned().unwrap_or_default();
         }
         if any_changed {
-            self.inspector_draft.invalidate();
+            self.inspector.draft.invalidate();
             self.has_unsaved_changes = false;
             self.reparse_and_relayout();
             self.status_line = "Synced workspace changes from VS Code".to_string();

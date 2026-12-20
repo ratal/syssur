@@ -479,6 +479,41 @@ pub fn build_layout_input_for_view(
     (input, meta)
 }
 
+/// Formats a node display title for SVG rendering (uses `:>>` when self-redefining).
+pub(crate) fn format_node_title(
+    node: &syssur_layout::PositionedNode,
+    meta: Option<&NodeMeta>,
+) -> String {
+    match (
+        meta.and_then(|m| m.type_name.as_deref()),
+        meta.and_then(|m| m.specializes.as_deref()),
+    ) {
+        (Some(tn), _) => format!("{} : {tn}", node.label),
+        (None, Some(sp)) if sp == node.label => format!(":>> {}", node.label),
+        (None, Some(sp)) => format!("{} :> {sp}", node.label),
+        (None, None) => node.label.clone(),
+    }
+}
+
+/// Formats a node display title with optional multiplicity suffix for text exporters (Mermaid/PlantUML).
+pub(crate) fn format_node_title_with_mult(
+    node: &syssur_layout::PositionedNode,
+    meta: Option<&NodeMeta>,
+) -> String {
+    let mut title = match (
+        meta.and_then(|m| m.type_name.as_deref()),
+        meta.and_then(|m| m.specializes.as_deref()),
+    ) {
+        (Some(tn), _) => format!("{} : {tn}", node.label),
+        (None, Some(sp)) => format!("{} :> {sp}", node.label),
+        (None, None) => node.label.clone(),
+    };
+    if let Some(mult) = meta.and_then(|m| m.multiplicity) {
+        title.push_str(&format!(" [{mult}]"));
+    }
+    title
+}
+
 #[cfg(test)]
 mod tests {
     use super::badges_for_element;

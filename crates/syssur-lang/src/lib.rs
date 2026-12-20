@@ -4,22 +4,14 @@
 
 mod ast_util;
 pub mod completion;
-pub mod cyber;
-pub mod eval;
 mod extract;
 pub mod highlight;
 pub mod interchange;
 pub mod lint;
 pub mod rdf;
-pub mod req_engineering;
 mod resolve;
-pub mod safety;
-pub mod safety_analysis;
-pub mod safety_smt;
 pub mod stdlib_catalog;
-pub mod suspect;
 pub mod units;
-pub mod variability;
 pub mod visibility;
 
 #[cfg(test)]
@@ -198,6 +190,14 @@ fn prepared_standard_library() -> &'static Arc<PreparedLibrary> {
     PREPARED_STDLIB.get_or_init(build_prepared_standard_library)
 }
 
+/// Installs the prepared OMG SysML v2 Standard Library (and Syssur ambient metadata) into `model`.
+pub fn install_prepared_stdlib(model: &mut Model) -> Result<(), String> {
+    prepared_standard_library()
+        .clone()
+        .install(model)
+        .map_err(|e| format!("Failed to install OMG SysML v2 stdlib: {e}"))
+}
+
 #[derive(Clone, Debug)]
 pub struct WorkspaceParseResult {
     pub graph: DefinitionGraph,
@@ -324,67 +324,6 @@ impl SysmlEngine {
                 lint_diag.message.clone(),
             )) {
                 graph.diagnostics.push(lint_diag);
-            }
-        }
-        if lint_opts.enabled {
-            for safety_diag in safety::run_iso26262_lint(&graph) {
-                if seen_diags.insert((
-                    safety_diag.span.file.clone(),
-                    safety_diag.span.start,
-                    safety_diag.span.end,
-                    safety_diag.message.clone(),
-                )) {
-                    graph.diagnostics.push(safety_diag);
-                }
-            }
-            for cyber_diag in cyber::run_iso21434_lint(&graph) {
-                if seen_diags.insert((
-                    cyber_diag.span.file.clone(),
-                    cyber_diag.span.start,
-                    cyber_diag.span.end,
-                    cyber_diag.message.clone(),
-                )) {
-                    graph.diagnostics.push(cyber_diag);
-                }
-            }
-            for suspect_diag in suspect::run_suspect_lint(&graph) {
-                if seen_diags.insert((
-                    suspect_diag.span.file.clone(),
-                    suspect_diag.span.start,
-                    suspect_diag.span.end,
-                    suspect_diag.message.clone(),
-                )) {
-                    graph.diagnostics.push(suspect_diag);
-                }
-            }
-        }
-        for req_diag in req_engineering::run_req_engineering_lint(&graph, files, lint_opts.enabled)
-        {
-            if seen_diags.insert((
-                req_diag.span.file.clone(),
-                req_diag.span.start,
-                req_diag.span.end,
-                req_diag.message.clone(),
-            )) {
-                graph.diagnostics.push(req_diag);
-            }
-        }
-
-        if graph
-            .metadata_annotations
-            .iter()
-            .any(|a| a.metaclass.rsplit("::").next() == Some("SuspectBaseline"))
-        {
-            let rep = suspect::analyze_suspect_links(&graph);
-            for (elem_id, status) in rep.impacted_elements {
-                let impact = match status {
-                    suspect::SuspectStatus::DirectSuspect => syssur_model::SuspectImpact::Direct,
-                    suspect::SuspectStatus::TransitiveSuspect => {
-                        syssur_model::SuspectImpact::Transitive
-                    }
-                    _ => continue,
-                };
-                graph.suspect_elements.insert(elem_id, impact);
             }
         }
 

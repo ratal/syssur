@@ -66,7 +66,7 @@ fn build_model_with_libraries(
     Ok(model)
 }
 
-pub(crate) fn run_with_large_stack<F, R>(f: F) -> R
+pub fn run_with_large_stack<F, R>(f: F) -> R
 where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,

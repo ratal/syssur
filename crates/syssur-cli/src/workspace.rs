@@ -2,7 +2,6 @@ use futures_util::{SinkExt, StreamExt};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use syssur_collab::{ProjectCollab, SyncMessage};
-use syssur_lang::SysmlEngine;
 use syssur_model::DefinitionGraph;
 use syssur_store::{ProjectStore, StoreBackend, StoredFileSnapshot};
 use tokio_tungstenite::connect_async;
@@ -31,7 +30,12 @@ impl WorkspaceSession {
         external_libraries: BTreeMap<String, String>,
     ) -> Result<Self, String> {
         let (collab, files) = load_source(&source).await?;
-        let graph = SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
+        let graph = syssur_analysis::parse_and_analyze_workspace(
+            &files,
+            &external_libraries,
+            &syssur_lang::lint::LintOptions::default(),
+        )
+        .graph;
         Ok(Self {
             source,
             collab,
@@ -47,7 +51,12 @@ impl WorkspaceSession {
             let _ = collab.open_file(path, text);
         }
         let external_libraries = BTreeMap::new();
-        let graph = SysmlEngine::parse_workspace_with_libraries(&files, &external_libraries).graph;
+        let graph = syssur_analysis::parse_and_analyze_workspace(
+            &files,
+            &external_libraries,
+            &syssur_lang::lint::LintOptions::default(),
+        )
+        .graph;
         Self {
             source: WorkspaceSource::InMemory(files.clone()),
             collab,
@@ -61,14 +70,22 @@ impl WorkspaceSession {
         let (collab, files) = load_source(&self.source).await?;
         self.collab = collab;
         self.files = files;
-        self.graph =
-            SysmlEngine::parse_workspace_with_libraries(&self.files, &self.external_libraries)
-                .graph;
+        self.graph = syssur_analysis::parse_and_analyze_workspace(
+            &self.files,
+            &self.external_libraries,
+            &syssur_lang::lint::LintOptions::default(),
+        )
+        .graph;
         Ok(())
     }
 
     pub fn parse_files(&self, files: &BTreeMap<String, String>) -> DefinitionGraph {
-        SysmlEngine::parse_workspace_with_libraries(files, &self.external_libraries).graph
+        syssur_analysis::parse_and_analyze_workspace(
+            files,
+            &self.external_libraries,
+            &syssur_lang::lint::LintOptions::default(),
+        )
+        .graph
     }
 
     pub async fn commit_files(

@@ -4,7 +4,7 @@ use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::theme::ThemePalette;
 use egui::{Button, Color32, RichText, ScrollArea, Stroke, TextEdit, Ui};
 use std::collections::BTreeMap;
-use syssur_lang::variability::{
+use syssur_analysis::variability::{
     autocomplete_configuration, evaluate_configuration, extract_variability_model,
     format_variability_csv, format_variability_markdown, ConstraintEvalStatus,
     VariabilityConstraintKind, VariabilityModel, VariationDiscipline, VariationPoint,
@@ -110,7 +110,7 @@ pub(crate) fn show_variability_view(
 fn show_matrix_subview(
     ui: &mut Ui,
     model: &VariabilityModel,
-    eval: &syssur_lang::variability::ConfigurationEvalResult,
+    eval: &syssur_analysis::variability::ConfigurationEvalResult,
     state: &mut VariabilityViewState,
     palette: &ThemePalette,
 ) -> Option<VariabilityAction> {
@@ -321,7 +321,7 @@ fn show_matrix_subview(
 fn show_constraints_subview(
     ui: &mut Ui,
     model: &VariabilityModel,
-    eval: &syssur_lang::variability::ConfigurationEvalResult,
+    eval: &syssur_analysis::variability::ConfigurationEvalResult,
     state: &mut VariabilityViewState,
     palette: &ThemePalette,
 ) -> Option<VariabilityAction> {
@@ -443,7 +443,7 @@ fn point_matches_query(point: &VariationPoint, q: &str) -> bool {
             .any(|v| v.name.to_ascii_lowercase().contains(q))
 }
 
-fn build_variant_tooltip(variant: &syssur_lang::variability::VariantOption) -> String {
+fn build_variant_tooltip(variant: &syssur_analysis::variability::VariantOption) -> String {
     let mut lines = Vec::new();
     if let Some(ref td) = variant.type_name {
         lines.push(format!("Type: {td}"));

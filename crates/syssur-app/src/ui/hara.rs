@@ -4,12 +4,12 @@ use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::fta_canvas::{show_fta_canvas, FtaCanvasState};
 use crate::ui::theme::ThemePalette;
 use egui::{Color32, ComboBox, RichText, ScrollArea, TextEdit, Ui};
-use syssur_lang::eval::SmtVerifyResponse;
-use syssur_lang::safety::{
+use syssur_analysis::eval::SmtVerifyResponse;
+use syssur_analysis::safety::{
     extract_hara_rows, format_hara_csv, format_hara_markdown, AsilLevel, Controllability, Exposure,
     Severity,
 };
-use syssur_lang::safety_analysis::{
+use syssur_analysis::safety_analysis::{
     format_fmea_csv, format_fmea_markdown, format_fta_mermaid, format_fta_open_psa_xml,
     format_fta_svg, generate_fmea, generate_fta, ActionPriority, DEFAULT_MISSION_HOURS,
 };

@@ -91,7 +91,7 @@ pub(super) fn can_transfer_in_explorer(
 
 impl SyssurApp {
     pub(crate) fn show_left_explorer(&mut self, ui: &mut Ui) {
-        if !self.explorer_open {
+        if !self.explorer.open {
             return;
         }
         let locale = self.settings.locale;
@@ -121,44 +121,44 @@ impl SyssurApp {
 
                 ui.horizontal(|ui| {
                     ui.selectable_value(
-                        &mut self.explorer_tab,
+                        &mut self.explorer.tab,
                         ExplorerTab::Model,
                         tr(locale, TextKey::ExpTabModel),
                     );
                     ui.selectable_value(
-                        &mut self.explorer_tab,
+                        &mut self.explorer.tab,
                         ExplorerTab::Instances,
                         tr(locale, TextKey::ExpTabInstances),
                     );
                     ui.selectable_value(
-                        &mut self.explorer_tab,
+                        &mut self.explorer.tab,
                         ExplorerTab::Libraries,
                         tr(locale, TextKey::ExpTabLibs),
                     );
                 });
                 ui.separator();
 
-                if self.explorer_tab == ExplorerTab::Model {
+                if self.explorer.tab == ExplorerTab::Model {
                     ui.horizontal(|ui| {
-                        let clear_w = if self.explorer_filter.is_empty() {
+                        let clear_w = if self.explorer.filter.is_empty() {
                             0.0
                         } else {
                             22.0
                         };
                         ui.add(
-                            TextEdit::singleline(&mut self.explorer_filter)
+                            TextEdit::singleline(&mut self.explorer.filter)
                                 .desired_width((ui.available_width() - clear_w).max(80.0))
                                 .hint_text(tr(locale, TextKey::ExpFilterHint)),
                         );
-                        if !self.explorer_filter.is_empty() && ui.small_button("×").clicked() {
-                            self.explorer_filter.clear();
+                        if !self.explorer.filter.is_empty() && ui.small_button("×").clicked() {
+                            self.explorer.filter.clear();
                         }
                     });
                     ui.separator();
                 }
 
                 let mut clear_clipboard = false;
-                if let Some(cb) = &self.explorer_clipboard {
+                if let Some(cb) = &self.explorer.clipboard {
                     let banner_id = match cb.mode {
                         ExplorerClipboardMode::Cut => "explorer-cut-banner",
                         ExplorerClipboardMode::Copy => "explorer-copied-banner",
@@ -181,10 +181,10 @@ impl SyssurApp {
                     ui.separator();
                 }
                 if clear_clipboard {
-                    self.explorer_clipboard = None;
+                    self.explorer.clipboard = None;
                 }
 
-                let clipboard_snapshot = self.explorer_clipboard.clone();
+                let clipboard_snapshot = self.explorer.clipboard.clone();
                 let suspect_snapshot = self.graph.suspect_elements.clone();
                 let mut actions = ExplorerActions {
                     clipboard: clipboard_snapshot.as_ref(),
@@ -210,8 +210,8 @@ impl SyssurApp {
                 #[allow(unused_mut)]
                 let mut open_mount_modal = false;
 
-                let filter_q = self.explorer_filter.trim().to_ascii_lowercase();
-                ScrollArea::vertical().show(ui, |ui| match self.explorer_tab {
+                let filter_q = self.explorer.filter.trim().to_ascii_lowercase();
+                ScrollArea::vertical().show(ui, |ui| match self.explorer.tab {
                     ExplorerTab::Model => {
                         let mut root_packages: Vec<_> = self
                             .graph
@@ -231,7 +231,7 @@ impl SyssurApp {
                         let mut rendered_any = false;
                         let tree_view = ExplorerTreeView {
                             graph: &self.graph,
-                            selected_target: &self.selected_target,
+                            selected_target: &self.inspector.selected_target,
                             filter_q: &filter_q,
                         };
                         for pkg in root_packages {
@@ -246,7 +246,7 @@ impl SyssurApp {
                                 &tree_view,
                                 pkg,
                                 0,
-                                &mut self.explorer_search,
+                                &mut self.explorer.search,
                                 &mut actions,
                             );
                         }
@@ -262,14 +262,14 @@ impl SyssurApp {
                         if let Some(tree) =
                             InstanceNode::expand_from_graph(&self.graph, &self.active_root, 4)
                         {
-                            let mut sel_path = match &self.selected_target {
+                            let mut sel_path = match &self.inspector.selected_target {
                                 SelectedTarget::Node { path, .. } => Some(path.clone()),
                                 _ => None,
                             };
                             render_instance_tree_ui(ui, &tree, &mut sel_path);
                             if let Some(p) = sel_path {
                                 if let Some(leaf) = p.leaf().cloned() {
-                                    self.selected_target = SelectedTarget::Node {
+                                    self.inspector.selected_target = SelectedTarget::Node {
                                         path: p,
                                         element_id: leaf,
                                     };
@@ -288,13 +288,13 @@ impl SyssurApp {
                             &libraries::LibrariesTabCtx {
                                 graph: &self.graph,
                                 active_file: &self.active_file,
-                                selected_target: &self.selected_target,
+                                selected_target: &self.inspector.selected_target,
                                 external_libraries: &self.external_libraries,
                                 palette: &palette,
                                 locale,
                             },
-                            &mut self.lib_browser_search,
-                            &mut self.cached_lib_symbols,
+                            &mut self.explorer.lib_browser_search,
+                            &mut self.explorer.cached_lib_symbols,
                             &mut actions,
                         );
                         select_target = lib_out.select_target;
@@ -325,14 +325,14 @@ impl SyssurApp {
                 }
 
                 if let Some(target) = select_target {
-                    self.selected_target = target;
+                    self.inspector.selected_target = target;
                     if let Some(tab) = select_target_tab {
-                        self.inspector_tab = tab;
+                        self.inspector.tab = tab;
                     }
                 }
                 if let Some(elem) = actions.select_elem {
-                    self.selected_target = SelectedTarget::Element(elem);
-                    self.inspector_tab = InspectorTab::Details;
+                    self.inspector.selected_target = SelectedTarget::Element(elem);
+                    self.inspector.tab = InspectorTab::Details;
                 }
                 if let Some(name) = unmount_lib {
                     self.unmount_external_library(&name);
@@ -341,9 +341,9 @@ impl SyssurApp {
                     self.mount_external_libraries(files);
                 }
                 if open_mount_modal {
-                    self.io_modal.kind = IoModalKind::Import;
-                    self.io_modal.mount_as_library = true;
-                    self.io_modal.open = true;
+                    self.modals.io.kind = IoModalKind::Import;
+                    self.modals.io.mount_as_library = true;
+                    self.modals.io.open = true;
                 }
                 if let Some(vid) = actions.open_view_id {
                     self.open_or_focus_view(&vid);
@@ -353,7 +353,7 @@ impl SyssurApp {
                 }
                 if let Some((eid, file)) = actions.rename_req {
                     let old_name = eid.short_name().to_string();
-                    self.rename_dialog = Some(RenameDialog {
+                    self.modals.rename_dialog = Some(RenameDialog {
                         new_name: old_name.clone(),
                         old_name,
                         file,

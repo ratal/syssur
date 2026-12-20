@@ -5687,6 +5687,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "syssur-analysis"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysmlv2-model",
+ "sysmlv2-solve",
+ "sysmlv2-syntax",
+ "syssur-lang",
+ "syssur-model",
+]
+
+[[package]]
 name = "syssur-app"
 version = "0.1.0"
 dependencies = [
@@ -5703,6 +5716,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "syssur-alm",
+ "syssur-analysis",
  "syssur-autosar",
  "syssur-cmd",
  "syssur-collab",
@@ -5757,6 +5771,7 @@ dependencies = [
  "serde",
  "serde_json",
  "syssur-alm",
+ "syssur-analysis",
  "syssur-autosar",
  "syssur-cmd",
  "syssur-collab",
@@ -5802,6 +5817,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "syssur-analysis",
  "syssur-export",
  "syssur-lang",
  "syssur-model",
@@ -5832,7 +5848,6 @@ dependencies = [
  "serde_json",
  "sysmlv2-lint",
  "sysmlv2-model",
- "sysmlv2-solve",
  "sysmlv2-syntax",
  "syssur-model",
  "uuid",
@@ -5880,6 +5895,7 @@ dependencies = [
  "serde",
  "serde_json",
  "syssur-alm",
+ "syssur-analysis",
  "syssur-auth",
  "syssur-cmd",
  "syssur-collab",

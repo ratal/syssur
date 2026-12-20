@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Read-only code health audit for the Syssur Rust workspace.
+
+Reports:
+  - Per-crate source file and line counts
+  - Non-test, non-preset Rust source files exceeding `--max-file-lines` (default 800)
+  - Non-test functions exceeding `--max-fn-lines` (default 200)
+  - Fails with exit code 1 if any `#[allow(clippy::...)]` or `#![allow(clippy::...)]` exists in `crates/`
+"""
+
+import argparse
+import glob
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CRATES = ROOT / "crates"
+
+ALLOW_CLIPPY_RE = re.compile(r"#!?\[allow\(clippy::")
+FN_RE = re.compile(
+    r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z0-9_]+)"
+)
+
+
+def is_test_or_data_file(rel: str) -> bool:
+    parts = rel.split("/")
+    if "tests" in parts or rel.endswith("/tests.rs") or rel.endswith("_tests.rs"):
+        return True
+    if rel.endswith("io/presets.rs") or rel.endswith("i18n/keys.rs"):
+        return True
+    return False
+
+
+def scan_functions(path: Path) -> list[tuple[int, str, int]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out: list[tuple[int, str, int]] = []
+    i = 0
+    while i < len(lines):
+        m = FN_RE.match(lines[i])
+        if m:
+            name = m.group(2)
+            start = i
+            depth = 0
+            opened = False
+            j = i
+            while j < len(lines):
+                line = lines[j]
+                if "{" in line:
+                    depth += line.count("{")
+                    opened = True
+                if "}" in line:
+                    depth -= line.count("}")
+                if opened and depth <= 0:
+                    break
+                j += 1
+            length = j - start + 1
+            out.append((length, name, start + 1))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check Syssur workspace code health.")
+    parser.add_argument("--max-file-lines", type=int, default=800)
+    parser.add_argument("--max-fn-lines", type=int, default=200)
+    parser.add_argument("--top", type=int, default=20)
+    args = parser.parse_args()
+
+    allow_hits: list[str] = []
+    crate_stats: list[tuple[str, int, int]] = []
+    large_files: list[tuple[int, str]] = []
+    long_fns: list[tuple[int, str, int, str]] = []
+
+    for crate_dir in sorted(p for p in CRATES.iterdir() if p.is_dir()):
+        src_dir = crate_dir / "src"
+        if not src_dir.is_dir():
+            continue
+        files = sorted(src_dir.rglob("*.rs"))
+        total_lines = 0
+        for f in files:
+            rel = str(f.relative_to(ROOT))
+            txt = f.read_text(encoding="utf-8")
+            nlines = txt.count("\n") + (0 if txt.endswith("\n") or not txt else 1)
+            total_lines += nlines
+
+            for lineno, line in enumerate(txt.splitlines(), 1):
+                if ALLOW_CLIPPY_RE.search(line):
+                    allow_hits.append(f"{rel}:{lineno}: {line.strip()}")
+
+            if not is_test_or_data_file(rel):
+                if nlines > args.max_file_lines:
+                    large_files.append((nlines, rel))
+                for flen, fname, fline in scan_functions(f):
+                    if flen > args.max_fn_lines:
+                        long_fns.append((flen, rel, fline, fname))
+
+        crate_stats.append((crate_dir.name, len(files), total_lines))
+
+    total_files = sum(c[1] for c in crate_stats)
+    total_loc = sum(c[2] for c in crate_stats)
+
+    print("=== CRATE SIZES (src/*.rs) ===")
+    for name, nf, nl in sorted(crate_stats, key=lambda x: x[2], reverse=True):
+        print(f"  {name:18s} {nf:4d} files  {nl:7d} lines")
+    print(f"  {'TOTAL':18s} {total_files:4d} files  {total_loc:7d} lines")
+
+    large_files.sort(reverse=True)
+    print(f"\n=== FILES > {args.max_file_lines} LINES (non-test, non-preset): {len(large_files)} ===")
+    for nl, rel in large_files[: args.top]:
+        print(f"  {nl:5d}  {rel}")
+
+    long_fns.sort(reverse=True)
+    print(f"\n=== FUNCTIONS > {args.max_fn_lines} LINES (non-test, non-preset): {len(long_fns)} ===")
+    for flen, rel, fline, fname in long_fns[: args.top]:
+        print(f"  {flen:5d}  {rel}:{fline}  {fname}")
+
+    print(f"\n=== #[allow(clippy::...)] IN crates/: {len(allow_hits)} ===")
+    for hit in allow_hits:
+        print(f"  {hit}")
+
+    if allow_hits:
+        print("\nFAIL: forbidden #[allow(clippy::...)] attribute(s) found.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

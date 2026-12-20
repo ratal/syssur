@@ -1,8 +1,11 @@
 //! Interactive ISO/SAE 21434 MITRE CWE Attack Tree vector canvas rendered via `egui::Painter`.
 
 use crate::ui::theme::ThemePalette;
+use crate::ui::tree_canvas::{
+    layout_tree, paint_orthogonal_connector, subtree_width, PlacedTreeNode, TreeLayoutMetrics,
+};
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use syssur_lang::cyber::{
+use syssur_analysis::cyber::{
     AttackTree, AttackTreeGateKind, AttackTreeNode, AttackTreeNodeKind, FeasibilityLevel,
 };
 use syssur_model::ElementId;
@@ -24,50 +27,11 @@ impl Default for AttackCanvasState {
     }
 }
 
-struct PlacedNode<'a> {
-    node: &'a AttackTreeNode,
-    world_pos: Pos2,
-    parent_world: Option<Pos2>,
-}
-
 const LEAF_SLOT_W: f32 = 186.0;
 const LEVEL_STEP_Y: f32 = 108.0;
 
-fn subtree_width(node: &AttackTreeNode) -> f32 {
-    if node.children.is_empty() {
-        LEAF_SLOT_W
-    } else {
-        node.children
-            .iter()
-            .map(subtree_width)
-            .sum::<f32>()
-            .max(LEAF_SLOT_W)
-    }
-}
-
-fn layout_tree<'a>(
-    node: &'a AttackTreeNode,
-    left: f32,
-    depth: usize,
-    parent: Option<Pos2>,
-    out: &mut Vec<PlacedNode<'a>>,
-) {
-    let w = subtree_width(node);
-    let cx = left + w * 0.5;
-    let cy = 46.0 + (depth as f32) * LEVEL_STEP_Y;
-    let pos = Pos2::new(cx, cy);
-    out.push(PlacedNode {
-        node,
-        world_pos: pos,
-        parent_world: parent,
-    });
-    let children_w: f32 = node.children.iter().map(subtree_width).sum();
-    let mut cursor = left + (w - children_w) * 0.5;
-    for ch in &node.children {
-        let cw = subtree_width(ch);
-        layout_tree(ch, cursor, depth + 1, Some(pos), out);
-        cursor += cw;
-    }
+fn attack_children(node: &AttackTreeNode) -> &[AttackTreeNode] {
+    &node.children
 }
 
 fn feas_color32(lvl: FeasibilityLevel) -> Color32 {
@@ -82,9 +46,18 @@ pub(crate) fn show_attack_canvas(
     state: &mut AttackCanvasState,
 ) -> Option<ElementId> {
     let palette = ThemePalette::from_visuals(ui.visuals());
-    let mut placed = Vec::new();
-    let tree_w = subtree_width(&tree.root).max(400.0);
-    layout_tree(&tree.root, 0.0, 0, None, &mut placed);
+    let mut placed: Vec<PlacedTreeNode<'_, AttackTreeNode>> = Vec::new();
+    let tree_w = subtree_width(&tree.root, attack_children, LEAF_SLOT_W).max(400.0);
+    layout_tree(
+        &tree.root,
+        TreeLayoutMetrics {
+            top_y: 46.0,
+            level_step_y: LEVEL_STEP_Y,
+            leaf_slot_w: LEAF_SLOT_W,
+        },
+        attack_children,
+        &mut placed,
+    );
     let max_y = placed
         .iter()
         .map(|p| p.world_pos.y)
@@ -141,13 +114,7 @@ pub(crate) fn show_attack_canvas(
         if let Some(parent_wp) = p.parent_world {
             let p1 = to_screen(Pos2::new(parent_wp.x, parent_wp.y + 22.0));
             let p2 = to_screen(Pos2::new(p.world_pos.x, p.world_pos.y - 22.0));
-            let mid_y = (p1.y + p2.y) * 0.5;
-            painter.line_segment([p1, Pos2::new(p1.x, mid_y)], line_stroke);
-            painter.line_segment(
-                [Pos2::new(p1.x, mid_y), Pos2::new(p2.x, mid_y)],
-                line_stroke,
-            );
-            painter.line_segment([Pos2::new(p2.x, mid_y), p2], line_stroke);
+            paint_orthogonal_connector(&painter, p1, p2, line_stroke);
         }
     }
 

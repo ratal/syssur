@@ -227,8 +227,8 @@ impl SyssurApp {
             }
             CanvasAction::SelectNode { path } => {
                 if let Some(leaf) = path.leaf().cloned() {
-                    self.inspector_tab = InspectorTab::Details;
-                    self.selected_target = SelectedTarget::Node {
+                    self.inspector.tab = InspectorTab::Details;
+                    self.inspector.selected_target = SelectedTarget::Node {
                         path,
                         element_id: leaf,
                     };
@@ -239,7 +239,7 @@ impl SyssurApp {
                 node_label,
                 port_name,
             } => {
-                self.inspector_tab = InspectorTab::Details;
+                self.inspector.tab = InspectorTab::Details;
                 let node_key = node_path.canonical_key();
                 let (port_type, direction, is_conjugated, side, fallback_file, meta_type_def) =
                     self.view_tabs
@@ -283,7 +283,7 @@ impl SyssurApp {
                 .map(|(pu, _)| pu.span.file)
                 .filter(|f| !f.is_empty())
                 .unwrap_or(fallback_file);
-                self.selected_target = SelectedTarget::Port {
+                self.inspector.selected_target = SelectedTarget::Port {
                     node_key,
                     owner_label: node_label,
                     port_name,
@@ -356,8 +356,8 @@ impl SyssurApp {
             }
             CanvasAction::SelectEdge { index } => {
                 if let Some(target) = self.resolve_edge_target(tab_id, index) {
-                    self.inspector_tab = InspectorTab::Details;
-                    self.selected_target = target;
+                    self.inspector.tab = InspectorTab::Details;
+                    self.inspector.selected_target = target;
                 }
             }
             CanvasAction::DeleteEdge { index } => {
@@ -373,7 +373,7 @@ impl SyssurApp {
             }
             CanvasAction::RequestRename { element, file } => {
                 let old_name = element.short_name().to_string();
-                self.rename_dialog = Some(RenameDialog {
+                self.modals.rename_dialog = Some(RenameDialog {
                     new_name: old_name.clone(),
                     old_name,
                     file,
@@ -385,7 +385,7 @@ impl SyssurApp {
                     kind_hint: None,
                     name: element.short_name().to_string(),
                 });
-                self.selected_target = SelectedTarget::None;
+                self.inspector.selected_target = SelectedTarget::None;
             }
             CanvasAction::JumpToSource { file, element } => {
                 let resolved_span = element
@@ -394,15 +394,15 @@ impl SyssurApp {
                     .filter(|(f, _, _)| !f.is_empty() && self.collab.files.contains_key(f));
                 if let Some((sp_file, start, end)) = resolved_span {
                     self.active_file = sp_file.clone();
-                    self.inspector_open = true;
-                    self.inspector_tab = InspectorTab::Code;
-                    self.inspector_draft.code_editor.pending_jump =
+                    self.inspector.open = true;
+                    self.inspector.tab = InspectorTab::Code;
+                    self.inspector.draft.code_editor.pending_jump =
                         Some((sp_file.clone(), start, end));
                     self.status_line = format!("Opened {sp_file} at element declaration");
                 } else if self.collab.files.contains_key(&file) {
                     self.active_file = file.clone();
-                    self.inspector_open = true;
-                    self.inspector_tab = InspectorTab::Code;
+                    self.inspector.open = true;
+                    self.inspector.tab = InspectorTab::Code;
                     self.status_line = format!("Opened {file}");
                 }
             }
@@ -557,7 +557,7 @@ impl SyssurApp {
                 self.command_palette.close();
                 return;
             }
-            self.explorer_clipboard = None;
+            self.explorer.clipboard = None;
             for tab in self.view_tabs.values_mut() {
                 tab.active_tool = None;
                 tab.canvas.cancel_interactions();
@@ -576,7 +576,7 @@ impl SyssurApp {
             if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Y)) {
                 self.redo();
             }
-            if matches!(self.selected_target, SelectedTarget::Element(_)) {
+            if matches!(self.inspector.selected_target, SelectedTarget::Element(_)) {
                 let cut_pressed = ctx.input(|i| {
                     (i.modifiers.command && i.key_pressed(egui::Key::X))
                         || i.events.iter().any(|e| matches!(e, egui::Event::Cut))
@@ -585,7 +585,7 @@ impl SyssurApp {
                     (i.modifiers.command && i.key_pressed(egui::Key::C))
                         || i.events.iter().any(|e| matches!(e, egui::Event::Copy))
                 });
-                let paste_pressed = self.explorer_clipboard.is_some()
+                let paste_pressed = self.explorer.clipboard.is_some()
                     && ctx.input(|i| {
                         (i.modifiers.command && i.key_pressed(egui::Key::V))
                             || i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))
@@ -604,16 +604,16 @@ impl SyssurApp {
     pub(crate) fn open_rename_for_selected(&mut self) {
         if let SelectedTarget::Port {
             port_name, file, ..
-        } = &self.selected_target
+        } = &self.inspector.selected_target
         {
-            self.rename_dialog = Some(RenameDialog {
+            self.modals.rename_dialog = Some(RenameDialog {
                 old_name: port_name.clone(),
                 new_name: port_name.clone(),
                 file: file.clone(),
             });
             return;
         }
-        let target_id = match &self.selected_target {
+        let target_id = match &self.inspector.selected_target {
             SelectedTarget::Node { element_id, .. } | SelectedTarget::Element(element_id) => {
                 Some(element_id.clone())
             }
@@ -624,7 +624,7 @@ impl SyssurApp {
         };
         let file = self.file_for_element(&eid);
         let old_name = eid.short_name().to_string();
-        self.rename_dialog = Some(RenameDialog {
+        self.modals.rename_dialog = Some(RenameDialog {
             new_name: old_name.clone(),
             old_name,
             file,
@@ -632,24 +632,24 @@ impl SyssurApp {
     }
 
     pub(crate) fn delete_selected(&mut self) {
-        if matches!(&self.selected_target, SelectedTarget::Edge { .. }) {
-            let target = self.selected_target.clone();
+        if matches!(&self.inspector.selected_target, SelectedTarget::Edge { .. }) {
+            let target = self.inspector.selected_target.clone();
             self.delete_edge_target(&target);
             return;
         }
         if let SelectedTarget::Port {
             port_name, file, ..
-        } = &self.selected_target
+        } = &self.inspector.selected_target
         {
             self.execute_command(SyssurCommand::DeleteElement {
                 file: file.clone(),
                 kind_hint: Some("port".to_string()),
                 name: port_name.clone(),
             });
-            self.selected_target = SelectedTarget::None;
+            self.inspector.selected_target = SelectedTarget::None;
             return;
         }
-        let target_id = match &self.selected_target {
+        let target_id = match &self.inspector.selected_target {
             SelectedTarget::Node { element_id, .. } | SelectedTarget::Element(element_id) => {
                 Some(element_id.clone())
             }
@@ -671,7 +671,7 @@ impl SyssurApp {
             kind_hint,
             name: eid.short_name().to_string(),
         });
-        self.selected_target = SelectedTarget::None;
+        self.inspector.selected_target = SelectedTarget::None;
     }
 
     pub(crate) fn run_quick_cli(&mut self, raw: &str) {
@@ -726,8 +726,11 @@ impl SyssurApp {
             });
         } else if let Some(name) = raw.strip_prefix("req ") {
             let pkg_id = syssur_model::ElementId::new(&pkg);
-            let next_id =
-                syssur_lang::req_engineering::next_requirement_id(&self.graph, Some(&pkg_id), None);
+            let next_id = syssur_analysis::req_engineering::next_requirement_id(
+                &self.graph,
+                Some(&pkg_id),
+                None,
+            );
             self.execute_command(SyssurCommand::CreateRequirement {
                 file,
                 package: pkg,

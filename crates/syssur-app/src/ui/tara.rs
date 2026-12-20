@@ -5,7 +5,7 @@ use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::attack_canvas::{show_attack_canvas, AttackCanvasState};
 use crate::ui::theme::ThemePalette;
 use egui::{Color32, ComboBox, RichText, ScrollArea, TextEdit, Ui};
-use syssur_lang::cyber::{
+use syssur_analysis::cyber::{
     format_attack_tree_mermaid, format_attack_tree_svg, format_compliance_markdown,
     format_tara_csv, format_tara_markdown, generate_attack_paths, generate_compliance_report,
     generate_tara, FeasibilityLevel, StrideCategory,

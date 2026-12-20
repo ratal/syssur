@@ -7,7 +7,6 @@ use egui_dock::DockState;
 use std::collections::BTreeSet;
 use syssur_cmd::{format_sysml_name, CommandHistory, HistoryEntry, SyssurCommand};
 use syssur_collab::{ProjectCollab, SyncMessage};
-use syssur_lang::SysmlEngine;
 use syssur_model::{ElementId, InstanceNode, ViewKind};
 
 impl SyssurApp {
@@ -26,21 +25,24 @@ impl SyssurApp {
             self.active_file = "vehicle.sysml".to_string();
         }
         self.history = CommandHistory::default();
-        self.selected_target = SelectedTarget::None;
-        self.traceability_state = Default::default();
-        self.variability_state = Default::default();
-        self.simulation_state = Default::default();
-        self.trade_studies_state = Default::default();
-        self.inspector_draft.invalidate();
+        self.inspector.selected_target = SelectedTarget::None;
+        self.panels.traceability = Default::default();
+        self.panels.variability = Default::default();
+        self.panels.simulation = Default::default();
+        self.panels.trade_studies = Default::default();
+        self.inspector.draft.invalidate();
         self.view_tabs.clear();
         self.next_tab_id = 1;
         self.active_view_tab = None;
 
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        self.graph =
-            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts)
-                .graph;
+        self.graph = syssur_analysis::parse_and_analyze_workspace(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        )
+        .graph;
         self.active_root = self
             .graph
             .part_defs
@@ -88,17 +90,17 @@ impl SyssurApp {
         initial_tabs.push(CenterTab::Verification);
         if preset == ProjectPreset::AutomotiveAebSafety
             || preset == ProjectPreset::ConnectedVehicleTara
-            || syssur_lang::safety::workspace_uses_iso26262(&self.graph)
+            || syssur_analysis::safety::workspace_uses_iso26262(&self.graph)
         {
             initial_tabs.push(CenterTab::Hara);
         }
         if preset == ProjectPreset::ConnectedVehicleTara
-            || syssur_lang::cyber::workspace_uses_iso21434(&self.graph)
+            || syssur_analysis::cyber::workspace_uses_iso21434(&self.graph)
         {
             initial_tabs.push(CenterTab::Tara);
         }
         if preset == ProjectPreset::VehicleProductLine
-            || syssur_lang::variability::workspace_has_variability(&self.graph)
+            || syssur_analysis::variability::workspace_has_variability(&self.graph)
         {
             initial_tabs.push(CenterTab::Variability);
         }
@@ -198,12 +200,12 @@ impl SyssurApp {
             self.project_name = stem;
             self.collab = ProjectCollab::default();
             self.history = CommandHistory::default();
-            self.selected_target = SelectedTarget::None;
-            self.traceability_state = Default::default();
-            self.variability_state = Default::default();
-            self.simulation_state = Default::default();
-            self.trade_studies_state = Default::default();
-            self.inspector_draft.invalidate();
+            self.inspector.selected_target = SelectedTarget::None;
+            self.panels.traceability = Default::default();
+            self.panels.variability = Default::default();
+            self.panels.simulation = Default::default();
+            self.panels.trade_studies = Default::default();
+            self.inspector.draft.invalidate();
             self.view_tabs.clear();
             self.next_tab_id = 1;
             self.active_view_tab = None;
@@ -260,9 +262,12 @@ impl SyssurApp {
 
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        self.graph =
-            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts)
-                .graph;
+        self.graph = syssur_analysis::parse_and_analyze_workspace(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        )
+        .graph;
 
         fn count_instance_nodes(node: &InstanceNode) -> usize {
             1 + node
@@ -411,13 +416,13 @@ impl SyssurApp {
             let mut dock_tabs = new_center_tabs;
             dock_tabs.push(CenterTab::Traceability);
             dock_tabs.push(CenterTab::Verification);
-            if syssur_lang::safety::workspace_uses_iso26262(&self.graph) {
+            if syssur_analysis::safety::workspace_uses_iso26262(&self.graph) {
                 dock_tabs.push(CenterTab::Hara);
             }
-            if syssur_lang::cyber::workspace_uses_iso21434(&self.graph) {
+            if syssur_analysis::cyber::workspace_uses_iso21434(&self.graph) {
                 dock_tabs.push(CenterTab::Tara);
             }
-            if syssur_lang::variability::workspace_has_variability(&self.graph) {
+            if syssur_analysis::variability::workspace_has_variability(&self.graph) {
                 dock_tabs.push(CenterTab::Variability);
             }
             self.center_dock = DockState::new(dock_tabs);
@@ -575,8 +580,11 @@ impl SyssurApp {
     pub(crate) fn reparse_and_relayout(&mut self) {
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        let parsed =
-            SysmlEngine::parse_workspace_with_options(&texts, &self.external_libraries, &lint_opts);
+        let parsed = syssur_analysis::parse_and_analyze_workspace(
+            &texts,
+            &self.external_libraries,
+            &lint_opts,
+        );
         self.graph = parsed.graph;
 
         if self.graph.resolve_part_def(&self.active_root).is_none()
@@ -630,7 +638,7 @@ impl SyssurApp {
                 self.rebuild_tab_layout(tab_id);
             }
         }
-        self.inspector_draft.invalidate();
+        self.inspector.draft.invalidate();
     }
 
     pub(crate) fn mount_external_libraries(&mut self, files: Vec<(String, String)>) {
@@ -638,7 +646,7 @@ impl SyssurApp {
             return;
         }
         for (name, content) in files {
-            self.cached_lib_symbols.remove(&name);
+            self.explorer.cached_lib_symbols.remove(&name);
             self.external_libraries.insert(name, content);
         }
         self.reparse_and_relayout();
@@ -646,7 +654,7 @@ impl SyssurApp {
 
     pub(crate) fn unmount_external_library(&mut self, name: &str) {
         self.external_libraries.remove(name);
-        self.cached_lib_symbols.remove(name);
+        self.explorer.cached_lib_symbols.remove(name);
         self.reparse_and_relayout();
     }
 
@@ -778,8 +786,8 @@ impl SyssurApp {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            self.io_modal.kind = crate::io::IoModalKind::Export;
-            self.io_modal.open = true;
+            self.modals.io.kind = crate::io::IoModalKind::Export;
+            self.modals.io.open = true;
         }
     }
 

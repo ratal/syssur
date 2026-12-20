@@ -1,4 +1,4 @@
-use crate::{DiagramScene, NodeMeta};
+use crate::DiagramScene;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use syssur_layout::{LayoutDirection, LayoutNodeSpec, NodeShape, PositionedNode};
@@ -31,20 +31,7 @@ fn escape_puml(s: &str) -> String {
     s.replace('"', "'")
 }
 
-fn format_node_title(node: &PositionedNode, meta: Option<&NodeMeta>) -> String {
-    let mut title = match (
-        meta.and_then(|m| m.type_name.as_deref()),
-        meta.and_then(|m| m.specializes.as_deref()),
-    ) {
-        (Some(tn), _) => format!("{} : {tn}", node.label),
-        (None, Some(sp)) => format!("{} :> {sp}", node.label),
-        (None, None) => node.label.clone(),
-    };
-    if let Some(mult) = meta.and_then(|m| m.multiplicity) {
-        title.push_str(&format!(" [{mult}]"));
-    }
-    title
-}
+use crate::diagram::format_node_title_with_mult as format_node_title;
 
 fn build_id_map(scene: &DiagramScene) -> BTreeMap<String, String> {
     let mut used = BTreeSet::new();

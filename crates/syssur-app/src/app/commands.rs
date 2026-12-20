@@ -255,7 +255,7 @@ impl SyssurApp {
                 }
             }
         }
-        self.split_package_dialog = Some(SplitPackageDialog {
+        self.modals.split_package_dialog = Some(SplitPackageDialog {
             package_id,
             package_name: pkg.name,
             source_file: pkg.span.file,
@@ -341,7 +341,7 @@ impl SyssurApp {
         }
         let promoted_id = ElementId::new(&pkg.name);
         if self.graph.packages.contains_key(&promoted_id) {
-            self.selected_target = SelectedTarget::Element(promoted_id);
+            self.inspector.selected_target = SelectedTarget::Element(promoted_id);
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -527,25 +527,25 @@ impl SyssurApp {
         self.apply_and_broadcast_texts(&updates);
 
         if mode == TransferMode::Move
-            && self.explorer_clipboard.as_ref().is_some_and(|cb| {
+            && self.explorer.clipboard.as_ref().is_some_and(|cb| {
                 cb.mode == ExplorerClipboardMode::Cut && &cb.element_id == source_id
             })
         {
-            self.explorer_clipboard = None;
+            self.explorer.clipboard = None;
         }
 
         let new_id = target_pkg_id.child(source_id.short_name());
         if self.span_for_element(&new_id).is_some() {
-            self.selected_target = SelectedTarget::Element(new_id);
+            self.inspector.selected_target = SelectedTarget::Element(new_id);
         } else {
-            self.selected_target = SelectedTarget::Element(target_pkg_id.clone());
+            self.inspector.selected_target = SelectedTarget::Element(target_pkg_id.clone());
         }
         self.status_line = format!("Executed: {summary}");
         true
     }
 
     pub(crate) fn cut_explorer_element(&mut self, id: ElementId) {
-        self.explorer_clipboard = Some(ExplorerClipboard {
+        self.explorer.clipboard = Some(ExplorerClipboard {
             element_id: id.clone(),
             mode: ExplorerClipboardMode::Cut,
         });
@@ -556,7 +556,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn copy_explorer_element(&mut self, id: ElementId) {
-        self.explorer_clipboard = Some(ExplorerClipboard {
+        self.explorer.clipboard = Some(ExplorerClipboard {
             element_id: id.clone(),
             mode: ExplorerClipboardMode::Copy,
         });
@@ -567,7 +567,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn paste_explorer_into_package(&mut self, target_pkg_id: ElementId) -> bool {
-        let Some(cb) = self.explorer_clipboard.clone() else {
+        let Some(cb) = self.explorer.clipboard.clone() else {
             self.status_line = "Explorer clipboard is empty".to_string();
             return false;
         };
@@ -579,7 +579,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn cut_selected_explorer_element(&mut self) {
-        if let SelectedTarget::Element(id) = &self.selected_target {
+        if let SelectedTarget::Element(id) = &self.inspector.selected_target {
             if self.span_for_element(id).is_some() {
                 self.cut_explorer_element(id.clone());
             }
@@ -587,7 +587,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn copy_selected_explorer_element(&mut self) {
-        if let SelectedTarget::Element(id) = &self.selected_target {
+        if let SelectedTarget::Element(id) = &self.inspector.selected_target {
             if self.span_for_element(id).is_some() {
                 self.copy_explorer_element(id.clone());
             }
@@ -595,7 +595,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn paste_into_selected_explorer_package(&mut self) -> bool {
-        let target = match &self.selected_target {
+        let target = match &self.inspector.selected_target {
             SelectedTarget::Element(id) => self.enclosing_package_for(id),
             _ => None,
         };
@@ -710,7 +710,7 @@ impl SyssurApp {
             }
             "requirement" => {
                 let pkg_id = ElementId::new(&pkg);
-                let next_id = syssur_lang::req_engineering::next_requirement_id(
+                let next_id = syssur_analysis::req_engineering::next_requirement_id(
                     &self.graph,
                     Some(&pkg_id),
                     None,
@@ -775,7 +775,7 @@ impl SyssurApp {
                     .or_else(|| self.graph.part_defs.values().find(|pd| pd.name == name))
                     .map(|pd| pd.id.clone());
                 if let Some(new_id) = new_id {
-                    self.selected_target = SelectedTarget::Element(new_id.clone());
+                    self.inspector.selected_target = SelectedTarget::Element(new_id.clone());
                     let visible_in_active = self
                         .active_view_tab
                         .and_then(|tid| self.view_tabs.get(&tid))
