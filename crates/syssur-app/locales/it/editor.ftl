@@ -4,6 +4,7 @@ settings-tab-editor = Editor
 editor-heading = Editor di codice SysML v2
 editor-syntax-highlighting = Evidenziazione sintassi SysML v2 basata su AST
 editor-line-numbers = Mostra numeri di riga e indicatori di gravità
+editor-sticky-scroll = Scorrimento fisso (fissa intestazioni contenitore)
 editor-auto-indent = Rientro automatico su Invio
 editor-linter-heading = Linter (sysmlv2-lint)
 editor-linter-enable = Abilita diagnostica live sysmlv2-lint e correzioni rapide

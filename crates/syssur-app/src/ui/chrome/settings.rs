@@ -311,6 +311,12 @@ impl SyssurApp {
                             .changed();
                         editor_changed |= ui
                             .checkbox(
+                                &mut self.settings.editor.sticky_scroll,
+                                tr(locale, TextKey::EditorStickyScroll),
+                            )
+                            .changed();
+                        editor_changed |= ui
+                            .checkbox(
                                 &mut self.settings.editor.auto_indent,
                                 tr(locale, TextKey::EditorAutoIndent),
                             )

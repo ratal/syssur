@@ -38,6 +38,7 @@ view-desc-analytics = モデル健全性スコア・改善提案
 scope-path-header = スコープ経路
 scope-workspace-all = ワークスペース (全パッケージ)
 scope-declared-views = 定義済み SysML ビュー
+scope-drill-down-tip = { $name } の下位階層を表示 ({ $count })
 
 interchange = 相互変換 (.kpar / JSON / XMI)
 auto-layout = 自動レイアウト

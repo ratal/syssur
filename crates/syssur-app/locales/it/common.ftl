@@ -38,6 +38,7 @@ view-desc-analytics = Salute modello, hotspot e consigli
 scope-path-header = Percorso ambito
 scope-workspace-all = Area di lavoro (Tutti i pacchetti)
 scope-declared-views = Viste SysML dichiarate
+scope-drill-down-tip = Scendi in { $name } ({ $count })
 
 interchange = Scambio (.kpar / JSON / XMI)
 auto-layout = Layout automatico

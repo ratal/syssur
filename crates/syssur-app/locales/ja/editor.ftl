@@ -4,6 +4,7 @@ settings-tab-editor = エディター
 editor-heading = SysML v2 コードエディター
 editor-syntax-highlighting = AST ベースの SysML v2 構文ハイライト
 editor-line-numbers = 行番号とガター重要度ドットを表示
+editor-sticky-scroll = スティッキースクロール（親ヘッダーを固定表示）
 editor-auto-indent = Enter 時に自動インデント
 editor-linter-heading = リンター (sysmlv2-lint)
 editor-linter-enable = リアルタイム sysmlv2-lint 診断とクイックフィックスを有効化

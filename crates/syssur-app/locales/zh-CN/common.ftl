@@ -38,6 +38,7 @@ view-desc-analytics = 模型健康评分、热点与建议
 scope-path-header = 作用域路径
 scope-workspace-all = 工作区（全部包）
 scope-declared-views = 已声明的 SysML 视图
+scope-drill-down-tip = 展开 { $name } 的下一级 ({ $count })
 
 interchange = 互操作 (.kpar / JSON / XMI)
 auto-layout = 自动布局

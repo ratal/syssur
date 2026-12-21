@@ -4,6 +4,7 @@ settings-tab-editor = 编辑器
 editor-heading = SysML v2 代码编辑器
 editor-syntax-highlighting = 基于 AST 的 SysML v2 语法高亮
 editor-line-numbers = 显示行号与侧边栏严重程度标记
+editor-sticky-scroll = 粘性滚动（固定上级作用域标题）
 editor-auto-indent = 回车时自动缩进
 editor-linter-heading = 代码检查器 (sysmlv2-lint)
 editor-linter-enable = 启用实时 sysmlv2-lint 诊断与快速修复

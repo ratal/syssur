@@ -99,6 +99,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             tab_id,
                             &self.app.graph,
                             &vtab.scope,
+                            &mut self.app.view_selector,
                             locale,
                             &palette,
                         ) {

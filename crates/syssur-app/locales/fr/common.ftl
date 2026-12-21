@@ -38,6 +38,7 @@ view-desc-analytics = Score qualité, points chauds et conseils
 scope-path-header = Chemin de portée
 scope-workspace-all = Workspace (Tous les paquetages)
 scope-declared-views = Vues SysML déclarées
+scope-drill-down-tip = Descendre dans { $name } ({ $count })
 
 interchange = Échange (.kpar / JSON / XMI)
 auto-layout = Disposition auto

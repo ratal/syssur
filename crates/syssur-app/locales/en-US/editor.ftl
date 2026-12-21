@@ -4,6 +4,7 @@ settings-tab-editor = Editor
 editor-heading = SysML v2 Code Editor
 editor-syntax-highlighting = AST-aware SysML v2 syntax highlighting
 editor-line-numbers = Show line numbers & gutter severity dots
+editor-sticky-scroll = Sticky scroll (pin enclosing headers)
 editor-auto-indent = Auto-indent on Enter
 editor-linter-heading = Linter (sysmlv2-lint)
 editor-linter-enable = Enable live sysmlv2-lint diagnostics & Quick Fixes

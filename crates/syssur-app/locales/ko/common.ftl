@@ -38,6 +38,7 @@ view-desc-analytics = 모델 건강도, 핫스팟 및 권장사항
 scope-path-header = 범위 경로
 scope-workspace-all = 워크스페이스 (전체 패키지)
 scope-declared-views = 선언된 SysML 뷰
+scope-drill-down-tip = { $name } 하위 수준 펼치기 ({ $count })
 
 interchange = 상호 교환 (.kpar / JSON / XMI)
 auto-layout = 자동 레이아웃

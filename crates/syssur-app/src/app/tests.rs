@@ -1558,6 +1558,7 @@ fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces()
             syntax_highlighting: false,
             linter_enabled: false,
             show_line_numbers: false,
+            sticky_scroll: false,
             auto_indent: false,
             autocomplete_enabled: false,
             autocomplete_auto_trigger: false,
@@ -1574,6 +1575,7 @@ fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces()
     assert_eq!(loaded.theme, ThemeMode::Light);
     assert_eq!(loaded.locale_pref, LocalePreference::Explicit(Locale::Fr));
     assert!(!loaded.editor.syntax_highlighting);
+    assert!(!loaded.editor.sticky_scroll);
     assert!(!loaded.editor.linter_enabled);
     assert!(!loaded.editor.autocomplete_enabled);
     assert_eq!(loaded.recent_workspaces.len(), MAX_RECENT_WORKSPACES);

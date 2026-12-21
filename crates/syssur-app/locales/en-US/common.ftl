@@ -38,6 +38,7 @@ view-desc-analytics = Model health score, hotspots and advice
 scope-path-header = Scope path
 scope-workspace-all = Workspace (All packages)
 scope-declared-views = Declared SysML views
+scope-drill-down-tip = Drill down into { $name } ({ $count })
 
 interchange = Interchange (.kpar / JSON / XMI)
 auto-layout = Auto-Layout

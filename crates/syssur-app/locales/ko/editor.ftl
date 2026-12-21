@@ -4,6 +4,7 @@ settings-tab-editor = 편집기
 editor-heading = SysML v2 코드 편집기
 editor-syntax-highlighting = AST 기반 SysML v2 구문 강조
 editor-line-numbers = 줄 번호 및 여백 심각도 점 표시
+editor-sticky-scroll = 스티키 스크롤 (상위 헤더 고정)
 editor-auto-indent = Enter 입력 시 자동 들여쓰기
 editor-linter-heading = 린터 (sysmlv2-lint)
 editor-linter-enable = 실시간 sysmlv2-lint 진단 및 빠른 수정 활성화

@@ -4,9 +4,13 @@
 
 pub mod autocomplete;
 pub mod highlight;
+pub mod sticky_scroll;
 
 use self::autocomplete::{apply_completion, handle_autocomplete_keys, show_autocomplete_popup};
 use self::highlight::{build_code_layout_job, find_code_matches, severity_color, CodeMatch};
+use self::sticky_scroll::{
+    compute_sticky_scopes, paint_sticky_scroll_overlay, StickyOverlayParams, StickyScope,
+};
 use crate::app::EditorSettings;
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::inspector::{InspectorAction, InspectorDraft, SelectedTarget};
@@ -23,6 +27,9 @@ pub struct CodeEditorState {
     pub cached_file: String,
     pub cached_hash: u64,
     pub cached_spans: Vec<HighlightSpan>,
+    pub cached_sticky_file: String,
+    pub cached_sticky_hash: u64,
+    pub cached_sticky_scopes: Vec<StickyScope>,
     pub pending_jump: Option<(String, usize, usize)>,
     pub ac_open: bool,
     pub ac_selected: usize,
@@ -120,6 +127,24 @@ fn update_cached_highlights<'a>(
         state.cached_spans = highlight_sysml(src);
     }
     Some(&state.cached_spans)
+}
+
+fn update_cached_sticky_scopes<'a>(
+    state: &'a mut CodeEditorState,
+    file: &str,
+    src: &str,
+    enabled: bool,
+) -> &'a [StickyScope] {
+    if !enabled {
+        return &[];
+    }
+    let hash = fnv1a64(src);
+    if state.cached_sticky_file != file || state.cached_sticky_hash != hash {
+        state.cached_sticky_file = file.to_string();
+        state.cached_sticky_hash = hash;
+        state.cached_sticky_scopes = compute_sticky_scopes(src);
+    }
+    &state.cached_sticky_scopes
 }
 
 fn try_auto_indent(text: &mut String, prev_len: usize, cursor_char: usize) -> Option<usize> {
@@ -527,6 +552,11 @@ pub fn show_code_tab(
             editor_settings.syntax_highlighting,
         )
         .map(|s| s.to_vec());
+        let sticky_scopes_owned: Vec<StickyScope> = if editor_settings.sticky_scroll {
+            update_cached_sticky_scopes(&mut draft.code_editor, &display_file, &text, true).to_vec()
+        } else {
+            Vec::new()
+        };
 
         let active_idx = if matches.is_empty() {
             0
@@ -560,8 +590,10 @@ pub fn show_code_tab(
         let mut caret_anchor: Option<egui::Pos2> = None;
         let mut editor_output_cursor_byte: Option<usize> = None;
         let mut editor_text_changed = false;
+        let mut code_origin_x: Option<f32> = None;
+        let mut code_origin_y: Option<f32> = None;
 
-        ScrollArea::both()
+        let scroll_out = ScrollArea::both()
             .id_salt("code_editor_scroll")
             .auto_shrink([false, false])
             .max_height(editor_h)
@@ -677,6 +709,8 @@ pub fn show_code_tab(
                         edit_widget = edit_widget.interactive(false);
                     }
                     let mut output = edit_widget.show(ui);
+                    code_origin_x = Some(output.galley_pos.x);
+                    code_origin_y = Some(output.galley_pos.y);
 
                     if output.response.changed() {
                         changed = true;
@@ -800,6 +834,38 @@ pub fn show_code_tab(
                     }
                 });
             });
+
+        if editor_settings.sticky_scroll {
+            if let (Some(origin_x), Some(origin_y)) = (code_origin_x, code_origin_y) {
+                let clicked_scope = paint_sticky_scroll_overlay(
+                    ui,
+                    &StickyOverlayParams {
+                        display_file: &display_file,
+                        text: &text,
+                        scopes: &sticky_scopes_owned,
+                        syntax_spans: syntax_spans_owned.as_deref(),
+                        line_sevs: &line_sevs,
+                        viewport: scroll_out.inner_rect,
+                        code_origin_x: origin_x,
+                        code_origin_y: origin_y,
+                        row_h,
+                        gutter_w,
+                        show_line_numbers: editor_settings.show_line_numbers,
+                        mono_font: &mono_font,
+                        default_fg,
+                        dark_mode,
+                    },
+                );
+                if let Some(scope) = clicked_scope {
+                    draft.code_editor.pending_jump = Some((
+                        display_file.clone(),
+                        scope.header_byte_start,
+                        scope.header_byte_end,
+                    ));
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
 
         draft.code_editor.last_seen_len = text.len();
 
