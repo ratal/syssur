@@ -1125,4 +1125,132 @@ fn extracts_part_def_and_part_usage_interaction_sequences_with_event_occurrences
         .expect("realization_2 part usage should be extracted as SequenceNode");
     assert_eq!(real_seq.lifelines.len(), 3);
     assert_eq!(real_seq.messages.len(), 3);
+    assert_eq!(
+        real_seq.orders.len(),
+        3,
+        "realization_2 should inherit 3 chronological `then` orders from PubSubSequence: {:?}",
+        real_seq.orders
+    );
+    fn msg_by_name<'a>(
+        s: &'a syssur_model::SequenceNode,
+        name: &str,
+    ) -> &'a syssur_model::SequenceMessage {
+        s.messages
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("missing message {name} in {}", s.id))
+    }
+    let pub_m = msg_by_name(real_seq, "publish_message");
+    assert_eq!(pub_m.source, "producer.publish_source_event");
+    assert_eq!(pub_m.target, "server.publish_target_event");
+    let sub_m = msg_by_name(real_seq, "subscribe_message");
+    assert_eq!(sub_m.source, "consumer.subscribe_source_event");
+    assert_eq!(sub_m.target, "server.subscribe_target_event");
+    let del_m = msg_by_name(real_seq, "deliver_message");
+    assert_eq!(del_m.source, "server.deliver_source_event");
+    assert_eq!(del_m.target, "consumer.deliver_target_event");
+}
+
+#[test]
+fn sequence_realizations_inherit_events_payloads_and_orders_for_nested_and_empty_lifelines() {
+    let src_main = r#"package ServerSequenceModel {
+    package SignalDefinitions {
+        item def Publish;
+        item def Subscribe;
+        item def Deliver;
+    }
+    private import SignalDefinitions::*;
+    part def PubSubSequence {
+        part producer[1] {
+            event occurrence publish_source_event;
+        }
+        message publish_message of Publish from producer.publish_source_event to server.publish_target_event;
+        part server[1] {
+            event occurrence subscribe_target_event;
+            then event occurrence publish_target_event;
+            then event occurrence deliver_source_event;
+        }
+        message subscribe_message of Subscribe from consumer.subscribe_source_event to server.subscribe_target_event;
+        message deliver_message of Deliver from server.deliver_source_event to consumer.deliver_target_event;
+        part consumer {
+            event occurrence subscribe_source_event;
+            then event occurrence deliver_target_event;
+        }
+    }
+}"#;
+    let src_real3 = r#"package ServerSequenceRealization_3 {
+    private import ServerSequenceModel::*;
+    part producer_3;
+    part server_3;
+    part consumer_3;
+    part realization_2 : PubSubSequence {
+        part :>> producer :> producer_3 {
+            event producerBehavior.publish[1] :>> publish_source_event;
+        }
+        part :>> server :> server_3 {
+            event serverBehavior.subscribing[1] :>> subscribe_target_event;
+            event serverBehavior.publishing[1] :>> publish_target_event;
+            event serverBehavior.delivering[1] :>> deliver_source_event;
+        }
+        part :>> consumer :> consumer_3 {
+            event consumerBehavior.subscribe[1] :>> subscribe_source_event;
+            event consumerBehavior.delivery[1] :>> deliver_target_event;
+        }
+        flow :>> publish_message from producer.producerBehavior.publish.request to server.serverBehavior.publishing.request;
+        flow :>> subscribe_message from consumer.consumerBehavior.subscribe.request to server.serverBehavior.subscribing.request;
+        flow :>> deliver_message from server.serverBehavior.delivering.response to consumer.consumerBehavior.delivery.response;
+    }
+}"#;
+    let src_outside_real2 = r#"package ServerSequenceOutsideRealization_2 {
+    private import ServerSequenceModel::*;
+    part producer_2;
+    part server_2;
+    part consumer_2;
+    part realization_2 : PubSubSequence {
+        part :>> producer :> producer_2;
+        part :>> server :> server_2;
+        part :>> consumer :> consumer_2;
+        flow :>> publish_message {
+            end :>> source ::> producer.publicationPort;
+            end :>> target ::> server.publicationPort;
+        }
+        flow :>> subscribe_message {
+            end :>> source ::> consumer.subscriptionPort;
+            end :>> target ::> server.subscriptionPort;
+        }
+        flow :>> deliver_message {
+            end :>> source ::> server;
+            end :>> target ::> consumer;
+        }
+    }
+}"#;
+
+    let mut files = BTreeMap::new();
+    files.insert("main.sysml".into(), src_main.into());
+    files.insert("real3.sysml".into(), src_real3.into());
+    files.insert("outside_real2.sysml".into(), src_outside_real2.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    for seq_key in [
+        "ServerSequenceRealization_3::realization_2",
+        "ServerSequenceOutsideRealization_2::realization_2",
+    ] {
+        let seq = graph
+            .sequences
+            .get(&ElementId::new(seq_key))
+            .unwrap_or_else(|| panic!("{seq_key} should be in graph.sequences"));
+        assert_eq!(seq.lifelines.len(), 3, "{seq_key}: expected 3 lifelines");
+        assert_eq!(seq.messages.len(), 3, "{seq_key}: expected 3 messages");
+        assert_eq!(seq.orders.len(), 3, "{seq_key}: expected 3 orders");
+        let total_events: usize = seq.lifelines.iter().map(|l| l.events.len()).sum();
+        assert_eq!(total_events, 6, "{seq_key}: expected 6 inherited events");
+        let pub_m = seq
+            .messages
+            .iter()
+            .find(|m| m.name.as_deref() == Some("publish_message"))
+            .expect("publish_message");
+        assert_eq!(pub_m.source, "producer.publish_source_event", "{seq_key}");
+        assert_eq!(pub_m.target, "server.publish_target_event", "{seq_key}");
+        assert_eq!(pub_m.payload.as_deref(), Some("Publish"), "{seq_key}");
+    }
 }

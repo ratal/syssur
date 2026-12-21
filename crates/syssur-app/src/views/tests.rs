@@ -2823,6 +2823,150 @@ fn sequence_view_renders_part_def_pubsub_sequence_and_chronological_order() {
 }
 
 #[test]
+fn sequence_realization_anchors_all_events_on_messages_without_orphan_dots() {
+    let src_main = r#"package ServerSequenceModel {
+    part def PubSubSequence {
+        part producer[1] {
+            event occurrence publish_source_event;
+        }
+        message publish_message from producer.publish_source_event to server.publish_target_event;
+        part server[1] {
+            event occurrence subscribe_target_event;
+            then event occurrence publish_target_event;
+            then event occurrence deliver_source_event;
+        }
+        message subscribe_message from consumer.subscribe_source_event to server.subscribe_target_event;
+        message deliver_message from server.deliver_source_event to consumer.deliver_target_event;
+        part consumer {
+            event occurrence subscribe_source_event;
+            then event occurrence deliver_target_event;
+        }
+    }
+}"#;
+    let src_real2 = r#"package ServerSequenceRealization_2 {
+    private import ServerSequenceModel::*;
+    part realization_2 : PubSubSequence {
+        part :>> producer {
+            event producerBehavior.publish[1] :>> publish_source_event;
+        }
+        part :>> server {
+            event serverBehavior.subscribing.accepter[1] :>> subscribe_target_event;
+            event serverBehavior.delivering.accepter[1] :>> publish_target_event;
+            event serverBehavior.delivering.effect[1] :>> deliver_source_event;
+        }
+        part :>> consumer {
+            event consumerBehavior.subscribe[1] :>> subscribe_source_event;
+            event consumerBehavior.delivery[1] :>> deliver_target_event;
+        }
+        flow :>> publish_message {
+            end :>> source ::> producer.publicationPort;
+            end :>> target ::> server.publicationPort;
+        }
+        flow :>> subscribe_message {
+            end :>> source ::> consumer.subscriptionPort;
+            end :>> target ::> server.subscriptionPort;
+        }
+        flow :>> deliver_message {
+            end :>> source ::> server;
+            end :>> target ::> consumer;
+        }
+    }
+}"#;
+    let src_out2 = r#"package ServerSequenceOutsideRealization_2 {
+    private import ServerSequenceModel::*;
+    part producer_2;
+    part server_2;
+    part consumer_2;
+    part realization_2 : PubSubSequence {
+        part :>> producer :> producer_2;
+        part :>> server :> server_2;
+        part :>> consumer :> consumer_2;
+        flow :>> publish_message {
+            end :>> source ::> producer.publicationPort;
+            end :>> target ::> server.publicationPort;
+        }
+        flow :>> subscribe_message {
+            end :>> source ::> consumer.subscriptionPort;
+            end :>> target ::> server.subscriptionPort;
+        }
+        flow :>> deliver_message {
+            end :>> source ::> server;
+            end :>> target ::> consumer;
+        }
+    }
+}"#;
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("main.sysml".into(), src_main.into());
+    files.insert("real2.sysml".into(), src_real2.into());
+    files.insert("out2.sysml".into(), src_out2.into());
+    let graph = SysmlEngine::parse_workspace(&files).graph;
+
+    for root in [
+        "ServerSequenceRealization_2::realization_2",
+        "ServerSequenceOutsideRealization_2::realization_2",
+    ] {
+        let (input, _meta) = build_layout_input_for_view(
+            &graph,
+            &ViewScope::AdHocRoot(ElementId::new(root)),
+            ViewKind::Sequence,
+            LayoutDirection::LeftToRight,
+        );
+        let layout = syssur_layout::compute_deterministic_layout(&input);
+        let msg_ys: Vec<(String, f32)> = layout
+            .edges
+            .iter()
+            .filter_map(|e| {
+                let lbl = e.label.clone()?;
+                let y = e.waypoints.first()?.y;
+                Some((lbl, y))
+            })
+            .collect();
+        let msg_y = |lbl: &str| -> f32 {
+            msg_ys
+                .iter()
+                .find(|(l, _)| l == lbl)
+                .map(|(_, y)| *y)
+                .unwrap_or_else(|| panic!("missing routed message {lbl} for {root}"))
+        };
+        let sub_y = msg_y("subscribe_message");
+        let pub_y = msg_y("publish_message");
+        let del_y = msg_y("deliver_message");
+        assert!(
+            sub_y < pub_y && pub_y < del_y,
+            "{root}: expected subscribe ({sub_y}) < publish ({pub_y}) < deliver ({del_y})"
+        );
+
+        let expected_counts = [
+            ("producer", 1usize),
+            ("server", 3usize),
+            ("consumer", 2usize),
+        ];
+        for (ll_name, expected_ports) in expected_counts {
+            let ll = layout
+                .nodes
+                .values()
+                .find(|n| n.shape == syssur_layout::NodeShape::Lifeline && n.label == ll_name)
+                .unwrap_or_else(|| panic!("{root}: missing lifeline {ll_name}"));
+            assert_eq!(
+                ll.ports.len(),
+                expected_ports,
+                "{root}: unexpected port count on {ll_name}"
+            );
+            for port in &ll.ports {
+                let aligned = msg_ys
+                    .iter()
+                    .any(|(_, my)| (my - port.anchor.y).abs() < 1.0);
+                assert!(
+                    aligned,
+                    "{root}: orphan event dot {ll_name}.{} at y={} does not match any message row {:?}",
+                    port.name, port.anchor.y, msg_ys
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn table7_occurrences_individuals_timeslices_and_snapshots_extract_and_display() {
     let src = r#"package OccurrenceTest {
     occurrence def Occ {

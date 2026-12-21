@@ -10,6 +10,7 @@ pub mod interchange;
 pub mod lint;
 pub mod rdf;
 mod resolve;
+mod resolve_sequence;
 pub mod stdlib_catalog;
 pub mod units;
 pub mod visibility;
@@ -279,6 +280,7 @@ impl SysmlEngine {
         // Cross-file referential & semantic validation + constraint checks in one resolve pass.
         let mut resolved = ResolvedModel::build(&model);
         extract::resolve::enrich_graph_from_resolved(&mut resolved, &unit_files, &mut graph);
+        resolve_sequence::resolve_sequence_inheritance(&mut graph);
         extract::projection::build_semantic_graph_from_resolved(
             &mut resolved,
             &unit_files,
