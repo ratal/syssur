@@ -320,6 +320,30 @@ impl DiagramCanvas {
         }
     }
 
+    pub(super) fn paint_selected_edge_anchor_handles(
+        &self,
+        painter: &egui::Painter,
+        edge: &RoutedEdge,
+        layout: &syssur_layout::LayoutOutput,
+        origin: Pos2,
+        palette: &ThemePalette,
+    ) {
+        if edge.kind == RelationshipKind::Message || edge.waypoints.len() < 2 {
+            return;
+        }
+        let draw_handle = |wp: syssur_layout::Point2| {
+            let p = self.world_to_screen(Pos2::new(wp.x, wp.y), origin);
+            painter.circle(p, 5.5, palette.canvas_bg, Stroke::new(2.0, palette.info));
+            painter.circle_filled(p, 2.2, palette.info);
+        };
+        if Self::resolve_edge_endpoint_node(edge, layout, true).is_some() {
+            draw_handle(edge.waypoints[0]);
+        }
+        if Self::resolve_edge_endpoint_node(edge, layout, false).is_some() {
+            draw_handle(edge.waypoints[edge.waypoints.len() - 1]);
+        }
+    }
+
     pub(super) fn paint_edge_label(
         &self,
         painter: &egui::Painter,
@@ -329,7 +353,8 @@ impl DiagramCanvas {
         palette: &ThemePalette,
         dimmed: bool,
     ) {
-        if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none()) {
+        let has_ends = edge.end_labels.as_ref().is_some_and(|e| !e.is_empty());
+        if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none() && !has_ends) {
             return;
         }
         let (color, _, _, _) = Self::edge_style(edge.kind, selected, palette, dimmed);
@@ -339,73 +364,207 @@ impl DiagramCanvas {
             .map(|w| self.world_to_screen(Pos2::new(w.x, w.y), origin))
             .collect();
 
-        // Pick midpoint of the longest segment so labels avoid crowded stub turns.
-        let mut best_mid = pts[pts.len() / 2];
-        let mut best_len = -1.0f32;
-        for seg in pts.windows(2) {
-            let len = seg[0].distance_sq(seg[1]);
-            if len > best_len {
-                best_len = len;
-                best_mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
+        if edge.guard.is_some() || edge.label.is_some() {
+            // Pick midpoint of the longest segment so labels avoid crowded stub turns.
+            let mut best_mid = pts[pts.len() / 2];
+            let mut best_len = -1.0f32;
+            for seg in pts.windows(2) {
+                let len = seg[0].distance_sq(seg[1]);
+                if len > best_len {
+                    best_len = len;
+                    best_mid = Pos2::new((seg[0].x + seg[1].x) * 0.5, (seg[0].y + seg[1].y) * 0.5);
+                }
+            }
+
+            let (txt, mut fg, mut border) = if let Some(ref guard) = edge.guard {
+                (format!("[{guard}]"), palette.warning, color)
+            } else if let Some(ref lbl) = edge.label {
+                (lbl.clone(), color, palette.border_hairline)
+            } else {
+                return;
+            };
+            let bg_alpha = if dimmed && !selected {
+                fg = with_alpha(fg, 56);
+                border = with_alpha(border, 56);
+                64
+            } else {
+                225
+            };
+            let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
+            let font_sz = if is_binding_eq {
+                (12.5 * self.zoom).clamp(10.0, 16.0)
+            } else {
+                (10.5 * self.zoom).clamp(8.5, 13.0)
+            };
+            let text_pos = if is_binding_eq {
+                best_mid
+            } else if edge.kind == RelationshipKind::Message {
+                best_mid + Vec2::new(0.0, -(font_sz * 0.5 + 9.0))
+            } else {
+                best_mid + Vec2::new(0.0, -4.0)
+            };
+            if is_binding_eq {
+                // OMG SysML v2 Table 11 (last row): Binding connector has `=` centered directly on the solid line.
+                let bg = Rect::from_center_size(
+                    text_pos,
+                    Vec2::new(font_sz * 1.15 + 4.0, font_sz + 2.0),
+                );
+                painter.rect_filled(bg, 2.0, with_alpha(palette.canvas_bg, bg_alpha));
+                painter.text(
+                    text_pos,
+                    Align2::CENTER_CENTER,
+                    txt,
+                    FontId::monospace(font_sz),
+                    fg,
+                );
+            } else {
+                let bg = Rect::from_center_size(
+                    text_pos,
+                    Vec2::new(
+                        (txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0),
+                        font_sz + 6.0,
+                    ),
+                );
+                painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
+                painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
+                painter.text(
+                    text_pos,
+                    Align2::CENTER_CENTER,
+                    txt,
+                    FontId::monospace(font_sz),
+                    fg,
+                );
             }
         }
 
-        let (txt, mut fg, mut border) = if let Some(ref guard) = edge.guard {
-            (format!("[{guard}]"), palette.warning, color)
-        } else if let Some(ref lbl) = edge.label {
-            (lbl.clone(), color, palette.border_hairline)
+        if self.zoom >= 0.35 {
+            if let Some(ref ends) = edge.end_labels {
+                self.paint_edge_end_labels(
+                    painter,
+                    &pts,
+                    ends,
+                    color,
+                    palette,
+                    dimmed && !selected,
+                );
+            }
+        }
+    }
+
+    fn paint_edge_end_labels(
+        &self,
+        painter: &egui::Painter,
+        pts: &[Pos2],
+        ends: &syssur_model::EdgeEndLabels,
+        color: Color32,
+        palette: &ThemePalette,
+        dimmed: bool,
+    ) {
+        let style = (color, palette, dimmed);
+        self.paint_single_end_label(
+            painter,
+            pts,
+            (
+                true,
+                ends.source_role.as_deref(),
+                ends.source_multiplicity.as_deref(),
+            ),
+            style,
+        );
+        self.paint_single_end_label(
+            painter,
+            pts,
+            (
+                false,
+                ends.target_role.as_deref(),
+                ends.target_multiplicity.as_deref(),
+            ),
+            style,
+        );
+    }
+
+    fn paint_single_end_label(
+        &self,
+        painter: &egui::Painter,
+        pts: &[Pos2],
+        end: (bool, Option<&str>, Option<&str>),
+        style: (Color32, &ThemePalette, bool),
+    ) {
+        let (from_start, role, mult) = end;
+        let (color, palette, dimmed) = style;
+        if role.is_none() && mult.is_none() {
+            return;
+        }
+        let ordered: Vec<Pos2> = if from_start {
+            pts.to_vec()
         } else {
+            pts.iter().copied().rev().collect()
+        };
+        let mut total_len = 0.0f32;
+        for seg in ordered.windows(2) {
+            total_len += seg[0].distance(seg[1]);
+        }
+        if total_len < 16.0 * self.zoom {
+            return;
+        }
+        let mut rem = (total_len * 0.18)
+            .clamp(12.0 * self.zoom, 22.0 * self.zoom)
+            .min(total_len * 0.32);
+        let mut anchor_info = None;
+        for seg in ordered.windows(2) {
+            let delta = seg[1] - seg[0];
+            let slen = delta.length();
+            if slen < 1e-3 {
+                continue;
+            }
+            let dir = delta / slen;
+            if rem <= slen {
+                anchor_info = Some((seg[0] + dir * rem, dir));
+                break;
+            }
+            rem -= slen;
+        }
+        let Some((anchor, dir)) = anchor_info else {
             return;
         };
-        let bg_alpha = if dimmed && !selected {
-            fg = with_alpha(fg, 56);
-            border = with_alpha(border, 56);
-            64
-        } else {
-            225
+        let fg = if dimmed { with_alpha(color, 56) } else { color };
+        let bg_fill = with_alpha(palette.canvas_bg, if dimmed { 64 } else { 225 });
+        let font = FontId::monospace((9.5 * self.zoom).clamp(7.5, 12.5));
+        let draw_item = |pos: Pos2, align: Align2, txt: &str| {
+            let galley = painter.layout_no_wrap(txt.to_string(), font.clone(), fg);
+            let rect = align
+                .anchor_size(pos, galley.size())
+                .expand2(Vec2::new(2.0, 1.0));
+            painter.rect_filled(rect, 2.0, bg_fill);
+            painter.galley(rect.min + Vec2::new(2.0, 1.0), galley, fg);
         };
-        let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
-        let font_sz = if is_binding_eq {
-            (12.5 * self.zoom).clamp(10.0, 16.0)
+        if dir.x.abs() >= dir.y.abs() {
+            let align = if dir.x >= 0.0 {
+                Align2::LEFT_TOP
+            } else {
+                Align2::RIGHT_TOP
+            };
+            if let Some(r) = role {
+                draw_item(anchor + Vec2::new(0.0, -13.0 * self.zoom), align, r);
+            }
+            if let Some(m) = mult {
+                draw_item(anchor + Vec2::new(0.0, 4.0 * self.zoom), align, m);
+            }
         } else {
-            (10.5 * self.zoom).clamp(8.5, 13.0)
-        };
-        let text_pos = if is_binding_eq {
-            best_mid
-        } else if edge.kind == RelationshipKind::Message {
-            best_mid + Vec2::new(0.0, -(font_sz * 0.5 + 9.0))
-        } else {
-            best_mid + Vec2::new(0.0, -4.0)
-        };
-        if is_binding_eq {
-            // OMG SysML v2 Table 11 (last row): Binding connector has `=` centered directly on the solid line.
-            let bg =
-                Rect::from_center_size(text_pos, Vec2::new(font_sz * 1.15 + 4.0, font_sz + 2.0));
-            painter.rect_filled(bg, 2.0, with_alpha(palette.canvas_bg, bg_alpha));
-            painter.text(
-                text_pos,
-                Align2::CENTER_CENTER,
-                txt,
-                FontId::monospace(font_sz),
-                fg,
-            );
-        } else {
-            let bg = Rect::from_center_size(
-                text_pos,
-                Vec2::new(
-                    (txt.len() as f32 * font_sz * 0.62 + 10.0).max(28.0),
-                    font_sz + 6.0,
-                ),
-            );
-            painter.rect_filled(bg, 3.0, with_alpha(palette.canvas_bg, bg_alpha));
-            painter.rect_stroke(bg, 3.0, Stroke::new(0.9, border), StrokeKind::Inside);
-            painter.text(
-                text_pos,
-                Align2::CENTER_CENTER,
-                txt,
-                FontId::monospace(font_sz),
-                fg,
-            );
+            if let Some(r) = role {
+                draw_item(
+                    anchor + Vec2::new(-6.0 * self.zoom, -5.0 * self.zoom),
+                    Align2::RIGHT_TOP,
+                    r,
+                );
+            }
+            if let Some(m) = mult {
+                draw_item(
+                    anchor + Vec2::new(6.0 * self.zoom, -5.0 * self.zoom),
+                    Align2::LEFT_TOP,
+                    m,
+                );
+            }
         }
     }
 }

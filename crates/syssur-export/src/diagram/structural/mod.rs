@@ -29,7 +29,7 @@ use syssur_model::{
     SysmlElementKind, ViewFilter, ViewKind,
 };
 
-use edges::emit_structural_extra_edges;
+use edges::{emit_structural_extra_edges, prune_redundant_connection_def_boxes};
 use filtered::{
     nest_occurrence_children, populate_filtered_structural_nodes, FilteredStructuralOpts,
 };
@@ -380,6 +380,7 @@ pub(super) fn build_structural_layout(
                             kind: vp_kind,
                             label: vp_lbl,
                             guard: None,
+                            end_labels: None,
                             span: g.span.clone(),
                         });
                         if let Some(ref tr) = g.type_ref {
@@ -407,6 +408,7 @@ pub(super) fn build_structural_layout(
                                     kind: RelationshipKind::FeatureTyping,
                                     label: None,
                                     guard: None,
+                                    end_labels: None,
                                     span: g.span.clone(),
                                 });
                             }
@@ -495,6 +497,7 @@ pub(super) fn build_structural_layout(
                                 kind: link.kind,
                                 label: Some(lbl.to_string()),
                                 guard: None,
+                                end_labels: None,
                                 span: link.span.clone(),
                             });
                         }
@@ -636,6 +639,7 @@ pub(super) fn build_structural_layout(
         .collect();
 
     let mut rendered_alloc_usage_ids: BTreeSet<ElementId> = BTreeSet::new();
+    let mut rendered_conn_def_ids: BTreeSet<ElementId> = BTreeSet::new();
     let mut external_alloc_notes: Vec<(InstancePath, String)> = Vec::new();
     let ad_hoc_root_id = match scope {
         ViewScope::AdHocRoot(id) => Some(id),
@@ -643,6 +647,9 @@ pub(super) fn build_structural_layout(
     };
 
     for (idx, conn) in graph.connections.iter().enumerate() {
+        if conn.is_definition && view_kind == ViewKind::Interconnection {
+            continue;
+        }
         if let Some(f) = filter {
             if !f.allows_relationship(conn.kind) {
                 continue;
@@ -664,6 +671,9 @@ pub(super) fn build_structural_layout(
             (Some((src_node, src_port)), Some((dst_node, dst_port))) => {
                 if conn.kind == RelationshipKind::Allocate {
                     rendered_alloc_usage_ids.insert(conn.id.clone());
+                }
+                if conn.is_definition {
+                    rendered_conn_def_ids.insert(conn.id.clone());
                 }
                 let label = if conn.kind == RelationshipKind::Allocate {
                     match (&conn.name, &conn.interface_def) {
@@ -700,6 +710,7 @@ pub(super) fn build_structural_layout(
                     kind: conn.kind,
                     label,
                     guard: None,
+                    end_labels: conn.end_labels.clone(),
                     span: conn.span.clone(),
                 });
             }
@@ -897,6 +908,7 @@ pub(super) fn build_structural_layout(
                     kind: link.kind,
                     label: Some(lbl.to_string()),
                     guard: None,
+                    end_labels: None,
                     span: link.span.clone(),
                 });
             }
@@ -922,6 +934,7 @@ pub(super) fn build_structural_layout(
                                     kind: RelationshipKind::FeatureTyping,
                                     label: None,
                                     guard: None,
+                                    end_labels: None,
                                     span: req.span.clone(),
                                 });
                             }
@@ -947,6 +960,7 @@ pub(super) fn build_structural_layout(
                             kind: RelationshipKind::Frame,
                             label: Some("«frame»".to_string()),
                             guard: None,
+                            end_labels: None,
                             span: req.span.clone(),
                         });
                     }
@@ -979,6 +993,7 @@ pub(super) fn build_structural_layout(
                             kind: RelationshipKind::Specialization,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: pd.span.clone(),
                         });
                     }
@@ -1035,6 +1050,7 @@ pub(super) fn build_structural_layout(
                                     kind: RelationshipKind::FeatureTyping,
                                     label: None,
                                     guard: None,
+                                    end_labels: None,
                                     span: p.span.clone(),
                                 });
                             }
@@ -1079,6 +1095,7 @@ pub(super) fn build_structural_layout(
                                 kind,
                                 label: None,
                                 guard: None,
+                                end_labels: None,
                                 span: p.span.clone(),
                             });
                         }
@@ -1128,6 +1145,7 @@ pub(super) fn build_structural_layout(
                             kind: RelationshipKind::FeatureTyping,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: elem.span.clone(),
                         });
                     }
@@ -1145,6 +1163,7 @@ pub(super) fn build_structural_layout(
                             kind: RelationshipKind::Specialization,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: elem.span.clone(),
                         });
                     }
@@ -1153,6 +1172,14 @@ pub(super) fn build_structural_layout(
         }
 
         emit_structural_extra_edges(graph, filter, &expanded_keys, input);
+        prune_redundant_connection_def_boxes(
+            graph,
+            &rendered_conn_def_ids,
+            ad_hoc_root_id,
+            &mut expanded_keys,
+            input,
+            meta,
+        );
 
         // Deduplicate edges preserving deterministic order and upgrading empty labels.
         // For multi-instance connectors/allocations/flows, preserve distinct declarations
@@ -1202,6 +1229,9 @@ pub(super) fn build_structural_layout(
                     && edge.label.as_deref().is_some_and(|l| !l.trim().is_empty());
                 if has_better_label {
                     deduped[pos].label = edge.label;
+                }
+                if deduped[pos].end_labels.is_none() && edge.end_labels.is_some() {
+                    deduped[pos].end_labels = edge.end_labels;
                 }
             } else {
                 seen_idx.insert(key, deduped.len());

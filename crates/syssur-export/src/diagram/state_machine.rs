@@ -267,6 +267,7 @@ pub(super) fn build_state_transition_layout(
                 kind: RelationshipKind::Transition,
                 label: edge_label,
                 guard: tr.guard.clone(),
+                end_labels: None,
                 span: tr.span.clone(),
             });
         }

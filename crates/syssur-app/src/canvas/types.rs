@@ -80,6 +80,15 @@ pub struct EdgeDragState {
 }
 
 #[derive(Clone, Debug)]
+pub struct EdgeAnchorDragState {
+    pub canonical_key: String,
+    pub is_source: bool,
+    pub node_rect: Rect2,
+    pub press_screen: Pos2,
+    pub activated: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct BoxSelectState {
     pub press_screen: Pos2,
     pub start_world: Pos2,
@@ -168,6 +177,11 @@ pub enum CanvasAction {
         canonical_key: String,
         waypoints: Vec<Point2>,
     },
+    SetEdgeAnchor {
+        canonical_key: String,
+        is_source: bool,
+        placement: Option<PortPlacement>,
+    },
     ResetEdgeWaypoints {
         canonical_key: String,
     },
@@ -223,9 +237,9 @@ pub enum RenderLod {
 
 impl RenderLod {
     pub fn from_zoom(zoom: f32) -> Self {
-        if zoom < 0.45 {
+        if zoom < 0.25 {
             Self::Macro
-        } else if zoom < 0.85 {
+        } else if zoom < 0.45 {
             Self::Mid
         } else {
             Self::Micro
@@ -243,6 +257,7 @@ pub(crate) enum InteractionMode {
     PortDrag(PortDragState),
     NodeResize(NodeResizeState),
     EdgeDrag(EdgeDragState),
+    EdgeAnchorDrag(EdgeAnchorDragState),
     BoxSelect(BoxSelectState),
     PendingChoice(PendingConnectChoice),
 }

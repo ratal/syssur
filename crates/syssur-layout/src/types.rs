@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use syssur_model::{InstancePath, PortDirection, RelationshipKind, Span};
+use syssur_model::{EdgeEndLabels, InstancePath, PortDirection, RelationshipKind, Span};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LayoutDirection {
@@ -97,6 +97,7 @@ pub struct LayoutEdgeSpec {
     pub kind: RelationshipKind,
     pub label: Option<String>,
     pub guard: Option<String>,
+    pub end_labels: Option<EdgeEndLabels>,
     pub span: Span,
 }
 
@@ -153,6 +154,8 @@ pub struct RoutedEdge {
     pub kind: RelationshipKind,
     pub label: Option<String>,
     pub guard: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_labels: Option<EdgeEndLabels>,
     pub waypoints: Vec<Point2>,
 }
 

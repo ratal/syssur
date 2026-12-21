@@ -322,3 +322,250 @@ package ReqConcernDocs {
         assert!(svg.contains(expected), "SVG missing '{expected}'");
     }
 }
+
+#[test]
+fn requirement_test_nested_def_doc_empty_doc_and_table_20_compartments() {
+    let scene = build_package_scene(
+        "RequirementTest.sysml",
+        r#"
+package RequirementTest {
+    constraint def C;
+    constraint c : C;
+    private import q::**;
+    requirement def R {
+        assume constraint c1 : C;
+        require c;
+        doc /* */
+        requirement;
+        requirement def <'1'> A {
+            doc /* Text */
+            subject s;
+        }
+    }
+    requirement def R1 {
+        require constraint c1 :>> c;
+    }
+    part p;
+    part q {
+        requirement r : R;
+        satisfy r by p;
+        assert satisfy r by q;
+    }
+    requirement r1 : R1;
+    not satisfy r1 by p;
+    assert not satisfy r1 by q;
+    constraint c1;
+    constraint c2;
+    concern c3;
+    requirement def R2 {
+        assume c1 [0..*];
+        require c2 [0..*];
+        frame c3[0..*];
+    }
+}
+"#,
+        "RequirementTest",
+    );
+
+    let a_meta = find_meta(&scene, "A");
+    assert_eq!(a_meta.short_id.as_deref(), Some("1"));
+    assert_eq!(a_meta.doc.as_deref(), Some("Text"));
+    assert!(
+        a_meta.attributes.iter().any(|a| a == "## subject")
+            && a_meta.attributes.iter().any(|a| a == "s"),
+        "A attrs: {:?}",
+        a_meta.attributes
+    );
+
+    let r_meta = find_meta(&scene, "R");
+    assert_eq!(r_meta.doc, None, "empty doc /* */ should be ignored");
+    assert!(
+        r_meta.attributes.iter().any(|a| a == "assume c1 : C"),
+        "R attrs: {:?}",
+        r_meta.attributes
+    );
+    assert!(
+        r_meta.attributes.iter().any(|a| a == "require c"),
+        "R attrs: {:?}",
+        r_meta.attributes
+    );
+
+    let r1_meta = find_meta(&scene, "R1");
+    assert!(
+        r1_meta.attributes.iter().any(|a| a == "require c1 :>> c"),
+        "R1 attrs: {:?}",
+        r1_meta.attributes
+    );
+
+    let r2_meta = find_meta(&scene, "R2");
+    assert!(
+        r2_meta.attributes.iter().any(|a| a == "assume c1 [0..*]"),
+        "R2 attrs: {:?}",
+        r2_meta.attributes
+    );
+    assert!(
+        r2_meta.attributes.iter().any(|a| a == "require c2 [0..*]"),
+        "R2 attrs: {:?}",
+        r2_meta.attributes
+    );
+    assert!(
+        r2_meta.attributes.iter().any(|a| a == "frame c3"),
+        "R2 attrs: {:?}",
+        r2_meta.attributes
+    );
+
+    let svg = export_svg(&scene, &SvgOptions::default());
+    syssur_export::parse_svg_tree(&svg, None).expect("valid SVG");
+    for expected in ["&lt;1&gt; A", "doc", "Text", "subject", "s"] {
+        assert!(svg.contains(expected), "SVG missing '{expected}':\n{svg}");
+    }
+}
+
+#[test]
+fn constraint_test_docs_parameters_expressions_and_assert_not_render_without_collision() {
+    let scene = build_package_scene(
+        "ConstraintTest.sysml",
+        r#"
+package ConstraintTest {
+    private import ISQ::MassValue;
+    private import NumericalFunctions::sum;
+    constraint def MassAnalysis {
+        attribute totalMass: MassValue;
+        attribute componentMasses: MassValue[0..*];
+        totalMass == sum(componentMasses)
+    }
+    part def Component {
+        attribute mass: MassValue;
+    }
+    part vehicle : Component {
+        part engine : Component;
+        part frontAxleAssembly : Component;
+        part rearAxleAssembly : Component;
+    }
+    constraint def MassAnalysis2 {
+        doc /* Documentation */
+        in totalMass : MassValue;
+        in componentMasses: MassValue[0..*];
+        totalMass == sum(componentMasses)
+    }
+    constraint def MassAnalysis3 {
+        doc /* youpla */
+        in totalMass : MassValue;
+        in componentMasses: MassValue[0..*];
+    }
+    constraint massAnalysis3 : MassAnalysis3 {
+        in totalMass : MassValue;
+        in componentMasses: MassValue[0..*];
+        totalMass == sum(componentMasses)
+    }
+    part vehicle3 :> vehicle {
+        assert massAnalysis3 {
+            in totalMass = mass;
+            in componentMasses = (engine.mass, frontAxleAssembly.mass, rearAxleAssembly.mass);
+        }
+    }
+    part vehicle4 :> vehicle {
+        assert constraint { mass == engine.mass + frontAxleAssembly.mass + rearAxleAssembly.mass }
+    }
+    constraint massLimitation { mass : MassValue; massLimit : MassValue; mass < massLimit }
+    assert not massLimitation { :>> mass = vehicle3.mass; :>> massLimit = vehicle4.mass; }
+}
+"#,
+        "ConstraintTest",
+    );
+
+    let ma2 = find_meta(&scene, "MassAnalysis2");
+    assert_eq!(ma2.doc.as_deref(), Some("Documentation"));
+    assert!(ma2
+        .attributes
+        .iter()
+        .any(|a| a == "in totalMass : MassValue"));
+    assert!(ma2
+        .attributes
+        .iter()
+        .any(|a| a == "in componentMasses : MassValue[0..*]"));
+    assert!(ma2
+        .attributes
+        .iter()
+        .any(|a| a == "= totalMass == sum(componentMasses)"));
+
+    let ma3_def = find_meta(&scene, "MassAnalysis3");
+    assert_eq!(ma3_def.doc.as_deref(), Some("youpla"));
+    assert!(ma3_def
+        .attributes
+        .iter()
+        .any(|a| a == "in totalMass : MassValue"));
+    assert!(ma3_def
+        .attributes
+        .iter()
+        .any(|a| a == "in componentMasses : MassValue[0..*]"));
+
+    let ma3_usage = find_meta(&scene, "massAnalysis3");
+    assert!(ma3_usage
+        .attributes
+        .iter()
+        .any(|a| a == "in totalMass : MassValue"));
+    assert!(ma3_usage
+        .attributes
+        .iter()
+        .any(|a| a == "in componentMasses : MassValue[0..*]"));
+    assert!(ma3_usage
+        .attributes
+        .iter()
+        .any(|a| a == "= totalMass == sum(componentMasses)"));
+
+    let ml_nodes: Vec<_> = scene
+        .layout
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label == "massLimitation")
+        .map(|(k, _)| scene.meta.get(k).expect("meta"))
+        .collect();
+    assert_eq!(
+        ml_nodes.len(),
+        2,
+        "expected both constraint and assert not constraint massLimitation nodes"
+    );
+    let ml_constraint = ml_nodes
+        .iter()
+        .find(|m| m.stereotype == "«constraint»")
+        .expect("«constraint» massLimitation");
+    assert!(ml_constraint
+        .attributes
+        .iter()
+        .any(|a| a == "mass : MassValue"));
+    assert!(ml_constraint
+        .attributes
+        .iter()
+        .any(|a| a == "massLimit : MassValue"));
+    assert!(ml_constraint
+        .attributes
+        .iter()
+        .any(|a| a == "= mass < massLimit"));
+
+    let ml_assert_not = ml_nodes
+        .iter()
+        .find(|m| m.stereotype == "«assert not constraint»")
+        .expect("«assert not constraint» massLimitation");
+    assert!(ml_assert_not
+        .attributes
+        .iter()
+        .any(|a| a == ":>> mass = vehicle3.mass"));
+    assert!(ml_assert_not
+        .attributes
+        .iter()
+        .any(|a| a == ":>> massLimit = vehicle4.mass"));
+
+    let svg = export_svg(&scene, &SvgOptions::default());
+    syssur_export::parse_svg_tree(&svg, None).expect("valid SVG");
+    for expected in [
+        "Documentation",
+        "youpla",
+        "totalMass == sum(componentMasses)",
+        "mass &lt; massLimit",
+        ":&gt;&gt; mass = vehicle3.mass",
+        "«assert not constraint»",
+    ] {
+        assert!(svg.contains(expected), "SVG missing '{expected}':\n{svg}");
+    }
+}

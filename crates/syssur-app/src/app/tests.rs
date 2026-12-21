@@ -2481,3 +2481,49 @@ fn governance_policy_read_only_guard_and_modal_render_across_themes() {
         out.textures_delta.clear();
     }
 }
+
+#[test]
+fn explorer_displays_root_elements_when_no_package_is_declared() {
+    let mut app = SyssurApp::default();
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![(
+            "ControlNodeTest.sysml".to_string(),
+            r#"action def ControlNodeTest {
+    action A1;
+    then J;
+    join J;
+}
+"#
+            .to_string(),
+        )],
+        project_name: "ControlNodeTest".to_string(),
+        summary: "Test ControlNodeTest".to_string(),
+    });
+    assert!(app.graph.packages.is_empty());
+    assert!(app
+        .graph
+        .actions
+        .contains_key(&ElementId::new("ControlNodeTest")));
+
+    let ctx = egui::Context::default();
+    app.explorer.open = true;
+    app.explorer.tab = crate::ui::explorer::ExplorerTab::Model;
+    app.explorer.filter.clear();
+    let mut found_root_label = false;
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        app.show_left_explorer(ui);
+    });
+    for cs in &out.shapes {
+        if let egui::Shape::Text(t) = &cs.shape {
+            if t.galley.text().contains("ControlNodeTest") {
+                found_root_label = true;
+                break;
+            }
+        }
+    }
+    out.textures_delta.clear();
+    assert!(
+        found_root_label,
+        "expected unpackaged action def ControlNodeTest to render in Explorer"
+    );
+}

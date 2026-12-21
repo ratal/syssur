@@ -9,6 +9,16 @@ pub(super) fn is_direct_pkg_child(parent_id: &ElementId, child_id: &ElementId) -
         .is_some_and(|rest| !rest.contains("::"))
 }
 
+pub(super) fn is_direct_namespace_child(
+    parent_id: Option<&ElementId>,
+    child_id: &ElementId,
+) -> bool {
+    match parent_id {
+        Some(pid) => is_direct_pkg_child(pid, child_id),
+        None => !child_id.as_str().contains("::"),
+    }
+}
+
 pub(super) fn matches_filter_fields(
     q: &str,
     name: &str,

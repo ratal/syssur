@@ -221,6 +221,7 @@ pub(crate) struct ViewTabState {
     pub(crate) node_size_overrides: BTreeMap<String, (f32, f32)>,
     pub(crate) port_overrides: BTreeMap<(String, String), PortPlacement>,
     pub(crate) edge_overrides: BTreeMap<String, Vec<Point2>>,
+    pub(crate) edge_anchor_overrides: BTreeMap<String, syssur_layout::EdgeAnchorOverride>,
     pub(crate) saved_aspect_ratio: Option<f32>,
     pub(crate) saved_layout_snapshot: Option<String>,
     pub(crate) source_layout_raw: Option<String>,
@@ -259,6 +260,7 @@ impl ViewTabState {
             node_size_overrides: BTreeMap::new(),
             port_overrides: BTreeMap::new(),
             edge_overrides: BTreeMap::new(),
+            edge_anchor_overrides: BTreeMap::new(),
             saved_aspect_ratio: None,
             saved_layout_snapshot: None,
             source_layout_raw: None,
@@ -305,6 +307,7 @@ impl ViewTabState {
             node_sizes: self.node_size_overrides.clone(),
             port_overrides: self.port_overrides.clone(),
             edge_waypoints: self.edge_overrides.clone(),
+            edge_anchors: self.edge_anchor_overrides.clone(),
         }
     }
 
@@ -319,6 +322,7 @@ impl ViewTabState {
         self.node_size_overrides.clear();
         self.port_overrides.clear();
         self.edge_overrides.clear();
+        self.edge_anchor_overrides.clear();
         self.saved_aspect_ratio = None;
         self.direction = default_direction_for_view(self.view_kind);
         if let Some(raw) = raw_dsl.map(str::trim).filter(|s| !s.is_empty()) {
@@ -331,6 +335,7 @@ impl ViewTabState {
                 self.node_size_overrides = ov.node_sizes;
                 self.port_overrides = ov.port_overrides;
                 self.edge_overrides = ov.edge_waypoints;
+                self.edge_anchor_overrides = ov.edge_anchors;
                 self.startup_autolayout_pending = false;
             }
         }
@@ -838,6 +843,7 @@ impl SyssurApp {
                             tab.node_size_overrides.clear();
                             tab.port_overrides.clear();
                             tab.edge_overrides.clear();
+                            tab.edge_anchor_overrides.clear();
                             tab.saved_aspect_ratio = None;
                             tab.recompute_layout_only();
                             tab.needs_fit = true;

@@ -50,6 +50,8 @@ struct CanonicalEdge {
     kind: String,
     label: Option<String>,
     guard: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_labels: Option<syssur_model::EdgeEndLabels>,
 }
 
 fn canonicalize_scene(scene: &DiagramScene) -> CanonicalScene {
@@ -116,6 +118,7 @@ fn canonicalize_scene(scene: &DiagramScene) -> CanonicalScene {
                 kind: format!("{:?}", e.kind),
                 label: e.label.clone(),
                 guard: e.guard.clone(),
+                end_labels: e.end_labels.clone(),
             }
         })
         .collect();

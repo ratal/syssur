@@ -199,6 +199,7 @@ pub(super) fn build_sequence_layout(
                 kind: RelationshipKind::Message,
                 label,
                 guard: None,
+                end_labels: None,
                 span: msg.span.clone(),
             });
         }
@@ -220,6 +221,7 @@ pub(super) fn build_sequence_layout(
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: ord.span.clone(),
             });
         }

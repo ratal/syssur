@@ -350,10 +350,19 @@ impl DiagramCanvas {
             is_abs,
         );
         if lod == RenderLod::Micro {
+            let text_painter = if rect.width() > 6.0 && rect.height() > 6.0 {
+                painter.with_clip_rect(rect.shrink(2.0))
+            } else {
+                painter.clone()
+            };
             let attrs = meta.map(|m| m.attributes.as_slice()).unwrap_or(&[]);
-            let doc = meta.and_then(|m| m.doc.as_deref());
-            if !attrs.is_empty() || doc.is_some() {
-                let div_y = rect.top() + 37.0 * self.zoom;
+            let doc = meta
+                .and_then(|m| m.doc.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let mut y_off_world = 37.0_f32;
+            if let Some(doc_text) = doc {
+                let div_y = rect.top() + y_off_world * self.zoom;
                 painter.line_segment(
                     [
                         Pos2::new(rect.left(), div_y),
@@ -361,40 +370,30 @@ impl DiagramCanvas {
                     ],
                     Stroke::new(1.0, div_col),
                 );
-                let mut y_off = 41.0 * self.zoom;
-                let attr_font = FontId::monospace((10.5 * self.zoom).clamp(8.0, 13.5));
-                for attr in attrs {
-                    painter.text(
-                        rect.left_top() + Vec2::new(8.0 * self.zoom, y_off),
-                        Align2::LEFT_TOP,
-                        attr,
-                        attr_font.clone(),
-                        attr_col,
-                    );
-                    y_off += 14.5 * self.zoom;
-                }
-                if let Some(doc_text) = doc {
-                    if !attrs.is_empty() {
-                        y_off += 2.0 * self.zoom;
-                        let sep_y = rect.top() + y_off;
-                        painter.line_segment(
-                            [
-                                Pos2::new(rect.left(), sep_y),
-                                Pos2::new(rect.right(), sep_y),
-                            ],
-                            Stroke::new(0.8, div_col),
-                        );
-                        y_off += 4.0 * self.zoom;
-                    }
-                    let font_id = FontId::proportional((11.0 * self.zoom).clamp(8.5, 14.0));
-                    let wrap_w = (rect.width() - 16.0 * self.zoom).max(40.0);
-                    let galley = painter.layout(doc_text.to_string(), font_id, doc_col, wrap_w);
-                    painter.galley(
-                        rect.left_top() + Vec2::new(8.0 * self.zoom, y_off),
-                        galley,
-                        doc_col,
-                    );
-                }
+                let sec_col = ShapePalette::from_theme(palette).meta_section;
+                text_painter.text(
+                    Pos2::new(
+                        rect.center().x,
+                        rect.top() + (y_off_world + 3.0) * self.zoom,
+                    ),
+                    Align2::CENTER_TOP,
+                    "doc",
+                    FontId::proportional((9.5 * self.zoom).clamp(7.5, 11.5)),
+                    sec_col,
+                );
+                let font_id = FontId::proportional((11.0 * self.zoom).clamp(8.5, 14.0));
+                let wrap_w = (rect.width() - 16.0 * self.zoom).max(40.0);
+                let galley = text_painter.layout(doc_text.to_string(), font_id, doc_col, wrap_w);
+                let galley_h_world = galley.size().y / self.zoom.max(0.01);
+                text_painter.galley(
+                    rect.left_top() + Vec2::new(8.0 * self.zoom, (y_off_world + 16.5) * self.zoom),
+                    galley,
+                    doc_col,
+                );
+                y_off_world += 16.5 + galley_h_world + 5.0;
+            }
+            if !attrs.is_empty() {
+                self.paint_meta_compartment(ctx, y_off_world, div_col, attr_col, attrs);
             }
         }
         self.paint_node_badges(painter, meta, rect, lod, palette);

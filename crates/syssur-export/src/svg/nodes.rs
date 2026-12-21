@@ -702,10 +702,15 @@ fn render_behavioral_or_card(
                 SvgTextStyle::normal(10.0, pal.stereo, "middle"),
                 stereo,
             );
-            let title = match meta.and_then(|m| m.short_id.as_deref()) {
-                Some(sid) => format!("[{sid}] {}", node.label),
-                None => node.label.clone(),
-            };
+            let id_badge = meta
+                .and_then(|m| m.short_id.as_deref())
+                .map(|sid| format!("<{sid}> "))
+                .unwrap_or_default();
+            let type_suffix = meta
+                .and_then(|m| m.type_name.as_deref())
+                .map(|tn| format!(" : {tn}"))
+                .unwrap_or_default();
+            let title = format!("{id_badge}{}{type_suffix}", node.label);
             svg_text(
                 out,
                 cx,
@@ -713,8 +718,12 @@ fn render_behavioral_or_card(
                 SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abs),
                 &title,
             );
-            let mut y_off = 38.0;
-            if let Some(doc) = meta.and_then(|m| m.doc.as_deref()) {
+            let mut y_off = 37.0;
+            if let Some(doc) = meta
+                .and_then(|m| m.doc.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 let div_y = r.y + y_off;
                 let _ = writeln!(
                     out,
@@ -725,18 +734,47 @@ fn render_behavioral_or_card(
                 );
                 svg_text(
                     out,
-                    r.x + 8.0,
-                    div_y + 4.0,
-                    SvgTextStyle::normal(10.0, pal.attr_txt, "start"),
-                    &truncate_chars(doc.trim(), 52),
+                    cx,
+                    div_y + 3.0,
+                    SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
+                    "doc",
                 );
-                y_off += 24.0;
+                let max_chars = ((r.w - 16.0) / 6.1).floor().max(20.0) as usize;
+                let mut lines: Vec<String> = Vec::new();
+                for word in doc.split_whitespace() {
+                    if let Some(last) = lines.last_mut() {
+                        if last.chars().count() + 1 + word.chars().count() <= max_chars {
+                            last.push(' ');
+                            last.push_str(word);
+                            continue;
+                        }
+                    }
+                    if lines.len() >= 5 {
+                        if let Some(last) = lines.last_mut() {
+                            last.push('…');
+                        }
+                        break;
+                    }
+                    lines.push(word.to_string());
+                }
+                let mut line_y = div_y + 16.5;
+                for line in &lines {
+                    svg_text(
+                        out,
+                        r.x + 8.0,
+                        line_y,
+                        SvgTextStyle::normal(10.0, pal.attr_txt, "start"),
+                        line,
+                    );
+                    line_y += 14.5;
+                }
+                y_off += 16.5 + (lines.len() as f32) * 14.5 + 5.0;
             }
             if let Some(attrs) = meta
                 .map(|m| m.attributes.as_slice())
                 .filter(|a| !a.is_empty())
             {
-                render_compartments(out, r, y_off, attrs, 8, pal);
+                render_compartments(out, r, y_off, attrs, 16, pal);
             }
         }
         _ => {}

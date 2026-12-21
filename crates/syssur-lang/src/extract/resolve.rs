@@ -483,6 +483,8 @@ pub(crate) fn enrich_graph_from_resolved(
                 owner_scope: owner_id.clone(),
                 source_path: owner_id.0.clone(),
                 target_path: target_id.0,
+                end_labels: None,
+                is_definition: false,
                 span: span.clone(),
             });
         }
@@ -525,6 +527,8 @@ pub(crate) fn enrich_graph_from_resolved(
             owner_scope,
             source_path: src,
             target_path: dst,
+            end_labels: None,
+            is_definition: false,
             span,
         });
     }
@@ -573,6 +577,8 @@ pub(crate) fn enrich_graph_from_resolved(
                     owner_scope: owner_scope.clone(),
                     source_path: cid.0.clone(),
                     target_path: sid.0,
+                    end_labels: None,
+                    is_definition: false,
                     span: span.clone(),
                 });
             }

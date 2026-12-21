@@ -270,7 +270,8 @@ pub(super) fn push_requirement_node_recursive(
         let eff_doc = req
             .doc
             .clone()
-            .or_else(|| type_def_node.and_then(|d| d.doc.clone()));
+            .or_else(|| type_def_node.and_then(|d| d.doc.clone()))
+            .filter(|d| !d.trim().is_empty());
 
         let mut display_attrs = Vec::new();
         let subj_name =
@@ -292,12 +293,13 @@ pub(super) fn push_requirement_node_recursive(
                 type_def_node.and_then(|d| d.subject.as_ref().and_then(|s| s.value_expr.as_deref()))
             });
         if let Some(sname) = subj_name {
+            display_attrs.push("## subject".to_string());
             if let Some(st) = subj_type {
-                display_attrs.push(format!("subject {sname} : {}", st.short_name()));
+                display_attrs.push(format!("{sname} : {}", st.short_name()));
             } else if let Some(sv) = subj_val {
-                display_attrs.push(format!("subject {sname} = {sv}"));
+                display_attrs.push(format!("{sname} = {sv}"));
             } else {
-                display_attrs.push(format!("subject {sname}"));
+                display_attrs.push(sname.to_string());
             }
         }
         let mut eff_attrs = type_def_node
@@ -310,8 +312,11 @@ pub(super) fn push_requirement_node_recursive(
                 eff_attrs.push(local.clone());
             }
         }
-        for attr in eff_attrs {
-            display_attrs.push(attr.display_label());
+        if !eff_attrs.is_empty() {
+            display_attrs.push("## attributes".to_string());
+            for attr in eff_attrs {
+                display_attrs.push(attr.display_label());
+            }
         }
         let eff_assumes = if req.assume_constraints.is_empty() {
             type_def_node
@@ -346,25 +351,36 @@ pub(super) fn push_requirement_node_recursive(
         } else {
             &req.framed_concerns
         };
-        display_attrs.extend(eff_assumes.iter().cloned());
-        display_attrs.extend(eff_requires.iter().cloned());
-        for a in eff_actors {
-            display_attrs.push(format!("actor {a}"));
+        if !eff_requires.is_empty() {
+            display_attrs.push("## require constraints".to_string());
+            display_attrs.extend(eff_requires.iter().cloned());
         }
-        for s in eff_stakeholders {
-            display_attrs.push(format!("stakeholder {s}"));
+        if !eff_assumes.is_empty() {
+            display_attrs.push("## assume constraints".to_string());
+            display_attrs.extend(eff_assumes.iter().cloned());
         }
-        for fc in eff_frames {
-            display_attrs.push(format!("frame {}", fc.short_name()));
-            let inline_id = req.id.child(fc.short_name());
-            if let Some(doc_line) = graph
-                .generic_elements
-                .get(&inline_id)
-                .and_then(|e| e.doc.as_deref())
-                .map(super::structural::helpers::format_single_line_doc)
-                .filter(|s| !s.is_empty())
-            {
-                display_attrs.push(format!("  {doc_line}"));
+        if !eff_actors.is_empty() {
+            display_attrs.push("## actors".to_string());
+            display_attrs.extend(eff_actors.iter().cloned());
+        }
+        if !eff_stakeholders.is_empty() {
+            display_attrs.push("## stakeholders".to_string());
+            display_attrs.extend(eff_stakeholders.iter().cloned());
+        }
+        if !eff_frames.is_empty() {
+            display_attrs.push("## framed concerns".to_string());
+            for fc in eff_frames {
+                display_attrs.push(format!("frame {}", fc.short_name()));
+                let inline_id = req.id.child(fc.short_name());
+                if let Some(doc_line) = graph
+                    .generic_elements
+                    .get(&inline_id)
+                    .and_then(|e| e.doc.as_deref())
+                    .map(super::structural::helpers::format_single_line_doc)
+                    .filter(|s| !s.is_empty())
+                {
+                    display_attrs.push(format!("  {doc_line}"));
+                }
             }
         }
 
@@ -429,6 +445,7 @@ pub(super) fn push_requirement_node_recursive(
                     kind: RelationshipKind::Composition,
                     label: None,
                     guard: None,
+                    end_labels: None,
                     span: child_req.span.clone(),
                 });
             }

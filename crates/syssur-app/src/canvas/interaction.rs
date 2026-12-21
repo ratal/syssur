@@ -1,8 +1,8 @@
 use super::spatial::project_point_to_border;
 use super::types::{
-    BoxSelectState, CanvasAction, EdgeDragState, InteractionMode, NodeDragState, NodeHandleDrag,
-    NodeMeta, NodeResizeState, PendingConnectChoice, PortDragState, RelationshipPickState,
-    ResizeCorner, WireDraft,
+    BoxSelectState, CanvasAction, EdgeAnchorDragState, EdgeDragState, InteractionMode,
+    NodeDragState, NodeHandleDrag, NodeMeta, NodeResizeState, PendingConnectChoice, PortDragState,
+    RelationshipPickState, ResizeCorner, WireDraft,
 };
 use super::DiagramCanvas;
 use crate::catalog::SysmlCatalogItem;
@@ -172,6 +172,16 @@ impl DiagramCanvas {
                             });
                         }
                     }
+                } else if let Some((canonical_key, is_source, node_rect)) =
+                    self.hit_test_selected_edge_anchor(layout, press_pos, origin)
+                {
+                    self.mode = InteractionMode::EdgeAnchorDrag(EdgeAnchorDragState {
+                        canonical_key,
+                        is_source,
+                        node_rect,
+                        press_screen: press_pos,
+                        activated: false,
+                    });
                 } else if let Some(handle_src) =
                     self.hit_test_selection_handle(layout, press_pos, origin)
                 {
@@ -264,6 +274,9 @@ impl DiagramCanvas {
             InteractionMode::PortDrag(d) if d.activated => {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
+            InteractionMode::EdgeAnchorDrag(d) if d.activated => {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
             InteractionMode::EdgeDrag(ed) => {
                 ui.ctx().set_cursor_icon(if ed.is_horizontal {
                     egui::CursorIcon::ResizeVertical
@@ -286,8 +299,11 @@ impl DiagramCanvas {
                             }
                         };
                         ui.ctx().set_cursor_icon(icon);
-                    } else if Self::hit_test_port_static(pan, zoom, visible_nodes, ptr, origin)
+                    } else if self
+                        .hit_test_selected_edge_anchor(layout, ptr, origin)
                         .is_some()
+                        || Self::hit_test_port_static(pan, zoom, visible_nodes, ptr, origin)
+                            .is_some()
                     {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     } else if let Some((_, _, is_horiz, _)) =
@@ -539,6 +555,30 @@ impl DiagramCanvas {
                     InteractionMode::Idle
                 } else {
                     InteractionMode::NodeDrag(ndrag)
+                }
+            }
+            InteractionMode::EdgeAnchorDrag(mut adrag) => {
+                if let Some(screen_ptr) = pointer_interact {
+                    if !adrag.activated
+                        && screen_ptr.distance(adrag.press_screen) >= DRAG_DEADZONE_PX
+                    {
+                        adrag.activated = true;
+                    }
+                    if adrag.activated {
+                        if let Some(world_ptr) = pointer_world {
+                            let placement = project_point_to_border(world_ptr, adrag.node_rect);
+                            *action = Some(CanvasAction::SetEdgeAnchor {
+                                canonical_key: adrag.canonical_key.clone(),
+                                is_source: adrag.is_source,
+                                placement: Some(placement),
+                            });
+                        }
+                    }
+                }
+                if released {
+                    InteractionMode::Idle
+                } else {
+                    InteractionMode::EdgeAnchorDrag(adrag)
                 }
             }
             InteractionMode::EdgeDrag(mut edrag) => {

@@ -194,9 +194,33 @@ impl SyssurApp {
                     tab.recompute_layout_only();
                 }
             }
+            CanvasAction::SetEdgeAnchor {
+                canonical_key,
+                is_source,
+                placement,
+            } => {
+                if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
+                    tab.startup_autolayout_pending = false;
+                    let entry = tab
+                        .edge_anchor_overrides
+                        .entry(canonical_key.clone())
+                        .or_default();
+                    if is_source {
+                        entry.source = placement;
+                    } else {
+                        entry.target = placement;
+                    }
+                    if entry.is_empty() {
+                        tab.edge_anchor_overrides.remove(&canonical_key);
+                    }
+                    tab.edge_overrides.remove(&canonical_key);
+                    tab.recompute_layout_only();
+                }
+            }
             CanvasAction::ResetEdgeWaypoints { canonical_key } => {
                 if let Some(tab) = self.view_tabs.get_mut(&tab_id) {
                     tab.edge_overrides.remove(&canonical_key);
+                    tab.edge_anchor_overrides.remove(&canonical_key);
                     tab.recompute_layout_only();
                 }
             }
@@ -417,6 +441,7 @@ impl SyssurApp {
                     tab.node_size_overrides.clear();
                     tab.port_overrides.clear();
                     tab.edge_overrides.clear();
+                    tab.edge_anchor_overrides.clear();
                     tab.saved_aspect_ratio = None;
                     tab.recompute_layout_only();
                     tab.needs_fit = true;

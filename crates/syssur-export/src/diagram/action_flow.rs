@@ -99,6 +99,7 @@ pub(super) fn build_action_flow_layout(
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: succ.guard.clone(),
+                end_labels: None,
                 span: succ.span.clone(),
             });
         }
@@ -186,6 +187,7 @@ pub(super) fn build_action_flow_layout(
                 kind: conn.kind,
                 label,
                 guard: None,
+                end_labels: conn.end_labels.clone(),
                 span: conn.span.clone(),
             });
         }

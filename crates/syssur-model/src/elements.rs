@@ -270,6 +270,8 @@ pub struct ElementModifiers {
     pub is_derived: bool,
     pub is_constant: bool,
     pub is_parallel: bool,
+    #[serde(default)]
+    pub is_negated: bool,
     pub value_expr: Option<String>,
 }
 
@@ -447,6 +449,31 @@ pub struct PartDef {
     pub span: Span,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeEndLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_multiplicity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_multiplicity: Option<String>,
+}
+
+impl EdgeEndLabels {
+    pub fn is_empty(&self) -> bool {
+        self.source_role.is_none()
+            && self.source_multiplicity.is_none()
+            && self.target_role.is_none()
+            && self.target_multiplicity.is_none()
+    }
+
+    pub fn into_option(self) -> Option<Self> {
+        (!self.is_empty()).then_some(self)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionEdge {
     pub id: ElementId,
@@ -456,6 +483,10 @@ pub struct ConnectionEdge {
     pub owner_scope: ElementId,
     pub source_path: String,
     pub target_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_labels: Option<EdgeEndLabels>,
+    #[serde(default)]
+    pub is_definition: bool,
     pub span: Span,
 }
 

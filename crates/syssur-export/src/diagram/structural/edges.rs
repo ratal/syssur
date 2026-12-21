@@ -62,6 +62,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Annotation,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: elem_span,
                         });
                     }
@@ -121,6 +122,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Annotation,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: elem_span.clone(),
                         });
                     }
@@ -181,6 +183,7 @@ pub(super) fn emit_structural_extra_edges(
                                 kind: RelationshipKind::Import,
                                 label: Some(format!("{prefix}{suffix}")),
                                 guard: None,
+                                end_labels: None,
                                 span: pkg.span.clone(),
                             });
                         }
@@ -216,6 +219,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Specialization,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: pd.span.clone(),
                         });
                     }
@@ -250,6 +254,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Specialization,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: act.span.clone(),
                         });
                     }
@@ -284,6 +289,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Specialization,
                             label: None,
                             guard: None,
+                            end_labels: None,
                             span: st.span.clone(),
                         });
                     }
@@ -326,6 +332,7 @@ pub(super) fn emit_structural_extra_edges(
                         kind: vb_kind,
                         label: None,
                         guard: None,
+                        end_labels: None,
                         span: view.span.clone(),
                     });
                 }
@@ -370,6 +377,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Expose,
                             label: Some(format!("«expose»{suffix}")),
                             guard: None,
+                            end_labels: None,
                             span: view.span.clone(),
                         });
                     }
@@ -409,6 +417,7 @@ pub(super) fn emit_structural_extra_edges(
                             kind: RelationshipKind::Satisfy,
                             label: Some("«satisfy»".to_string()),
                             guard: None,
+                            end_labels: None,
                             span: view.span.clone(),
                         });
                     }
@@ -441,6 +450,7 @@ pub(super) fn emit_structural_extra_edges(
                         kind: RelationshipKind::Dependency,
                         label: Some("«render»".to_string()),
                         guard: None,
+                        end_labels: None,
                         span: view.span.clone(),
                     });
                 }
@@ -604,8 +614,73 @@ pub(super) fn emit_structural_extra_edges(
                 kind: rel.kind,
                 label,
                 guard: None,
+                end_labels: None,
                 span: rel.span.clone(),
             });
         }
+    }
+}
+
+pub(super) fn prune_redundant_connection_def_boxes(
+    graph: &DefinitionGraph,
+    rendered_conn_def_ids: &BTreeSet<ElementId>,
+    ad_hoc_root_id: Option<&ElementId>,
+    expanded_keys: &mut BTreeSet<String>,
+    input: &mut LayoutInput,
+    meta: &mut BTreeMap<String, NodeMeta>,
+) {
+    if rendered_conn_def_ids.is_empty() {
+        return;
+    }
+    let mut referenced_conn_defs: BTreeSet<ElementId> = BTreeSet::new();
+    for edge in &input.edges {
+        let is_own_conn_def_edge = edge
+            .id
+            .split('#')
+            .next()
+            .is_some_and(|prefix| rendered_conn_def_ids.contains(&ElementId::new(prefix)));
+        if is_own_conn_def_edge {
+            continue;
+        }
+        if let Some(leaf) = edge.source_node.leaf() {
+            if rendered_conn_def_ids.contains(leaf) {
+                referenced_conn_defs.insert(leaf.clone());
+            }
+        }
+        if let Some(leaf) = edge.target_node.leaf() {
+            if rendered_conn_def_ids.contains(leaf) {
+                referenced_conn_defs.insert(leaf.clone());
+            }
+        }
+    }
+    let mut removed_keys = Vec::new();
+    input.nodes.retain(|n| {
+        let Some(leaf) = n.path.leaf() else {
+            return true;
+        };
+        if n.shape != NodeShape::GenericElement
+            || !rendered_conn_def_ids.contains(leaf)
+            || ad_hoc_root_id == Some(leaf)
+            || referenced_conn_defs.contains(leaf)
+        {
+            return true;
+        }
+        let is_pure_conn_def = graph.generic_elements.get(leaf).is_some_and(|e| {
+            e.kind == SysmlElementKind::Connection
+                && e.is_def
+                && e.doc.is_none()
+                && e.specializes.is_empty()
+                && e.members.iter().all(|m| m.starts_with("end "))
+        });
+        if is_pure_conn_def {
+            removed_keys.push(n.path.canonical_key());
+            false
+        } else {
+            true
+        }
+    });
+    for k in removed_keys {
+        expanded_keys.remove(&k);
+        meta.remove(&k);
     }
 }

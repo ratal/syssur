@@ -889,10 +889,8 @@ fn air_compressor_requirements_view_shows_nested_reqs_attrs_and_trace_links() {
         .attributes
         .iter()
         .any(|a| a.contains("maximum") && a.contains("800000")));
-    assert!(pressure_meta
-        .attributes
-        .iter()
-        .any(|a| a.starts_with("subject tank : Tank")));
+    assert!(pressure_meta.attributes.iter().any(|a| a == "## subject"));
+    assert!(pressure_meta.attributes.iter().any(|a| a == "tank : Tank"));
 
     assert_eq!(
         layout
@@ -2256,7 +2254,7 @@ fn requirements_calcs_enums_and_nested_views_render_compartments_and_aliases() {
         .iter()
         .any(|a| a.starts_with("= v * 2")));
     let stop_attrs = &gen_meta["ViewAndComp::StopReq"].attributes;
-    assert!(stop_attrs.iter().any(|a| a.starts_with("actor ")));
+    assert!(stop_attrs.iter().any(|a| a == "## actors"));
     assert!(stop_attrs.iter().any(|a| a.starts_with("assume ")));
     assert!(stop_attrs.iter().any(|a| a.starts_with("require ")));
     assert!(

@@ -14,13 +14,13 @@ mod types;
 #[cfg(test)]
 mod tests;
 
-pub use overrides::LayoutOverrides;
+pub use overrides::{EdgeAnchorOverride, LayoutOverrides};
 pub use routing::{horizontal_segment_crossings, simplify_orthogonal_waypoints};
 pub use types::*;
 
 use components::{effective_aspect_ratio, pack_components_on_shelves, partition_components};
 use compound::expand_compound_parents;
-use ports::{pin_all_ports_min_bend, resolve_all_edge_anchors, PortPinCtx};
+use ports::{pin_all_ports_min_bend, resolve_all_edge_anchors, EdgeAnchorCtx, PortPinCtx};
 use routing::{
     is_ancestor_key, route_manual_orthogonal, route_orthogonal_astar,
     separate_overlapping_orthogonal_lanes,
@@ -252,14 +252,16 @@ pub fn compute_layout_with_full_overrides(
 
     // 4. Route edges orthogonally between distributed anchors / pinned ports around block
     // obstacles, or honor manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
-    let resolved_anchors = resolve_all_edge_anchors(
-        &edges,
-        &edge_keys,
-        &positioned_nodes,
-        &obstacles,
+    let resolved_anchors = resolve_all_edge_anchors(&EdgeAnchorCtx {
+        edges: &edges,
+        edge_keys: &edge_keys,
+        canonical_edge_keys: &canonical_edge_keys,
+        positioned_nodes: &positioned_nodes,
+        obstacles: &obstacles,
         global_bounds,
-        input.direction,
-    );
+        direction: input.direction,
+        edge_anchors: &overrides.edge_anchors,
+    });
     let mut routed_edges = Vec::with_capacity(edges.len());
     let mut manual_flags = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
@@ -333,6 +335,7 @@ pub fn compute_layout_with_full_overrides(
             kind: edge.kind,
             label: edge.label.clone(),
             guard: edge.guard.clone(),
+            end_labels: edge.end_labels.clone(),
             waypoints,
         });
     }

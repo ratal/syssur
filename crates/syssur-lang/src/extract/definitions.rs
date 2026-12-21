@@ -698,6 +698,18 @@ pub(crate) fn extract_definition(
                 }
                 let (members, result_expr) =
                     extract_element_body_summary(elem_kind, def.body.as_deref());
+                if other_kind == DefKind::Connection {
+                    let owner_scope = scope.cloned().unwrap_or_else(|| ElementId::new(""));
+                    graph.connections.extend(
+                        crate::extract::structure::build_connection_def_edges(
+                            &owner_scope,
+                            &def_id,
+                            &name,
+                            def.body.as_deref(),
+                            span.clone(),
+                        ),
+                    );
+                }
                 graph.generic_elements.insert(
                     def_id.clone(),
                     SysmlElement {

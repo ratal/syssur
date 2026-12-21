@@ -411,76 +411,208 @@ pub(super) fn arrowhead_wings(
 }
 
 pub(super) fn render_edge_label(out: &mut String, edge: &RoutedEdge, pal: &Palette) {
-    if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none()) {
+    let has_ends = edge.end_labels.as_ref().is_some_and(|e| !e.is_empty());
+    if edge.waypoints.len() < 2 || (edge.guard.is_none() && edge.label.is_none() && !has_ends) {
         return;
     }
     let (color, _, _) = edge_style(edge.kind, pal.light_mode);
-    let mut best_mid = edge.waypoints[edge.waypoints.len() / 2];
-    let mut best_len = -1.0f32;
-    for seg in edge.waypoints.windows(2) {
-        let dx = seg[1].x - seg[0].x;
-        let dy = seg[1].y - seg[0].y;
-        let lsq = dx * dx + dy * dy;
-        if lsq > best_len {
-            best_len = lsq;
-            best_mid = syssur_layout::Point2 {
-                x: (seg[0].x + seg[1].x) * 0.5,
-                y: (seg[0].y + seg[1].y) * 0.5,
-            };
+    if edge.guard.is_some() || edge.label.is_some() {
+        let mut best_mid = edge.waypoints[edge.waypoints.len() / 2];
+        let mut best_len = -1.0f32;
+        for seg in edge.waypoints.windows(2) {
+            let dx = seg[1].x - seg[0].x;
+            let dy = seg[1].y - seg[0].y;
+            let lsq = dx * dx + dy * dy;
+            if lsq > best_len {
+                best_len = lsq;
+                best_mid = syssur_layout::Point2 {
+                    x: (seg[0].x + seg[1].x) * 0.5,
+                    y: (seg[0].y + seg[1].y) * 0.5,
+                };
+            }
+        }
+
+        let (txt, fg, border) = if let Some(ref g) = edge.guard {
+            (format!("[{g}]"), pal.guard_fg, color)
+        } else if let Some(ref lbl) = edge.label {
+            (lbl.clone(), color, pal.pill_border)
+        } else {
+            return;
+        };
+        let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
+        let font_sz = if is_binding_eq { 12.5 } else { 10.5 };
+        let ty = if is_binding_eq {
+            best_mid.y
+        } else if edge.kind == RelationshipKind::Message {
+            best_mid.y - (font_sz * 0.5 + 9.0)
+        } else {
+            best_mid.y - 4.0
+        };
+        if is_binding_eq {
+            let pw = font_sz * 1.15 + 4.0;
+            let ph = font_sz + 2.0;
+            let _ = writeln!(
+                out,
+                r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="2" fill="{}" />"#,
+                best_mid.x - pw * 0.5,
+                ty - ph * 0.5,
+                pal.bg
+            );
+            svg_text(
+                out,
+                best_mid.x,
+                ty - font_sz * 0.5,
+                SvgTextStyle::bold(font_sz, fg, "middle"),
+                &txt,
+            );
+        } else {
+            let pw = (txt.chars().count() as f32 * font_sz * 0.62 + 10.0).max(28.0);
+            let ph = font_sz + 6.0;
+            let _ = writeln!(
+                out,
+                r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="3" fill="{}" stroke="{border}" stroke-width="0.9" />"#,
+                best_mid.x - pw * 0.5,
+                ty - ph * 0.5,
+                pal.pill_bg
+            );
+            svg_text(
+                out,
+                best_mid.x,
+                ty - font_sz * 0.5,
+                SvgTextStyle::mono(font_sz, fg, "middle"),
+                &txt,
+            );
         }
     }
+    if let Some(ref ends) = edge.end_labels {
+        render_edge_end_labels(out, &edge.waypoints, ends, color, pal);
+    }
+}
 
-    let (txt, fg, border) = if let Some(ref g) = edge.guard {
-        (format!("[{g}]"), pal.guard_fg, color)
-    } else if let Some(ref lbl) = edge.label {
-        (lbl.clone(), color, pal.pill_border)
+fn polyline_end_anchor(
+    waypoints: &[syssur_layout::Point2],
+    from_start: bool,
+) -> Option<(syssur_layout::Point2, f32, f32)> {
+    let iter_pts: Vec<syssur_layout::Point2> = if from_start {
+        waypoints.to_vec()
     } else {
+        waypoints.iter().copied().rev().collect()
+    };
+    let mut total_len = 0.0f32;
+    for seg in iter_pts.windows(2) {
+        let dx = seg[1].x - seg[0].x;
+        let dy = seg[1].y - seg[0].y;
+        total_len += (dx * dx + dy * dy).sqrt();
+    }
+    if total_len < 16.0 {
+        return None;
+    }
+    let mut rem = (total_len * 0.18).clamp(12.0, 22.0).min(total_len * 0.32);
+    for seg in iter_pts.windows(2) {
+        let dx = seg[1].x - seg[0].x;
+        let dy = seg[1].y - seg[0].y;
+        let slen = (dx * dx + dy * dy).sqrt();
+        if slen < 1e-3 {
+            continue;
+        }
+        let ux = dx / slen;
+        let uy = dy / slen;
+        if rem <= slen {
+            return Some((
+                syssur_layout::Point2 {
+                    x: seg[0].x + ux * rem,
+                    y: seg[0].y + uy * rem,
+                },
+                ux,
+                uy,
+            ));
+        }
+        rem -= slen;
+    }
+    None
+}
+
+fn render_single_end_label(
+    out: &mut String,
+    waypoints: &[syssur_layout::Point2],
+    from_start: bool,
+    role: Option<&str>,
+    mult: Option<&str>,
+    color: &str,
+    pal: &Palette,
+) {
+    if role.is_none() && mult.is_none() {
+        return;
+    }
+    let Some((anchor, ux, uy)) = polyline_end_anchor(waypoints, from_start) else {
         return;
     };
-    let is_binding_eq = edge.kind == RelationshipKind::Binding && txt == "=";
-    let font_sz = if is_binding_eq { 12.5 } else { 10.5 };
-    let ty = if is_binding_eq {
-        best_mid.y
-    } else if edge.kind == RelationshipKind::Message {
-        best_mid.y - (font_sz * 0.5 + 9.0)
-    } else {
-        best_mid.y - 4.0
-    };
-    if is_binding_eq {
-        let pw = font_sz * 1.15 + 4.0;
-        let ph = font_sz + 2.0;
+    let font_sz = 9.5f32;
+    let draw_item = |out: &mut String, x: f32, y: f32, text_anchor: &str, txt: &str| {
+        let w = (txt.chars().count() as f32 * font_sz * 0.62 + 4.0).max(12.0);
+        let h = font_sz + 2.5;
+        let rx = match text_anchor {
+            "end" => x - w + 2.0,
+            "middle" => x - w * 0.5,
+            _ => x - 2.0,
+        };
         let _ = writeln!(
             out,
-            r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="2" fill="{}" />"#,
-            best_mid.x - pw * 0.5,
-            ty - ph * 0.5,
+            r#"    <rect x="{rx:.1}" y="{:.1}" width="{w:.1}" height="{h:.1}" rx="2" fill="{}" />"#,
+            y - 1.0,
             pal.bg
         );
         svg_text(
             out,
-            best_mid.x,
-            ty - font_sz * 0.5,
-            SvgTextStyle::bold(font_sz, fg, "middle"),
-            &txt,
+            x,
+            y,
+            SvgTextStyle::mono(font_sz, color, text_anchor),
+            txt,
         );
+    };
+    if ux.abs() >= uy.abs() {
+        let text_anchor = if ux >= 0.0 { "start" } else { "end" };
+        if let Some(r) = role {
+            draw_item(out, anchor.x, anchor.y - 13.0, text_anchor, r);
+        }
+        if let Some(m) = mult {
+            draw_item(out, anchor.x, anchor.y + 4.0, text_anchor, m);
+        }
     } else {
-        let pw = (txt.chars().count() as f32 * font_sz * 0.62 + 10.0).max(28.0);
-        let ph = font_sz + 6.0;
-        let _ = writeln!(
-            out,
-            r#"    <rect x="{:.1}" y="{:.1}" width="{pw:.1}" height="{ph:.1}" rx="3" fill="{}" stroke="{border}" stroke-width="0.9" />"#,
-            best_mid.x - pw * 0.5,
-            ty - ph * 0.5,
-            pal.pill_bg
-        );
-        svg_text(
-            out,
-            best_mid.x,
-            ty - font_sz * 0.5,
-            SvgTextStyle::mono(font_sz, fg, "middle"),
-            &txt,
-        );
+        if let Some(r) = role {
+            draw_item(out, anchor.x - 6.0, anchor.y - 5.0, "end", r);
+        }
+        if let Some(m) = mult {
+            draw_item(out, anchor.x + 6.0, anchor.y - 5.0, "start", m);
+        }
     }
+}
+
+fn render_edge_end_labels(
+    out: &mut String,
+    waypoints: &[syssur_layout::Point2],
+    ends: &syssur_model::EdgeEndLabels,
+    color: &str,
+    pal: &Palette,
+) {
+    render_single_end_label(
+        out,
+        waypoints,
+        true,
+        ends.source_role.as_deref(),
+        ends.source_multiplicity.as_deref(),
+        color,
+        pal,
+    );
+    render_single_end_label(
+        out,
+        waypoints,
+        false,
+        ends.target_role.as_deref(),
+        ends.target_multiplicity.as_deref(),
+        color,
+        pal,
+    );
 }
 
 fn unit_dir_and_perp(

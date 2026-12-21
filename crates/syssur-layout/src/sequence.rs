@@ -434,6 +434,7 @@ pub(crate) fn layout_sequence_diagram(
                 kind: e.kind,
                 label: e.label.clone(),
                 guard: e.guard.clone(),
+                end_labels: e.end_labels.clone(),
                 waypoints,
             });
         }

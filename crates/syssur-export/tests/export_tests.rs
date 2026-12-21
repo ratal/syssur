@@ -610,6 +610,7 @@ fn clause_7_6_1_table_4_typing_subsetting_redefinition_reference_glyphs() {
                 kind,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::default(),
             }],
         };
@@ -665,6 +666,7 @@ fn clause_7_6_1_table_4_typing_subsetting_redefinition_reference_glyphs() {
                     kind,
                     label: None,
                     guard: None,
+                    end_labels: None,
                     waypoints: vec![Point2 { x: 80.0, y: 20.0 }, Point2 { x: 160.0, y: 20.0 }],
                 }],
             },
@@ -750,6 +752,7 @@ fn allocate_is_solid_ref_membership_is_hollow_diamond_and_crossings_emit_svg_arc
                     kind: RelationshipKind::Allocate,
                     label: Some("«allocate»".into()),
                     guard: None,
+                    end_labels: None,
                     waypoints: vec![Point2 { x: 10.0, y: 60.0 }, Point2 { x: 150.0, y: 60.0 }],
                 },
                 RoutedEdge {
@@ -758,6 +761,7 @@ fn allocate_is_solid_ref_membership_is_hollow_diamond_and_crossings_emit_svg_arc
                     kind: RelationshipKind::ReferenceMembership,
                     label: None,
                     guard: None,
+                    end_labels: None,
                     waypoints: vec![Point2 { x: 80.0, y: 10.0 }, Point2 { x: 80.0, y: 110.0 }],
                 },
             ],

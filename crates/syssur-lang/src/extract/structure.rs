@@ -1,7 +1,8 @@
 use crate::ast_util::{
     detect_feature_origin, end_target_display, extract_doc_from_members,
-    extract_multiplicity_count, first_type_ref, format_expr, format_owned_part_feature,
-    map_direction, target_ref_display, target_ref_to_element_id, usage_name,
+    extract_multiplicity_count, first_type_ref, format_expr, format_multiplicity_bare,
+    format_owned_part_feature, map_direction, target_ref_display, target_ref_to_element_id,
+    usage_name,
 };
 use crate::extract::geometry::extract_geometry_from_usage;
 use crate::extract::metadata::{
@@ -13,8 +14,9 @@ use sysmlv2_syntax::ast::{
     FeatureSpecialization, Member, MemberKind, Usage, UsageDetail, UsageKind,
 };
 use syssur_model::{
-    AttributeUsage, ConnectionEdge, DefinitionGraph, ElementId, FeatureOrigin, PartUsage,
-    PortDirection, PortUsage, RelationshipKind, Span, TradeStudyAlternative, TradeStudyNode,
+    AttributeUsage, ConnectionEdge, DefinitionGraph, EdgeEndLabels, ElementId, FeatureOrigin,
+    PartUsage, PortDirection, PortUsage, RelationshipKind, Span, TradeStudyAlternative,
+    TradeStudyNode,
 };
 
 pub(crate) fn build_part_usage(
@@ -431,6 +433,73 @@ pub(crate) fn extract_trade_study(
     );
 }
 
+fn extract_end_usage_role_and_mult(u: &Usage) -> (Option<String>, Option<String>) {
+    let mult = u
+        .prefix
+        .end_cross
+        .as_deref()
+        .and_then(|c| c.decl.multiplicity.as_deref())
+        .or(u.declaration.multiplicity.as_deref())
+        .map(format_multiplicity_bare);
+    let role = u
+        .prefix
+        .end_cross
+        .as_deref()
+        .and_then(|c| c.decl.id.name.as_ref().or(c.decl.id.short_name.as_ref()))
+        .map(|n| n.value.clone())
+        .or_else(|| usage_name(u));
+    (role, mult)
+}
+
+pub(crate) fn build_connection_def_edges(
+    owner_scope: &ElementId,
+    def_id: &ElementId,
+    name: &str,
+    body: Option<&[Member]>,
+    span: Span,
+) -> Vec<ConnectionEdge> {
+    let Some(members) = body else {
+        return Vec::new();
+    };
+    let mut ends: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+    for m in members {
+        let MemberKind::Usage(u) = &m.kind else {
+            continue;
+        };
+        if !u.prefix.is_end {
+            continue;
+        }
+        let Some((target_id, _)) = first_type_ref(u) else {
+            continue;
+        };
+        let (role, mult) = extract_end_usage_role_and_mult(u);
+        ends.push((target_id.short_name().to_string(), role, mult));
+    }
+    if ends.len() != 2 {
+        return Vec::new();
+    }
+    let (dst_path, target_role, target_multiplicity) = ends.pop().expect("len == 2");
+    let (src_path, source_role, source_multiplicity) = ends.pop().expect("len == 2");
+    vec![ConnectionEdge {
+        id: def_id.clone(),
+        name: Some(name.to_string()),
+        kind: RelationshipKind::Connection,
+        interface_def: None,
+        owner_scope: owner_scope.clone(),
+        source_path: src_path,
+        target_path: dst_path,
+        end_labels: EdgeEndLabels {
+            source_role,
+            source_multiplicity,
+            target_role,
+            target_multiplicity,
+        }
+        .into_option(),
+        is_definition: true,
+        span,
+    }]
+}
+
 pub(crate) fn build_connection_edges(
     owner_scope: &ElementId,
     usage: &Usage,
@@ -444,22 +513,39 @@ pub(crate) fn build_connection_edges(
         UsageDetail::Connector { ends } if ends.len() >= 2 => {
             let kind = connection_kind_for_usage(usage, interface_def.as_ref());
             let src = target_ref_display(&ends[0].target);
+            let src_role = ends[0].name.as_ref().map(|n| n.value.clone());
+            let src_mult = ends[0]
+                .multiplicity
+                .as_deref()
+                .map(format_multiplicity_bare);
             ends[1..]
                 .iter()
                 .enumerate()
-                .map(|(i, end)| ConnectionEdge {
-                    id: if i == 0 {
-                        id.clone()
-                    } else {
-                        ElementId::new(format!("{}_end{}", id, i + 1))
-                    },
-                    name: name.clone(),
-                    kind,
-                    interface_def: interface_def.clone(),
-                    owner_scope: owner_scope.clone(),
-                    source_path: src.clone(),
-                    target_path: target_ref_display(&end.target),
-                    span: span.clone(),
+                .map(|(i, end)| {
+                    let dst_role = end.name.as_ref().map(|n| n.value.clone());
+                    let dst_mult = end.multiplicity.as_deref().map(format_multiplicity_bare);
+                    ConnectionEdge {
+                        id: if i == 0 {
+                            id.clone()
+                        } else {
+                            ElementId::new(format!("{}_end{}", id, i + 1))
+                        },
+                        name: name.clone(),
+                        kind,
+                        interface_def: interface_def.clone(),
+                        owner_scope: owner_scope.clone(),
+                        source_path: src.clone(),
+                        target_path: target_ref_display(&end.target),
+                        end_labels: EdgeEndLabels {
+                            source_role: src_role.clone(),
+                            source_multiplicity: src_mult.clone(),
+                            target_role: dst_role,
+                            target_multiplicity: dst_mult,
+                        }
+                        .into_option(),
+                        is_definition: false,
+                        span: span.clone(),
+                    }
                 })
                 .collect()
         }
@@ -471,6 +557,8 @@ pub(crate) fn build_connection_edges(
             owner_scope: owner_scope.clone(),
             source_path: target_ref_display(&ends[0].target),
             target_path: target_ref_display(&ends[1].target),
+            end_labels: None,
+            is_definition: false,
             span,
         }],
         UsageDetail::Flow {
@@ -500,6 +588,8 @@ pub(crate) fn build_connection_edges(
                 owner_scope: owner_scope.clone(),
                 source_path: target_ref_display(&src.target),
                 target_path: target_ref_display(&dst.target),
+                end_labels: None,
+                is_definition: false,
                 span,
             }]
         }
@@ -509,9 +599,9 @@ pub(crate) fn build_connection_edges(
             let Some(body) = &usage.body else {
                 return Vec::new();
             };
-            let mut sources = Vec::new();
-            let mut targets = Vec::new();
-            let mut generic_ends = Vec::new();
+            let mut sources: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+            let mut targets: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+            let mut generic_ends: Vec<(String, Option<String>, Option<String>)> = Vec::new();
             for m in body {
                 let MemberKind::Usage(end_u) = &m.kind else {
                     continue;
@@ -522,15 +612,16 @@ pub(crate) fn build_connection_edges(
                 let Some(path) = end_target_display(end_u) else {
                     continue;
                 };
+                let (role, mult) = extract_end_usage_role_and_mult(end_u);
                 if has_prefix_keyword(end_u, "original") || has_prefix_keyword(end_u, "cause") {
-                    sources.push(path);
+                    sources.push((path, role, mult));
                 } else if has_prefix_keyword(end_u, "derive")
                     || has_prefix_keyword(end_u, "derived")
                     || has_prefix_keyword(end_u, "effect")
                 {
-                    targets.push(path);
+                    targets.push((path, role, mult));
                 } else {
-                    generic_ends.push(path);
+                    generic_ends.push((path, role, mult));
                 }
             }
             if sources.is_empty() && targets.is_empty() && generic_ends.len() >= 2 {
@@ -544,8 +635,8 @@ pub(crate) fn build_connection_edges(
 
             let kind = connection_kind_for_usage(usage, interface_def.as_ref());
             let mut edges = Vec::new();
-            for (si, src) in sources.iter().enumerate() {
-                for (ti, dst) in targets.iter().enumerate() {
+            for (si, (src, src_role, src_mult)) in sources.iter().enumerate() {
+                for (ti, (dst, dst_role, dst_mult)) in targets.iter().enumerate() {
                     let edge_id = if si == 0 && ti == 0 {
                         id.clone()
                     } else {
@@ -559,6 +650,14 @@ pub(crate) fn build_connection_edges(
                         owner_scope: owner_scope.clone(),
                         source_path: src.clone(),
                         target_path: dst.clone(),
+                        end_labels: EdgeEndLabels {
+                            source_role: src_role.clone(),
+                            source_multiplicity: src_mult.clone(),
+                            target_role: dst_role.clone(),
+                            target_multiplicity: dst_mult.clone(),
+                        }
+                        .into_option(),
+                        is_definition: false,
                         span: span.clone(),
                     });
                 }

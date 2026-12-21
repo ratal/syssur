@@ -1013,14 +1013,30 @@ fn select_min_bend_sides(
 /// Resolves anchor points and outward normals for all edges simultaneously, choosing border
 /// sides that minimize direction breaks (0-bend straight, then 1-bend L-turn, then min-bend A*),
 /// and distributing multiple edges on the same side along `15%..85%` sorted by opposite coord.
+pub(crate) struct EdgeAnchorCtx<'a> {
+    pub edges: &'a [LayoutEdgeSpec],
+    pub edge_keys: &'a [(String, String)],
+    pub canonical_edge_keys: &'a [String],
+    pub positioned_nodes: &'a BTreeMap<String, PositionedNode>,
+    pub obstacles: &'a [(&'a str, Rect2)],
+    pub global_bounds: Rect2,
+    pub direction: LayoutDirection,
+    pub edge_anchors: &'a BTreeMap<String, crate::overrides::EdgeAnchorOverride>,
+}
+
 pub(crate) fn resolve_all_edge_anchors(
-    edges: &[LayoutEdgeSpec],
-    edge_keys: &[(String, String)],
-    positioned_nodes: &BTreeMap<String, PositionedNode>,
-    obstacles: &[(&str, Rect2)],
-    global_bounds: Rect2,
-    direction: LayoutDirection,
+    ctx: &EdgeAnchorCtx<'_>,
 ) -> Vec<((Point2, Point2), (Point2, Point2))> {
+    let EdgeAnchorCtx {
+        edges,
+        edge_keys,
+        canonical_edge_keys,
+        positioned_nodes,
+        obstacles,
+        global_bounds,
+        direction,
+        edge_anchors,
+    } = *ctx;
     let mut anchors: Vec<((Point2, Point2), (Point2, Point2))> = Vec::with_capacity(edges.len());
     let mut groups: SideAnchorGroups = BTreeMap::new();
     let mut edge_obstacles: Vec<Rect2> = Vec::with_capacity(obstacles.len());
@@ -1036,16 +1052,36 @@ pub(crate) fn resolve_all_edge_anchors(
             continue;
         };
 
-        let custom_src = edge
+        let canon_key = canonical_edge_keys
+            .get(idx)
+            .map(String::as_str)
+            .unwrap_or(edge.id.as_str());
+        let anchor_ov = edge_anchors.get(canon_key);
+
+        let mut custom_src = edge
             .source_port
             .as_deref()
             .and_then(|name| src_node.ports.iter().find(|p| p.name == name))
             .map(|p| (p.side, p.anchor, p.normal));
-        let custom_dst = edge
+        if custom_src.is_none() {
+            if let Some(pl) = anchor_ov.and_then(|a| a.source) {
+                let (_, anchor, normal) =
+                    side_anchor_and_normal_clamped(src_node.rect, pl.side, pl.offset, 0.05, 0.95);
+                custom_src = Some((pl.side, anchor, normal));
+            }
+        }
+        let mut custom_dst = edge
             .target_port
             .as_deref()
             .and_then(|name| dst_node.ports.iter().find(|p| p.name == name))
             .map(|p| (p.side, p.anchor, p.normal));
+        if custom_dst.is_none() {
+            if let Some(pl) = anchor_ov.and_then(|a| a.target) {
+                let (_, anchor, normal) =
+                    side_anchor_and_normal_clamped(dst_node.rect, pl.side, pl.offset, 0.05, 0.95);
+                custom_dst = Some((pl.side, anchor, normal));
+            }
+        }
 
         let enclosed = src_k == dst_k
             || is_ancestor_str(src_k, dst_k)
@@ -1054,13 +1090,20 @@ pub(crate) fn resolve_all_edge_anchors(
             || rect_contains_rect(dst_node.rect, src_node.rect);
 
         if enclosed {
-            anchors.push(resolve_edge_anchors(
+            let (mut s_pair, mut d_pair) = resolve_edge_anchors(
                 src_node,
                 edge.source_port.as_deref(),
                 dst_node,
                 edge.target_port.as_deref(),
                 direction,
-            ));
+            );
+            if let Some((_, a, n)) = custom_src {
+                s_pair = (a, n);
+            }
+            if let Some((_, a, n)) = custom_dst {
+                d_pair = (a, n);
+            }
+            anchors.push((s_pair, d_pair));
             continue;
         }
 

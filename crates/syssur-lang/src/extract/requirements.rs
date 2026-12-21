@@ -10,8 +10,8 @@ use crate::extract::metadata::{
 };
 use crate::extract::structure::{build_attribute_usage, build_connection_edges};
 use sysmlv2_syntax::ast::{
-    FeatureSpecialization, Member, MemberKind, RequirementConstraintKind, Usage, UsageDetail,
-    UsageKind,
+    DefKind, FeatureSpecialization, Member, MemberKind, RequirementConstraintKind, Usage,
+    UsageDetail, UsageKind,
 };
 use syssur_model::{
     ActionNode, ActionNodeKind, AttributeUsage, DefinitionGraph, ElementId, RelationshipKind,
@@ -347,6 +347,27 @@ pub(crate) fn extract_requirement_body(
                 }
                 _ => {}
             },
+            MemberKind::Definition(nested_def) => {
+                super::extract_definition(
+                    file,
+                    Some(owner_req),
+                    m.visibility,
+                    nested_def,
+                    mspan,
+                    graph,
+                );
+                if nested_def.kind == DefKind::Requirement {
+                    if let Some(n) = nested_def
+                        .id
+                        .name
+                        .as_ref()
+                        .or(nested_def.id.short_name.as_ref())
+                        .map(|id| id.value.clone())
+                    {
+                        children.push(owner_req.child(&n));
+                    }
+                }
+            }
             _ => {}
         }
     }

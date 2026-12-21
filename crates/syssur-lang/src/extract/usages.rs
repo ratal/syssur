@@ -367,11 +367,34 @@ pub(crate) fn extract_top_level_usage(
                     usage_name(usage)
                 };
                 if let Some(name) = fallback_name {
-                    let elem_id = if owner.as_str().is_empty() {
+                    let raw_elem_id = if owner.as_str().is_empty() {
                         ElementId::new(&name)
                     } else {
                         owner.child(&name)
                     };
+                    let is_unnamed_assert = elem_kind == SysmlElementKind::AssertConstraint
+                        && usage_name(usage).is_none();
+                    let elem_id = if is_unnamed_assert
+                        && graph.generic_elements.contains_key(&raw_elem_id)
+                    {
+                        let base_assert_id = if owner.as_str().is_empty() {
+                            ElementId::new(format!("assert_{name}"))
+                        } else {
+                            owner.child(&format!("assert_{name}"))
+                        };
+                        if graph.generic_elements.contains_key(&base_assert_id) {
+                            ElementId::new(format!("{}_{}", base_assert_id.as_str(), span.start))
+                        } else {
+                            base_assert_id
+                        }
+                    } else {
+                        raw_elem_id
+                    };
+                    if is_unnamed_assert {
+                        graph
+                            .element_modifiers
+                            .insert(elem_id.clone(), usage_modifiers(vis, usage));
+                    }
                     let short_id = usage
                         .declaration
                         .id
@@ -474,7 +497,12 @@ pub(crate) fn extract_top_level_usage(
                     extract_nested_metadata_from_body(&elem_id, usage.body.as_deref(), file, graph);
                     let (members, mut result_expr) =
                         extract_element_body_summary(elem_kind, usage.body.as_deref());
-                    if elem_kind == SysmlElementKind::AssertConstraint && result_expr.is_none() {
+                    if elem_kind == SysmlElementKind::AssertConstraint
+                        && members.is_empty()
+                        && result_expr.is_none()
+                        && usage_name(usage).is_none()
+                        && extract_usage_ref_target(usage).is_none()
+                    {
                         result_expr = format_owned_part_feature(usage);
                     }
                     let custom_keywords = all_custom_keywords(&usage.prefix.metadata);

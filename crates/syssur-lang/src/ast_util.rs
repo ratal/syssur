@@ -36,6 +36,7 @@ pub(crate) fn def_modifiers(vis: Option<Visibility>, def: &Definition) -> Elemen
         is_derived: false,
         is_constant: false,
         is_parallel: def.is_parallel,
+        is_negated: false,
         value_expr: None,
     }
 }
@@ -52,6 +53,7 @@ pub(crate) fn usage_modifiers(vis: Option<Visibility>, usage: &Usage) -> Element
         is_derived: usage.prefix.is_derived,
         is_constant: usage.prefix.is_constant,
         is_parallel: usage.is_parallel,
+        is_negated: matches!(usage.detail, UsageDetail::Assert { negated: true }),
         value_expr: usage.value.as_ref().map(|v| format_expr(&v.expr)),
     }
 }
@@ -225,12 +227,16 @@ pub(crate) fn format_owned_part_feature(u: &Usage) -> Option<String> {
     Some(format!("{prefix}{kw}{name}{ty}{val}"))
 }
 
-pub(crate) fn format_multiplicity(mult: &Multiplicity) -> String {
+pub(crate) fn format_multiplicity_bare(mult: &Multiplicity) -> String {
     if let Some(ref lo) = mult.lower {
-        format!("[{}..{}]", format_expr(lo), format_expr(&mult.upper))
+        format!("{}..{}", format_expr(lo), format_expr(&mult.upper))
     } else {
-        format!("[{}]", format_expr(&mult.upper))
+        format_expr(&mult.upper)
     }
+}
+
+pub(crate) fn format_multiplicity(mult: &Multiplicity) -> String {
+    format!("[{}]", format_multiplicity_bare(mult))
 }
 
 pub(crate) fn format_param_usage(u: &Usage) -> Option<String> {
@@ -273,6 +279,12 @@ pub(crate) fn format_inline_doc(doc: &str) -> String {
 }
 
 pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
+    let mult = u
+        .declaration
+        .multiplicity
+        .as_deref()
+        .map(|m| format!(" {}", format_multiplicity(m)))
+        .unwrap_or_default();
     if let Some(expr_str) = u.body.as_deref().and_then(|ms| {
         ms.iter().find_map(|m| match &m.kind {
             MemberKind::Result(e) => Some(format_expr(e)),
@@ -280,28 +292,46 @@ pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
         })
     }) {
         if let Some(n) = usage_name(u) {
-            return format!("{prefix} {n} {{ {expr_str} }}");
+            return format!("{prefix} {n}{mult} {{ {expr_str} }}");
         }
-        return format!("{prefix} {{ {expr_str} }}");
+        return format!("{prefix}{mult} {{ {expr_str} }}");
     }
     if let Some(doc_str) = extract_doc_from_members(u.body.as_deref())
         .map(|d| format_inline_doc(&d))
         .filter(|s| !s.is_empty())
     {
         if let Some(n) = usage_name(u) {
-            return format!("{prefix} {n}: {doc_str}");
+            return format!("{prefix} {n}{mult}: {doc_str}");
         }
-        return format!("{prefix}: {doc_str}");
+        return format!("{prefix}{mult}: {doc_str}");
     }
     if let Some(n) = usage_name(u) {
-        let ty = first_type_ref(u)
+        let spec = first_type_ref(u)
             .map(|(t, _)| format!(" : {}", t.short_name()))
+            .or_else(|| {
+                u.declaration.specializations.iter().find_map(|s| match s {
+                    FeatureSpecialization::Redefines(ts) => ts
+                        .first()
+                        .and_then(target_ref_to_element_id)
+                        .map(|t| format!(" :>> {}", t.short_name())),
+                    FeatureSpecialization::Subsets(ts) => ts
+                        .first()
+                        .and_then(target_ref_to_element_id)
+                        .map(|t| format!(" :> {}", t.short_name())),
+                    FeatureSpecialization::References(t) => {
+                        target_ref_to_element_id(t).map(|t| format!(" ::> {}", t.short_name()))
+                    }
+                    _ => None,
+                })
+            })
             .unwrap_or_default();
-        return format!("{prefix} {n}{ty}");
+        return format!("{prefix} {n}{spec}{mult}");
     }
     first_type_ref(u)
-        .map(|(t, _)| format!("{prefix} {}", t.short_name()))
-        .unwrap_or_else(|| format!("{prefix} constraint"))
+        .map(|(t, _)| t)
+        .or_else(|| extract_usage_ref_target(u))
+        .map(|t| format!("{prefix} {}{mult}", t.short_name()))
+        .unwrap_or_else(|| format!("{prefix} constraint{mult}"))
 }
 
 pub(crate) fn extract_doc_from_members(body: Option<&[Member]>) -> Option<String> {
@@ -309,7 +339,10 @@ pub(crate) fn extract_doc_from_members(body: Option<&[Member]>) -> Option<String
         members
             .iter()
             .find_map(|m| match &m.kind {
-                MemberKind::Doc(d) => Some(d.body.trim().to_string()),
+                MemberKind::Doc(d) => {
+                    let t = d.body.trim();
+                    (!t.is_empty()).then(|| t.to_string())
+                }
                 _ => None,
             })
             .or_else(|| {

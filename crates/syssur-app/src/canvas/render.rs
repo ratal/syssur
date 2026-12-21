@@ -325,6 +325,13 @@ impl DiagramCanvas {
             }
         }
 
+        // Layer 4b: Draggable start/end anchor handles on the selected non-port edge
+        if let Some(sel_idx) = self.selected_edge {
+            if let Some(edge) = layout.edges.get(sel_idx) {
+                self.paint_selected_edge_anchor_handles(clipped, edge, layout, origin, palette);
+            }
+        }
+
         // Layer 5: Edge guard badges & relationship labels on top
         if lod == RenderLod::Micro {
             for &(idx, edge) in &dimmed_edges {

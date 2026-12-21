@@ -728,6 +728,7 @@ fn clicking_connector_inside_compound_container_selects_edge() {
             kind: RelationshipKind::Connection,
             label: Some("link : PowerInterface".into()),
             guard: None,
+            end_labels: None,
             waypoints: vec![Point2 { x: 210.0, y: 150.0 }, Point2 { x: 360.0, y: 150.0 }],
         }],
         bounds: Rect2 {
@@ -1459,6 +1460,7 @@ fn focus_mode_detects_incident_edges_for_selected_node_and_port() {
             kind: RelationshipKind::Connection,
             label: Some("ab".into()),
             guard: None,
+            end_labels: None,
             waypoints: vec![Point2 { x: 280.0, y: 140.0 }, Point2 { x: 420.0, y: 140.0 }],
         },
         RoutedEdge {
@@ -1467,6 +1469,7 @@ fn focus_mode_detects_incident_edges_for_selected_node_and_port() {
             kind: RelationshipKind::Connection,
             label: Some("cd".into()),
             guard: None,
+            end_labels: None,
             waypoints: vec![Point2 { x: 280.0, y: 340.0 }, Point2 { x: 600.0, y: 340.0 }],
         },
     ];
@@ -1494,6 +1497,7 @@ fn visible_edges_count_deduplicates_multi_segment_rtree_entries() {
         kind: RelationshipKind::Connection,
         label: None,
         guard: None,
+        end_labels: None,
         waypoints: vec![
             Point2 { x: 280.0, y: 120.0 },
             Point2 { x: 350.0, y: 120.0 },
@@ -1663,5 +1667,122 @@ fn nested_package_folders_are_detected_as_containers_with_true_depths() {
         &alias_meta,
         &mut tool,
         vec![],
+    );
+}
+
+#[test]
+fn render_lod_shows_micro_compartments_at_typical_fit_zoom() {
+    use super::RenderLod;
+    assert_eq!(RenderLod::from_zoom(0.74), RenderLod::Micro);
+    assert_eq!(RenderLod::from_zoom(0.50), RenderLod::Micro);
+    assert_eq!(RenderLod::from_zoom(0.45), RenderLod::Micro);
+    assert_eq!(RenderLod::from_zoom(0.35), RenderLod::Mid);
+    assert_eq!(RenderLod::from_zoom(0.20), RenderLod::Macro);
+}
+
+#[test]
+fn selected_non_port_edge_exposes_draggable_start_and_end_anchor_handles() {
+    let ctx = egui::Context::default();
+    let (mut layout, meta) = test_layout();
+    layout.edges = vec![RoutedEdge {
+        id: "e_ab".into(),
+        canonical_key: "Pkg::A->Pkg::B".into(),
+        kind: RelationshipKind::Connection,
+        label: None,
+        guard: None,
+        end_labels: None,
+        waypoints: vec![Point2 { x: 200.0, y: 120.0 }, Point2 { x: 400.0, y: 120.0 }],
+    }];
+    layout.nodes.insert(
+        "Pkg::A".into(),
+        PositionedNode {
+            path: InstancePath::root(ElementId::new("Pkg::A")),
+            parent: None,
+            label: "A".into(),
+            shape: NodeShape::PartBlock,
+            rect: Rect2 {
+                x: 60.0,
+                y: 90.0,
+                w: 140.0,
+                h: 60.0,
+            },
+            ports: vec![],
+        },
+    );
+    layout.nodes.insert(
+        "Pkg::B".into(),
+        PositionedNode {
+            path: InstancePath::root(ElementId::new("Pkg::B")),
+            parent: None,
+            label: "B".into(),
+            shape: NodeShape::PartBlock,
+            rect: Rect2 {
+                x: 400.0,
+                y: 90.0,
+                w: 140.0,
+                h: 60.0,
+            },
+            ports: vec![],
+        },
+    );
+    let mut canvas = DiagramCanvas {
+        pan: Vec2::ZERO,
+        zoom: 1.0,
+        selected_edge: Some(0),
+        ..Default::default()
+    };
+    canvas.rebuild_spatial_index(&layout);
+    let origin = Pos2::ZERO;
+
+    let src_hit = canvas
+        .hit_test_selected_edge_anchor(&layout, Pos2::new(200.0, 120.0), origin)
+        .expect("expected source anchor hit");
+    assert_eq!(src_hit.0, "Pkg::A->Pkg::B");
+    assert!(src_hit.1);
+
+    let dst_hit = canvas
+        .hit_test_selected_edge_anchor(&layout, Pos2::new(400.0, 120.0), origin)
+        .expect("expected target anchor hit");
+    assert_eq!(dst_hit.0, "Pkg::A->Pkg::B");
+    assert!(!dst_hit.1);
+
+    let mut tool = None;
+    let (_, avail) = run_canvas_step(&ctx, &mut canvas, &layout, &meta, &mut tool, vec![]);
+    let start_screen = canvas.world_to_screen(Pos2::new(200.0, 120.0), avail.min);
+    let drag_screen = canvas.world_to_screen(Pos2::new(200.0, 145.0), avail.min);
+    let _ = run_canvas_step(
+        &ctx,
+        &mut canvas,
+        &layout,
+        &meta,
+        &mut tool,
+        vec![
+            egui::Event::PointerMoved(start_screen),
+            egui::Event::PointerButton {
+                pos: start_screen,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let (act, _) = run_canvas_step(
+        &ctx,
+        &mut canvas,
+        &layout,
+        &meta,
+        &mut tool,
+        vec![egui::Event::PointerMoved(drag_screen)],
+    );
+    assert!(
+        matches!(
+            act,
+            Some(CanvasAction::SetEdgeAnchor {
+                ref canonical_key,
+                is_source: true,
+                placement: Some(_),
+            }) if canonical_key == "Pkg::A->Pkg::B"
+        ),
+        "expected SetEdgeAnchor action during drag, got {act:?}"
     );
 }

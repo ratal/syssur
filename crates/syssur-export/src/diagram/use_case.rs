@@ -163,6 +163,7 @@ pub fn build_use_case_layout_input(
                         kind: RelationshipKind::FeatureTyping,
                         label: Some(":".to_string()),
                         guard: None,
+                        end_labels: None,
                         span: elem.span.clone(),
                     });
                 }
@@ -190,6 +191,7 @@ pub fn build_use_case_layout_input(
                         kind: RelationshipKind::Specialization,
                         label: None,
                         guard: None,
+                        end_labels: None,
                         span: elem.span.clone(),
                     });
                 }

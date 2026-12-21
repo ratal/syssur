@@ -28,8 +28,10 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "subject battery : Battery",
-        "stakeholder safetyTeam"
+        "## subject",
+        "battery : Battery",
+        "## stakeholders",
+        "safetyTeam"
       ],
       "doc": "Battery shall store at least 400 Wh.",
       "ports": []
@@ -59,8 +61,10 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "subject battery : Battery",
-        "stakeholder safetyTeam"
+        "## subject",
+        "battery : Battery",
+        "## stakeholders",
+        "safetyTeam"
       ],
       "doc": "Battery shall store at least 400 Wh.",
       "ports": []

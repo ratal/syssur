@@ -1110,6 +1110,8 @@ pub(crate) fn extract_action_body(
                 owner_scope: owner_action.clone(),
                 source_path: src_ref,
                 target_path: dst_ref,
+                end_labels: None,
+                is_definition: false,
                 span: bspan,
             });
         }

@@ -185,6 +185,7 @@ pub fn fit_requirement_card_size(
     attrs: &[String],
     doc: Option<&str>,
 ) -> (f32, f32) {
+    let doc = doc.map(str::trim).filter(|s| !s.is_empty());
     let stereo_w = stereo.chars().count() as f32 * 7.0 + 20.0;
     let title_len = short_id.map_or(0, |s| s.chars().count() + 3)
         + label.chars().count()
@@ -196,7 +197,11 @@ pub fn fit_requirement_card_size(
     });
     let attr_w = attrs
         .iter()
-        .map(|a| a.chars().count() as f32 * 6.5 + 20.0)
+        .take(16)
+        .map(|a| {
+            let txt = a.strip_prefix("## ").unwrap_or(a.as_str());
+            txt.chars().count() as f32 * 6.5 + 22.0
+        })
         .fold(0.0f32, f32::max);
     let width = stereo_w
         .max(title_w)
@@ -206,17 +211,31 @@ pub fn fit_requirement_card_size(
     let attr_h = if attrs.is_empty() {
         0.0
     } else {
-        attrs.len() as f32 * 14.5 + 6.0
+        let mut h = 5.0_f32;
+        for (idx, item) in attrs.iter().take(16).enumerate() {
+            if item.starts_with("## ") {
+                if idx > 0 {
+                    h += 3.0;
+                }
+                h += 12.5;
+            } else {
+                h += 14.5;
+            }
+        }
+        if attrs.len() > 16 {
+            h += 14.5;
+        }
+        h + 7.0
     };
     let doc_h = if let Some(d) = doc {
         let chars_per_line = ((width - 20.0) / 6.1).max(20.0);
         let lines = ((d.chars().count() as f32 / chars_per_line).ceil() as usize).clamp(1, 5);
-        lines as f32 * 14.5 + 8.0
+        16.5 + lines as f32 * 14.5 + 5.0
     } else {
         0.0
     };
     let height = if attr_h > 0.0 || doc_h > 0.0 {
-        42.0 + attr_h + doc_h + 6.0
+        38.0 + doc_h + attr_h + 4.0
     } else {
         44.0
     };

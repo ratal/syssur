@@ -20,10 +20,10 @@
     <rect x="32.0" y="32.0" width="210.0" height="97.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="137.0" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«constraint def»</text>
     <text x="137.0" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">MassLimit</text>
-    <line x1="33.0" y1="70.0" x2="241.0" y2="70.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="40.0" y="84.0" font-size="10.5" fill="#1e293b" text-anchor="start">in actualMass : Real</text>
-    <text x="40.0" y="98.5" font-size="10.5" fill="#1e293b" text-anchor="start">in maxMass : Real</text>
-    <text x="40.0" y="113.0" font-size="10.5" fill="#1e293b" text-anchor="start">= actualMass &lt;= maxMass</text>
+    <line x1="33.0" y1="69.0" x2="241.0" y2="69.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="40.0" y="83.0" font-size="10.5" fill="#1e293b" text-anchor="start">in actualMass : Real</text>
+    <text x="40.0" y="97.5" font-size="10.5" fill="#1e293b" text-anchor="start">in maxMass : Real</text>
+    <text x="40.0" y="112.0" font-size="10.5" fill="#1e293b" text-anchor="start">= actualMass &lt;= maxMass</text>
   </g>
   <g id="ports">
   </g>

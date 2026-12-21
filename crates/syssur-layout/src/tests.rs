@@ -65,6 +65,7 @@ fn sample_input() -> LayoutInput {
             kind: RelationshipKind::Interface,
             label: Some("PowerInterface".into()),
             guard: None,
+            end_labels: None,
             span: Span::new("power.sysml", 100, 120),
         }],
     }
@@ -173,6 +174,7 @@ fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("b.sysml", 60, 70),
             },
             LayoutEdgeSpec {
@@ -184,6 +186,7 @@ fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("b.sysml", 72, 80),
             },
             LayoutEdgeSpec {
@@ -195,6 +198,7 @@ fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("b.sysml", 82, 90),
             },
             LayoutEdgeSpec {
@@ -206,6 +210,7 @@ fn top_to_bottom_action_flow_with_loop_back_edge_is_orthogonal() {
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: Some("timeElapsed == false".into()),
+                end_labels: None,
                 span: Span::new("b.sysml", 92, 110),
             },
         ],
@@ -320,6 +325,7 @@ fn routed_edge_never_crosses_source_target_or_intermediate_blocks() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 40, 50),
         }],
     };
@@ -420,6 +426,7 @@ fn port_placement_faces_connected_neighbor_and_honors_user_override() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 30, 40),
         }],
     };
@@ -528,6 +535,7 @@ fn three_level_compound_containers_enclose_descendants_bottom_up() {
             kind: RelationshipKind::Connection,
             label: Some("batterySupply".into()),
             guard: None,
+            end_labels: None,
             span: Span::new("s.sysml", 82, 95),
         }],
     };
@@ -658,6 +666,7 @@ fn compound_plus_disconnected_components_never_overlap() {
             kind: RelationshipKind::Specialization,
             label: Some(":>".into()),
             guard: None,
+            end_labels: None,
             span: Span::new("c.sysml", 51, 60),
         },
         LayoutEdgeSpec {
@@ -669,6 +678,7 @@ fn compound_plus_disconnected_components_never_overlap() {
             kind: RelationshipKind::Specialization,
             label: Some(":>".into()),
             guard: None,
+            end_labels: None,
             span: Span::new("c.sysml", 61, 70),
         },
     ];
@@ -891,6 +901,7 @@ fn sequence_lifelines_and_messages_lay_out_chronologically_and_horizontally() {
                 kind: RelationshipKind::Message,
                 label: Some("reply : Reply".into()),
                 guard: None,
+                end_labels: None,
                 span: Span::new("seq.sysml", 85, 92),
             },
             LayoutEdgeSpec {
@@ -902,6 +913,7 @@ fn sequence_lifelines_and_messages_lay_out_chronologically_and_horizontally() {
                 kind: RelationshipKind::Message,
                 label: Some("request : Request".into()),
                 guard: None,
+                end_labels: None,
                 span: Span::new("seq.sysml", 78, 84),
             },
             LayoutEdgeSpec {
@@ -913,6 +925,7 @@ fn sequence_lifelines_and_messages_lay_out_chronologically_and_horizontally() {
                 kind: RelationshipKind::Succession,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("seq.sysml", 93, 99),
             },
         ],
@@ -1000,6 +1013,7 @@ fn compound_container_packs_isolated_children_for_screen_aspect_ratio() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("v.sysml", 500 + i * 10, 505 + i * 10),
         })
         .collect();
@@ -1128,6 +1142,7 @@ fn full_overrides_preserve_sizes_ports_manual_wire_bends_and_canonical_keys() {
         kind: RelationshipKind::Connection,
         label: Some("power".into()),
         guard: None,
+        end_labels: None,
         span: Span::new("m.sysml", 30, 40),
     };
     let input = LayoutInput {
@@ -1334,6 +1349,7 @@ fn sequence_frame_gate_port_and_message_are_positioned() {
             kind: RelationshipKind::Message,
             label: Some("sendallitems1 : Return_AllItems".into()),
             guard: None,
+            end_labels: None,
             span: Span::new("seq.sysml", 42, 48),
         }],
     };
@@ -1419,6 +1435,7 @@ fn distributes_multiple_non_port_edge_anchors_along_border_without_overlap() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 41, 45),
             },
             LayoutEdgeSpec {
@@ -1430,6 +1447,7 @@ fn distributes_multiple_non_port_edge_anchors_along_border_without_overlap() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 46, 50),
             },
             LayoutEdgeSpec {
@@ -1441,6 +1459,7 @@ fn distributes_multiple_non_port_edge_anchors_along_border_without_overlap() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 51, 55),
             },
         ],
@@ -1470,6 +1489,7 @@ fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             waypoints: vec![
                 Point2 { x: 0.0, y: 0.0 },
                 Point2 { x: 0.0, y: 50.0 },
@@ -1483,6 +1503,7 @@ fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             waypoints: vec![
                 Point2 { x: 20.0, y: 0.0 },
                 Point2 { x: 20.0, y: 50.0 },
@@ -1505,6 +1526,7 @@ fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             waypoints: vec![Point2 { x: 0.0, y: 50.0 }, Point2 { x: 100.0, y: 50.0 }],
         },
         RoutedEdge {
@@ -1513,6 +1535,7 @@ fn separates_overlapping_orthogonal_lanes_and_detects_horizontal_crossings() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             waypoints: vec![Point2 { x: 40.0, y: 10.0 }, Point2 { x: 40.0, y: 90.0 }],
         },
     ];
@@ -1566,6 +1589,7 @@ fn chooses_minimum_bend_l_turn_anchor_sides_for_diagonally_offset_boxes() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 21, 30),
         }],
     };
@@ -1626,6 +1650,7 @@ fn chooses_zero_bend_straight_anchor_when_boxes_overlap_vertically_or_horizontal
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 21, 30),
         }],
     };
@@ -1708,6 +1733,7 @@ fn avoids_obstacle_by_picking_lower_bend_anchor_side() {
             kind: RelationshipKind::Connection,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 31, 40),
         }],
     };
@@ -1810,6 +1836,7 @@ fn action_box_ports_place_on_top_and_bottom_in_top_to_bottom_flow_with_zero_bend
             kind: RelationshipKind::Flow,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 30, 35),
         }],
     };
@@ -1915,6 +1942,7 @@ fn port_side_selection_reuses_min_bend_l_turn_for_diagonally_offset_boxes() {
             kind: RelationshipKind::Flow,
             label: None,
             guard: None,
+            end_labels: None,
             span: Span::new("m.sysml", 21, 25),
         }],
     };
@@ -2015,6 +2043,7 @@ fn cross_package_edge_does_not_stretch_inner_container_width() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 20, 21),
             },
             LayoutEdgeSpec {
@@ -2026,6 +2055,7 @@ fn cross_package_edge_does_not_stretch_inner_container_width() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 22, 23),
             },
             LayoutEdgeSpec {
@@ -2037,6 +2067,7 @@ fn cross_package_edge_does_not_stretch_inner_container_width() {
                 kind: RelationshipKind::Connection,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 24, 25),
             },
             LayoutEdgeSpec {
@@ -2048,6 +2079,7 @@ fn cross_package_edge_does_not_stretch_inner_container_width() {
                 kind: RelationshipKind::Import,
                 label: None,
                 guard: None,
+                end_labels: None,
                 span: Span::new("m.sysml", 26, 27),
             },
         ],
@@ -2065,5 +2097,88 @@ fn cross_package_edge_does_not_stretch_inner_container_width() {
     assert!(
         !(overlap_x && overlap_y),
         "PkgA {ra:?} and PkgB {rb:?} must not overlap"
+    );
+}
+
+#[test]
+fn edge_anchor_overrides_round_trip_dsl_and_pin_endpoints() {
+    let a = InstancePath::root(ElementId::new("Pkg::A"));
+    let b = InstancePath::root(ElementId::new("Pkg::B"));
+    let e0 = LayoutEdgeSpec {
+        id: "e0".into(),
+        source_node: a.clone(),
+        source_port: None,
+        target_node: b.clone(),
+        target_port: None,
+        kind: RelationshipKind::Connection,
+        label: None,
+        guard: None,
+        end_labels: None,
+        span: Span::new("m.sysml", 30, 40),
+    };
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 1, 10),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::PartBlock,
+                width: 140.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 12, 20),
+            },
+        ],
+        edges: vec![e0],
+    };
+
+    let mut ov = LayoutOverrides::default();
+    ov.edge_anchors.insert(
+        "Pkg::A->Pkg::B".into(),
+        EdgeAnchorOverride {
+            source: Some(PortPlacement {
+                side: PortSide::Left,
+                offset: 0.25,
+            }),
+            target: Some(PortPlacement {
+                side: PortSide::Right,
+                offset: 0.75,
+            }),
+        },
+    );
+
+    let dsl = ov
+        .to_dsl(LayoutDirection::TopToBottom)
+        .expect("DSL must include edge_anchors");
+    let parsed = LayoutOverrides::parse_dsl(&dsl).expect("parse DSL");
+    assert_eq!(parsed.edge_anchors, ov.edge_anchors);
+
+    let out = compute_layout_with_full_overrides(&input, &parsed);
+    let ra = out.nodes["Pkg::A"].rect;
+    let rb = out.nodes["Pkg::B"].rect;
+    let edge = &out.edges[0];
+    let p0 = edge.waypoints[0];
+    let p_last = *edge.waypoints.last().expect("last waypoint");
+    assert!(
+        (p0.x - ra.x).abs() < 0.5 && (p0.y - (ra.y + ra.h * 0.25)).abs() < 0.5,
+        "expected start pinned to Left@0.25 of {ra:?}, got {p0:?}"
+    );
+    assert!(
+        (p_last.x - (rb.x + rb.w)).abs() < 0.5 && (p_last.y - (rb.y + rb.h * 0.75)).abs() < 0.5,
+        "expected end pinned to Right@0.75 of {rb:?}, got {p_last:?}"
     );
 }

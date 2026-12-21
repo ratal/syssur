@@ -126,6 +126,8 @@ pub(crate) fn extract_members(
                             owner_scope: owner.clone(),
                             source_path: client.to_display_string(),
                             target_path: supplier.to_display_string(),
+                            end_labels: None,
+                            is_definition: false,
                             span: span.clone(),
                         });
                     }
@@ -627,7 +629,9 @@ pub(crate) fn extract_element_body_summary(
                         items.push(format!("{n}{val}"));
                     }
                 }
-                SysmlElementKind::Calc | SysmlElementKind::Constraint => {
+                SysmlElementKind::Calc
+                | SysmlElementKind::Constraint
+                | SysmlElementKind::AssertConstraint => {
                     if u.prefix.direction.is_some()
                         || matches!(
                             u.kind,
@@ -647,6 +651,23 @@ pub(crate) fn extract_element_body_summary(
                                 _ => "",
                             };
                             items.push(format!("{prefix}{lbl}"));
+                        } else if let Some(redef) =
+                            u.declaration.specializations.iter().find_map(|s| match s {
+                                FeatureSpecialization::Redefines(t) => {
+                                    t.first().and_then(target_ref_to_element_id).map(|id| id.0)
+                                }
+                                _ => None,
+                            })
+                        {
+                            let ty = first_type_ref(u)
+                                .map(|(t, _)| format!(" : {}", t.short_name()))
+                                .unwrap_or_default();
+                            let val = u
+                                .value
+                                .as_ref()
+                                .map(|v| format!(" = {}", format_expr(&v.expr)))
+                                .unwrap_or_default();
+                            items.push(format!(":>> {redef}{ty}{val}"));
                         }
                     }
                 }

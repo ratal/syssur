@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="334.0" height="423.0" viewBox="-28.0 -28.0 334.0 423.0">
+<svg xmlns="http://www.w3.org/2000/svg" width="334.0" height="430.5" viewBox="-28.0 -28.0 334.0 430.5">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="334.0" height="423.0" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="334.0" height="430.5" fill="#ffffff" />
   <g id="containers">
   </g>
   <g id="lifelines">
@@ -14,11 +14,12 @@
     <circle cx="135.2" cy="120.5" r="1.8" fill="#b45309" />
   </g>
   <g id="nodes">
-    <rect x="34.0" y="264.5" width="210.0" height="70.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <rect x="34.0" y="264.5" width="210.0" height="78.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="139.0" y="278.1" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«requirement def»</text>
-    <text x="139.0" y="294.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">[REQ-02] ThermalReq</text>
-    <line x1="35.0" y1="302.5" x2="243.0" y2="302.5" stroke="#cbd5e1" stroke-width="1" />
-    <text x="42.0" y="315.1" font-size="10.0" fill="#1e293b" text-anchor="start">Temperature stays below 60 C.</text>
+    <text x="139.0" y="294.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">&lt;REQ-02&gt; ThermalReq</text>
+    <line x1="35.0" y1="301.5" x2="243.0" y2="301.5" stroke="#cbd5e1" stroke-width="1" />
+    <text x="139.0" y="312.7" font-size="9.5" fill="#334155" text-anchor="middle">doc</text>
+    <text x="42.0" y="326.6" font-size="10.0" fill="#1e293b" text-anchor="start">Temperature stays below 60 C.</text>
     <rect x="59.0" y="136.0" width="160.0" height="70.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="139.0" y="149.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«verification def»</text>
     <text x="139.0" y="165.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">ThermalTest</text>

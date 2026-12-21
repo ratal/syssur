@@ -2,6 +2,20 @@ use crate::types::{LayoutDirection, Point2, PortPlacement, PortSide};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EdgeAnchorOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<PortPlacement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<PortPlacement>,
+}
+
+impl EdgeAnchorOverride {
+    pub fn is_empty(&self) -> bool {
+        self.source.is_none() && self.target.is_none()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayoutOverrides {
     pub direction: Option<LayoutDirection>,
@@ -10,6 +24,8 @@ pub struct LayoutOverrides {
     pub node_sizes: BTreeMap<String, (f32, f32)>,
     pub port_overrides: BTreeMap<(String, String), PortPlacement>,
     pub edge_waypoints: BTreeMap<String, Vec<Point2>>,
+    #[serde(default)]
+    pub edge_anchors: BTreeMap<String, EdgeAnchorOverride>,
 }
 
 impl LayoutOverrides {
@@ -17,11 +33,13 @@ impl LayoutOverrides {
         let dir_diff = self.direction.is_some_and(|d| d != default_dir);
         let has_positions = !self.node_positions.is_empty();
         let has_edges = self.edge_waypoints.values().any(|w| !w.is_empty());
+        let has_anchors = self.edge_anchors.values().any(|a| !a.is_empty());
         !dir_diff
             && !has_positions
             && self.node_sizes.is_empty()
             && self.port_overrides.is_empty()
             && !has_edges
+            && !has_anchors
     }
 
     pub fn to_dsl(&self, default_dir: LayoutDirection) -> Option<String> {
@@ -36,8 +54,9 @@ impl LayoutOverrides {
             LayoutDirection::TopToBottom => "dir=TB".to_string(),
         });
 
-        let has_spatial =
-            !self.node_positions.is_empty() || self.edge_waypoints.values().any(|w| !w.is_empty());
+        let has_spatial = !self.node_positions.is_empty()
+            || self.edge_waypoints.values().any(|w| !w.is_empty())
+            || self.edge_anchors.values().any(|a| !a.is_empty());
         if has_spatial {
             if let Some(ar) = self.aspect_ratio {
                 let ar_clamped = ar.clamp(0.75, 2.5);
@@ -93,6 +112,34 @@ impl LayoutOverrides {
                 .map(|p| format!("{},{}", p.x.round() as i32, p.y.round() as i32))
                 .collect();
             parts.push(format!("e:{}={}", escape_token(edge_key), pts.join("|")));
+        }
+
+        let side_char = |s: PortSide| match s {
+            PortSide::Top => 'T',
+            PortSide::Right => 'R',
+            PortSide::Bottom => 'B',
+            PortSide::Left => 'L',
+        };
+        for (edge_key, anchor) in &self.edge_anchors {
+            if anchor.is_empty() {
+                continue;
+            }
+            let mut segs = Vec::new();
+            if let Some(pl) = anchor.source {
+                segs.push(format!(
+                    "S@{}:{:.2}",
+                    side_char(pl.side),
+                    pl.offset.clamp(0.05, 0.95)
+                ));
+            }
+            if let Some(pl) = anchor.target {
+                segs.push(format!(
+                    "D@{}:{:.2}",
+                    side_char(pl.side),
+                    pl.offset.clamp(0.05, 0.95)
+                ));
+            }
+            parts.push(format!("ea:{}={}", escape_token(edge_key), segs.join("|")));
         }
 
         Some(parts.join(";"))
@@ -197,6 +244,37 @@ impl LayoutOverrides {
                     }
                     if !wps.is_empty() {
                         out.edge_waypoints.insert(unescape_token(esc_key), wps);
+                    }
+                }
+            } else if let Some(rest) = tok.strip_prefix("ea:") {
+                if let Some((esc_key, spec_raw)) = rest.split_once('=') {
+                    let mut entry = EdgeAnchorOverride::default();
+                    for seg in spec_raw.split('|') {
+                        if let Some((end_tag, rhs)) = seg.split_once('@') {
+                            if let Some((side_s, off_s)) = rhs.split_once(':') {
+                                let side = match side_s.trim() {
+                                    "T" => Some(PortSide::Top),
+                                    "R" => Some(PortSide::Right),
+                                    "B" => Some(PortSide::Bottom),
+                                    "L" => Some(PortSide::Left),
+                                    _ => None,
+                                };
+                                if let (Some(side), Ok(off)) = (side, off_s.trim().parse::<f32>()) {
+                                    let pl = PortPlacement {
+                                        side,
+                                        offset: off.clamp(0.05, 0.95),
+                                    };
+                                    match end_tag.trim() {
+                                        "S" => entry.source = Some(pl),
+                                        "D" => entry.target = Some(pl),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !entry.is_empty() {
+                        out.edge_anchors.insert(unescape_token(esc_key), entry);
                     }
                 }
             }

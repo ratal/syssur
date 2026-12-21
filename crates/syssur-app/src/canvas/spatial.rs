@@ -303,6 +303,50 @@ impl DiagramCanvas {
         None
     }
 
+    pub(super) fn resolve_edge_endpoint_node<'a>(
+        edge: &RoutedEdge,
+        layout: &'a LayoutOutput,
+        is_source: bool,
+    ) -> Option<(&'a str, Rect2)> {
+        let (src_raw, dst_raw) = edge.canonical_key.split_once("->")?;
+        if is_source {
+            let (k, node) = layout.nodes.get_key_value(src_raw)?;
+            Some((k.as_str(), node.rect))
+        } else {
+            let dst_base = dst_raw.split('#').next().unwrap_or(dst_raw);
+            let (k, node) = layout.nodes.get_key_value(dst_base)?;
+            Some((k.as_str(), node.rect))
+        }
+    }
+
+    pub(super) fn hit_test_selected_edge_anchor(
+        &self,
+        layout: &LayoutOutput,
+        screen_pos: Pos2,
+        origin: Pos2,
+    ) -> Option<(String, bool, Rect2)> {
+        let idx = self.selected_edge?;
+        let edge = layout.edges.get(idx)?;
+        if edge.kind == RelationshipKind::Message || edge.waypoints.len() < 2 {
+            return None;
+        }
+        let first =
+            self.world_to_screen(Pos2::new(edge.waypoints[0].x, edge.waypoints[0].y), origin);
+        if first.distance(screen_pos) <= 11.0 {
+            if let Some((_, rect)) = Self::resolve_edge_endpoint_node(edge, layout, true) {
+                return Some((edge.canonical_key.clone(), true, rect));
+            }
+        }
+        let last_wp = edge.waypoints[edge.waypoints.len() - 1];
+        let last = self.world_to_screen(Pos2::new(last_wp.x, last_wp.y), origin);
+        if last.distance(screen_pos) <= 11.0 {
+            if let Some((_, rect)) = Self::resolve_edge_endpoint_node(edge, layout, false) {
+                return Some((edge.canonical_key.clone(), false, rect));
+            }
+        }
+        None
+    }
+
     pub(super) fn hit_test_port(
         &self,
         nodes: &[&PositionedNode],

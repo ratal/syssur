@@ -195,6 +195,7 @@ pub(crate) fn push_generic_element_node(
     let mods = graph.element_modifiers.get(&elem.id);
     let is_individual = mods.is_some_and(|m| m.is_individual);
     let is_ref = mods.is_some_and(|m| m.is_ref);
+    let is_negated = mods.is_some_and(|m| m.is_negated);
     let base_spec = super::super::metaclass_spec::spec_for_generic(elem.kind, elem.is_def);
     let shape = base_spec.shape;
     let stereo: &str = match elem.kind {
@@ -217,6 +218,7 @@ pub(crate) fn push_generic_element_node(
         SysmlElementKind::Snapshot if is_individual => "«individual snapshot»",
         SysmlElementKind::Snapshot => "«snapshot»",
         SysmlElementKind::Allocation if !elem.is_def => "«allocation»",
+        SysmlElementKind::AssertConstraint if is_negated => "«assert not constraint»",
         _ => base_spec.stereotype,
     };
     let is_abstract = graph
@@ -380,6 +382,7 @@ pub(crate) fn expand_case_element_children(
                     kind: RelationshipKind::Connection,
                     label: None,
                     guard: None,
+                    end_labels: None,
                     span: child.span.clone(),
                 });
             }
@@ -401,6 +404,7 @@ pub(crate) fn expand_case_element_children(
                     kind: RelationshipKind::Connection,
                     label: None,
                     guard: None,
+                    end_labels: None,
                     span: child.span.clone(),
                 });
             }
@@ -458,6 +462,7 @@ pub(crate) fn expand_case_element_children(
             kind,
             label,
             guard: None,
+            end_labels: None,
             span: child.span.clone(),
         });
 
@@ -496,6 +501,7 @@ pub(crate) fn expand_case_element_children(
                         kind: RelationshipKind::Connection,
                         label: None,
                         guard: None,
+                        end_labels: None,
                         span: sub_actor.span.clone(),
                     });
                 }

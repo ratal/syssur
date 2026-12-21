@@ -11,7 +11,10 @@ use egui::{RichText, ScrollArea, TextEdit, Ui};
 use filter::package_matches_filter;
 use syssur_cmd::{SyssurCommand, TransferMode};
 use syssur_model::{DefinitionGraph, ElementId, InstanceNode, ViewKind};
-use tree::{render_explorer_package, render_instance_tree_ui, ExplorerTreeView};
+use tree::{
+    render_explorer_namespace_members, render_explorer_package, render_instance_tree_ui,
+    ExplorerTreeView,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum ExplorerTab {
@@ -249,6 +252,14 @@ impl SyssurApp {
                                 &mut self.explorer.search,
                                 &mut actions,
                             );
+                        }
+                        if render_explorer_namespace_members(ui, &tree_view, None, 0, &mut actions)
+                        {
+                            rendered_any = true;
+                        }
+                        if render_explorer_namespace_members(ui, &tree_view, None, 0, &mut actions)
+                        {
+                            rendered_any = true;
                         }
                         if !rendered_any && !filter_q.is_empty() {
                             ui.add_space(12.0);

@@ -424,6 +424,7 @@ impl TabViewer for CenterTabViewer<'_> {
                         vtab.node_size_overrides.clear();
                         vtab.port_overrides.clear();
                         vtab.edge_overrides.clear();
+                        vtab.edge_anchor_overrides.clear();
                         vtab.saved_aspect_ratio = None;
                         if avail_for_layout.x > 64.0 && avail_for_layout.y > 64.0 {
                             vtab.last_fit_viewport = avail_for_layout;
@@ -462,7 +463,8 @@ impl TabViewer for CenterTabViewer<'_> {
                                 || !vtab.node_positions.is_empty()
                                 || !vtab.node_size_overrides.is_empty()
                                 || !vtab.port_overrides.is_empty()
-                                || !vtab.edge_overrides.is_empty();
+                                || !vtab.edge_overrides.is_empty()
+                                || !vtab.edge_anchor_overrides.is_empty();
                             if has_overrides {
                                 vtab.startup_autolayout_pending = false;
                             } else if (avail - vtab.last_fit_viewport).length() > 4.0 {
@@ -470,6 +472,7 @@ impl TabViewer for CenterTabViewer<'_> {
                                 vtab.node_size_overrides.clear();
                                 vtab.port_overrides.clear();
                                 vtab.edge_overrides.clear();
+                                vtab.edge_anchor_overrides.clear();
                                 vtab.last_fit_viewport = avail;
                                 vtab.recompute_layout_only();
                                 vtab.canvas.fit_to_bounds(&vtab.layout, avail);
