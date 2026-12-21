@@ -1,6 +1,6 @@
 mod edges;
 mod filtered;
-mod generic_nodes;
+pub(crate) mod generic_nodes;
 mod helpers;
 
 use generic_nodes::{

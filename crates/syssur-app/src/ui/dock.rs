@@ -1,11 +1,14 @@
 use crate::app::{SyssurApp, WireMode};
 use crate::i18n::{tr, TextKey};
 use crate::ui::inspector::{InspectorTab, SelectedTarget};
+use crate::ui::theme::ThemePalette;
+use crate::ui::view_selector::{show_scope_pill, show_view_selector_popover};
 use crate::views::{
-    browser::show_browser_view, default_direction_for_view, geometry::show_geometry_view,
-    grid::show_grid_view, ViewScope,
+    analytics::show_analytics_view, browser::show_browser_view, flow::show_flow_view,
+    geometry::show_geometry_view, grid::show_grid_view, heatmap::show_heatmap_view, TabViewMode,
+    ViewScope,
 };
-use egui::{Id, RichText, Ui, WidgetText};
+use egui::{Id, Ui, WidgetText};
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::TabViewer;
 use syssur_layout::LayoutDirection;
@@ -86,48 +89,33 @@ impl TabViewer for CenterTabViewer<'_> {
                 let mut fit_needed = false;
                 let mut export_req: Option<ToolbarExport> = None;
 
+                let mut scope_change_req: Option<(ViewScope, Option<TabViewMode>, String)> = None;
+                let palette = ThemePalette::from_visuals(ui.visuals());
+
                 if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
                     ui.horizontal_wrapped(|ui| {
-                        let scope_lbl = match &vtab.scope {
-                            ViewScope::SysmlView(id) => format!("view {}", id.short_name()),
-                            ViewScope::AdHocRoot(id) => format!("root {}", id.short_name()),
-                            ViewScope::Workspace => "workspace".to_string(),
-                        };
-                        ui.label(RichText::new(scope_lbl).strong());
-                        ui.separator();
-
-                        let view_kinds = [
-                            (ViewKind::General, TextKey::General),
-                            (ViewKind::Interconnection, TextKey::Interconnection),
-                            (ViewKind::ActionFlow, TextKey::ActionFlow),
-                            (ViewKind::StateTransition, TextKey::StateTransition),
-                            (ViewKind::Sequence, TextKey::Sequence),
-                            (ViewKind::Geometry, TextKey::Geometry),
-                            (ViewKind::Grid, TextKey::Grid),
-                            (ViewKind::Browser, TextKey::Browser),
-                        ];
-                        let current_key = view_kinds
-                            .iter()
-                            .find(|(k, _)| *k == vtab.view_kind)
-                            .map(|(_, key)| *key)
-                            .unwrap_or(TextKey::General);
-                        egui::ComboBox::from_id_salt(("view_kind_combo", tab_id))
-                            .selected_text(tr(locale, current_key))
-                            .width(135.0)
-                            .show_ui(ui, |ui| {
-                                for (kind, key) in view_kinds {
-                                    if ui
-                                        .selectable_label(vtab.view_kind == kind, tr(locale, key))
-                                        .clicked()
-                                    {
-                                        vtab.view_kind = kind;
-                                        vtab.direction = default_direction_for_view(kind);
-                                        vtab.render_as_textual = false;
-                                        relayout_needed = true;
-                                        fit_needed = true;
-                                    }
-                                }
-                            });
+                        if let Some(req) = show_scope_pill(
+                            ui,
+                            tab_id,
+                            &self.app.graph,
+                            &vtab.scope,
+                            locale,
+                            &palette,
+                        ) {
+                            scope_change_req = Some(req);
+                        }
+                        if let Some(new_mode) = show_view_selector_popover(
+                            ui,
+                            tab_id,
+                            vtab.view_mode,
+                            &mut self.app.view_selector,
+                            locale,
+                            &palette,
+                        ) {
+                            vtab.set_view_mode(new_mode);
+                            relayout_needed = true;
+                            fit_needed = true;
+                        }
 
                         ui.separator();
                         ui.toggle_value(
@@ -136,11 +124,8 @@ impl TabViewer for CenterTabViewer<'_> {
                         )
                         .on_hover_text(tr(locale, TextKey::ViewTextualTip));
 
-                        let is_diagram_canvas = !vtab.render_as_textual
-                            && !matches!(
-                                vtab.view_kind,
-                                ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
-                            );
+                        let is_diagram_canvas =
+                            !vtab.render_as_textual && vtab.view_mode.is_diagram_canvas();
                         if is_diagram_canvas {
                             ui.separator();
                             let dir_lbl = match vtab.direction {
@@ -262,6 +247,30 @@ impl TabViewer for CenterTabViewer<'_> {
                     ui.separator();
                 }
 
+                if let Some((new_scope, maybe_mode, new_title)) = scope_change_req {
+                    let saved_layout = match &new_scope {
+                        ViewScope::SysmlView(vid) => self
+                            .app
+                            .graph
+                            .views
+                            .get(vid)
+                            .and_then(|v| v.layout_data.clone()),
+                        _ => None,
+                    };
+                    if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
+                        vtab.scope = new_scope;
+                        vtab.title = new_title;
+                        if let Some(m) = maybe_mode {
+                            vtab.set_view_mode(m);
+                        }
+                        vtab.hydrate_from_saved_layout(saved_layout.as_deref());
+                        vtab.layout_dirty = true;
+                        vtab.needs_fit = true;
+                    }
+                    relayout_needed = true;
+                    fit_needed = true;
+                }
+
                 if let Some(req) = export_req {
                     if let Some(scene) = self.app.scene_for_tab(tab_id) {
                         let stem = crate::io::safe_diagram_stem(&scene.title);
@@ -342,30 +351,71 @@ impl TabViewer for CenterTabViewer<'_> {
                     return;
                 }
 
-                let non_canvas_kind =
-                    self.app
-                        .view_tabs
-                        .get(&tab_id)
-                        .map(|t| t.view_kind)
-                        .filter(|k| {
-                            matches!(k, ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser)
-                        });
-                if let Some(special_kind) = non_canvas_kind {
+                let non_canvas_mode = self
+                    .app
+                    .view_tabs
+                    .get(&tab_id)
+                    .map(|t| t.view_mode)
+                    .filter(|m| !m.is_diagram_canvas());
+                if let Some(special_mode) = non_canvas_mode {
                     let graph = &self.app.graph;
                     let mut picked_id = None;
+                    let mut status_msg = None;
                     if let Some(vtab) = self.app.view_tabs.get_mut(&tab_id) {
-                        picked_id = match special_kind {
-                            ViewKind::Browser => {
-                                show_browser_view(ui, graph, &vtab.scope, &mut vtab.browser_state)
+                        match special_mode {
+                            TabViewMode::Browser => {
+                                picked_id = show_browser_view(
+                                    ui,
+                                    graph,
+                                    &vtab.scope,
+                                    &mut vtab.browser_state,
+                                );
                             }
-                            ViewKind::Grid => {
-                                show_grid_view(ui, graph, &vtab.scope, &mut vtab.grid_state)
+                            TabViewMode::Grid => {
+                                let act =
+                                    show_grid_view(ui, graph, &vtab.scope, &mut vtab.grid_state);
+                                picked_id = act.selected;
+                                status_msg = act.status_msg;
                             }
-                            ViewKind::Geometry => {
-                                show_geometry_view(ui, graph, &vtab.scope, &mut vtab.geometry_state)
+                            TabViewMode::Geometry => {
+                                picked_id = show_geometry_view(
+                                    ui,
+                                    graph,
+                                    &vtab.scope,
+                                    &mut vtab.geometry_state,
+                                );
                             }
-                            _ => None,
-                        };
+                            TabViewMode::Heatmap => {
+                                let act = show_heatmap_view(
+                                    ui,
+                                    graph,
+                                    &vtab.scope,
+                                    &mut vtab.heatmap_state,
+                                );
+                                picked_id = act.selected;
+                                status_msg = act.status_msg;
+                            }
+                            TabViewMode::Flow => {
+                                let act =
+                                    show_flow_view(ui, graph, &vtab.scope, &mut vtab.flow_state);
+                                picked_id = act.selected;
+                                status_msg = act.status_msg;
+                            }
+                            TabViewMode::Analytics => {
+                                let act = show_analytics_view(
+                                    ui,
+                                    graph,
+                                    &vtab.scope,
+                                    &mut vtab.analytics_state,
+                                );
+                                picked_id = act.selected;
+                                status_msg = act.status_msg;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(msg) = status_msg {
+                        self.app.status_line = msg;
                     }
                     if let Some(elem_id) = picked_id {
                         self.app.inspector.selected_target = SelectedTarget::Element(elem_id);

@@ -5,8 +5,10 @@ mod sequence;
 pub mod sizing;
 mod state_machine;
 pub mod structural;
+mod use_case;
 
 pub use structural::split_port_ref;
+pub use use_case::build_use_case_layout_input;
 
 use std::collections::BTreeMap;
 use syssur_layout::{LayoutDirection, LayoutInput};

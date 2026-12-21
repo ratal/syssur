@@ -1,5 +1,6 @@
 pub(crate) mod alm;
 pub(crate) mod attack_canvas;
+pub(crate) mod catalog_icons;
 pub(crate) mod chrome;
 pub(crate) mod code_editor;
 pub(crate) mod command_palette;
@@ -20,3 +21,4 @@ pub(crate) mod trade_studies;
 pub(crate) mod tree_canvas;
 pub(crate) mod variability;
 pub(crate) mod verification;
+pub(crate) mod view_selector;

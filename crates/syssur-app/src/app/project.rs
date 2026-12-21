@@ -2,7 +2,10 @@ use super::{SyssurApp, ViewTabState};
 use crate::io::{ProjectPreset, SaveTarget};
 use crate::ui::dock::CenterTab;
 use crate::ui::inspector::SelectedTarget;
-use crate::views::{build_layout_input_for_view, default_direction_for_view, ViewScope};
+use crate::views::{
+    build_layout_input_for_view, build_use_case_layout_input, default_direction_for_view,
+    TabViewMode, ViewScope,
+};
 use egui_dock::DockState;
 use std::collections::BTreeSet;
 use syssur_cmd::{format_sysml_name, CommandHistory, HistoryEntry, SyssurCommand};
@@ -486,6 +489,7 @@ impl SyssurApp {
             .find(|(_, t)| matches!(&t.scope, ViewScope::AdHocRoot(id) if id == root_id))
         {
             tab.view_kind = kind;
+            tab.view_mode = TabViewMode::from_view_kind(kind);
             tab.direction = default_direction_for_view(kind);
             tab.needs_fit = true;
             self.active_view_tab = Some(tab_id);
@@ -522,8 +526,11 @@ impl SyssurApp {
 
     pub(crate) fn rebuild_tab_layout(&mut self, tab_id: usize) {
         if let Some(tab) = self.view_tabs.get(&tab_id) {
-            let (input, meta) =
-                build_layout_input_for_view(&self.graph, &tab.scope, tab.view_kind, tab.direction);
+            let (input, meta) = if tab.view_mode == TabViewMode::UseCase {
+                build_use_case_layout_input(&self.graph, &tab.scope, tab.direction)
+            } else {
+                build_layout_input_for_view(&self.graph, &tab.scope, tab.view_kind, tab.direction)
+            };
             if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
                 tab_mut.base_input = input;
                 tab_mut.node_meta = meta;

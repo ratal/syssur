@@ -28,8 +28,9 @@ use crate::ui::inspector::{InspectorDraft, InspectorTab, SelectedTarget};
 use crate::ui::migrate::{show_migrate_modal, MigrateModalState, MigrateUiAction};
 use crate::ui::theme::{dock_style, paint_modal_backdrop, save_theme_mode, ThemeMode};
 use crate::views::{
-    browser::BrowserViewState, default_direction_for_view, geometry::GeometryViewState,
-    grid::GridViewState, ViewScope,
+    analytics::AnalyticsViewState, browser::BrowserViewState, default_direction_for_view,
+    flow::FlowViewState, geometry::GeometryViewState, grid::GridViewState,
+    heatmap::HeatmapViewState, TabViewMode, ViewScope,
 };
 use egui::Ui;
 use egui_dock::{DockArea, DockState};
@@ -210,6 +211,7 @@ pub(crate) struct ViewTabState {
     pub(crate) title: String,
     pub(crate) scope: ViewScope,
     pub(crate) view_kind: ViewKind,
+    pub(crate) view_mode: TabViewMode,
     pub(crate) direction: LayoutDirection,
     pub(crate) palette_open: bool,
     pub(crate) palette_search: String,
@@ -233,16 +235,21 @@ pub(crate) struct ViewTabState {
     pub(crate) browser_state: BrowserViewState,
     pub(crate) grid_state: GridViewState,
     pub(crate) geometry_state: GeometryViewState,
+    pub(crate) heatmap_state: HeatmapViewState,
+    pub(crate) flow_state: FlowViewState,
+    pub(crate) analytics_state: AnalyticsViewState,
     pub(crate) render_as_textual: bool,
 }
 
 impl ViewTabState {
     fn new(title: String, scope: ViewScope, view_kind: ViewKind) -> Self {
+        let view_mode = TabViewMode::from_view_kind(view_kind);
         let direction = default_direction_for_view(view_kind);
         Self {
             title,
             scope,
             view_kind,
+            view_mode,
             direction,
             palette_open: false,
             palette_search: String::new(),
@@ -266,8 +273,18 @@ impl ViewTabState {
             browser_state: BrowserViewState::default(),
             grid_state: GridViewState::default(),
             geometry_state: GeometryViewState::default(),
+            heatmap_state: HeatmapViewState::default(),
+            flow_state: FlowViewState::default(),
+            analytics_state: AnalyticsViewState::default(),
             render_as_textual: false,
         }
+    }
+
+    pub(crate) fn set_view_mode(&mut self, mode: TabViewMode) {
+        self.view_mode = mode;
+        self.view_kind = mode.to_view_kind();
+        self.direction = mode.default_direction();
+        self.render_as_textual = false;
     }
 
     pub(crate) fn effective_aspect_ratio(&self) -> f32 {
@@ -575,6 +592,7 @@ pub struct SyssurApp {
     pub(crate) view_tabs: BTreeMap<usize, ViewTabState>,
     pub(crate) next_tab_id: usize,
     pub(crate) active_view_tab: Option<usize>,
+    pub(crate) view_selector: crate::ui::view_selector::ViewSelectorUiState,
     pub(crate) center_dock: DockState<CenterTab>,
     pub(crate) history: CommandHistory,
     pub(crate) command_palette: CommandPaletteState,
@@ -644,6 +662,7 @@ impl SyssurApp {
             view_tabs: BTreeMap::new(),
             next_tab_id: 1,
             active_view_tab: None,
+            view_selector: crate::ui::view_selector::ViewSelectorUiState::default(),
             center_dock: DockState::new(vec![CenterTab::Traceability]),
             history: CommandHistory::default(),
             command_palette: CommandPaletteState::default(),
@@ -698,12 +717,7 @@ impl Default for SyssurApp {
 impl SyssurApp {
     pub(crate) fn scene_for_tab(&self, tab_id: usize) -> Option<syssur_export::DiagramScene> {
         let tab = self.view_tabs.get(&tab_id)?;
-        if tab.render_as_textual
-            || matches!(
-                tab.view_kind,
-                ViewKind::Geometry | ViewKind::Grid | ViewKind::Browser
-            )
-        {
+        if tab.render_as_textual || !tab.view_mode.is_diagram_canvas() {
             return None;
         }
         Some(syssur_export::DiagramScene {

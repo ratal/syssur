@@ -4,10 +4,7 @@
 //! Shared across the right-click diagram context menu, the Model Explorer creation
 //! menus, and the optional toggleable palette drawer.
 
-use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, Vec2,
-};
+use egui::{Align2, Pos2, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, Vec2};
 use syssur_layout::NodeShape;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1143,29 +1140,9 @@ pub fn has_items_for_context(ctx: CreateContext) -> bool {
         .any(|item| is_allowed_in_context(item, ctx))
 }
 
-fn category_accent(cat: CatalogCategory, keyword: &str) -> Color32 {
-    match cat {
-        CatalogCategory::NamespacesAndAnnotations => Color32::from_rgb(160, 175, 200),
-        CatalogCategory::Structure => Color32::from_rgb(125, 185, 240),
-        CatalogCategory::PortsAndInterfaces => {
-            if keyword == "~port" {
-                Color32::from_rgb(245, 165, 95)
-            } else {
-                Color32::from_rgb(110, 205, 245)
-            }
-        }
-        CatalogCategory::ActionsAndControl => Color32::from_rgb(92, 195, 185),
-        CatalogCategory::StatesAndTransitions => Color32::from_rgb(180, 140, 245),
-        CatalogCategory::CalcConstraintsRequirements => Color32::from_rgb(235, 185, 85),
-        CatalogCategory::CasesAndVerification => Color32::from_rgb(145, 185, 245),
-        CatalogCategory::ViewsAndMetadata => Color32::from_rgb(165, 175, 225),
-        CatalogCategory::Relationships => Color32::from_rgb(135, 210, 175),
-    }
-}
-
 /// Paints a compact SysML v2 graphical icon inside `rect` (recommended 13x13 or 14x14).
 pub fn paint_catalog_icon(painter: &egui::Painter, rect: Rect, item: &SysmlCatalogItem) {
-    paint_kind_icon(
+    crate::ui::catalog_icons::paint_kind_icon(
         painter,
         rect,
         item.category,
@@ -1184,243 +1161,14 @@ pub fn paint_kind_icon(
     is_def: bool,
     is_relationship: bool,
 ) {
-    let accent = category_accent(category, keyword);
-    let fill = Color32::from_rgb(30, 36, 46);
-    let stroke = Stroke::new(1.2, accent);
-    let c = rect.center();
-
-    if is_relationship {
-        let p0 = Pos2::new(rect.left() + 1.5, rect.bottom() - 2.5);
-        let p1 = Pos2::new(rect.right() - 1.5, rect.top() + 2.5);
-        let dashed = matches!(keyword, "dependency" | "succession" | "guarded_succession");
-        if dashed {
-            let mid = Pos2::new((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
-            painter.line_segment([p0, p0.lerp(mid, 0.7)], stroke);
-            painter.line_segment([mid.lerp(p1, 0.2), p1], stroke);
-        } else {
-            painter.line_segment([p0, p1], stroke);
-        }
-        let dir = (p1 - p0).normalized();
-        let perp = Vec2::new(-dir.y, dir.x);
-        match keyword {
-            "connection" | "interface" => {
-                painter.circle_filled(p0, 1.8, accent);
-                painter.circle_filled(p1, 1.8, accent);
-            }
-            "binding" => {
-                painter.text(
-                    c,
-                    Align2::CENTER_CENTER,
-                    "=",
-                    FontId::monospace((rect.height() * 0.75).max(8.0)),
-                    accent,
-                );
-            }
-            "specialization" => {
-                let a = p1 - dir * 5.0 + perp * 3.0;
-                let b = p1 - dir * 5.0 - perp * 3.0;
-                painter.add(egui::Shape::convex_polygon(
-                    vec![p1, a, b],
-                    Color32::from_rgb(20, 24, 30),
-                    Stroke::new(1.1, accent),
-                ));
-            }
-            "flow" => {
-                let a = p1 - dir * 5.0 + perp * 3.0;
-                let b = p1 - dir * 5.0 - perp * 3.0;
-                painter.add(egui::Shape::convex_polygon(
-                    vec![p1, a, b],
-                    accent,
-                    Stroke::NONE,
-                ));
-            }
-            _ => {
-                let a = p1 - dir * 4.5 + perp * 3.0;
-                let b = p1 - dir * 4.5 - perp * 3.0;
-                painter.line_segment([p1, a], stroke);
-                painter.line_segment([p1, b], stroke);
-            }
-        }
-        return;
-    }
-
-    match keyword {
-        "package" | "library package" => {
-            let tab = Rect::from_min_max(
-                Pos2::new(rect.left() + 1.5, rect.top() + 2.0),
-                Pos2::new(rect.left() + 7.0, rect.top() + 4.5),
-            );
-            let body = Rect::from_min_max(
-                Pos2::new(rect.left() + 1.5, rect.top() + 4.0),
-                Pos2::new(rect.right() - 1.5, rect.bottom() - 2.0),
-            );
-            painter.rect_filled(tab, CornerRadius::ZERO, accent.linear_multiply(0.35));
-            painter.rect_stroke(tab, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-            painter.rect_filled(body, CornerRadius::ZERO, fill);
-            painter.rect_stroke(body, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-        }
-        "port" | "~port" => {
-            let r = rect.shrink(2.5);
-            painter.rect_filled(r, CornerRadius::same(1), fill);
-            painter.rect_stroke(r, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            painter.line_segment(
-                [Pos2::new(c.x - 2.5, c.y), Pos2::new(c.x + 2.5, c.y)],
-                stroke,
-            );
-            if keyword == "~port" {
-                painter.line_segment(
-                    [Pos2::new(c.x - 2.0, c.y), Pos2::new(c.x, c.y - 2.0)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(c.x - 2.0, c.y), Pos2::new(c.x, c.y + 2.0)],
-                    stroke,
-                );
-            } else {
-                painter.line_segment(
-                    [Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x, c.y - 2.0)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(c.x + 2.0, c.y), Pos2::new(c.x, c.y + 2.0)],
-                    stroke,
-                );
-            }
-        }
-        "start" => {
-            painter.circle_filled(c, 4.5, Color32::from_rgb(230, 238, 248));
-        }
-        "done" => {
-            painter.circle_stroke(c, 5.0, Stroke::new(1.3, Color32::from_rgb(230, 238, 248)));
-            painter.circle_filled(c, 2.7, Color32::from_rgb(230, 238, 248));
-        }
-        "terminate" => {
-            let r = 4.8;
-            painter.circle(c, r, fill, Stroke::new(1.3, accent));
-            let d = r * std::f32::consts::FRAC_1_SQRT_2;
-            painter.line_segment(
-                [Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)],
-                Stroke::new(1.3, accent),
-            );
-            painter.line_segment(
-                [Pos2::new(c.x + d, c.y - d), Pos2::new(c.x - d, c.y + d)],
-                Stroke::new(1.3, accent),
-            );
-        }
-        "fork" | "join" => {
-            let bar = Rect::from_center_size(c, Vec2::new(rect.width() - 2.0, 3.0));
-            painter.rect_filled(bar, 1.0, Color32::from_rgb(225, 234, 246));
-        }
-        "decide" | "merge" => {
-            let r = 5.2;
-            let pts = vec![
-                Pos2::new(c.x, c.y - r),
-                Pos2::new(c.x + r, c.y),
-                Pos2::new(c.x, c.y + r),
-                Pos2::new(c.x - r, c.y),
-            ];
-            painter.add(egui::Shape::convex_polygon(pts, fill, stroke));
-        }
-        "use case" | "analysis" | "verification" | "case" => {
-            let r = rect.shrink2(Vec2::new(1.0, 2.5));
-            let cr = if is_def {
-                CornerRadius::ZERO
-            } else {
-                CornerRadius::same(3)
-            };
-            painter.rect_filled(r, cr, fill);
-            painter.rect_stroke(r, cr, stroke, StrokeKind::Inside);
-        }
-        "actor" => {
-            let head_c = Pos2::new(c.x, rect.top() + 3.5);
-            painter.circle_stroke(head_c, 2.0, stroke);
-            painter.line_segment(
-                [Pos2::new(c.x, head_c.y + 2.0), Pos2::new(c.x, c.y + 2.5)],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - 3.5, head_c.y + 4.0),
-                    Pos2::new(c.x + 3.5, head_c.y + 4.0),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y + 2.5),
-                    Pos2::new(c.x - 3.0, rect.bottom() - 2.0),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y + 2.5),
-                    Pos2::new(c.x + 3.0, rect.bottom() - 2.0),
-                ],
-                stroke,
-            );
-        }
-        "comment" | "metadata" if keyword == "comment" || !is_def => {
-            let r = rect.shrink2(Vec2::new(2.0, 2.5));
-            let fold = 3.5;
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    r.left_top(),
-                    Pos2::new(r.right() - fold, r.top()),
-                    Pos2::new(r.right(), r.top() + fold),
-                    r.right_bottom(),
-                    r.left_bottom(),
-                ],
-                fill,
-                stroke,
-            ));
-            painter.line_segment(
-                [
-                    Pos2::new(r.right() - fold, r.top()),
-                    Pos2::new(r.right() - fold, r.top() + fold),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(r.right() - fold, r.top() + fold),
-                    Pos2::new(r.right(), r.top() + fold),
-                ],
-                stroke,
-            );
-        }
-        "alias" | "import" | "filter" => {
-            let ch = match keyword {
-                "alias" => "::",
-                "import" => "->",
-                _ => "[]",
-            };
-            painter.text(
-                c,
-                Align2::CENTER_CENTER,
-                ch,
-                FontId::monospace((rect.height() * 0.68).max(8.0)),
-                accent,
-            );
-        }
-        _ => {
-            let r = rect.shrink2(Vec2::new(1.5, 2.0));
-            let cr = if is_def {
-                CornerRadius::ZERO
-            } else {
-                CornerRadius::same(3)
-            };
-            painter.rect_filled(r, cr, fill);
-            painter.rect_stroke(r, cr, stroke, StrokeKind::Inside);
-            painter.line_segment(
-                [
-                    Pos2::new(r.left(), r.top() + 4.0),
-                    Pos2::new(r.right(), r.top() + 4.0),
-                ],
-                Stroke::new(1.0, accent.linear_multiply(0.7)),
-            );
-        }
-    }
+    crate::ui::catalog_icons::paint_kind_icon(
+        painter,
+        rect,
+        category,
+        keyword,
+        is_def,
+        is_relationship,
+    );
 }
 
 /// Interactive catalog item row showing a SysML v2 vector icon + label (+ optional DnD payload).

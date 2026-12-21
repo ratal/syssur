@@ -6,6 +6,7 @@
 //! - Requirement Engineering numbering, uniqueness, glossary & formalization (`req_engineering`)
 //! - Traceability Suspect Links baseline, transitive propagation & acknowledgement (`suspect`)
 
+pub mod analytics;
 pub mod csv;
 pub mod cyber;
 pub mod eval;

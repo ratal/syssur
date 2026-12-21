@@ -48,7 +48,7 @@ pub(super) fn collect_instantiated_part_defs(
     out
 }
 
-pub(super) fn push_generic_element_node(
+pub(crate) fn push_generic_element_node(
     graph: &DefinitionGraph,
     elem: &syssur_model::SysmlElement,
     expanded_keys: &mut BTreeSet<String>,
@@ -291,7 +291,7 @@ pub(super) fn push_generic_element_node(
     true
 }
 
-pub(super) fn is_case_element_kind(kind: SysmlElementKind) -> bool {
+pub(crate) fn is_case_element_kind(kind: SysmlElementKind) -> bool {
     matches!(
         kind,
         SysmlElementKind::UseCase
@@ -301,7 +301,7 @@ pub(super) fn is_case_element_kind(kind: SysmlElementKind) -> bool {
     )
 }
 
-pub(super) fn expand_case_element_children(
+pub(crate) fn expand_case_element_children(
     graph: &DefinitionGraph,
     owner: &syssur_model::SysmlElement,
     expanded_keys: &mut BTreeSet<String>,
