@@ -1,40 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="368.0" height="497.5" viewBox="-28.0 -28.0 368.0 497.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="368.0" height="477.5" viewBox="-28.0 -28.0 368.0 477.5">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="368.0" height="497.5" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="368.0" height="477.5" fill="#ffffff" />
   <g id="containers">
-    <rect x="32.0" y="32.0" width="248.0" height="377.5" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <rect x="32.0" y="32.0" width="248.0" height="357.5" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="44.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«state def» OperatingMode</text>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="156.0,102.0 156.0,170.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="151.5,161.0 156.0,170.0 160.5,161.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="110.5,253.0 110.5,303.0 84.6,303.0 84.6,321.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="80.1,312.0 84.6,321.0 89.1,312.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="227.4,321.0 227.4,271.0 201.5,271.0 201.5,253.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="206.0,262.0 201.5,253.0 197.0,262.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="156.0,102.0 156.0,160.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="151.5,151.0 156.0,160.0 160.5,151.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="110.5,243.0 110.5,283.0 84.6,283.0 84.6,301.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="80.1,292.0 84.6,301.0 89.1,292.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="227.4,301.0 227.4,261.0 201.5,261.0 201.5,243.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="206.0,252.0 201.5,243.0 197.0,252.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
   </g>
   <g id="nodes">
-    <rect x="54.0" y="321.0" width="204.0" height="68.5" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="156.0" y="334.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«parallel state»</text>
-    <text x="156.0" y="350.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">active</text>
-    <line x1="55.0" y1="359.0" x2="257.0" y2="359.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="62.0" y="373.0" font-size="10.5" fill="#1e293b" text-anchor="start">do / monitor</text>
-    <rect x="91.0" y="170.0" width="130.0" height="83.0" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="156.0" y="183.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«state»</text>
-    <text x="156.0" y="199.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">idle</text>
-    <line x1="92.0" y1="208.0" x2="220.0" y2="208.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="99.0" y="222.0" font-size="10.5" fill="#1e293b" text-anchor="start">entry / initIdle</text>
-    <text x="99.0" y="236.5" font-size="10.5" fill="#1e293b" text-anchor="start">exit / leaveIdle</text>
+    <rect x="54.0" y="301.0" width="204.0" height="68.5" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="156.0" y="314.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«parallel state»</text>
+    <text x="156.0" y="330.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">active</text>
+    <line x1="55.0" y1="339.0" x2="257.0" y2="339.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="62.0" y="353.0" font-size="10.5" fill="#1e293b" text-anchor="start">do / monitor</text>
+    <rect x="91.0" y="160.0" width="130.0" height="83.0" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="156.0" y="173.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«state»</text>
+    <text x="156.0" y="189.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">idle</text>
+    <line x1="92.0" y1="198.0" x2="220.0" y2="198.0" stroke="#cbd5e1" stroke-width="1" />
+    <text x="99.0" y="212.0" font-size="10.5" fill="#1e293b" text-anchor="start">entry / initIdle</text>
+    <text x="99.0" y="226.5" font-size="10.5" fill="#1e293b" text-anchor="start">exit / leaveIdle</text>
     <circle cx="156.0" cy="89.0" r="10.9" fill="#1e293b" />
   </g>
   <g id="ports">
   </g>
   <g id="edge-labels">
-    <rect x="79.5" y="265.8" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="110.5" y="277.8" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StartCmd</text>
-    <rect x="199.6" y="283.8" width="55.6" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="227.4" y="295.8" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StopCmd</text>
+    <rect x="79.5" y="250.8" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="110.5" y="262.8" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StartCmd</text>
+    <rect x="199.6" y="268.8" width="55.6" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="227.4" y="280.8" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StopCmd</text>
   </g>
 </svg>

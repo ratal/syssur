@@ -1739,3 +1739,331 @@ fn avoids_obstacle_by_picking_lower_bend_anchor_side() {
         );
     }
 }
+
+#[test]
+fn action_box_ports_place_on_top_and_bottom_in_top_to_bottom_flow_with_zero_bends() {
+    let a = InstancePath::root(ElementId::new("Send"));
+    let b = InstancePath::root(ElementId::new("Produce"));
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "sendOnOffCmd".into(),
+                shape: NodeShape::ActionBox,
+                width: 170.0,
+                height: 64.0,
+                header_height: 0.0,
+                ports: vec![
+                    LayoutPortSpec {
+                        name: "onOffCmd".into(),
+                        direction: PortDirection::Out,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("m.sysml", 1, 5),
+                    },
+                    LayoutPortSpec {
+                        name: "unusedIn".into(),
+                        direction: PortDirection::In,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("m.sysml", 6, 10),
+                    },
+                ],
+                span: Span::new("m.sysml", 0, 12),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "produceDirectedLight".into(),
+                shape: NodeShape::ActionBox,
+                width: 190.0,
+                height: 64.0,
+                header_height: 0.0,
+                ports: vec![
+                    LayoutPortSpec {
+                        name: "onOffCmd".into(),
+                        direction: PortDirection::In,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("m.sysml", 15, 20),
+                    },
+                    LayoutPortSpec {
+                        name: "unusedOut".into(),
+                        direction: PortDirection::Out,
+                        is_conjugated: false,
+                        type_label: None,
+                        span: Span::new("m.sysml", 21, 25),
+                    },
+                ],
+                span: Span::new("m.sysml", 14, 28),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "flow1".into(),
+            source_node: a.clone(),
+            source_port: Some("onOffCmd".into()),
+            target_node: b.clone(),
+            target_port: Some("onOffCmd".into()),
+            kind: RelationshipKind::Flow,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 30, 35),
+        }],
+    };
+    let mut overrides = LayoutOverrides::default();
+    overrides
+        .node_positions
+        .insert(a.canonical_key(), Point2 { x: 20.0, y: 0.0 });
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 10.0, y: 140.0 });
+
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    let a_ports = &out.nodes[&a.canonical_key()].ports;
+    let b_ports = &out.nodes[&b.canonical_key()].ports;
+    assert_eq!(
+        a_ports.iter().find(|p| p.name == "onOffCmd").unwrap().side,
+        PortSide::Bottom
+    );
+    assert_eq!(
+        a_ports.iter().find(|p| p.name == "unusedIn").unwrap().side,
+        PortSide::Top
+    );
+    assert_eq!(
+        b_ports.iter().find(|p| p.name == "onOffCmd").unwrap().side,
+        PortSide::Top
+    );
+    assert_eq!(
+        b_ports.iter().find(|p| p.name == "unusedOut").unwrap().side,
+        PortSide::Bottom
+    );
+    assert_eq!(
+        out.edges[0].waypoints.len(),
+        2,
+        "expected straight 0-bend vertical flow wire, got {:?}",
+        out.edges[0].waypoints
+    );
+
+    // Same unconnected action pins in LeftToRight should default to Left/Right.
+    let mut lr_input = input;
+    lr_input.direction = LayoutDirection::LeftToRight;
+    lr_input.edges.clear();
+    let lr_out = compute_deterministic_layout(&lr_input);
+    let lr_a = &lr_out.nodes[&a.canonical_key()].ports;
+    assert_eq!(
+        lr_a.iter().find(|p| p.name == "unusedIn").unwrap().side,
+        PortSide::Left
+    );
+    assert_eq!(
+        lr_a.iter().find(|p| p.name == "onOffCmd").unwrap().side,
+        PortSide::Right
+    );
+}
+
+#[test]
+fn port_side_selection_reuses_min_bend_l_turn_for_diagonally_offset_boxes() {
+    let a = InstancePath::root(ElementId::new("A"));
+    let b = InstancePath::root(ElementId::new("B"));
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: a.clone(),
+                parent: None,
+                label: "A".into(),
+                shape: NodeShape::ActionBox,
+                width: 120.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "pOut".into(),
+                    direction: PortDirection::Out,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 1, 5),
+                }],
+                span: Span::new("m.sysml", 0, 10),
+            },
+            LayoutNodeSpec {
+                path: b.clone(),
+                parent: None,
+                label: "B".into(),
+                shape: NodeShape::ActionBox,
+                width: 120.0,
+                height: 60.0,
+                header_height: 0.0,
+                ports: vec![LayoutPortSpec {
+                    name: "pIn".into(),
+                    direction: PortDirection::In,
+                    is_conjugated: false,
+                    type_label: None,
+                    span: Span::new("m.sysml", 12, 16),
+                }],
+                span: Span::new("m.sysml", 11, 20),
+            },
+        ],
+        edges: vec![LayoutEdgeSpec {
+            id: "f".into(),
+            source_node: a.clone(),
+            source_port: Some("pOut".into()),
+            target_node: b.clone(),
+            target_port: Some("pIn".into()),
+            kind: RelationshipKind::Flow,
+            label: None,
+            guard: None,
+            span: Span::new("m.sysml", 21, 25),
+        }],
+    };
+    let mut overrides = LayoutOverrides::default();
+    overrides
+        .node_positions
+        .insert(a.canonical_key(), Point2 { x: 0.0, y: 0.0 });
+    overrides
+        .node_positions
+        .insert(b.canonical_key(), Point2 { x: 240.0, y: 180.0 });
+
+    let out = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(
+        out.edges[0].waypoints.len(),
+        3,
+        "expected 1-bend L-turn between diagonally offset port-connected boxes, got {:?}",
+        out.edges[0].waypoints
+    );
+
+    // Explicit port_overrides must still win over automatic min-bend selection.
+    overrides.port_overrides.insert(
+        (a.canonical_key(), "pOut".into()),
+        PortPlacement {
+            side: PortSide::Left,
+            offset: 0.5,
+        },
+    );
+    let out_ovr = compute_layout_with_full_overrides(&input, &overrides);
+    assert_eq!(
+        out_ovr.nodes[&a.canonical_key()].ports[0].side,
+        PortSide::Left
+    );
+}
+
+#[test]
+fn cross_package_edge_does_not_stretch_inner_container_width() {
+    let pkg_a = InstancePath::root(ElementId::new("PkgA"));
+    let a1 = pkg_a.push(ElementId::new("PkgA::A1"));
+    let a2 = pkg_a.push(ElementId::new("PkgA::A2"));
+    let pkg_b = InstancePath::root(ElementId::new("PkgB"));
+    let b1 = pkg_b.push(ElementId::new("PkgB::B1"));
+    let b2 = pkg_b.push(ElementId::new("PkgB::B2"));
+    let b3 = pkg_b.push(ElementId::new("PkgB::B3"));
+    let b4 = pkg_b.push(ElementId::new("PkgB::B4"));
+
+    let mk =
+        |path: InstancePath, parent: Option<InstancePath>, label: &str, s: usize| LayoutNodeSpec {
+            path,
+            parent,
+            label: label.into(),
+            shape: NodeShape::PartBlock,
+            width: 120.0,
+            height: 60.0,
+            header_height: 0.0,
+            ports: vec![],
+            span: Span::new("m.sysml", s, s + 1),
+        };
+    let input = LayoutInput {
+        direction: LayoutDirection::TopToBottom,
+        target_aspect_ratio: 1.5,
+        nodes: vec![
+            LayoutNodeSpec {
+                path: pkg_a.clone(),
+                parent: None,
+                label: "PkgA".into(),
+                shape: NodeShape::PackageFolder,
+                width: 140.0,
+                height: 80.0,
+                header_height: 34.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 0, 1),
+            },
+            mk(a1.clone(), Some(pkg_a.clone()), "A1", 2),
+            mk(a2.clone(), Some(pkg_a.clone()), "A2", 4),
+            LayoutNodeSpec {
+                path: pkg_b.clone(),
+                parent: None,
+                label: "PkgB".into(),
+                shape: NodeShape::PackageFolder,
+                width: 140.0,
+                height: 80.0,
+                header_height: 34.0,
+                ports: vec![],
+                span: Span::new("m.sysml", 10, 11),
+            },
+            mk(b1.clone(), Some(pkg_b.clone()), "B1", 12),
+            mk(b2.clone(), Some(pkg_b.clone()), "B2", 14),
+            mk(b3.clone(), Some(pkg_b.clone()), "B3", 16),
+            mk(b4.clone(), Some(pkg_b.clone()), "B4", 18),
+        ],
+        edges: vec![
+            LayoutEdgeSpec {
+                id: "ea".into(),
+                source_node: a1,
+                source_port: None,
+                target_node: a2.clone(),
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 20, 21),
+            },
+            LayoutEdgeSpec {
+                id: "eb1".into(),
+                source_node: b1,
+                source_port: None,
+                target_node: b2,
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 22, 23),
+            },
+            LayoutEdgeSpec {
+                id: "eb2".into(),
+                source_node: b3,
+                source_port: None,
+                target_node: b4.clone(),
+                target_port: None,
+                kind: RelationshipKind::Connection,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 24, 25),
+            },
+            LayoutEdgeSpec {
+                id: "cross".into(),
+                source_node: a2,
+                source_port: None,
+                target_node: b4,
+                target_port: None,
+                kind: RelationshipKind::Import,
+                label: None,
+                guard: None,
+                span: Span::new("m.sysml", 26, 27),
+            },
+        ],
+    };
+
+    let out = compute_deterministic_layout(&input);
+    let ra = out.nodes[&pkg_a.canonical_key()].rect;
+    let rb = out.nodes[&pkg_b.canonical_key()].rect;
+    assert!(
+        ra.w < 300.0,
+        "PkgA should stay tightly bounded around stacked A1/A2 despite cross-package edge, got {ra:?}"
+    );
+    let overlap_x = ra.x < rb.x + rb.w && rb.x < ra.x + ra.w;
+    let overlap_y = ra.y < rb.y + rb.h && rb.y < ra.y + ra.h;
+    assert!(
+        !(overlap_x && overlap_y),
+        "PkgA {ra:?} and PkgB {rb:?} must not overlap"
+    );
+}

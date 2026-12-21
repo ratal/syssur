@@ -40,169 +40,474 @@ pub(crate) fn build_port_edge_bias(
     bias
 }
 
-pub(crate) fn pin_ports_on_border(
-    node_key: &str,
-    shape: NodeShape,
-    specs: &[LayoutPortSpec],
+pub(crate) struct PortPinCtx<'a> {
+    pub nodes: &'a [crate::types::LayoutNodeSpec],
+    pub node_keys: &'a [String],
+    pub edges: &'a [LayoutEdgeSpec],
+    pub edge_keys: &'a [(String, String)],
+    pub obstacles: &'a [(&'a str, Rect2)],
+    pub global_bounds: Rect2,
+    pub direction: LayoutDirection,
+    pub port_overrides: &'a BTreeMap<(String, String), PortPlacement>,
+}
+
+#[derive(Clone, Copy)]
+struct PortSideVote {
+    side: PortSide,
+    opp_coord: f32,
+    aligned_t: Option<f32>,
+}
+
+type PortVotesMap = BTreeMap<(String, String), Vec<PortSideVote>>;
+
+struct AutoPortEntry {
+    spec: LayoutPortSpec,
+    avg_opp: Option<f32>,
+    aligned_t: Option<f32>,
+}
+
+type SidePortBuckets = [Vec<AutoPortEntry>; 4];
+
+fn side_anchor_and_normal_clamped(
     rect: Rect2,
-    edge_bias: &PortEdgeBiasMap,
+    side: PortSide,
+    t: f32,
+    lo: f32,
+    hi: f32,
+) -> (f32, Point2, Point2) {
+    let u = t.clamp(lo, hi);
+    let (anchor, normal) = match side {
+        PortSide::Top => (
+            Point2 {
+                x: rect.x + rect.w * u,
+                y: rect.y,
+            },
+            Point2 { x: 0.0, y: -1.0 },
+        ),
+        PortSide::Right => (
+            Point2 {
+                x: rect.x + rect.w,
+                y: rect.y + rect.h * u,
+            },
+            Point2 { x: 1.0, y: 0.0 },
+        ),
+        PortSide::Bottom => (
+            Point2 {
+                x: rect.x + rect.w * u,
+                y: rect.y + rect.h,
+            },
+            Point2 { x: 0.0, y: 1.0 },
+        ),
+        PortSide::Left => (
+            Point2 {
+                x: rect.x,
+                y: rect.y + rect.h * u,
+            },
+            Point2 { x: -1.0, y: 0.0 },
+        ),
+    };
+    (u, anchor, normal)
+}
+
+fn default_port_side(
+    p: &LayoutPortSpec,
+    shape: NodeShape,
     direction: LayoutDirection,
-    port_overrides: &BTreeMap<(String, String), PortPlacement>,
-) -> Vec<PositionedPort> {
-    let mut sorted = specs.to_vec();
-    sorted.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-
-    let has_overrides = !port_overrides.is_empty();
-    let mut fixed_ports: Vec<(LayoutPortSpec, PortPlacement)> = Vec::new();
-    let mut auto_top = Vec::new();
-    let mut auto_right = Vec::new();
-    let mut auto_bottom = Vec::new();
-    let mut auto_left = Vec::new();
-    let mut inout_idx = 0usize;
-
-    for p in sorted {
-        if has_overrides {
-            if let Some(&ovr) = port_overrides.get(&(node_key.to_string(), p.name.clone())) {
-                fixed_ports.push((
-                    p,
-                    PortPlacement {
-                        side: ovr.side,
-                        offset: ovr.offset.clamp(0.1, 0.9),
-                    },
-                ));
-                continue;
-            }
-        }
-
-        let (sum_dx, sum_dy, conn_count) = edge_bias
-            .get(&(node_key.to_string(), p.name.clone()))
-            .copied()
-            .unwrap_or((0.0, 0.0, 0));
-
-        let side = if shape == NodeShape::ActionBox {
-            match p.direction.effective_direction(p.is_conjugated) {
-                PortDirection::In => PortSide::Left,
-                PortDirection::Out => PortSide::Right,
-                PortDirection::InOut => {
-                    let s = if inout_idx.is_multiple_of(2) {
-                        PortSide::Left
-                    } else {
-                        PortSide::Right
-                    };
-                    inout_idx += 1;
-                    s
-                }
-            }
-        } else if conn_count > 0 && (sum_dx.abs() > 1.0 || sum_dy.abs() > 1.0) {
-            if sum_dx.abs() >= sum_dy.abs() {
-                if sum_dx >= 0.0 {
-                    PortSide::Right
-                } else {
-                    PortSide::Left
-                }
-            } else if sum_dy >= 0.0 {
-                PortSide::Bottom
+    inout_idx: &mut usize,
+) -> PortSide {
+    match (p.direction.effective_direction(p.is_conjugated), direction) {
+        (PortDirection::In, LayoutDirection::LeftToRight) => PortSide::Left,
+        (PortDirection::Out, LayoutDirection::LeftToRight) => PortSide::Right,
+        (PortDirection::In, LayoutDirection::TopToBottom) => PortSide::Top,
+        (PortDirection::Out, LayoutDirection::TopToBottom) => PortSide::Bottom,
+        (PortDirection::InOut, LayoutDirection::LeftToRight) => {
+            let s = if (*inout_idx).is_multiple_of(2) {
+                PortSide::Left
             } else {
-                PortSide::Top
+                PortSide::Right
+            };
+            *inout_idx += 1;
+            s
+        }
+        (PortDirection::InOut, LayoutDirection::TopToBottom) => {
+            if shape == NodeShape::ActionBox {
+                let s = if (*inout_idx).is_multiple_of(2) {
+                    PortSide::Top
+                } else {
+                    PortSide::Bottom
+                };
+                *inout_idx += 1;
+                s
+            } else {
+                let sides = [
+                    PortSide::Left,
+                    PortSide::Right,
+                    PortSide::Top,
+                    PortSide::Bottom,
+                ];
+                let s = sides[*inout_idx % sides.len()];
+                *inout_idx += 1;
+                s
             }
-        } else {
-            match (p.direction.effective_direction(p.is_conjugated), direction) {
-                (PortDirection::In, LayoutDirection::LeftToRight) => PortSide::Left,
-                (PortDirection::Out, LayoutDirection::LeftToRight) => PortSide::Right,
-                (PortDirection::In, LayoutDirection::TopToBottom) => PortSide::Top,
-                (PortDirection::Out, LayoutDirection::TopToBottom) => PortSide::Bottom,
-                (PortDirection::InOut, LayoutDirection::LeftToRight) => {
-                    let s = if inout_idx.is_multiple_of(2) {
-                        PortSide::Left
-                    } else {
-                        PortSide::Right
-                    };
-                    inout_idx += 1;
-                    s
-                }
-                (PortDirection::InOut, LayoutDirection::TopToBottom) => {
-                    let sides = [
-                        PortSide::Left,
-                        PortSide::Right,
-                        PortSide::Top,
-                        PortSide::Bottom,
-                    ];
-                    let s = sides[inout_idx % sides.len()];
-                    inout_idx += 1;
-                    s
-                }
-            }
-        };
-
-        match side {
-            PortSide::Top => auto_top.push(p),
-            PortSide::Right => auto_right.push(p),
-            PortSide::Bottom => auto_bottom.push(p),
-            PortSide::Left => auto_left.push(p),
         }
     }
+}
 
-    let make_port = |p: &LayoutPortSpec, side: PortSide, t: f32| -> PositionedPort {
-        let clamped = t.clamp(0.08, 0.92);
-        let (anchor, normal) = match side {
-            PortSide::Top => (
-                Point2 {
-                    x: rect.x + rect.w * clamped,
-                    y: rect.y,
-                },
-                Point2 { x: 0.0, y: -1.0 },
-            ),
-            PortSide::Right => (
-                Point2 {
-                    x: rect.x + rect.w,
-                    y: rect.y + rect.h * clamped,
-                },
-                Point2 { x: 1.0, y: 0.0 },
-            ),
-            PortSide::Bottom => (
-                Point2 {
-                    x: rect.x + rect.w * clamped,
-                    y: rect.y + rect.h,
-                },
-                Point2 { x: 0.0, y: 1.0 },
-            ),
-            PortSide::Left => (
-                Point2 {
-                    x: rect.x,
-                    y: rect.y + rect.h * clamped,
-                },
-                Point2 { x: -1.0, y: 0.0 },
-            ),
-        };
-        PositionedPort {
-            name: p.name.clone(),
-            direction: p.direction,
-            is_conjugated: p.is_conjugated,
-            type_label: p.type_label.clone(),
-            side,
-            offset: clamped,
-            anchor,
-            normal,
+fn make_positioned_port(
+    p: &LayoutPortSpec,
+    rect: Rect2,
+    side: PortSide,
+    t: f32,
+    lo: f32,
+    hi: f32,
+) -> PositionedPort {
+    let (offset, anchor, normal) = side_anchor_and_normal_clamped(rect, side, t, lo, hi);
+    PositionedPort {
+        name: p.name.clone(),
+        direction: p.direction,
+        is_conjugated: p.is_conjugated,
+        type_label: p.type_label.clone(),
+        side,
+        offset,
+        anchor,
+        normal,
+    }
+}
+
+fn pick_winning_port_side(
+    votes: &[PortSideVote],
+    bias: Option<(f32, f32, usize)>,
+    fallback: PortSide,
+) -> PortSide {
+    const ALL_SIDES: [PortSide; 4] = [
+        PortSide::Top,
+        PortSide::Right,
+        PortSide::Bottom,
+        PortSide::Left,
+    ];
+    let (sum_dx, sum_dy, conn_count) = bias.unwrap_or((0.0, 0.0, 0));
+    let has_bias = conn_count > 0 && (sum_dx.abs() > 1.0 || sum_dy.abs() > 1.0);
+    let bias_dot = |s: PortSide| -> f32 {
+        match s {
+            PortSide::Top => -sum_dy,
+            PortSide::Bottom => sum_dy,
+            PortSide::Right => sum_dx,
+            PortSide::Left => -sum_dx,
         }
     };
 
-    let mut out = Vec::with_capacity(specs.len());
-    for (p, placement) in &fixed_ports {
-        out.push(make_port(p, placement.side, placement.offset));
-    }
-    for (side, list) in [
-        (PortSide::Top, auto_top),
-        (PortSide::Right, auto_right),
-        (PortSide::Bottom, auto_bottom),
-        (PortSide::Left, auto_left),
-    ] {
-        let count = list.len();
-        for (i, p) in list.iter().enumerate() {
-            let t = (i + 1) as f32 / (count + 1) as f32;
-            out.push(make_port(p, side, t));
+    let mut best_side = fallback;
+    let mut best_key = (0usize, i64::MIN, false);
+    for side in ALL_SIDES {
+        let count = votes.iter().filter(|v| v.side == side).count();
+        if count == 0 {
+            continue;
+        }
+        let dot_key = if has_bias {
+            (bias_dot(side) * 100.0).round() as i64
+        } else {
+            0
+        };
+        let key = (count, dot_key, side == fallback);
+        if key > best_key {
+            best_key = key;
+            best_side = side;
         }
     }
-    out
+    best_side
+}
+
+fn enclosed_delegation_side(outer: Rect2, inner: Rect2) -> Option<PortSide> {
+    let dx = (inner.x + inner.w * 0.5) - (outer.x + outer.w * 0.5);
+    let dy = (inner.y + inner.h * 0.5) - (outer.y + outer.h * 0.5);
+    if dx.abs() >= dy.abs() * 1.1 {
+        Some(if dx >= 0.0 {
+            PortSide::Right
+        } else {
+            PortSide::Left
+        })
+    } else if dy.abs() >= dx.abs() * 1.1 {
+        Some(if dy >= 0.0 {
+            PortSide::Bottom
+        } else {
+            PortSide::Top
+        })
+    } else {
+        None
+    }
+}
+
+/// Pins all ports across the diagram by reusing `select_min_bend_sides` to vote on the border
+/// side that minimizes direction breaks for every port-referencing edge, falling back to
+/// `LayoutDirection`-aware defaults for unconnected ports while honoring user `port_overrides`.
+pub(crate) fn pin_all_ports_min_bend(
+    ctx: PortPinCtx<'_>,
+    positioned_nodes: &mut BTreeMap<String, PositionedNode>,
+) {
+    let node_centers: BTreeMap<String, Point2> = positioned_nodes
+        .iter()
+        .map(|(k, pn)| {
+            (
+                k.clone(),
+                Point2 {
+                    x: pn.rect.x + pn.rect.w * 0.5,
+                    y: pn.rect.y + pn.rect.h * 0.5,
+                },
+            )
+        })
+        .collect();
+    let edge_bias = build_port_edge_bias(ctx.edges, ctx.edge_keys, &node_centers);
+
+    let mut votes: PortVotesMap = BTreeMap::new();
+    let mut edge_obstacles: Vec<Rect2> = Vec::with_capacity(ctx.obstacles.len());
+    let has_overrides = !ctx.port_overrides.is_empty();
+
+    let fixed_for = |node_key: &str,
+                     port_name: Option<&str>,
+                     rect: Rect2|
+     -> Option<(PortSide, Point2, Point2)> {
+        if !has_overrides {
+            return None;
+        }
+        let pn = port_name?;
+        let ovr = ctx
+            .port_overrides
+            .get(&(node_key.to_string(), pn.to_string()))?;
+        let (_, anchor, normal) =
+            side_anchor_and_normal_clamped(rect, ovr.side, ovr.offset, 0.1, 0.9);
+        Some((ovr.side, anchor, normal))
+    };
+
+    for (edge, (src_k, dst_k)) in ctx.edges.iter().zip(ctx.edge_keys.iter()) {
+        if edge.source_port.is_none() && edge.target_port.is_none() {
+            continue;
+        }
+        let (Some(src_node), Some(dst_node)) =
+            (positioned_nodes.get(src_k), positioned_nodes.get(dst_k))
+        else {
+            continue;
+        };
+        let ovr_src = fixed_for(src_k, edge.source_port.as_deref(), src_node.rect);
+        let ovr_dst = fixed_for(dst_k, edge.target_port.as_deref(), dst_node.rect);
+
+        let src_encloses_dst = is_ancestor_str(src_k, dst_k)
+            || (src_k != dst_k && rect_contains_rect(src_node.rect, dst_node.rect));
+        let dst_encloses_src = is_ancestor_str(dst_k, src_k)
+            || (src_k != dst_k && rect_contains_rect(dst_node.rect, src_node.rect));
+
+        if src_k == dst_k {
+            continue;
+        }
+        if src_encloses_dst || dst_encloses_src {
+            let (outer, inner) = if src_encloses_dst {
+                (src_node.rect, dst_node.rect)
+            } else {
+                (dst_node.rect, src_node.rect)
+            };
+            if let Some(side) = enclosed_delegation_side(outer, inner) {
+                if let Some(sp) = edge.source_port.as_deref() {
+                    if ovr_src.is_none() {
+                        votes
+                            .entry((src_k.clone(), sp.to_string()))
+                            .or_default()
+                            .push(PortSideVote {
+                                side,
+                                opp_coord: match side {
+                                    PortSide::Top | PortSide::Bottom => {
+                                        dst_node.rect.x + dst_node.rect.w * 0.5
+                                    }
+                                    PortSide::Left | PortSide::Right => {
+                                        dst_node.rect.y + dst_node.rect.h * 0.5
+                                    }
+                                },
+                                aligned_t: None,
+                            });
+                    }
+                }
+                if let Some(tp) = edge.target_port.as_deref() {
+                    if ovr_dst.is_none() {
+                        votes
+                            .entry((dst_k.clone(), tp.to_string()))
+                            .or_default()
+                            .push(PortSideVote {
+                                side,
+                                opp_coord: match side {
+                                    PortSide::Top | PortSide::Bottom => {
+                                        src_node.rect.x + src_node.rect.w * 0.5
+                                    }
+                                    PortSide::Left | PortSide::Right => {
+                                        src_node.rect.y + src_node.rect.h * 0.5
+                                    }
+                                },
+                                aligned_t: None,
+                            });
+                    }
+                }
+            }
+            continue;
+        }
+
+        edge_obstacles.clear();
+        for &(okey, orect) in ctx.obstacles {
+            let excluded = is_ancestor_str(okey, src_k)
+                || is_ancestor_str(okey, dst_k)
+                || (okey != src_k.as_str() && rect_contains_rect(orect, src_node.rect))
+                || (okey != dst_k.as_str() && rect_contains_rect(orect, dst_node.rect));
+            if !excluded {
+                edge_obstacles.push(orect);
+            }
+        }
+        let sel = select_min_bend_sides(
+            src_node.rect,
+            dst_node.rect,
+            ovr_src,
+            ovr_dst,
+            &edge_obstacles,
+            ctx.global_bounds,
+            ctx.direction,
+        );
+        if let Some(sp) = edge.source_port.as_deref() {
+            if ovr_src.is_none() {
+                let opp = match sel.src_side {
+                    PortSide::Top | PortSide::Bottom => dst_node.rect.x + dst_node.rect.w * 0.5,
+                    PortSide::Left | PortSide::Right => dst_node.rect.y + dst_node.rect.h * 0.5,
+                };
+                votes
+                    .entry((src_k.clone(), sp.to_string()))
+                    .or_default()
+                    .push(PortSideVote {
+                        side: sel.src_side,
+                        opp_coord: opp,
+                        aligned_t: sel.src_t,
+                    });
+            }
+        }
+        if let Some(tp) = edge.target_port.as_deref() {
+            if ovr_dst.is_none() {
+                let opp = match sel.dst_side {
+                    PortSide::Top | PortSide::Bottom => src_node.rect.x + src_node.rect.w * 0.5,
+                    PortSide::Left | PortSide::Right => src_node.rect.y + src_node.rect.h * 0.5,
+                };
+                votes
+                    .entry((dst_k.clone(), tp.to_string()))
+                    .or_default()
+                    .push(PortSideVote {
+                        side: sel.dst_side,
+                        opp_coord: opp,
+                        aligned_t: sel.dst_t,
+                    });
+            }
+        }
+    }
+
+    for (node, key) in ctx.nodes.iter().zip(ctx.node_keys.iter()) {
+        let Some(pnode) = positioned_nodes.get_mut(key) else {
+            continue;
+        };
+        let rect = pnode.rect;
+        let mut sorted = node.ports.clone();
+        sorted.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+
+        let mut fixed_ports: Vec<(LayoutPortSpec, PortPlacement)> = Vec::new();
+        let mut fixed_side_counts = [0usize; 4];
+        let mut auto_buckets: SidePortBuckets = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        let mut inout_idx = 0usize;
+
+        for p in sorted {
+            if has_overrides {
+                if let Some(&ovr) = ctx.port_overrides.get(&(key.clone(), p.name.clone())) {
+                    fixed_side_counts[ovr.side as usize] += 1;
+                    fixed_ports.push((
+                        p,
+                        PortPlacement {
+                            side: ovr.side,
+                            offset: ovr.offset.clamp(0.1, 0.9),
+                        },
+                    ));
+                    continue;
+                }
+            }
+
+            let fallback = default_port_side(&p, node.shape, ctx.direction, &mut inout_idx);
+            let p_votes = votes.get(&(key.clone(), p.name.clone()));
+            let (side, avg_opp, aligned_t) = if let Some(vs) = p_votes.filter(|v| !v.is_empty()) {
+                let win = pick_winning_port_side(
+                    vs,
+                    edge_bias.get(&(key.clone(), p.name.clone())).copied(),
+                    fallback,
+                );
+                let mut opp_sum = 0.0f32;
+                let mut opp_cnt = 0usize;
+                for v in vs {
+                    if v.side == win {
+                        opp_sum += v.opp_coord;
+                        opp_cnt += 1;
+                    }
+                }
+                let avg = (opp_cnt > 0).then(|| opp_sum / opp_cnt as f32);
+                let at = if vs.len() == 1 { vs[0].aligned_t } else { None };
+                (win, avg, at)
+            } else {
+                (fallback, None, None)
+            };
+            auto_buckets[side as usize].push(AutoPortEntry {
+                spec: p,
+                avg_opp,
+                aligned_t,
+            });
+        }
+
+        let mut out = Vec::with_capacity(node.ports.len());
+        for (p, placement) in &fixed_ports {
+            out.push(make_positioned_port(
+                p,
+                rect,
+                placement.side,
+                placement.offset,
+                0.08,
+                0.92,
+            ));
+        }
+        const ALL_SIDES: [PortSide; 4] = [
+            PortSide::Top,
+            PortSide::Right,
+            PortSide::Bottom,
+            PortSide::Left,
+        ];
+        for side in ALL_SIDES {
+            let bucket = &mut auto_buckets[side as usize];
+            if bucket.is_empty() {
+                continue;
+            }
+            bucket.sort_by(|a, b| {
+                a.avg_opp
+                    .is_none()
+                    .cmp(&b.avg_opp.is_none())
+                    .then_with(|| {
+                        a.avg_opp
+                            .unwrap_or(0.0)
+                            .total_cmp(&b.avg_opp.unwrap_or(0.0))
+                    })
+                    .then_with(|| a.spec.span.cmp(&b.spec.span))
+                    .then_with(|| a.spec.name.cmp(&b.spec.name))
+            });
+            let count = bucket.len();
+            let has_fixed_on_side = fixed_side_counts[side as usize] > 0;
+            for (i, entry) in bucket.iter().enumerate() {
+                let (t, lo, hi) = if count == 1 && !has_fixed_on_side {
+                    if let Some(at) = entry.aligned_t {
+                        (at, 0.15, 0.85)
+                    } else {
+                        (0.5, 0.08, 0.92)
+                    }
+                } else {
+                    ((i + 1) as f32 / (count + 1) as f32, 0.08, 0.92)
+                };
+                out.push(make_positioned_port(&entry.spec, rect, side, t, lo, hi));
+            }
+        }
+        pnode.ports = out;
+    }
 }
 
 pub(crate) fn resolve_edge_anchors(

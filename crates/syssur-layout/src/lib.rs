@@ -20,7 +20,7 @@ pub use types::*;
 
 use components::{effective_aspect_ratio, pack_components_on_shelves, partition_components};
 use compound::expand_compound_parents;
-use ports::{build_port_edge_bias, pin_ports_on_border, resolve_all_edge_anchors};
+use ports::{pin_all_ports_min_bend, resolve_all_edge_anchors, PortPinCtx};
 use routing::{
     is_ancestor_key, route_manual_orthogonal, route_orthogonal_astar,
     separate_overlapping_orthogonal_lanes,
@@ -215,31 +215,8 @@ pub fn compute_layout_with_full_overrides(
     let mut max_x = f32::MIN;
     let mut max_y = f32::MIN;
 
-    let node_centers: BTreeMap<String, Point2> = positioned_nodes
-        .iter()
-        .map(|(k, pn)| {
-            (
-                k.clone(),
-                Point2 {
-                    x: pn.rect.x + pn.rect.w * 0.5,
-                    y: pn.rect.y + pn.rect.h * 0.5,
-                },
-            )
-        })
-        .collect();
-    let edge_bias = build_port_edge_bias(&edges, &edge_keys, &node_centers);
-
-    for (node, key) in nodes.iter().zip(node_keys.iter()) {
-        if let Some(pnode) = positioned_nodes.get_mut(key) {
-            pnode.ports = pin_ports_on_border(
-                key,
-                node.shape,
-                &node.ports,
-                pnode.rect,
-                &edge_bias,
-                input.direction,
-                &overrides.port_overrides,
-            );
+    for key in &node_keys {
+        if let Some(pnode) = positioned_nodes.get(key) {
             min_x = min_x.min(pnode.rect.x);
             min_y = min_y.min(pnode.rect.y);
             max_x = max_x.max(pnode.rect.x + pnode.rect.w);
@@ -258,6 +235,20 @@ pub fn compute_layout_with_full_overrides(
     } else {
         Rect2::default()
     };
+
+    pin_all_ports_min_bend(
+        PortPinCtx {
+            nodes: &nodes,
+            node_keys: &node_keys,
+            edges: &edges,
+            edge_keys: &edge_keys,
+            obstacles: &obstacles,
+            global_bounds,
+            direction: input.direction,
+            port_overrides: &overrides.port_overrides,
+        },
+        &mut positioned_nodes,
+    );
 
     // 4. Route edges orthogonally between distributed anchors / pinned ports around block
     // obstacles, or honor manually adjusted orthogonal bend points from `overrides.edge_waypoints`.

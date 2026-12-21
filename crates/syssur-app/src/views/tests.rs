@@ -712,7 +712,7 @@ fn action_flow_view_renders_action_types_pins_and_item_flows() {
     assert_eq!(layout.nodes[sense_key].ports.len(), 1);
     assert_eq!(
         layout.nodes[sense_key].ports[0].side,
-        syssur_layout::PortSide::Right
+        syssur_layout::PortSide::Bottom
     );
 
     let control_key = "CompressorBehavior::CompressAir/CompressorBehavior::CompressAir::control";
@@ -722,14 +722,14 @@ fn action_flow_view_renders_action_types_pins_and_item_flows() {
     assert_eq!(
         control_ports
             .iter()
-            .filter(|p| p.side == syssur_layout::PortSide::Left)
+            .filter(|p| p.side == syssur_layout::PortSide::Top)
             .count(),
         2
     );
     assert_eq!(
         control_ports
             .iter()
-            .filter(|p| p.side == syssur_layout::PortSide::Right)
+            .filter(|p| p.side == syssur_layout::PortSide::Bottom)
             .count(),
         1
     );

@@ -886,17 +886,19 @@ fn render_generic_or_part_block(
                                 SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
                                 "attributes",
                             );
+                            let max_chars = ((r.w - 16.0) / 6.5).floor().max(12.0) as usize;
                             let mut y = div_y + PART_ATTR_HEADER_H;
                             for attr in attrs.iter().take(MAX_VISIBLE_BLOCK_ATTRS) {
                                 if y + PART_ATTR_ROW_H > r.y + r.h - PART_PARTS_DIV_PAD {
                                     break;
                                 }
+                                let txt = truncate_chars(attr, max_chars);
                                 svg_text(
                                     out,
                                     r.x + 8.0,
                                     y,
                                     SvgTextStyle::mono(10.5, pal.attr_txt, "start"),
-                                    attr,
+                                    &txt,
                                 );
                                 y += PART_ATTR_ROW_H;
                             }
@@ -983,12 +985,14 @@ pub(super) fn render_compartments(
         if y + row_h > bottom {
             break;
         }
+        let max_chars = ((rect.w - 16.0) / 6.3).floor().max(12.0) as usize;
+        let txt = truncate_chars(item, max_chars);
         svg_text(
             out,
             rect.x + 8.0,
             y,
             SvgTextStyle::normal(10.5, pal.attr_txt, "start"),
-            item,
+            &txt,
         );
         y += row_h;
     }
@@ -1029,8 +1033,8 @@ fn render_port(out: &mut String, port: &PositionedPort, pal: &Palette) {
     let (lx, ly, anchor) = match port.side {
         PortSide::Left => (px - 8.0, py - 5.0, "end"),
         PortSide::Right => (px + 8.0, py - 5.0, "start"),
-        PortSide::Top => (px, py - 18.0, "middle"),
-        PortSide::Bottom => (px, py + 8.0, "middle"),
+        PortSide::Top => (px + 8.0, py - 15.0, "start"),
+        PortSide::Bottom => (px + 8.0, py + 6.0, "start"),
     };
     svg_text(
         out,

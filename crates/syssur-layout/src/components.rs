@@ -174,6 +174,103 @@ pub(crate) fn partition_components<'a>(
     ordered_components
 }
 
+pub(crate) fn pack_boxes_on_shelves(
+    sizes: &[(f32, f32)],
+    gap_x: f32,
+    gap_y: f32,
+    target_aspect: f32,
+) -> (Vec<(f32, f32)>, f32, f32) {
+    if sizes.is_empty() {
+        return (Vec::new(), 0.0, 0.0);
+    }
+    if sizes.len() == 1 {
+        return (vec![(0.0, 0.0)], sizes[0].0, sizes[0].1);
+    }
+
+    let max_w = sizes.iter().map(|s| s.0).fold(0.0f32, f32::max);
+    let total_w_all: f32 =
+        sizes.iter().map(|s| s.0).sum::<f32>() + gap_x * sizes.len().saturating_sub(1) as f32;
+    let total_area: f32 = sizes.iter().map(|s| (s.0 + gap_x) * (s.1 + gap_y)).sum();
+
+    let mut candidates: Vec<f32> = Vec::new();
+    candidates.push(max_w);
+    candidates.push(total_w_all);
+    candidates.push((total_area * target_aspect).sqrt().max(max_w));
+    for rows in 1..=sizes.len().min(16) {
+        candidates.push((total_w_all / rows as f32).max(max_w));
+    }
+    if sizes.len() <= 32 {
+        let mut prefix = 0.0f32;
+        for (idx, s) in sizes.iter().enumerate() {
+            if idx > 0 {
+                prefix += gap_x;
+            }
+            prefix += s.0;
+            candidates.push(prefix.max(max_w));
+        }
+    }
+
+    let simulate_shelf = |max_row_w: f32| -> (f32, f32) {
+        let mut cursor_x = 0.0f32;
+        let mut cursor_y = 0.0f32;
+        let mut row_h = 0.0f32;
+        let mut packed_w = 0.0f32;
+        let mut packed_h = 0.0f32;
+        for &(w, h) in sizes {
+            if cursor_x > 0.0 {
+                if cursor_x + gap_x + w > max_row_w {
+                    cursor_x = 0.0;
+                    cursor_y += row_h + gap_y;
+                    row_h = 0.0;
+                } else {
+                    cursor_x += gap_x;
+                }
+            }
+            packed_w = packed_w.max(cursor_x + w);
+            packed_h = packed_h.max(cursor_y + h);
+            cursor_x += w;
+            row_h = row_h.max(h);
+        }
+        (packed_w, packed_h)
+    };
+
+    let mut best_row_w = max_w;
+    let mut best_score = (f32::MAX, f32::MAX);
+    for cand in candidates {
+        let (pw, ph) = simulate_shelf(cand);
+        let score = fit_cost(pw, ph, target_aspect);
+        if better_cost(score, best_score) {
+            best_score = score;
+            best_row_w = cand;
+        }
+    }
+
+    let mut positions = Vec::with_capacity(sizes.len());
+    let mut cursor_x = 0.0f32;
+    let mut cursor_y = 0.0f32;
+    let mut row_h = 0.0f32;
+    let mut total_w = 0.0f32;
+    let mut total_h = 0.0f32;
+    for &(w, h) in sizes {
+        if cursor_x > 0.0 {
+            if cursor_x + gap_x + w > best_row_w {
+                cursor_x = 0.0;
+                cursor_y += row_h + gap_y;
+                row_h = 0.0;
+            } else {
+                cursor_x += gap_x;
+            }
+        }
+        positions.push((cursor_x, cursor_y));
+        total_w = total_w.max(cursor_x + w);
+        total_h = total_h.max(cursor_y + h);
+        cursor_x += w;
+        row_h = row_h.max(h);
+    }
+
+    (positions, total_w, total_h)
+}
+
 pub(crate) fn pack_components_on_shelves(
     ordered_components: Vec<ComponentGroup<'_>>,
     direction: LayoutDirection,
@@ -203,8 +300,8 @@ pub(crate) fn pack_components_on_shelves(
         return base_rects;
     }
 
-    let gap_x = 56.0f32;
-    let gap_y = 56.0f32;
+    let gap_x = 40.0f32;
+    let gap_y = 40.0f32;
     let comp_layouts: Vec<(BTreeMap<String, Rect2>, f32, f32)> = ordered_components
         .into_iter()
         .map(|comp| {
@@ -225,93 +322,21 @@ pub(crate) fn pack_components_on_shelves(
         })
         .collect();
 
-    let max_comp_w = comp_layouts.iter().map(|c| c.1).fold(0.0f32, f32::max);
-    let total_w_all: f32 = comp_layouts.iter().map(|c| c.1).sum::<f32>()
-        + gap_x * comp_layouts.len().saturating_sub(1) as f32;
-    let total_area: f32 = comp_layouts
-        .iter()
-        .map(|c| (c.1 + gap_x) * (c.2 + gap_y))
-        .sum();
+    let sizes: Vec<(f32, f32)> = comp_layouts.iter().map(|c| (c.1, c.2)).collect();
+    let (positions, _, _) = pack_boxes_on_shelves(&sizes, gap_x, gap_y, target_aspect);
 
-    let mut candidates: Vec<f32> = Vec::new();
-    candidates.push(max_comp_w);
-    candidates.push(total_w_all);
-    candidates.push((total_area * target_aspect).sqrt().max(max_comp_w));
-    for rows in 1..=comp_layouts.len().min(16) {
-        candidates.push((total_w_all / rows as f32).max(max_comp_w));
-    }
-    if comp_layouts.len() <= 32 {
-        let mut prefix = 0.0f32;
-        for (idx, c) in comp_layouts.iter().enumerate() {
-            if idx > 0 {
-                prefix += gap_x;
-            }
-            prefix += c.1;
-            candidates.push(prefix.max(max_comp_w));
-        }
-    }
-
-    let simulate_shelf = |max_row_w: f32| -> (f32, f32) {
-        let mut cursor_x = 0.0f32;
-        let mut cursor_y = 0.0f32;
-        let mut row_h = 0.0f32;
-        let mut packed_w = 0.0f32;
-        let mut packed_h = 0.0f32;
-        for &(_, comp_w, comp_h) in &comp_layouts {
-            if cursor_x > 0.0 {
-                if cursor_x + gap_x + comp_w > max_row_w {
-                    cursor_x = 0.0;
-                    cursor_y += row_h + gap_y;
-                    row_h = 0.0;
-                } else {
-                    cursor_x += gap_x;
-                }
-            }
-            packed_w = packed_w.max(cursor_x + comp_w);
-            packed_h = packed_h.max(cursor_y + comp_h);
-            cursor_x += comp_w;
-            row_h = row_h.max(comp_h);
-        }
-        (packed_w, packed_h)
-    };
-
-    let mut best_row_w = max_comp_w;
-    let mut best_score = (f32::MAX, f32::MAX);
-    for cand in candidates {
-        let (pw, ph) = simulate_shelf(cand);
-        let score = fit_cost(pw, ph, target_aspect);
-        if better_cost(score, best_score) {
-            best_score = score;
-            best_row_w = cand;
-        }
-    }
-
-    let mut cursor_x = 32.0f32;
-    let mut cursor_y = 32.0f32;
-    let mut row_h = 0.0f32;
-    for (comp_rects, comp_w, comp_h) in comp_layouts {
-        if cursor_x > 32.0 {
-            if cursor_x + gap_x + comp_w > 32.0 + best_row_w {
-                cursor_x = 32.0;
-                cursor_y += row_h + gap_y;
-                row_h = 0.0;
-            } else {
-                cursor_x += gap_x;
-            }
-        }
+    for ((comp_rects, _, _), (ox, oy)) in comp_layouts.into_iter().zip(positions) {
         for (k, r) in comp_rects {
             base_rects.insert(
                 k,
                 Rect2 {
-                    x: r.x + cursor_x,
-                    y: r.y + cursor_y,
+                    x: r.x + 32.0 + ox,
+                    y: r.y + 32.0 + oy,
                     w: r.w,
                     h: r.h,
                 },
             );
         }
-        cursor_x += comp_w;
-        row_h = row_h.max(comp_h);
     }
 
     base_rects

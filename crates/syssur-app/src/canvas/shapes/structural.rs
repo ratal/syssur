@@ -603,8 +603,8 @@ impl DiagramCanvas {
             };
             // Stagger facing horizontal port labels (Right up, Left down) + tinted pill to avoid collisions.
             let (label_offset, align) = match port.side {
-                PortSide::Top => (Vec2::new(0.0, -(sz + 4.0)), Align2::CENTER_BOTTOM),
-                PortSide::Bottom => (Vec2::new(0.0, sz + 4.0), Align2::CENTER_TOP),
+                PortSide::Top => (Vec2::new(sz + 4.0, -(sz + 3.0)), Align2::LEFT_BOTTOM),
+                PortSide::Bottom => (Vec2::new(sz + 4.0, sz + 3.0), Align2::LEFT_TOP),
                 PortSide::Left => (Vec2::new(-(sz + 5.0), 11.0), Align2::RIGHT_CENTER),
                 PortSide::Right => (Vec2::new(sz + 5.0, -11.0), Align2::LEFT_CENTER),
             };

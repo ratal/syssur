@@ -21,7 +21,7 @@
           "direction": "In",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Bottom"
         }
       ]
     },
@@ -43,7 +43,7 @@
           "direction": "Out",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Right"
+          "side": "Bottom"
         }
       ]
     },
@@ -65,14 +65,14 @@
           "direction": "In",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Bottom"
         },
         {
           "name": "receiver",
           "direction": "In",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Top"
         }
       ]
     }

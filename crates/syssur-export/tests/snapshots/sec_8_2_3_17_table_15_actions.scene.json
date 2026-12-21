@@ -21,14 +21,14 @@
           "direction": "In",
           "type_label": "Signal",
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Top"
         },
         {
           "name": "status",
           "direction": "Out",
           "type_label": "Signal",
           "is_conjugated": false,
-          "side": "Right"
+          "side": "Bottom"
         }
       ]
     },
@@ -78,7 +78,7 @@
           "direction": "In",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Top"
         }
       ]
     },
@@ -100,14 +100,14 @@
           "direction": "Out",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Right"
+          "side": "Bottom"
         },
         {
           "name": "s",
           "direction": "In",
           "type_label": null,
           "is_conjugated": false,
-          "side": "Left"
+          "side": "Top"
         }
       ]
     }

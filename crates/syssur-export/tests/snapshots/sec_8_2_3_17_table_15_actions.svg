@@ -1,48 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="609.7" height="538.0" viewBox="-28.0 -28.0 609.7 538.0">
+<svg xmlns="http://www.w3.org/2000/svg" width="535.6" height="514.0" viewBox="-28.0 -28.0 535.6 514.0">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="609.7" height="538.0" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="535.6" height="514.0" fill="#ffffff" />
   <g id="containers">
-    <rect x="32.0" y="32.0" width="489.7" height="418.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <rect x="32.0" y="32.0" width="415.6" height="394.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action def» RunMission</text>
-    <rect x="128.0" y="200.0" width="327.6" height="120.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
-    <text x="138.0" y="216.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action» execute</text>
+    <rect x="76.0" y="200.0" width="327.6" height="120.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <text x="86.0" y="216.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action» execute</text>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="32.0,241.0 120.0,241.0 120.0,109.0 307.7,109.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
-    <polyline points="333.2,142.0 333.2,160.0 369.8,160.0 369.8,200.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="365.3,191.0 369.8,200.0 374.3,191.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
-    <polyline points="452.2,142.0 452.2,228.0 132.0,228.0 132.0,272.0 150.0,272.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
-    <polyline points="128.0,260.0 90.0,260.0 90.0,402.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
-    <polyline points="85.5,393.0 90.0,402.0 94.5,393.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    <polyline points="239.8,32.0 239.8,76.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    <polyline points="180.3,142.0 180.3,160.0 239.8,160.0 239.8,200.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="235.3,191.0 239.8,200.0 244.3,191.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    <polyline points="299.3,142.0 299.3,226.0 239.8,226.0 239.8,244.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    <polyline points="239.8,320.0 239.8,378.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="235.3,369.0 239.8,378.0 244.3,369.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
   </g>
   <g id="nodes">
-    <line x1="80.0" y1="406.0" x2="100.0" y2="426.0" stroke="#1e293b" stroke-width="2.2" />
-    <line x1="100.0" y1="406.0" x2="80.0" y2="426.0" stroke="#1e293b" stroke-width="2.2" />
-    <polygon points="150.0,244.0 417.6,244.0 433.6,272.0 417.6,300.0 150.0,300.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="287.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
-    <text x="287.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
-    <rect x="307.7" y="76.0" width="170.0" height="66.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="392.7" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
-    <text x="392.7" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">validate</text>
+    <line x1="229.8" y1="382.0" x2="249.8" y2="402.0" stroke="#1e293b" stroke-width="2.2" />
+    <line x1="249.8" y1="382.0" x2="229.8" y2="402.0" stroke="#1e293b" stroke-width="2.2" />
+    <polygon points="98.0,244.0 365.6,244.0 381.6,272.0 365.6,300.0 98.0,300.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="235.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
+    <text x="235.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
+    <rect x="154.8" y="76.0" width="170.0" height="66.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="239.8" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
+    <text x="239.8" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">validate</text>
   </g>
   <g id="ports">
-    <rect x="517.2" y="236.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="529.7" y="244.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← status: Signal</text>
-    <rect x="27.5" y="236.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="24.0" y="244.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ cmd: Signal</text>
-    <rect x="145.5" y="267.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="142.0" y="275.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ receiver</text>
-    <rect x="473.2" y="104.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="485.7" y="112.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← ok</text>
-    <rect x="303.2" y="104.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="299.7" y="112.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">→ s</text>
+    <rect x="235.3" y="27.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="247.8" y="25.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">→ cmd: Signal</text>
+    <rect x="235.3" y="421.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="247.8" y="440.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← status: Signal</text>
+    <rect x="235.3" y="239.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="247.8" y="237.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">→ receiver</text>
+    <rect x="235.3" y="71.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="247.8" y="69.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">→ s</text>
+    <rect x="235.3" y="137.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="247.8" y="156.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← ok</text>
   </g>
   <g id="edge-labels">
-    <rect x="204.7" y="101.8" width="18.4" height="14.5" rx="2" fill="#ffffff" />
-    <text x="213.9" y="113.5" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
-    <rect x="282.9" y="220.8" width="18.4" height="14.5" rx="2" fill="#ffffff" />
-    <text x="292.1" y="232.5" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
+    <rect x="230.6" y="46.8" width="18.4" height="14.5" rx="2" fill="#ffffff" />
+    <text x="239.8" y="58.5" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
+    <rect x="290.1" y="176.8" width="18.4" height="14.5" rx="2" fill="#ffffff" />
+    <text x="299.3" y="188.5" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="bold">=</text>
   </g>
 </svg>
