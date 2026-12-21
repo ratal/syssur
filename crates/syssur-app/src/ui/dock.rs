@@ -117,13 +117,6 @@ impl TabViewer for CenterTabViewer<'_> {
                             fit_needed = true;
                         }
 
-                        ui.separator();
-                        ui.toggle_value(
-                            &mut vtab.render_as_textual,
-                            tr(locale, TextKey::ViewTextual),
-                        )
-                        .on_hover_text(tr(locale, TextKey::ViewTextualTip));
-
                         let is_diagram_canvas =
                             !vtab.render_as_textual && vtab.view_mode.is_diagram_canvas();
                         if is_diagram_canvas {

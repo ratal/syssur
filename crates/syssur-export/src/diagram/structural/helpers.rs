@@ -147,7 +147,7 @@ fn classify_compartment_section(entry: &str) -> &'static str {
     }
 }
 
-fn format_single_line_doc(doc: &str) -> String {
+pub(crate) fn format_single_line_doc(doc: &str) -> String {
     let normalized = doc.split_whitespace().collect::<Vec<_>>().join(" ");
     if normalized.chars().count() > 56 {
         let mut s: String = normalized.chars().take(53).collect();
@@ -322,20 +322,19 @@ pub(super) fn collect_layout_nodes_filtered(
             }
 
             let doc = if is_def {
-                node.type_def
-                    .as_ref()
-                    .and_then(|td| graph.resolve_part_def(td))
-                    .and_then(|pd| pd.doc.clone())
+                node.doc.clone().or_else(|| {
+                    node.type_def
+                        .as_ref()
+                        .and_then(|td| graph.resolve_part_def(td))
+                        .and_then(|pd| pd.doc.clone())
+                })
             } else {
-                None
+                node.doc.clone()
             };
-            let doc_line = if compact_leaf_parts {
-                doc.as_deref()
-                    .map(format_single_line_doc)
-                    .filter(|s| !s.is_empty())
-            } else {
-                None
-            };
+            let doc_line = doc
+                .as_deref()
+                .map(format_single_line_doc)
+                .filter(|s| !s.is_empty());
             let attributes = build_grouped_compartments(raw_attributes, leaf_parts, doc_line);
 
             let ports: Vec<LayoutPortSpec> = node

@@ -1,22 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="584.6" height="301.5" viewBox="-28.0 -28.0 584.6 301.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="584.6" height="305.5" viewBox="-28.0 -28.0 584.6 305.5">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="584.6" height="301.5" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="584.6" height="305.5" fill="#ffffff" />
   <g id="containers">
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="260.5,89.0 260.5,157.2" fill="none" stroke="#a16207" stroke-width="1.6" stroke-dasharray="6 4" />
+    <polyline points="260.5,89.0 260.5,159.2" fill="none" stroke="#a16207" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="142.1,60.5 97.0,60.5 97.0,147.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="97.0,147.0 91.5,136.0 102.5,136.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="100.8" cy="131.5" r="1.8" fill="#b45309" />
     <circle cx="93.2" cy="131.5" r="1.8" fill="#b45309" />
   </g>
   <g id="nodes">
-    <rect x="198.0" y="157.2" width="298.6" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
-    <text x="347.3" y="170.9" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
-    <text x="347.3" y="187.0" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">BrakeController : BrakeController</text>
-    <rect x="32.0" y="147.0" width="130.0" height="66.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <rect x="198.0" y="159.2" width="298.6" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="347.3" y="172.9" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="347.3" y="189.0" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">BrakeController : BrakeController</text>
+    <rect x="32.0" y="147.0" width="130.0" height="70.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="97.0" y="160.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«metadata def»</text>
     <text x="97.0" y="176.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">SafetyTag</text>
     <line x1="33.0" y1="186.0" x2="161.0" y2="186.0" stroke="#cbd5e1" stroke-width="1" />

@@ -356,6 +356,16 @@ pub(super) fn push_requirement_node_recursive(
         }
         for fc in eff_frames {
             display_attrs.push(format!("frame {}", fc.short_name()));
+            let inline_id = req.id.child(fc.short_name());
+            if let Some(doc_line) = graph
+                .generic_elements
+                .get(&inline_id)
+                .and_then(|e| e.doc.as_deref())
+                .map(super::structural::helpers::format_single_line_doc)
+                .filter(|s| !s.is_empty())
+            {
+                display_attrs.push(format!("  {doc_line}"));
+            }
         }
 
         let (width, height) = fit_requirement_card_size(

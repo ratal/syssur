@@ -261,6 +261,17 @@ pub(crate) fn format_param_usage(u: &Usage) -> Option<String> {
     Some(format!("{dir}{name}{ty}{mult}{val}"))
 }
 
+pub(crate) fn format_inline_doc(doc: &str) -> String {
+    let normalized = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.chars().count() > 56 {
+        let mut s: String = normalized.chars().take(53).collect();
+        s.push('…');
+        s
+    } else {
+        normalized
+    }
+}
+
 pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
     if let Some(expr_str) = u.body.as_deref().and_then(|ms| {
         ms.iter().find_map(|m| match &m.kind {
@@ -272,6 +283,15 @@ pub(crate) fn format_req_constraint_line(prefix: &str, u: &Usage) -> String {
             return format!("{prefix} {n} {{ {expr_str} }}");
         }
         return format!("{prefix} {{ {expr_str} }}");
+    }
+    if let Some(doc_str) = extract_doc_from_members(u.body.as_deref())
+        .map(|d| format_inline_doc(&d))
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(n) = usage_name(u) {
+            return format!("{prefix} {n}: {doc_str}");
+        }
+        return format!("{prefix}: {doc_str}");
     }
     if let Some(n) = usage_name(u) {
         let ty = first_type_ref(u)

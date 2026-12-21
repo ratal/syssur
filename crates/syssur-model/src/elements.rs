@@ -359,6 +359,8 @@ pub struct PortDef {
     pub features: Vec<String>,
     #[serde(default)]
     pub nested_ports: Vec<PortUsage>,
+    #[serde(default)]
+    pub doc: Option<String>,
     pub span: Span,
 }
 
@@ -423,6 +425,8 @@ pub struct PartUsage {
     pub attributes: Vec<AttributeUsage>,
     #[serde(default)]
     pub owned_features: Vec<String>,
+    #[serde(default)]
+    pub doc: Option<String>,
     pub span: Span,
 }
 

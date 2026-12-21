@@ -356,6 +356,37 @@ fn render_misc_node(
                 SvgTextStyle::bold(12.5, pal.title, "middle").with_italic(is_abstract_meta(meta)),
                 &format_node_title(node, meta),
             );
+            if r.h >= 54.0 {
+                if let Some(doc) = meta
+                    .and_then(|m| m.doc.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let div_y = r.y + 37.0;
+                    let inset = r.w * 0.12;
+                    let _ = writeln!(
+                        out,
+                        r#"    <line x1="{:.1}" y1="{div_y:.1}" x2="{:.1}" y2="{div_y:.1}" stroke="{}" stroke-width="1" />"#,
+                        r.x + inset,
+                        r.x + r.w - inset,
+                        pal.divider
+                    );
+                    svg_text(
+                        out,
+                        cx,
+                        div_y + 3.0,
+                        SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
+                        "objective",
+                    );
+                    svg_text(
+                        out,
+                        cx,
+                        div_y + 17.0,
+                        SvgTextStyle::normal(10.0, pal.attr_txt, "middle"),
+                        &truncate_chars(doc, 40),
+                    );
+                }
+            }
         }
         NodeShape::ActorStickFigure => {
             let cx = r.x + r.w * 0.5;
@@ -833,7 +864,11 @@ fn render_generic_or_part_block(
             } else {
                 let cx = r.x + r.w * 0.5;
                 let has_sub = meta.is_some_and(|m| {
-                    m.specializes.is_some() || m.origin != FeatureOrigin::Owned || m.doc.is_some()
+                    m.specializes.is_some()
+                        || matches!(
+                            m.origin,
+                            FeatureOrigin::Subsetted(_) | FeatureOrigin::Redefined(_)
+                        )
                 });
                 svg_text(
                     out,

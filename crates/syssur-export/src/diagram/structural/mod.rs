@@ -1,7 +1,7 @@
 mod edges;
 mod filtered;
 pub(crate) mod generic_nodes;
-mod helpers;
+pub(crate) mod helpers;
 
 use generic_nodes::{
     collect_instantiated_part_defs, expand_case_element_children, is_case_element_kind,

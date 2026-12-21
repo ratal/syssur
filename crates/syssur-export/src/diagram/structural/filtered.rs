@@ -309,16 +309,10 @@ pub(super) fn populate_filtered_structural_nodes(
                         st_attrs.push(feat.clone());
                     }
                 }
-                let (mut width, mut height) =
-                    fit_labeled_box_size(&st_stereo, &st.name, false, 130.0);
-                if !st_attrs.is_empty() {
-                    let attr_w = st_attrs
-                        .iter()
-                        .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
-                        .fold(0.0f32, f32::max);
-                    width = width.max(attr_w).min(420.0);
-                    height = height.max(46.0 + st_attrs.len() as f32 * 14.5 + 8.0);
-                }
+                generic_nodes::append_doc_compartment(&mut st_attrs, st.doc.as_deref());
+                let (base_w, base_h) = fit_labeled_box_size(&st_stereo, &st.name, false, 130.0);
+                let (width, height) =
+                    generic_nodes::fit_compartment_box_size(base_w, base_h, &st_attrs, 10, 420.0);
                 input.nodes.push(LayoutNodeSpec {
                     path: path.clone(),
                     parent: None,
@@ -423,24 +417,17 @@ pub(super) fn populate_filtered_structural_nodes(
                     .join(", "),
             )
         };
-        let (mut width, mut height) = fit_generic_element_size(
+        let mut pd_attrs = pd.features.clone();
+        generic_nodes::append_doc_compartment(&mut pd_attrs, pd.doc.as_deref());
+        let (base_w, base_h) = fit_generic_element_size(
             "«port def»",
             &pd.name,
             specializes.as_deref(),
             NodeShape::GenericElement,
-            false,
+            pd.doc.is_some(),
         );
-        if !pd.features.is_empty() {
-            let feat_w = pd
-                .features
-                .iter()
-                .take(8)
-                .map(|f| f.chars().count() as f32 * 6.8 + 20.0)
-                .fold(0.0f32, f32::max);
-            width = width.max(feat_w).min(420.0);
-            let shown = pd.features.len().min(8) + usize::from(pd.features.len() > 8);
-            height = height.max(44.0 + shown as f32 * 14.5 + 8.0);
-        }
+        let (width, height) =
+            generic_nodes::fit_compartment_box_size(base_w, base_h, &pd_attrs, 10, 420.0);
         input.nodes.push(LayoutNodeSpec {
             path: path.clone(),
             parent: None,
@@ -462,9 +449,9 @@ pub(super) fn populate_filtered_structural_nodes(
                 multiplicity: None,
                 source_file: pd.span.file.clone(),
                 origin: FeatureOrigin::Owned,
-                attributes: pd.features.clone(),
+                attributes: pd_attrs,
                 short_id: None,
-                doc: None,
+                doc: pd.doc.clone(),
                 stereotype: "«port def»".to_string(),
                 badges: super::super::badges_for_element(graph, &pd.id),
                 icon_uri: None,
@@ -545,18 +532,10 @@ pub(super) fn populate_filtered_structural_nodes(
                 }
             }
         }
-        let (mut width, mut height) =
-            fit_labeled_box_size(act_stereo, &act.name, !act.is_def, 130.0);
-        if !act_attrs.is_empty() {
-            let attr_w = act_attrs
-                .iter()
-                .take(10)
-                .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
-                .fold(0.0f32, f32::max);
-            width = width.max(attr_w).min(420.0);
-            let shown = act_attrs.len().min(10) + usize::from(act_attrs.len() > 10);
-            height = height.max(46.0 + shown as f32 * 14.5 + 8.0);
-        }
+        generic_nodes::append_doc_compartment(&mut act_attrs, act.doc.as_deref());
+        let (base_w, base_h) = fit_labeled_box_size(act_stereo, &act.name, !act.is_def, 130.0);
+        let (width, height) =
+            generic_nodes::fit_compartment_box_size(base_w, base_h, &act_attrs, 12, 420.0);
         input.nodes.push(LayoutNodeSpec {
             path: path.clone(),
             parent: None,

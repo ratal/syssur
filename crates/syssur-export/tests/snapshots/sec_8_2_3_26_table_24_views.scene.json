@@ -60,7 +60,10 @@
       "type_name": null,
       "specializes": null,
       "multiplicity": null,
-      "attributes": [],
+      "attributes": [
+        "## doc",
+        "Stakeholders inspecting structure."
+      ],
       "doc": "Stakeholders inspecting structure.",
       "ports": []
     },

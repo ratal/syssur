@@ -48,6 +48,57 @@ pub(super) fn collect_instantiated_part_defs(
     out
 }
 
+pub(super) fn append_doc_compartment(attrs: &mut Vec<String>, doc: Option<&str>) {
+    let Some(doc_line) = doc
+        .map(super::helpers::format_single_line_doc)
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    if attrs.iter().any(|a| a.trim() == doc_line) {
+        return;
+    }
+    attrs.push("## doc".to_string());
+    attrs.push(doc_line);
+}
+
+pub(super) fn fit_compartment_box_size(
+    base_w: f32,
+    base_h: f32,
+    attrs: &[String],
+    max_items: usize,
+    max_w: f32,
+) -> (f32, f32) {
+    if attrs.is_empty() {
+        return (base_w, base_h);
+    }
+    let attr_w = attrs
+        .iter()
+        .take(max_items)
+        .map(|a| {
+            let s = a.strip_prefix("## ").unwrap_or(a.as_str());
+            s.chars().count() as f32 * 6.8 + 24.0
+        })
+        .fold(0.0f32, f32::max);
+    let width = base_w.max(attr_w).min(max_w);
+    let mut comp_h = 6.0f32;
+    for (idx, item) in attrs.iter().take(max_items).enumerate() {
+        if item.starts_with("## ") {
+            if idx > 0 {
+                comp_h += 3.0;
+            }
+            comp_h += 12.5;
+        } else {
+            comp_h += 14.5;
+        }
+    }
+    if attrs.len() > max_items {
+        comp_h += 14.5;
+    }
+    let height = base_h.max(44.0 + comp_h + 6.0);
+    (width, height)
+}
+
 pub(crate) fn push_generic_element_node(
     graph: &DefinitionGraph,
     elem: &syssur_model::SysmlElement,
@@ -216,6 +267,9 @@ pub(crate) fn push_generic_element_node(
     if let Some(ref res) = elem.result_expr {
         display_attrs.push(format!("= {res}"));
     }
+    if shape == NodeShape::GenericElement {
+        append_doc_compartment(&mut display_attrs, elem.doc.as_deref());
+    }
     let (width, height) = if shape == NodeShape::ConstraintCard {
         fit_requirement_card_size(
             stereo,
@@ -240,24 +294,14 @@ pub(crate) fn push_generic_element_node(
     } else if shape == NodeShape::TerminateCross {
         (28.0, 28.0)
     } else {
-        let (mut w, mut h) = fit_generic_element_size(
+        let (w, h) = fit_generic_element_size(
             stereo,
             &elem.name,
             type_name.as_deref(),
             shape,
             elem.doc.is_some(),
         );
-        if !display_attrs.is_empty() {
-            let attr_w = display_attrs
-                .iter()
-                .take(8)
-                .map(|a| a.chars().count() as f32 * 6.8 + 20.0)
-                .fold(0.0f32, f32::max);
-            w = w.max(attr_w).min(420.0);
-            let shown = display_attrs.len().min(8) + usize::from(display_attrs.len() > 8);
-            h = h.max(44.0 + shown as f32 * 14.5 + 8.0);
-        }
-        (w, h)
+        fit_compartment_box_size(w, h, &display_attrs, 18, 420.0)
     };
     input.nodes.push(LayoutNodeSpec {
         path: path.clone(),
@@ -527,41 +571,17 @@ pub(super) fn push_view_node(
         .then(|| view.base_views.first().map(|b| b.short_name().to_string()))
         .flatten();
     let title_suffix = type_name.as_deref().or(specializes.as_deref());
-    let display_attrs = view_compartment_lines(view);
+    let mut display_attrs = view_compartment_lines(view);
+    append_doc_compartment(&mut display_attrs, view.doc.as_deref());
 
-    let (mut width, mut height) = fit_generic_element_size(
+    let (base_w, base_h) = fit_generic_element_size(
         stereo,
         &view.name,
         title_suffix,
         NodeShape::GenericElement,
         view.doc.is_some(),
     );
-    if !display_attrs.is_empty() {
-        let attr_w = display_attrs
-            .iter()
-            .take(18)
-            .map(|a| {
-                let s = a.strip_prefix("## ").unwrap_or(a.as_str());
-                s.chars().count() as f32 * 6.8 + 24.0
-            })
-            .fold(0.0f32, f32::max);
-        width = width.max(attr_w).min(440.0);
-        let mut comp_h = 6.0f32;
-        for (idx, item) in display_attrs.iter().take(18).enumerate() {
-            if item.starts_with("## ") {
-                if idx > 0 {
-                    comp_h += 3.0;
-                }
-                comp_h += 12.5;
-            } else {
-                comp_h += 14.5;
-            }
-        }
-        if display_attrs.len() > 18 {
-            comp_h += 14.5;
-        }
-        height = height.max(44.0 + comp_h + 6.0);
-    }
+    let (width, height) = fit_compartment_box_size(base_w, base_h, &display_attrs, 18, 440.0);
 
     input.nodes.push(LayoutNodeSpec {
         path: path.clone(),

@@ -112,8 +112,6 @@ split-pkg-switch-file = 将编辑器当前文件切换至新文件
 split-pkg-save-disk = 立即将新文件保存到磁盘
 split-pkg-disk-path = 磁盘路径: { $path }
 
-view-textual = 文本视图
-view-textual-tip = 以标准 SysML v2 文本表示法显示视图 (Views::asTextualNotation)
 view-flip-orientation-tip = 切换 纵向 / 横向
 view-save-layout-view-tip = 将节点位置、尺寸、端口和连线保存为该 .sysml 视图中的 @DiagramLayout
 view-save-layout-root-tip = 新建暴露该根元素的 SysML view 块并将 @DiagramLayout 保存到 .sysml

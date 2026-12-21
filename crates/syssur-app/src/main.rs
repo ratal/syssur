@@ -31,6 +31,7 @@ fn main() -> eframe::Result<()> {
         }
     }
     let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1440.0, 900.0])
         .with_maximized(true)
         .with_app_id("syssur");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon_256.png")) {

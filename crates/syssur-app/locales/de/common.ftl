@@ -115,8 +115,6 @@ split-pkg-switch-file = Neue Datei im Editor aktivieren
 split-pkg-save-disk = Neue Datei sofort auf Datenträger speichern
 split-pkg-disk-path = Dateipfad: { $path }
 
-view-textual = Textuell
-view-textual-tip = Ansicht als kanonische SysML-v2-Textnotation rendern (Views::asTextualNotation)
 view-flip-orientation-tip = Oben-Unten / Links-Rechts wechseln
 view-save-layout-view-tip = Knotenpositionen, Größen, Ports und Leitungen als @DiagramLayout in dieser .sysml-View speichern
 view-save-layout-root-tip = Neuen SysML-View-Block für diese Wurzel erstellen und @DiagramLayout in .sysml speichern

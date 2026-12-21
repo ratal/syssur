@@ -115,8 +115,6 @@ split-pkg-switch-file = Cambiar el archivo activo del editor al nuevo archivo
 split-pkg-save-disk = Guardar el nuevo archivo en disco inmediatamente
 split-pkg-disk-path = Ruta en disco: { $path }
 
-view-textual = Textual
-view-textual-tip = Mostrar la vista en notación textual canónica SysML v2 (Views::asTextualNotation)
 view-flip-orientation-tip = Alternar AS / ID
 view-save-layout-view-tip = Guardar posiciones, tamaños, puertos y trazado como @DiagramLayout dentro de esta vista .sysml
 view-save-layout-root-tip = Crear un nuevo bloque view SysML exponiendo esta raíz y guardar @DiagramLayout en .sysml

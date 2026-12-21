@@ -79,6 +79,7 @@ mod tests {
                     nested_parts: vec![],
                     attributes: vec![],
                     owned_features: vec![],
+                    doc: None,
                     span: Span::new("chassis.sysml", 60, 85),
                 }],
                 attributes: vec![],
@@ -151,6 +152,7 @@ mod tests {
                 item_type: Some("PowerFlow".into()),
                 features: vec![],
                 nested_ports: vec![],
+                doc: None,
                 span: Span::default(),
             },
         );
@@ -164,6 +166,7 @@ mod tests {
                 item_type: Some("Real".into()),
                 features: vec![],
                 nested_ports: vec![],
+                doc: None,
                 span: Span::default(),
             },
         );

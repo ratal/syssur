@@ -257,6 +257,14 @@ pub(crate) fn extract_requirement_body(
                 {
                     framed_concerns.push(cid);
                 }
+                if u.body.as_deref().is_some_and(|b| !b.is_empty()) {
+                    super::extract_generic_body_members(
+                        file,
+                        owner_req,
+                        std::slice::from_ref(m),
+                        graph,
+                    );
+                }
             }
             MemberKind::RequirementConstraint { kind, usage } => {
                 let prefix = match kind {
@@ -326,6 +334,16 @@ pub(crate) fn extract_requirement_body(
                 }
                 UsageKind::Satisfy => {
                     extract_satisfy_usage(owner_req, u, mspan, graph);
+                }
+                UsageKind::Concern => {
+                    super::extract_top_level_usage(
+                        file,
+                        Some(owner_req),
+                        m.visibility,
+                        u,
+                        mspan,
+                        graph,
+                    );
                 }
                 _ => {}
             },

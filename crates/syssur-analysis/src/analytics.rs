@@ -846,6 +846,7 @@ mod tests {
                 nested_parts: vec![],
                 attributes: vec![],
                 owned_features: vec![],
+                doc: None,
                 span: Span::default(),
             })
             .collect();

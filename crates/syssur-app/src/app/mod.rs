@@ -1012,15 +1012,6 @@ impl SyssurApp {
 impl eframe::App for SyssurApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if !self.responsive_layout_applied {
-            self.responsive_layout_applied = true;
-            if !cfg!(test) {
-                let w = ctx.content_rect().width();
-                if w > 100.0 && w < 1280.0 {
-                    self.inspector.open = false;
-                }
-            }
-        }
         if let Some(preset) = self.pending_initial_preset {
             if ctx.cumulative_frame_nr() >= 1 {
                 self.pending_initial_preset = None;
@@ -1030,6 +1021,19 @@ impl eframe::App for SyssurApp {
             }
         }
         self.apply_display_settings(&ctx);
+        if !self.responsive_layout_applied {
+            if cfg!(test) {
+                self.responsive_layout_applied = true;
+            } else if ctx.cumulative_frame_nr() >= 3 {
+                self.responsive_layout_applied = true;
+                let w = ctx.content_rect().width();
+                if w > 100.0 && w < 960.0 {
+                    self.inspector.open = false;
+                }
+            } else {
+                ctx.request_repaint();
+            }
+        }
         self.handle_global_shortcuts(&ctx);
         self.handle_dropped_files(&ctx);
 

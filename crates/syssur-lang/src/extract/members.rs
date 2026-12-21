@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast_util::format_multiplicity;
+use crate::ast_util::{format_inline_doc, format_multiplicity};
 
 pub(crate) fn extract_members(
     file: &str,
@@ -546,6 +546,12 @@ pub(crate) fn extract_element_body_summary(
                                 };
                                 items.push(format_req_constraint_line(kw, usage));
                             }
+                            MemberKind::Doc(d) => {
+                                let s = format_inline_doc(&d.body);
+                                if !s.is_empty() {
+                                    items.push(format!("  {s}"));
+                                }
+                            }
                             MemberKind::Result(e) => {
                                 result_expr.get_or_insert_with(|| format_expr(e));
                             }
@@ -596,6 +602,19 @@ pub(crate) fn extract_element_body_summary(
                     (None, None) => "frame".to_string(),
                 };
                 items.push(line);
+                if let Some(doc_str) = extract_doc_from_members(u.body.as_deref())
+                    .map(|d| format_inline_doc(&d))
+                    .filter(|s| !s.is_empty())
+                {
+                    items.push(format!("  {doc_str}"));
+                }
+            }
+            MemberKind::RequirementConstraint { kind, usage } => {
+                let kw = match kind {
+                    RequirementConstraintKind::Assumption => "assume",
+                    RequirementConstraintKind::Requirement => "require",
+                };
+                items.push(format_req_constraint_line(kw, usage));
             }
             MemberKind::Usage(u) => match elem_kind {
                 SysmlElementKind::Enum => {

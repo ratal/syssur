@@ -13,7 +13,10 @@
       "type_name": "Vehicle",
       "specializes": null,
       "multiplicity": null,
-      "attributes": [],
+      "attributes": [
+        "## doc",
+        "Vehicle primary structure."
+      ],
       "doc": "Vehicle primary structure.",
       "ports": []
     },

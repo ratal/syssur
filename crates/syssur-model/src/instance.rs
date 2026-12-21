@@ -14,6 +14,8 @@ pub struct InstanceNode {
     pub ports: Vec<PortUsage>,
     #[serde(default)]
     pub attributes: Vec<AttributeUsage>,
+    #[serde(default)]
+    pub doc: Option<String>,
     pub children: Vec<InstanceNode>,
     pub span: Span,
 }
@@ -60,6 +62,7 @@ impl InstanceNode {
             let usages = graph.effective_parts_for_def(def_id);
             Self::expand_usages(graph, path, &usages, depth_left - 1)
         };
+        let doc = graph.resolve_part_def(def_id).and_then(|d| d.doc.clone());
         Self {
             path: path.clone(),
             label: label.to_string(),
@@ -67,6 +70,7 @@ impl InstanceNode {
             origin,
             ports,
             attributes,
+            doc,
             children,
             span,
         }
@@ -123,6 +127,7 @@ impl InstanceNode {
             origin: usage.origin.clone(),
             ports,
             attributes,
+            doc: usage.doc.clone(),
             children,
             span: usage.span.clone(),
         }
@@ -181,6 +186,9 @@ fn merge_part_usage_pair(base: &PartUsage, local: &PartUsage) -> PartUsage {
     }
     if merged.multiplicity.is_none() {
         merged.multiplicity = base.multiplicity;
+    }
+    if merged.doc.is_none() {
+        merged.doc = base.doc.clone();
     }
     if merged.ports.is_empty() {
         merged.ports = base.ports.clone();

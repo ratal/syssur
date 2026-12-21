@@ -278,8 +278,10 @@ pub(crate) fn extract_definition(
                                 }
                             }
                             UsageKind::Requirement
+                            | UsageKind::Concern
                             | UsageKind::Include
                             | UsageKind::Calc
+                            | UsageKind::Case
                             | UsageKind::Analysis
                             | UsageKind::Verification
                             | UsageKind::UseCase => {
@@ -456,6 +458,7 @@ pub(crate) fn extract_definition(
                 .iter()
                 .filter_map(target_ref_to_element_id)
                 .collect();
+            let doc = extract_doc_from_members(def.body.as_deref());
             graph.port_defs.insert(
                 def_id.clone(),
                 PortDef {
@@ -466,6 +469,7 @@ pub(crate) fn extract_definition(
                     item_type,
                     features,
                     nested_ports,
+                    doc,
                     span,
                 },
             );

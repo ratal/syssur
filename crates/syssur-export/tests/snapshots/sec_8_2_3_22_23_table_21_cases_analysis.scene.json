@@ -16,6 +16,7 @@
       "attributes": [
         "subject vehicle : Vehicle",
         "objective rangeObjective",
+        "  Maximize vehicle range on a single charge.",
         "return rangeKm : Real"
       ],
       "doc": "Maximize vehicle range on a single charge.",

@@ -362,8 +362,8 @@ fn details_for_port_def(pdef: &syssur_model::PortDef, mods: ElementModifiers) ->
     });
     ResolvedDetails {
         key: format!(
-            "portdef:{}:{:?}:{:?}",
-            pdef.id, pdef.direction, pdef.item_type
+            "portdef:{}:{:?}:{:?}:{:?}",
+            pdef.id, pdef.direction, pdef.item_type, pdef.doc
         ),
         kind_label: "Port Definition".to_string(),
         kind_hint: Some("port def".into()),
@@ -373,7 +373,7 @@ fn details_for_port_def(pdef: &syssur_model::PortDef, mods: ElementModifiers) ->
         source_span: non_empty_span(&pdef.span),
         origin_label,
         short_id: None,
-        doc: None,
+        doc: pdef.doc.clone(),
         type_name: pdef.item_type.clone(),
         multiplicity: None,
         modifiers: mods,
@@ -547,10 +547,11 @@ fn details_for_part_usage(
         .collect();
     ResolvedDetails {
         key: format!(
-            "part:{}:{:?}:{:?}:{:?}:{:?}",
+            "part:{}:{:?}:{:?}:{:?}:{:?}:{:?}",
             pu.id,
             pu.type_def.as_ref().map(|t| t.as_str()),
             pu.multiplicity,
+            pu.doc,
             attr_sig,
             port_sig
         ),
@@ -564,7 +565,7 @@ fn details_for_part_usage(
         source_span: non_empty_span(&pu.span),
         origin_label,
         short_id: None,
-        doc: None,
+        doc: pu.doc.clone(),
         type_name: pu.type_def.as_ref().map(|t| t.short_name().to_string()),
         multiplicity: pu.multiplicity,
         modifiers: graph.element_modifiers.get(&pu.id).cloned().unwrap_or(mods),

@@ -120,9 +120,11 @@ pub(crate) fn build_part_usage(
                             | UsageKind::Calc
                             | UsageKind::Perform
                             | UsageKind::Exhibit
+                            | UsageKind::Case
                             | UsageKind::Analysis
                             | UsageKind::Verification
                             | UsageKind::Requirement
+                            | UsageKind::Concern
                             | UsageKind::UseCase
                             | UsageKind::Include
                     ) {
@@ -185,6 +187,7 @@ pub(crate) fn build_part_usage(
         }
     }
 
+    let doc = extract_doc_from_members(usage.body.as_deref());
     Some(PartUsage {
         id,
         name,
@@ -195,6 +198,7 @@ pub(crate) fn build_part_usage(
         nested_parts,
         attributes,
         owned_features,
+        doc,
         span,
     })
 }
