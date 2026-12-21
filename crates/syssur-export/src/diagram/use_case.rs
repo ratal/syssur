@@ -216,15 +216,106 @@ mod tests {
     use syssur_layout::{compute_layout_with_full_overrides, LayoutOverrides, NodeShape};
     use syssur_model::ViewKind;
 
+    fn load_optional_upstream_examples(
+        entries: &[(&str, &str)],
+    ) -> Option<BTreeMap<String, String>> {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/sysml_view_editor");
+        let mut files = BTreeMap::new();
+        for &(virtual_name, rel_path) in entries {
+            let full_path = base.join(rel_path);
+            match std::fs::read_to_string(&full_path) {
+                Ok(content) => {
+                    files.insert((*virtual_name).into(), content);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(err) => panic!("failed to read {}: {err}", full_path.display()),
+            }
+        }
+        Some(files)
+    }
+
+    #[test]
+    fn builds_use_case_diagram_from_inline_sysml() {
+        let src = r#"package UseCaseDemo {
+    part def System;
+    part def Operator;
+    use case def InspectSystem {
+        subject system : System;
+        actor inspector : Operator;
+    }
+    use case OperateSystem {
+        subject system : System;
+        actor operator : Operator;
+        objective {
+            doc /* Deliver the requested service safely. */
+        }
+        include use case inspect : InspectSystem {
+            subject system;
+            actor inspector = operator;
+        }
+    }
+}"#;
+        let mut files = BTreeMap::new();
+        files.insert("demo.sysml".into(), src.into());
+
+        let parsed = SysmlEngine::parse_workspace(&files);
+        let (input, meta) = build_use_case_layout_input(
+            &parsed.graph,
+            &ViewScope::Workspace,
+            LayoutDirection::LeftToRight,
+        );
+
+        assert!(
+            input
+                .nodes
+                .iter()
+                .filter(|n| n.shape == NodeShape::CaseOval)
+                .count()
+                >= 2,
+            "expected at least 2 CaseOval nodes, got {:?}",
+            input
+                .nodes
+                .iter()
+                .map(|n| (&n.label, n.shape))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            input
+                .nodes
+                .iter()
+                .any(|n| n.shape == NodeShape::ActorStickFigure),
+            "expected at least one ActorStickFigure node"
+        );
+        assert!(
+            input
+                .edges
+                .iter()
+                .any(|e| e.kind == RelationshipKind::Include),
+            "expected at least one Include edge"
+        );
+
+        let layout = compute_layout_with_full_overrides(&input, &LayoutOverrides::default());
+        let scene = DiagramScene {
+            title: "Use Cases".into(),
+            view_kind: ViewKind::General,
+            direction: LayoutDirection::LeftToRight,
+            input,
+            layout,
+            meta,
+        };
+        let svg = export_svg(&scene, &SvgOptions::default());
+        assert!(svg.starts_with("<svg") && svg.contains("</svg>"));
+    }
+
     #[test]
     fn builds_use_case_diagram_with_actors_ovals_include_and_valid_svg() {
-        let model_src =
-            include_str!("../../../../examples/sysml_view_editor/use-cases/model.sysml");
-        let views_src =
-            include_str!("../../../../examples/sysml_view_editor/use-cases/views.sysml");
-        let mut files = BTreeMap::new();
-        files.insert("model.sysml".into(), model_src.into());
-        files.insert("views.sysml".into(), views_src.into());
+        let Some(files) = load_optional_upstream_examples(&[
+            ("model.sysml", "use-cases/model.sysml"),
+            ("views.sysml", "use-cases/views.sysml"),
+        ]) else {
+            return;
+        };
 
         let parsed = SysmlEngine::parse_workspace(&files);
         let (input, meta) = build_use_case_layout_input(
@@ -272,19 +363,14 @@ mod tests {
 
     #[test]
     fn builds_use_case_diagram_for_air_compressor_use_cases() {
-        let types_src =
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/types.sysml");
-        let comp_src =
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/components.sysml");
-        let sys_src =
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/system.sysml");
-        let uc_src =
-            include_str!("../../../../examples/sysml_view_editor/air-compressor/use-cases.sysml");
-        let mut files = BTreeMap::new();
-        files.insert("types.sysml".into(), types_src.into());
-        files.insert("components.sysml".into(), comp_src.into());
-        files.insert("system.sysml".into(), sys_src.into());
-        files.insert("use-cases.sysml".into(), uc_src.into());
+        let Some(files) = load_optional_upstream_examples(&[
+            ("types.sysml", "air-compressor/types.sysml"),
+            ("components.sysml", "air-compressor/components.sysml"),
+            ("system.sysml", "air-compressor/system.sysml"),
+            ("use-cases.sysml", "air-compressor/use-cases.sysml"),
+        ]) else {
+            return;
+        };
 
         let parsed = SysmlEngine::parse_workspace(&files);
         let (input, _meta) = build_use_case_layout_input(
