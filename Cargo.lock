@@ -5649,8 +5649,8 @@ dependencies = [
 
 [[package]]
 name = "sysmlv2-lint"
-version = "0.13.0"
-source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
+version = "0.14.0"
+source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#15baacf60668eb8cb88a494005c5ff7058b35103"
 dependencies = [
  "regex-lite",
  "serde_json",
@@ -5660,8 +5660,8 @@ dependencies = [
 
 [[package]]
 name = "sysmlv2-model"
-version = "0.13.0"
-source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
+version = "0.14.0"
+source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#15baacf60668eb8cb88a494005c5ff7058b35103"
 dependencies = [
  "memmap2",
  "num-bigint",
@@ -5677,8 +5677,8 @@ dependencies = [
 
 [[package]]
 name = "sysmlv2-solve"
-version = "0.13.0"
-source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
+version = "0.14.0"
+source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#15baacf60668eb8cb88a494005c5ff7058b35103"
 dependencies = [
  "sysmlv2-model",
  "sysmlv2-syntax",
@@ -5686,8 +5686,8 @@ dependencies = [
 
 [[package]]
 name = "sysmlv2-syntax"
-version = "0.13.0"
-source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?rev=c8d256bdf6638d3f867e61850df332da43a0f9e9#c8d256bdf6638d3f867e61850df332da43a0f9e9"
+version = "0.14.0"
+source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#15baacf60668eb8cb88a494005c5ff7058b35103"
 dependencies = [
  "serde",
 ]
