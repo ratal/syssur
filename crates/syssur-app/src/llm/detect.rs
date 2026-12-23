@@ -362,7 +362,13 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
                         query_cli_models_with_timeout(&resolved, &["models", "-o", "json"], 4000)
                     }
                     LlmProviderPreset::CopilotCli => {
-                        query_copilot_help_models_with_timeout(&resolved, 4000).unwrap_or_default()
+                        let models = query_copilot_help_models_with_timeout(&resolved, 4000)
+                            .unwrap_or_default();
+                        if models.is_empty() {
+                            query_recent_vscode_copilot_models()
+                        } else {
+                            models
+                        }
                     }
                     _ => Vec::new(),
                 };
@@ -504,6 +510,92 @@ fn query_copilot_help_models_with_timeout(program: &str, timeout_ms: u64) -> Opt
         .map(|raw| parse_copilot_help_models(&raw))
 }
 
+pub fn parse_vscode_copilot_models(raw: &str) -> Vec<String> {
+    const MARKER: &str = "availableModels=\"";
+    for line in raw.lines().rev() {
+        let Some(rest) = line.split_once(MARKER).map(|(_, rest)| rest) else {
+            continue;
+        };
+        let Some(models) = rest.split_once('"').map(|(models, _)| models) else {
+            continue;
+        };
+        let mut out = Vec::new();
+        for model in models.split(',') {
+            let id = model.trim().strip_prefix("copilot/").unwrap_or("").trim();
+            if !id.is_empty() {
+                push_unique_model(&mut out, id);
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_recent_vscode_copilot_models() -> Vec<String> {
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    let mut roots = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        roots.extend([
+            home.join(".config/Code/logs"),
+            home.join(".config/Code - Insiders/logs"),
+            home.join(".config/VSCodium/logs"),
+            home.join("Library/Application Support/Code/logs"),
+            home.join("Library/Application Support/Code - Insiders/logs"),
+        ]);
+    }
+    if let Some(app_data) = std::env::var_os("APPDATA") {
+        let app_data = PathBuf::from(app_data);
+        roots.extend([
+            app_data.join("Code/logs"),
+            app_data.join("Code - Insiders/logs"),
+            app_data.join("VSCodium/logs"),
+        ]);
+    }
+
+    let cutoff = SystemTime::now()
+        .checked_sub(Duration::from_secs(7 * 24 * 60 * 60))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    let mut logs = Vec::new();
+    for root in roots {
+        let Ok(dates) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for date in dates.flatten() {
+            let Ok(windows) = std::fs::read_dir(date.path()) else {
+                continue;
+            };
+            for window in windows.flatten() {
+                let path = window.path().join("renderer.log");
+                let Ok(metadata) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                if metadata.len() <= 16 * 1024 * 1024 && modified >= cutoff {
+                    logs.push((modified, path));
+                }
+            }
+        }
+    }
+    logs.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+
+    for (_, path) in logs.into_iter().take(12) {
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let models = parse_vscode_copilot_models(&raw);
+        if !models.is_empty() {
+            return models;
+        }
+    }
+    Vec::new()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn find_executable_in_system(name: &str) -> Option<String> {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
@@ -598,7 +690,7 @@ fn probe_localhost_http(port: u16, path: &str) -> Option<String> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::query_copilot_help_models_with_timeout;
+    use super::{parse_vscode_copilot_models, query_copilot_help_models_with_timeout};
     use std::os::unix::fs::PermissionsExt;
 
     fn executable_script(contents: &str) -> std::path::PathBuf {
@@ -626,5 +718,18 @@ mod tests {
         );
 
         std::fs::remove_file(path).expect("remove probe script");
+    }
+
+    #[test]
+    fn parses_live_vscode_copilot_model_ids_only() {
+        let raw = concat!(
+            "2026-12-23 [ChatModelSelection] availableModels=\"copilot/auto,copilot/mai-code-2,copilot/gpt-6.3-astra,other/not-copilot\" selection=\"apply\"\n",
+            "2026-12-23 [ChatModelSelection] availableModels=\"\" selection=\"pending\"\n",
+        );
+
+        assert_eq!(
+            parse_vscode_copilot_models(raw),
+            ["auto", "mai-code-2", "gpt-6.3-astra"]
+        );
     }
 }

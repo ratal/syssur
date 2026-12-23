@@ -158,20 +158,18 @@ pub fn show_ai_tab(
                             .max_height(320.0)
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
-                                if state.config.preset.is_cli_agent()
-                                    || state.config.preset == LlmProviderPreset::VsCodeCopilot
-                                {
-                                    if ui
+                                if (state.config.preset.is_cli_agent()
+                                    || state.config.preset == LlmProviderPreset::VsCodeCopilot)
+                                    && ui
                                         .selectable_label(
                                             state.config.model.trim().is_empty(),
                                             tr(locale, TextKey::AiDefaultCliConfig),
                                         )
                                         .clicked()
-                                    {
-                                        state.config.model.clear();
-                                        state.user_modified_config = true;
-                                        ui.close();
-                                    }
+                                {
+                                    state.config.model.clear();
+                                    state.user_modified_config = true;
+                                    ui.close();
                                 }
                                 for model in available_models {
                                     if ui

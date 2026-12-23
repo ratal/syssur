@@ -491,7 +491,7 @@ fn show_quick_open(
         });
     if let Some(ref file) = chosen {
         draft.code_editor.quick_open = false;
-        draft.code_editor.promote_recent_file(&file);
+        draft.code_editor.promote_recent_file(file);
     }
     chosen
 }
