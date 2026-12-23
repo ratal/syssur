@@ -100,7 +100,7 @@ pub fn build_cli_invocation(
             cfg.preset.display_name()
         ));
     }
-    let configured_program = {
+    let program = {
         let custom = cfg.cli_command.trim();
         if !custom.is_empty() {
             custom.to_string()
@@ -111,8 +111,6 @@ pub fn build_cli_invocation(
                 .to_string()
         }
     };
-    let (program, mut args) = copilot_node_launcher(&configured_program);
-
     let model = cfg.model.trim();
     let extra: Vec<String> = cfg
         .cli_extra_args
@@ -120,6 +118,7 @@ pub fn build_cli_invocation(
         .map(str::to_string)
         .collect();
 
+    let mut args = Vec::new();
     match cfg.preset {
         LlmProviderPreset::AntigravityCli => {
             args.extend([
@@ -225,65 +224,6 @@ pub fn build_cli_invocation(
     }
 
     Ok(CliInvocation { program, args })
-}
-
-#[cfg(any(not(target_arch = "wasm32"), test))]
-fn copilot_node_launcher(configured_program: &str) -> (String, Vec<String>) {
-    let path = std::path::Path::new(configured_program);
-    if path.file_name().and_then(|name| name.to_str()) != Some("index.js") {
-        return (configured_program.to_string(), Vec::new());
-    }
-    let Some(package) = path.parent() else {
-        return (configured_program.to_string(), Vec::new());
-    };
-    let Some(scope) = package.parent() else {
-        return (configured_program.to_string(), Vec::new());
-    };
-    let Some(node_modules) = scope.parent() else {
-        return (configured_program.to_string(), Vec::new());
-    };
-    let Some(server) = node_modules.parent() else {
-        return (configured_program.to_string(), Vec::new());
-    };
-    let node = server.join("node");
-    if node.is_file() {
-        (
-            node.to_string_lossy().into_owned(),
-            vec![configured_program.to_string()],
-        )
-    } else {
-        (configured_program.to_string(), Vec::new())
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod invocation_tests {
-    use super::copilot_node_launcher;
-
-    #[test]
-    fn copilot_embedded_index_uses_vs_code_server_node() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time before Unix epoch")
-            .as_nanos();
-        let server = std::env::temp_dir().join(format!("syssur-copilot-node-{unique}"));
-        let package = server
-            .join("node_modules")
-            .join("@github")
-            .join("copilot-linux-x64");
-        std::fs::create_dir_all(&package).expect("create package directory");
-        let node = server.join("node");
-        let launcher = package.join("index.js");
-        std::fs::write(&node, "#!/bin/sh\n").expect("write node");
-        std::fs::write(&launcher, "#!/usr/bin/env node\n").expect("write launcher");
-
-        let (program, prefix) = copilot_node_launcher(launcher.to_str().unwrap());
-
-        assert_eq!(program, node.to_string_lossy());
-        assert_eq!(prefix, [launcher.to_string_lossy().to_string()]);
-
-        std::fs::remove_dir_all(server).expect("remove test server");
-    }
 }
 
 #[cfg(any(not(target_arch = "wasm32"), test))]

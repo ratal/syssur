@@ -153,31 +153,40 @@ pub fn show_ai_tab(
                     ui.menu_button(composer_model_label(state, locale), |ui| {
                         let available_models =
                             state.available_models_for(state.config.preset).to_vec();
-                        if state.config.preset.is_cli_agent()
-                            || state.config.preset == LlmProviderPreset::VsCodeCopilot
-                        {
-                            if ui
-                                .selectable_label(
-                                    state.config.model.trim().is_empty(),
-                                    tr(locale, TextKey::AiDefaultCliConfig),
-                                )
-                                .clicked()
-                            {
-                                state.config.model.clear();
-                                state.user_modified_config = true;
-                                ui.close();
-                            }
-                        }
-                        for model in available_models {
-                            if ui
-                                .selectable_label(state.config.model.trim() == model, &model)
-                                .clicked()
-                            {
-                                state.config.model = model;
-                                state.user_modified_config = true;
-                                ui.close();
-                            }
-                        }
+                        ScrollArea::vertical()
+                            .id_salt("ai_composer_model_options")
+                            .max_height(320.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                if state.config.preset.is_cli_agent()
+                                    || state.config.preset == LlmProviderPreset::VsCodeCopilot
+                                {
+                                    if ui
+                                        .selectable_label(
+                                            state.config.model.trim().is_empty(),
+                                            tr(locale, TextKey::AiDefaultCliConfig),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.config.model.clear();
+                                        state.user_modified_config = true;
+                                        ui.close();
+                                    }
+                                }
+                                for model in available_models {
+                                    if ui
+                                        .selectable_label(
+                                            state.config.model.trim() == model,
+                                            &model,
+                                        )
+                                        .clicked()
+                                    {
+                                        state.config.model = model;
+                                        state.user_modified_config = true;
+                                        ui.close();
+                                    }
+                                }
+                            });
                         if let Some(err) = state.models_fetch_error.as_deref() {
                             ui.add(
                                 egui::Label::new(
