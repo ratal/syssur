@@ -14,6 +14,7 @@ use syssur_model::{DiagnosticSeverity, ElementId, InstancePath, SysmlElementKind
 
 impl SyssurApp {
     pub(crate) fn execute_command(&mut self, cmd: SyssurCommand) {
+        self.flush_pending_editor_reparse();
         let file = cmd.target_file().to_string();
         if self.is_file_read_only(&file) {
             self.status_line =
@@ -35,6 +36,18 @@ impl SyssurApp {
                     after.clone(),
                 ));
                 self.status_line = format!("Executed: {}", cmd.summary());
+                if let SyssurCommand::RenameElement {
+                    file: ref rfile,
+                    ref old_name,
+                    ref new_name,
+                } = cmd
+                {
+                    self.pending_rename_hint = Some(super::live_sync::ExplicitRenameHint {
+                        file: rfile.clone(),
+                        old_name: old_name.clone(),
+                        new_name: new_name.clone(),
+                    });
+                }
                 self.apply_and_broadcast_text(&file, &after);
             }
             Err(err) => {

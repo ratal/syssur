@@ -21,7 +21,9 @@ pub mod variability;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use syssur_lang::{lint::LintOptions, SysmlEngine, WorkspaceParseResult};
+use syssur_lang::{
+    lint::LintOptions, LivePreviewMode, LiveWorkspaceParseResult, SysmlEngine, WorkspaceParseResult,
+};
 use syssur_model::{DefinitionGraph, SuspectImpact};
 
 /// Runs all domain engineering lint passes (`ISO 26262`, `ISO 21434`, `Suspect Links`,
@@ -95,6 +97,20 @@ pub fn parse_and_analyze_workspace(
         SysmlEngine::parse_workspace_with_options(files, external_libraries, lint_opts);
     enrich_workspace_diagnostics(&mut parsed.graph, files, lint_opts.enabled);
     parsed
+}
+
+/// Live-preview variant that uses shadow syntax repair on incomplete buffers while keeping
+/// authoritative diagnostics from the unedited source files.
+pub fn parse_and_analyze_workspace_live(
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+    lint_opts: &LintOptions,
+) -> LiveWorkspaceParseResult {
+    let mut res = SysmlEngine::parse_workspace_live_preview(files, external_libraries, lint_opts);
+    if res.preview_mode == LivePreviewMode::Exact {
+        enrich_workspace_diagnostics(&mut res.parsed.graph, files, lint_opts.enabled);
+    }
+    res
 }
 
 /// Convenience wrapper for `parse_and_analyze_workspace` with default lint options and no extra libs.

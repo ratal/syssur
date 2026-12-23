@@ -569,7 +569,7 @@ fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
 
     apply_detected_backend(&mut cfg, &local_backend);
     assert_eq!(cfg.preset, LlmProviderPreset::Ollama);
-    assert_eq!(cfg.base_url, "http://localhost:11434/v1");
+    assert_eq!(cfg.base_url, "http://localhost:11434");
     assert_eq!(cfg.model, "qwen2.5-coder:14b");
 }
 
@@ -1061,4 +1061,271 @@ fn llm_runtime_filtering_and_config_sanitization_match_host_capabilities() {
     cfg.apply_preset(LlmProviderPreset::VsCodeCopilot);
     assert!(cfg.sanitize_for_runtime(LlmRuntime::Desktop));
     assert_eq!(cfg.preset, LlmProviderPreset::OpenAi);
+}
+
+#[test]
+fn ollama_protocol_uses_native_api_chat_with_num_ctx_and_legacy_v1_url() {
+    use super::protocol::{build_list_models_request, parse_list_models_response};
+
+    let mut cfg = LlmConfig::default();
+    cfg.apply_preset(LlmProviderPreset::Ollama);
+    cfg.model = "qwen4:latest".into();
+    cfg.ollama_num_ctx = 65_536;
+
+    let messages = vec![
+        LlmMessage::User("Fix errors".into()),
+        LlmMessage::Assistant {
+            text: "Checking".into(),
+            tool_calls: vec![ToolCall {
+                id: "ollama_call_0".into(),
+                name: "get_diagnostics".into(),
+                arguments: json!({ "severity": "error" }),
+            }],
+        },
+        LlmMessage::ToolResult {
+            call_id: "ollama_call_0".into(),
+            name: "get_diagnostics".into(),
+            content: r#"{"errors":0}"#.into(),
+            is_error: false,
+        },
+    ];
+
+    let req = build_http_request(&cfg, "sys", &messages, &sysml_tool_specs()).expect("ollama req");
+    assert_eq!(req.url, "http://localhost:11434/api/chat");
+    assert_eq!(req.timeout, Some(std::time::Duration::from_secs(300)));
+    let body: Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(body["model"], "qwen4:latest");
+    assert_eq!(body["stream"], false);
+    assert_eq!(body["options"]["num_ctx"], 65_536);
+    assert!(body["messages"][2]["tool_calls"][0]["function"]["arguments"].is_object());
+    assert_eq!(body["messages"][3]["role"], "tool");
+    assert_eq!(body["messages"][3]["tool_name"], "get_diagnostics");
+
+    // Legacy `/v1` base URL seamlessly maps to native endpoints and omits `options` when 0.
+    cfg.base_url = "http://localhost:11434/v1".into();
+    cfg.ollama_num_ctx = 0;
+    let legacy_req =
+        build_http_request(&cfg, "sys", &messages, &sysml_tool_specs()).expect("legacy req");
+    assert_eq!(legacy_req.url, "http://localhost:11434/api/chat");
+    let legacy_body: Value = serde_json::from_slice(&legacy_req.body).unwrap();
+    assert!(legacy_body.get("options").is_none());
+
+    let tags_req = build_list_models_request(&cfg).expect("ollama tags req");
+    assert_eq!(tags_req.url, "http://localhost:11434/api/tags");
+    let models = parse_list_models_response(
+        WireProtocol::Ollama,
+        200,
+        r#"{"models":[{"name":"qwen4:latest"},{"name":"qwen2.5-coder:14b"}]}"#,
+    )
+    .expect("parse ollama tags");
+    assert_eq!(models, vec!["qwen4:latest", "qwen2.5-coder:14b"]);
+
+    // Parses object and string tool call arguments cleanly.
+    let resp = parse_http_response(
+        WireProtocol::Ollama,
+        200,
+        r#"{
+            "message": {
+                "role": "assistant",
+                "content": "Inspecting",
+                "tool_calls": [
+                    {"function": {"name": "list_elements", "arguments": {"kind": "part_def"}}},
+                    {"function": {"name": "get_file_source", "arguments": "{\"file\":\"a.sysml\"}"}}
+                ]
+            }
+        }"#,
+    )
+    .expect("parse ollama resp");
+    assert_eq!(resp.text, "Inspecting");
+    assert_eq!(resp.tool_calls.len(), 2);
+    assert_eq!(resp.tool_calls[0].arguments["kind"], "part_def");
+    assert_eq!(resp.tool_calls[1].arguments["file"], "a.sysml");
+
+    let err = parse_http_response(
+        WireProtocol::Ollama,
+        400,
+        r#"{"error":"the prompt is longer than the context length currently available to the model"}"#,
+    )
+    .unwrap_err();
+    assert!(err.contains("400") && err.contains("context length"));
+}
+
+#[test]
+fn ollama_num_ctx_persists_and_clamps() {
+    let mut cfg = LlmConfig::default();
+    cfg.apply_preset(LlmProviderPreset::Ollama);
+
+    cfg.ollama_num_ctx = 0;
+    let raw = cfg.to_persisted_json().unwrap();
+    assert_eq!(
+        LlmConfig::from_persisted_json(&raw).unwrap().ollama_num_ctx,
+        0
+    );
+
+    cfg.ollama_num_ctx = 512;
+    let raw = cfg.to_persisted_json().unwrap();
+    assert_eq!(
+        LlmConfig::from_persisted_json(&raw).unwrap().ollama_num_ctx,
+        2048
+    );
+
+    cfg.ollama_num_ctx = 5_000_000;
+    let raw = cfg.to_persisted_json().unwrap();
+    assert_eq!(
+        LlmConfig::from_persisted_json(&raw).unwrap().ollama_num_ctx,
+        1_048_576
+    );
+
+    cfg.ollama_num_ctx = 65_536;
+    let raw = cfg.to_persisted_json().unwrap();
+    assert_eq!(
+        LlmConfig::from_persisted_json(&raw).unwrap().ollama_num_ctx,
+        65_536
+    );
+}
+
+#[test]
+fn llm_tools_compact_and_paginate_elements_and_diagnostics() {
+    let mut app = SyssurApp::default();
+
+    let elem_out = execute_tool_call(
+        &mut app,
+        &ToolCall {
+            id: "e1".into(),
+            name: "list_elements".into(),
+            arguments: json!({ "limit": 3, "offset": 0 }),
+        },
+    );
+    assert!(!elem_out.is_error);
+    assert!(!elem_out.result_json.contains("\n  "));
+    let parsed_elems: Value = serde_json::from_str(&elem_out.result_json).unwrap();
+    assert_eq!(parsed_elems["returned"], 3);
+    assert!(parsed_elems["total"].as_u64().unwrap() > 3);
+    assert_eq!(parsed_elems["truncated"], true);
+    assert!(parsed_elems["counts_by_kind"].is_object());
+
+    // Introduce a syntax error and verify diagnostics sort errors first & honor filters.
+    let mut big_src = String::from("package BigPkg {\n");
+    for i in 0..270 {
+        big_src.push_str(&format!("    part def P{i} {{}}\n"));
+    }
+    big_src.push_str("    part broken = ;\n}\n");
+    app.collab
+        .open_file("big.sysml", &big_src)
+        .expect("open big.sysml");
+    app.reparse_and_relayout();
+
+    let diag_out = execute_tool_call(
+        &mut app,
+        &ToolCall {
+            id: "d1".into(),
+            name: "get_diagnostics".into(),
+            arguments: json!({ "file": "big.sysml", "limit": 5 }),
+        },
+    );
+    let parsed_diags: Value = serde_json::from_str(&diag_out.result_json).unwrap();
+    assert!(parsed_diags["errors"].as_u64().unwrap() >= 1);
+    assert_eq!(parsed_diags["diagnostics"][0]["severity"], "error");
+    assert!(parsed_diags["returned"].as_u64().unwrap() <= 5);
+
+    let err_only = execute_tool_call(
+        &mut app,
+        &ToolCall {
+            id: "d2".into(),
+            name: "get_diagnostics".into(),
+            arguments: json!({ "file": "big.sysml", "severity": "error" }),
+        },
+    );
+    let parsed_err_only: Value = serde_json::from_str(&err_only.result_json).unwrap();
+    assert!(parsed_err_only["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|d| d["severity"] == "error"));
+
+    let src_out = execute_tool_call(
+        &mut app,
+        &ToolCall {
+            id: "s1".into(),
+            name: "get_file_source".into(),
+            arguments: json!({ "file": "big.sysml" }),
+        },
+    );
+    let parsed_src: Value = serde_json::from_str(&src_out.result_json).unwrap();
+    assert_eq!(parsed_src["truncated"], true);
+    assert_eq!(parsed_src["start_line"], 1);
+    assert_eq!(parsed_src["end_line"], 250);
+    assert!(parsed_src["hint"].as_str().unwrap().contains("start_line"));
+}
+
+#[test]
+fn wire_history_compaction_and_context_error_recovery() {
+    use super::{compact_wire_messages_for_budget, is_context_length_error};
+
+    let big_old = "x".repeat(5_000);
+    let big_cur = "y".repeat(4_000);
+    let mut messages = vec![
+        LlmMessage::User("first".into()),
+        LlmMessage::Assistant {
+            text: "".into(),
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "list_elements".into(),
+                arguments: json!({}),
+            }],
+        },
+        LlmMessage::ToolResult {
+            call_id: "c1".into(),
+            name: "list_elements".into(),
+            content: big_old,
+            is_error: false,
+        },
+        LlmMessage::User("second".into()),
+        LlmMessage::Assistant {
+            text: "".into(),
+            tool_calls: vec![ToolCall {
+                id: "c2".into(),
+                name: "get_diagnostics".into(),
+                arguments: json!({}),
+            }],
+        },
+        LlmMessage::ToolResult {
+            call_id: "c2".into(),
+            name: "get_diagnostics".into(),
+            content: big_cur,
+            is_error: false,
+        },
+    ];
+
+    assert!(compact_wire_messages_for_budget(
+        &mut messages,
+        12_000,
+        false
+    ));
+    if let LlmMessage::ToolResult { content, .. } = &messages[2] {
+        assert!(content.contains("Compacted previous `list_elements`"));
+    } else {
+        panic!("expected ToolResult at index 2");
+    }
+    if let LlmMessage::ToolResult { content, .. } = &messages[5] {
+        assert_eq!(content.len(), 4_000);
+    } else {
+        panic!("expected ToolResult at index 5");
+    }
+
+    assert!(compact_wire_messages_for_budget(&mut messages, 1_500, true));
+    assert!(matches!(messages.first(), Some(LlmMessage::User(_))));
+    if let Some(LlmMessage::ToolResult { content, .. }) = messages.last() {
+        assert!(content.contains("Truncated `get_diagnostics`"));
+    } else {
+        panic!("expected ToolResult at end");
+    }
+
+    assert!(is_context_length_error(
+        400,
+        "LLM API error (HTTP 400): the prompt is longer than the context length currently available to the model"
+    ));
+    assert!(is_context_length_error(413, "Request too many tokens"));
+    assert!(!is_context_length_error(401, "Invalid API key"));
+    assert!(!is_context_length_error(500, "context length"));
 }

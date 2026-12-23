@@ -272,3 +272,6 @@ governance-read-only-badge = 읽기 전용 (Black-Box):
 governance-add-rule = + 규칙 추가
 governance-save-policy = 서버에 정책 저장
 governance-audit-heading = 감사 로그
+canvas-preview-draft = 임시 미리보기 — 편집 중
+canvas-preview-partial = 부분 미리보기 — 코드에 구문 오류 있음
+canvas-preview-frozen = 마지막 유효 다이어그램 표시 중 — 코드에 구문 오류 있음

@@ -47,3 +47,6 @@ ai-refresh-tip = 이 CLI 에이전트 또는 공급자 API에서 사용 가능�
 ai-available-models = 사용 가능한 모델:
 ai-default-cli-config = 기본값 (CLI 설정)
 ai-choose-model = 모델 선택
+ai-context-length-label = 컨텍스트 길이:
+ai-context-length-auto = 자동 (Ollama 기본값)
+ai-context-length-tip = Ollama에 전송할 컨텍스트 창(num_ctx). 서버 기본값을 사용하려면 0 / 자동으로 설정하세요.

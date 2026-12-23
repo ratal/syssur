@@ -32,6 +32,114 @@ use syssur_cmd::HistoryEntry;
 
 const MAX_LIVE_CLI_LOG_LINES: usize = 200;
 
+fn wire_history_budget_chars(cfg: &LlmConfig) -> usize {
+    if cfg.preset == LlmProviderPreset::Ollama {
+        if cfg.ollama_num_ctx > 0 {
+            let num_ctx = cfg.ollama_num_ctx.clamp(2048, 1_048_576) as usize;
+            (num_ctx * 9 / 4).max(12_000)
+        } else {
+            48_000
+        }
+    } else {
+        160_000
+    }
+}
+
+fn estimate_message_chars(msg: &LlmMessage) -> usize {
+    match msg {
+        LlmMessage::User(t) => t.chars().count(),
+        LlmMessage::Assistant { text, tool_calls } => {
+            text.chars().count()
+                + tool_calls
+                    .iter()
+                    .map(|tc| tc.name.len() + tc.arguments.to_string().len() + 24)
+                    .sum::<usize>()
+        }
+        LlmMessage::ToolResult { name, content, .. } => name.len() + content.chars().count() + 16,
+    }
+}
+
+pub(crate) fn compact_wire_messages_for_budget(
+    messages: &mut Vec<LlmMessage>,
+    max_chars: usize,
+    aggressive_current_turn: bool,
+) -> bool {
+    let mut changed = false;
+    let last_user_idx = messages
+        .iter()
+        .rposition(|m| matches!(m, LlmMessage::User(_)))
+        .unwrap_or(0);
+
+    // Pass 1: compact stale ToolResults from prior user turns.
+    for (idx, msg) in messages.iter_mut().enumerate() {
+        if idx >= last_user_idx {
+            break;
+        }
+        if let LlmMessage::ToolResult { name, content, .. } = msg {
+            let orig_len = content.chars().count();
+            if orig_len > 1_200 {
+                *content = format!(
+                    "[Compacted previous `{name}` output ({orig_len} chars); call `{name}` again if needed.]"
+                );
+                changed = true;
+            }
+        }
+    }
+
+    // Pass 2: if still over budget (or recovering from a context error), trim large ToolResults.
+    let mut total_chars: usize = messages.iter().map(estimate_message_chars).sum();
+    if aggressive_current_turn || total_chars > max_chars {
+        let keep_limit = if aggressive_current_turn { 800 } else { 2_400 };
+        for msg in messages.iter_mut() {
+            if let LlmMessage::ToolResult { name, content, .. } = msg {
+                let orig_len = content.chars().count();
+                if orig_len > keep_limit {
+                    let prefix = tools::truncate_utf8_chars(content, keep_limit);
+                    *content = format!(
+                        "{prefix}\n[Truncated `{name}` output from {orig_len} chars to fit context window.]"
+                    );
+                    changed = true;
+                }
+            }
+        }
+        total_chars = messages.iter().map(estimate_message_chars).sum();
+    }
+
+    // Pass 3: drop oldest complete user turns without ever leaving an orphaned ToolResult.
+    while total_chars > max_chars {
+        let Some(next_user_idx) = messages
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(i, m)| matches!(m, LlmMessage::User(_)).then_some(i))
+        else {
+            break;
+        };
+        messages.drain(..next_user_idx);
+        changed = true;
+        total_chars = messages.iter().map(estimate_message_chars).sum();
+    }
+
+    changed
+}
+
+pub(crate) fn is_context_length_error(status: u16, err: &str) -> bool {
+    if !matches!(status, 400 | 413) {
+        return false;
+    }
+    let lower = err.to_ascii_lowercase();
+    [
+        "context length",
+        "context_length",
+        "maximum context",
+        "too many tokens",
+        "prompt is longer",
+        "context window",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatEntry {
     User(String),
@@ -335,6 +443,11 @@ impl SyssurApp {
         }
 
         if self.llm.config.preset.protocol() == WireProtocol::VsCodeLm {
+            compact_wire_messages_for_budget(
+                &mut self.llm.wire_messages,
+                wire_history_budget_chars(&self.llm.config),
+                false,
+            );
             let system_prompt = build_system_prompt();
             let tools = crate::vscode::encode_tools_for_host(&sysml_tool_specs());
             let messages = crate::vscode::encode_wire_messages_for_host(&self.llm.wire_messages);
@@ -366,6 +479,11 @@ impl SyssurApp {
             return;
         }
 
+        compact_wire_messages_for_budget(
+            &mut self.llm.wire_messages,
+            wire_history_budget_chars(&self.llm.config),
+            false,
+        );
         let system_prompt = build_system_prompt();
         let tools = sysml_tool_specs();
         let request = match build_http_request(
@@ -593,7 +711,24 @@ impl SyssurApp {
         let turn = match parse_http_response(self.llm.config.preset.protocol(), status, &body) {
             Ok(t) => t,
             Err(err) => {
-                self.llm.chat_log.push(ChatEntry::Error(err));
+                let err_msg = if is_context_length_error(status, &err) {
+                    let recovery_budget =
+                        (wire_history_budget_chars(&self.llm.config) / 2).max(8_000);
+                    compact_wire_messages_for_budget(
+                        &mut self.llm.wire_messages,
+                        recovery_budget,
+                        true,
+                    );
+                    let hint = if self.llm.config.preset == LlmProviderPreset::Ollama {
+                        "\nHint: Increase 'Context length' in AI Settings (or OLLAMA_CONTEXT_LENGTH in Ollama). Previous tool outputs were compacted so you can continue."
+                    } else {
+                        "\nHint: Previous tool outputs were compacted to fit the context window; you can retry or click Clear."
+                    };
+                    format!("{err}{hint}")
+                } else {
+                    err
+                };
+                self.llm.chat_log.push(ChatEntry::Error(err_msg));
                 self.llm.finish_turn();
                 return;
             }

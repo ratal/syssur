@@ -272,3 +272,6 @@ governance-read-only-badge = 只读 (Black-Box)：
 governance-add-rule = + 添加规则
 governance-save-policy = 保存策略到服务器
 governance-audit-heading = 审计日志
+canvas-preview-draft = 临时预览 — 正在编辑
+canvas-preview-partial = 部分预览 — 代码存在语法错误
+canvas-preview-frozen = 显示上一个有效图表 — 代码存在语法错误

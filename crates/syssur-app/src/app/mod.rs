@@ -1,5 +1,6 @@
 mod actions;
 mod commands;
+pub(crate) mod live_sync;
 mod project;
 mod selection;
 pub(crate) mod settings_store;
@@ -209,6 +210,13 @@ pub(crate) struct SplitPackageDialog {
     pub(crate) error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabPreviewBanner {
+    DraftPreview,
+    PartialPreview,
+    FrozenLastValid,
+}
+
 pub(crate) struct ViewTabState {
     pub(crate) title: String,
     pub(crate) scope: ViewScope,
@@ -242,6 +250,8 @@ pub(crate) struct ViewTabState {
     pub(crate) flow_state: FlowViewState,
     pub(crate) analytics_state: AnalyticsViewState,
     pub(crate) render_as_textual: bool,
+    pub(crate) preview_banner: Option<TabPreviewBanner>,
+    pub(crate) last_valid_anchor: Option<live_sync::ElementIdentity>,
 }
 
 impl ViewTabState {
@@ -281,6 +291,8 @@ impl ViewTabState {
             flow_state: FlowViewState::default(),
             analytics_state: AnalyticsViewState::default(),
             render_as_textual: false,
+            preview_banner: None,
+            last_valid_anchor: None,
         }
     }
 
@@ -615,6 +627,9 @@ pub struct SyssurApp {
     #[cfg(target_arch = "wasm32")]
     pub(crate) pending_dropped_files: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
     pub(crate) pending_initial_preset: Option<ProjectPreset>,
+    pub(crate) pending_editor_reparse_at: Option<f64>,
+    pub(crate) pending_rename_hint: Option<live_sync::ExplicitRenameHint>,
+    pub(crate) last_preview_mode: syssur_lang::LivePreviewMode,
     pub(crate) vscode_extension_version: Option<String>,
     pub(crate) status_line: String,
 }
@@ -697,6 +712,9 @@ impl SyssurApp {
             #[cfg(target_arch = "wasm32")]
             pending_dropped_files: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
             pending_initial_preset: None,
+            pending_editor_reparse_at: None,
+            pending_rename_hint: None,
+            last_preview_mode: syssur_lang::LivePreviewMode::Exact,
             vscode_extension_version: None,
             status_line: "Offline mode (local Loro CRDT)".to_string(),
         }
@@ -1046,6 +1064,15 @@ impl eframe::App for SyssurApp {
         self.handle_dropped_files(&ctx);
 
         let now = ui.input(|i| i.time);
+        if let Some(due) = self.pending_editor_reparse_at {
+            if now >= due {
+                self.pending_editor_reparse_at = None;
+                self.reparse_and_relayout();
+            } else {
+                let wait_ms = ((due - now) * 1000.0).clamp(16.0, 200.0) as u64;
+                ctx.request_repaint_after(std::time::Duration::from_millis(wait_ms));
+            }
+        }
         crate::vscode::install_host_bridge(&ctx);
         self.poll_vscode_host(&ctx);
         self.poll_ws(now);

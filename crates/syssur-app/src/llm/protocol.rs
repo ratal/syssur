@@ -1,5 +1,7 @@
-use super::config::{LlmConfig, WireProtocol};
-use super::detect::{parse_gemini_api_models_json, parse_openai_models_json};
+use super::config::{LlmConfig, LlmProviderPreset, WireProtocol};
+use super::detect::{
+    parse_gemini_api_models_json, parse_ollama_tags_json, parse_openai_models_json,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -36,6 +38,29 @@ pub enum LlmMessage {
 pub struct LlmTurnResponse {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
+}
+
+fn ollama_endpoint_url(base_url: &str, suffix: &str) -> String {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.ends_with(suffix) {
+        return trimmed.to_string();
+    }
+    let mut root = trimmed;
+    for strip_suffix in [
+        "/v1/chat/completions",
+        "/chat/completions",
+        "/api/chat",
+        "/api/tags",
+        "/v1/models",
+        "/v1",
+        "/api",
+    ] {
+        if let Some(prefix) = root.strip_suffix(strip_suffix) {
+            root = prefix.trim_end_matches('/');
+            break;
+        }
+    }
+    format!("{root}{suffix}")
 }
 
 pub fn build_http_request(
@@ -79,6 +104,19 @@ pub fn build_http_request(
         }
         WireProtocol::CliAgent => {
             return Err("CLI agent presets run via local CLI subprocess, not HTTP".to_string());
+        }
+        WireProtocol::Ollama => {
+            let url = ollama_endpoint_url(base_url, "/api/chat");
+            let mut hdrs = vec![
+                ("Accept".to_string(), "application/json".to_string()),
+                ("Content-Type".to_string(), "application/json".to_string()),
+            ];
+            if !api_key.is_empty() {
+                hdrs.push(("Authorization".to_string(), format!("Bearer {api_key}")));
+            }
+            let body =
+                encode_ollama_body(model, system_prompt, messages, tools, cfg.ollama_num_ctx);
+            (url, hdrs, body)
         }
         WireProtocol::OpenAiCompatible => {
             let url = if base_url.ends_with("/chat/completions") {
@@ -139,7 +177,15 @@ pub fn build_http_request(
         },
     );
     req.body = payload;
-    req.timeout = Some(std::time::Duration::from_secs(90));
+    let timeout_secs = if matches!(
+        cfg.preset,
+        LlmProviderPreset::Ollama | LlmProviderPreset::LmStudio
+    ) {
+        300
+    } else {
+        90
+    };
+    req.timeout = Some(std::time::Duration::from_secs(timeout_secs));
     Ok(req)
 }
 
@@ -170,6 +216,14 @@ pub fn build_list_models_request(cfg: &LlmConfig) -> Result<ehttp::Request, Stri
 
     let (url, headers) = match cfg.preset.protocol() {
         WireProtocol::CliAgent | WireProtocol::VsCodeLm => unreachable!(),
+        WireProtocol::Ollama => {
+            let url = ollama_endpoint_url(base_url, "/api/tags");
+            let mut hdrs = vec![("Accept".to_string(), "application/json".to_string())];
+            if !api_key.is_empty() {
+                hdrs.push(("Authorization".to_string(), format!("Bearer {api_key}")));
+            }
+            (url, hdrs)
+        }
         WireProtocol::OpenAiCompatible => {
             let url = if base_url.ends_with("/models") {
                 base_url.to_string()
@@ -229,6 +283,7 @@ pub fn parse_list_models_response(
         WireProtocol::CliAgent | WireProtocol::VsCodeLm => {
             return Err("Non-HTTP presets do not use HTTP model listing".to_string())
         }
+        WireProtocol::Ollama => parse_ollama_tags_json(body),
         WireProtocol::OpenAiCompatible | WireProtocol::Anthropic => parse_openai_models_json(body),
         WireProtocol::Gemini => parse_gemini_api_models_json(body),
     };
@@ -237,6 +292,86 @@ pub fn parse_list_models_response(
     } else {
         Ok(models)
     }
+}
+
+fn encode_ollama_body(
+    model: &str,
+    system_prompt: &str,
+    messages: &[LlmMessage],
+    tools: &[ToolSpec],
+    num_ctx: u32,
+) -> Value {
+    let mut wire_msgs = Vec::with_capacity(messages.len() + 1);
+    wire_msgs.push(json!({
+        "role": "system",
+        "content": system_prompt,
+    }));
+
+    for msg in messages {
+        match msg {
+            LlmMessage::User(txt) => {
+                wire_msgs.push(json!({ "role": "user", "content": txt }));
+            }
+            LlmMessage::Assistant { text, tool_calls } => {
+                if tool_calls.is_empty() {
+                    wire_msgs.push(json!({ "role": "assistant", "content": text }));
+                } else {
+                    let tcs: Vec<Value> = tool_calls
+                        .iter()
+                        .map(|tc| {
+                            json!({
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": tc.arguments,
+                                }
+                            })
+                        })
+                        .collect();
+                    wire_msgs.push(json!({
+                        "role": "assistant",
+                        "content": text,
+                        "tool_calls": tcs,
+                    }));
+                }
+            }
+            LlmMessage::ToolResult { name, content, .. } => {
+                wire_msgs.push(json!({
+                    "role": "tool",
+                    "tool_name": name,
+                    "content": content,
+                }));
+            }
+        }
+    }
+
+    let wire_tools: Vec<Value> = tools
+        .iter()
+        .map(|t| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                }
+            })
+        })
+        .collect();
+
+    let mut body = json!({
+        "model": model,
+        "stream": false,
+        "messages": wire_msgs,
+    });
+    if !wire_tools.is_empty() {
+        body["tools"] = Value::Array(wire_tools);
+    }
+    if num_ctx > 0 {
+        body["options"] = json!({
+            "num_ctx": num_ctx.clamp(2048, 1_048_576),
+        });
+    }
+    body
 }
 
 fn encode_openai_body(
@@ -530,10 +665,49 @@ pub fn parse_http_response(
         WireProtocol::CliAgent | WireProtocol::VsCodeLm => {
             Err("Non-HTTP presets do not parse HTTP chat responses".to_string())
         }
+        WireProtocol::Ollama => parse_ollama_response(&parsed),
         WireProtocol::OpenAiCompatible => parse_openai_response(&parsed),
         WireProtocol::Anthropic => parse_anthropic_response(&parsed),
         WireProtocol::Gemini => parse_gemini_response(&parsed),
     }
+}
+
+fn parse_ollama_response(v: &Value) -> Result<LlmTurnResponse, String> {
+    let msg = v
+        .get("message")
+        .ok_or_else(|| "Ollama response missing message".to_string())?;
+    let text = msg
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+
+    let mut tool_calls = Vec::new();
+    if let Some(arr) = msg.get("tool_calls").and_then(Value::as_array) {
+        for (idx, tc) in arr.iter().enumerate() {
+            let id = tc
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("ollama_call_{idx}"));
+            let func = tc.get("function").unwrap_or(&Value::Null);
+            let Some(name) = func.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let arguments = match func.get("arguments") {
+                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
+                Some(other) if !other.is_null() => other.clone(),
+                _ => json!({}),
+            };
+            tool_calls.push(ToolCall {
+                id,
+                name: name.to_string(),
+                arguments,
+            });
+        }
+    }
+
+    Ok(LlmTurnResponse { text, tool_calls })
 }
 
 fn parse_openai_response(v: &Value) -> Result<LlmTurnResponse, String> {

@@ -493,6 +493,17 @@ impl TabViewer for CenterTabViewer<'_> {
                         }
                     }
                     let sim_anim = self.app.panels.simulation.canvas_animation();
+                    let preview_banner = vtab.preview_banner.map(|kind| match kind {
+                        crate::app::TabPreviewBanner::DraftPreview => {
+                            tr(locale, TextKey::CanvasPreviewDraft)
+                        }
+                        crate::app::TabPreviewBanner::PartialPreview => {
+                            tr(locale, TextKey::CanvasPreviewPartial)
+                        }
+                        crate::app::TabPreviewBanner::FrozenLastValid => {
+                            tr(locale, TextKey::CanvasPreviewFrozen)
+                        }
+                    });
                     vtab.canvas.show(
                         ui,
                         &crate::canvas::CanvasViewInput {
@@ -506,6 +517,7 @@ impl TabViewer for CenterTabViewer<'_> {
                             view_title: &vtab.title,
                             locale,
                             sim_animation: sim_anim.as_ref(),
+                            preview_banner,
                         },
                         vtab.palette_open,
                         &mut vtab.palette_search,

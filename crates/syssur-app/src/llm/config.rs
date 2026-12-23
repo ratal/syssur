@@ -24,6 +24,7 @@ pub enum LlmProviderPreset {
 pub enum WireProtocol {
     VsCodeLm,
     CliAgent,
+    Ollama,
     OpenAiCompatible,
     Anthropic,
     Gemini,
@@ -103,8 +104,8 @@ impl LlmProviderPreset {
             | Self::OpenCodeCli => WireProtocol::CliAgent,
             Self::Anthropic => WireProtocol::Anthropic,
             Self::Gemini => WireProtocol::Gemini,
+            Self::Ollama => WireProtocol::Ollama,
             Self::OpenAi
-            | Self::Ollama
             | Self::LmStudio
             | Self::OpenRouter
             | Self::Mistral
@@ -124,7 +125,7 @@ impl LlmProviderPreset {
             Self::OpenAi => "https://api.openai.com/v1",
             Self::Anthropic => "https://api.anthropic.com",
             Self::Gemini => "https://generativelanguage.googleapis.com",
-            Self::Ollama => "http://localhost:11434/v1",
+            Self::Ollama => "http://localhost:11434",
             Self::LmStudio => "http://localhost:1234/v1",
             Self::OpenRouter => "https://openrouter.ai/api/v1",
             Self::Mistral => "https://api.mistral.ai/v1",
@@ -231,6 +232,8 @@ pub struct LlmConfig {
     pub cli_command: String,
     #[serde(default)]
     pub cli_extra_args: String,
+    #[serde(default)]
+    pub ollama_num_ctx: u32,
 }
 
 fn default_max_tool_steps() -> usize {
@@ -249,6 +252,7 @@ impl Default for LlmConfig {
             max_tool_steps: default_max_tool_steps(),
             cli_command: String::new(),
             cli_extra_args: String::new(),
+            ollama_num_ctx: 0,
         }
     }
 }
@@ -297,6 +301,9 @@ impl LlmConfig {
     pub fn to_persisted_json(&self) -> Result<String, String> {
         let mut copy = self.clone();
         copy.max_tool_steps = copy.max_tool_steps.clamp(1, 20);
+        if copy.ollama_num_ctx > 0 {
+            copy.ollama_num_ctx = copy.ollama_num_ctx.clamp(2048, 1_048_576);
+        }
         if !copy.remember_api_key {
             copy.api_key.clear();
         }
@@ -307,6 +314,9 @@ impl LlmConfig {
         let mut cfg: Self =
             serde_json::from_str(raw).map_err(|e| format!("Parse LLM config failed: {e}"))?;
         cfg.max_tool_steps = cfg.max_tool_steps.clamp(1, 20);
+        if cfg.ollama_num_ctx > 0 {
+            cfg.ollama_num_ctx = cfg.ollama_num_ctx.clamp(2048, 1_048_576);
+        }
         if !cfg.preset.is_cli_agent() {
             if cfg.base_url.trim().is_empty() {
                 cfg.base_url = cfg.preset.default_base_url().to_string();

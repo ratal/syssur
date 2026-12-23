@@ -47,3 +47,6 @@ ai-refresh-tip = 从此 CLI 代理或提供商 API 查询可用模型
 ai-available-models = 可用模型:
 ai-default-cli-config = 默认（CLI 配置）
 ai-choose-model = 选择模型
+ai-context-length-label = 上下文长度：
+ai-context-length-auto = 自动（Ollama 默认）
+ai-context-length-tip = 发送给 Ollama 的上下文窗口 (num_ctx)。设为 0 / 自动以使用服务器默认值。

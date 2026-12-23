@@ -275,3 +275,6 @@ governance-read-only-badge = Solo lectura (Black-Box):
 governance-add-rule = + Añadir regla
 governance-save-policy = Guardar política en el servidor
 governance-audit-heading = Registro de auditoría
+canvas-preview-draft = Vista previa temporal — edición en curso
+canvas-preview-partial = Vista previa parcial — error de sintaxis en el código
+canvas-preview-frozen = Último diagrama válido — error de sintaxis en el código

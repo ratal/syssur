@@ -48,3 +48,6 @@ ai-refresh-tip = Consultar modelos disponíveis neste agente CLI ou API do prove
 ai-available-models = Modelos disponíveis:
 ai-default-cli-config = Padrão (config CLI)
 ai-choose-model = Escolher modelo
+ai-context-length-label = Tamanho do contexto:
+ai-context-length-auto = Auto (padrão do Ollama)
+ai-context-length-tip = Janela de contexto (num_ctx) enviada ao Ollama. Defina como 0 / Auto para usar o padrão do servidor.

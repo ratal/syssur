@@ -2529,3 +2529,156 @@ fn explorer_displays_root_elements_when_no_package_is_declared() {
         "expected unpackaged action def ControlNodeTest to render in Explorer"
     );
 }
+
+#[test]
+fn live_typing_new_block_shows_temporary_preview_instead_of_blank_canvas() {
+    let mut app = SyssurApp::default();
+    let initial = "package LivePkg {\n    part def Existing;\n}\n";
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![("live.sysml".to_string(), initial.to_string())],
+        project_name: "LiveTest".to_string(),
+        summary: "init".to_string(),
+    });
+    app.open_or_focus_root(&ElementId::new("LivePkg"), ViewKind::General);
+    let tab_id = app.active_view_tab.expect("active tab");
+    assert!(!app.view_tabs[&tab_id].layout.nodes.is_empty());
+
+    let incomplete = "package LivePkg {\n    part def Existing;\n    part def NewBlock {\n";
+    app.apply_and_broadcast_text("live.sysml", incomplete);
+
+    let tab = &app.view_tabs[&tab_id];
+    assert_eq!(
+        tab.preview_banner,
+        Some(crate::app::TabPreviewBanner::DraftPreview)
+    );
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("LivePkg::Existing")));
+    assert!(app
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("LivePkg::NewBlock")));
+    assert!(
+        !tab.layout.nodes.is_empty(),
+        "diagram must stay non-empty during incomplete block edit"
+    );
+}
+
+#[test]
+fn unparseable_mid_edit_freezes_last_valid_diagram_without_closing_sysml_view() {
+    let mut app = SyssurApp::default();
+    let initial = r#"package ViewPkg {
+    part def A;
+    part def B;
+    view def Overview : GeneralView {
+        expose ViewPkg::**;
+    }
+}
+"#;
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![("view.sysml".to_string(), initial.to_string())],
+        project_name: "ViewTest".to_string(),
+        summary: "init".to_string(),
+    });
+    app.open_or_focus_view(&ElementId::new("ViewPkg::Overview"));
+    let tab_id = app.active_view_tab.expect("view tab");
+    let before_count = app.view_tabs[&tab_id].layout.nodes.len();
+    assert!(before_count > 0);
+
+    // Completely corrupt the file so neither raw nor shadow parse yields ViewPkg::Overview.
+    app.apply_and_broadcast_text("view.sysml", "}}}{{{ @@@ invalid");
+
+    assert!(
+        app.view_tabs.contains_key(&tab_id),
+        "SysmlView tab must not be closed during syntax errors"
+    );
+    let tab = &app.view_tabs[&tab_id];
+    assert_eq!(tab.layout.nodes.len(), before_count);
+    assert_eq!(
+        tab.preview_banner,
+        Some(crate::app::TabPreviewBanner::FrozenLastValid)
+    );
+}
+
+#[test]
+fn renaming_focused_block_in_editor_tracks_scope_title_selection_and_overrides() {
+    let mut app = SyssurApp::default();
+    let initial = "package RenPkg {\n    part def OldBlock {\n        part child;\n    }\n    part def Sibling;\n}\n";
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![("ren.sysml".to_string(), initial.to_string())],
+        project_name: "RenTest".to_string(),
+        summary: "init".to_string(),
+    });
+    app.open_or_focus_root(&ElementId::new("RenPkg::OldBlock"), ViewKind::General);
+    let tab_id = app.active_view_tab.expect("tab");
+    app.inspector.selected_target = SelectedTarget::Element(ElementId::new("RenPkg::OldBlock"));
+    if let Some(tab) = app.view_tabs.get_mut(&tab_id) {
+        tab.node_positions.insert(
+            "RenPkg::OldBlock".to_string(),
+            syssur_layout::Point2 { x: 120.0, y: 80.0 },
+        );
+    }
+
+    // Intermediate state: name temporarily erased while typing.
+    let blank_name =
+        "package RenPkg {\n    part def  {\n        part child;\n    }\n    part def Sibling;\n}\n";
+    app.apply_and_broadcast_text("ren.sysml", blank_name);
+    assert!(
+        !app.view_tabs[&tab_id].layout.nodes.is_empty(),
+        "focused block must remain visible while name is temporarily erased"
+    );
+
+    // Final renamed state: tab scope, title, selection, and position override follow NewBlock.
+    let renamed = "package RenPkg {\n    part def NewBlock {\n        part child;\n    }\n    part def Sibling;\n}\n";
+    app.apply_and_broadcast_text("ren.sysml", renamed);
+
+    let tab = &app.view_tabs[&tab_id];
+    assert_eq!(
+        tab.scope,
+        crate::views::ViewScope::AdHocRoot(ElementId::new("RenPkg::NewBlock"))
+    );
+    assert_eq!(tab.title, "NewBlock");
+    assert_eq!(
+        app.inspector.selected_target,
+        SelectedTarget::Element(ElementId::new("RenPkg::NewBlock"))
+    );
+    assert!(tab.node_positions.contains_key("RenPkg::NewBlock"));
+    assert!(!tab.layout.nodes.is_empty());
+    assert_eq!(tab.preview_banner, None);
+}
+
+#[test]
+fn renaming_via_command_and_deleting_focused_block_falls_back_to_parent() {
+    let mut app = SyssurApp::default();
+    let initial = "package CmdPkg {\n    part def Target;\n    part def Keeper;\n}\n";
+    app.apply_migrate_ui_action(crate::ui::migrate::MigrateUiAction::ApplyNewWorkspace {
+        files: vec![("cmd.sysml".to_string(), initial.to_string())],
+        project_name: "CmdTest".to_string(),
+        summary: "init".to_string(),
+    });
+    app.open_or_focus_root(&ElementId::new("CmdPkg::Target"), ViewKind::General);
+    let tab_id = app.active_view_tab.expect("tab");
+
+    app.execute_command(syssur_cmd::SyssurCommand::RenameElement {
+        file: "cmd.sysml".to_string(),
+        old_name: "Target".to_string(),
+        new_name: "RenamedTarget".to_string(),
+    });
+    assert_eq!(
+        app.view_tabs[&tab_id].scope,
+        crate::views::ViewScope::AdHocRoot(ElementId::new("CmdPkg::RenamedTarget"))
+    );
+    assert_eq!(app.view_tabs[&tab_id].title, "RenamedTarget");
+
+    // Genuine deletion under valid syntax falls back to parent package `CmdPkg`.
+    let deleted = "package CmdPkg {\n    part def Keeper;\n}\n";
+    app.apply_and_broadcast_text("cmd.sysml", deleted);
+    assert_eq!(
+        app.view_tabs[&tab_id].scope,
+        crate::views::ViewScope::AdHocRoot(ElementId::new("CmdPkg"))
+    );
+    assert_eq!(app.view_tabs[&tab_id].title, "CmdPkg");
+    assert!(app.status_line.contains("RenamedTarget"));
+    assert!(!app.view_tabs[&tab_id].layout.nodes.is_empty());
+}

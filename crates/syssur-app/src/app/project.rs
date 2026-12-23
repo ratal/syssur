@@ -531,10 +531,25 @@ impl SyssurApp {
             } else {
                 build_layout_input_for_view(&self.graph, &tab.scope, tab.view_kind, tab.direction)
             };
+            let is_broken = self.last_preview_mode != syssur_lang::LivePreviewMode::Exact;
             if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
+                if input.nodes.is_empty() && !tab_mut.layout.nodes.is_empty() && is_broken {
+                    tab_mut.layout_dirty = false;
+                    tab_mut.preview_banner = Some(super::TabPreviewBanner::FrozenLastValid);
+                    return;
+                }
                 tab_mut.base_input = input;
                 tab_mut.node_meta = meta;
                 tab_mut.recompute_layout_only();
+                tab_mut.preview_banner = match self.last_preview_mode {
+                    syssur_lang::LivePreviewMode::Exact => None,
+                    syssur_lang::LivePreviewMode::ShadowRepaired { .. } => {
+                        Some(super::TabPreviewBanner::DraftPreview)
+                    }
+                    syssur_lang::LivePreviewMode::RawWithSyntaxErrors { .. } => {
+                        Some(super::TabPreviewBanner::PartialPreview)
+                    }
+                };
             }
         }
     }
@@ -584,17 +599,103 @@ impl SyssurApp {
         }
     }
 
+    pub(crate) fn flush_pending_editor_reparse(&mut self) {
+        if self.pending_editor_reparse_at.take().is_some() {
+            self.reparse_and_relayout();
+        }
+    }
+
+    pub(crate) fn apply_editor_text_debounced(
+        &mut self,
+        file: &str,
+        new_text: &str,
+        immediate: bool,
+        now: f64,
+        ctx: &egui::Context,
+    ) {
+        let mut any_changed = false;
+        if self.collab.files.contains_key(file) {
+            if let Ok(Some(delta)) = self.collab.set_file_text(file, new_text) {
+                self.has_unsaved_changes = true;
+                self.send_sync_msg(&SyncMessage::Delta {
+                    file: file.to_string(),
+                    bytes: delta,
+                });
+                any_changed = true;
+            }
+        } else if self.collab.open_file(file, new_text).is_ok() {
+            self.has_unsaved_changes = true;
+            if let Some(doc) = self.collab.files.get(file) {
+                if let Ok(bytes) = doc.export_snapshot() {
+                    self.send_sync_msg(&SyncMessage::Delta {
+                        file: file.to_string(),
+                        bytes,
+                    });
+                }
+            }
+            any_changed = true;
+        }
+        if any_changed {
+            if immediate || cfg!(test) {
+                self.reparse_and_relayout();
+            } else {
+                self.pending_editor_reparse_at = Some(now + 0.18);
+                ctx.request_repaint_after(std::time::Duration::from_millis(180));
+            }
+        }
+    }
+
     pub(crate) fn reparse_and_relayout(&mut self) {
+        self.pending_editor_reparse_at = None;
+        let explicit_hint = self.pending_rename_hint.take();
+        let old_index = super::live_sync::build_element_index(&self.graph);
+        let pending_anchors: Vec<super::live_sync::ElementIdentity> = self
+            .view_tabs
+            .values()
+            .filter_map(|t| t.last_valid_anchor.clone())
+            .collect();
+
         let texts = self.collab.snapshot_texts();
         let lint_opts = self.current_lint_options();
-        let parsed = syssur_analysis::parse_and_analyze_workspace(
+        let live = syssur_analysis::parse_and_analyze_workspace_live(
             &texts,
             &self.external_libraries,
             &lint_opts,
         );
-        self.graph = parsed.graph;
+        self.graph = live.parsed.graph;
+        self.last_preview_mode = live.preview_mode;
 
-        if self.graph.resolve_part_def(&self.active_root).is_none()
+        let new_index = super::live_sync::build_element_index(&self.graph);
+        let rename_map = super::live_sync::compute_rename_map(
+            &old_index,
+            &new_index,
+            &pending_anchors,
+            explicit_hint.as_ref(),
+        );
+
+        if !rename_map.is_empty() {
+            if let Some(new_root) = rename_map.get(&self.active_root) {
+                self.active_root = new_root.clone();
+            }
+            super::live_sync::remap_selected_target(
+                &mut self.inspector.selected_target,
+                &rename_map,
+            );
+            for tab in self.view_tabs.values_mut() {
+                if let Some((new_scope, old_id, new_id)) =
+                    super::live_sync::remap_view_scope(&tab.scope, &rename_map)
+                {
+                    if tab.title == old_id.short_name() {
+                        tab.title = new_id.short_name().to_string();
+                    }
+                    tab.scope = new_scope;
+                }
+                super::live_sync::remap_tab_overrides(tab, &rename_map);
+            }
+        }
+
+        if self.last_preview_mode == syssur_lang::LivePreviewMode::Exact
+            && self.graph.resolve_part_def(&self.active_root).is_none()
             && !self.graph.top_level_parts.contains_key(&self.active_root)
         {
             if let Some(first) = self
@@ -608,28 +709,64 @@ impl SyssurApp {
             }
         }
 
-        // Remove open View tabs whose SysML view was deleted
-        let stale_tabs: Vec<usize> = self
-            .view_tabs
-            .iter()
-            .filter_map(|(&tid, tab)| match &tab.scope {
-                ViewScope::SysmlView(vid) if !self.graph.views.contains_key(vid) => Some(tid),
-                _ => None,
-            })
-            .collect();
-        for tid in stale_tabs {
-            self.view_tabs.remove(&tid);
-            if let Some(tab_path) = self.center_dock.find_tab(&CenterTab::View(tid)) {
-                self.center_dock.remove_tab(tab_path);
-            }
-        }
-
         let tab_ids: Vec<usize> = self.view_tabs.keys().copied().collect();
+        let mut fallback_notice: Option<String> = None;
         for tab_id in tab_ids {
-            let needs_immediate = self.view_tabs.get(&tab_id).is_some_and(|tab| {
-                Some(tab_id) == self.active_view_tab || tab.layout.nodes.is_empty()
-            });
+            let mut hold_frozen = false;
             if let Some(tab_mut) = self.view_tabs.get_mut(&tab_id) {
+                let exists = super::live_sync::scope_exists_in_graph(&self.graph, &tab_mut.scope);
+                if exists {
+                    if let Some(id) = super::live_sync::scope_element_id(&tab_mut.scope) {
+                        tab_mut.last_valid_anchor = new_index.get(id).cloned();
+                    } else {
+                        tab_mut.last_valid_anchor = None;
+                    }
+                } else {
+                    let anchor_file = tab_mut.last_valid_anchor.as_ref().map(|a| a.file.as_str());
+                    let blank_rename = tab_mut.last_valid_anchor.as_ref().is_some_and(|anchor| {
+                        texts.get(&anchor.file).is_some_and(|src| {
+                            super::live_sync::source_has_blank_declaration_near(
+                                src,
+                                anchor.span_start,
+                            )
+                        })
+                    });
+                    let syntax_broken = blank_rename
+                        || self.last_preview_mode != syssur_lang::LivePreviewMode::Exact
+                        || super::live_sync::has_syntax_errors_for_file(&self.graph, anchor_file);
+                    if syntax_broken {
+                        // Hold tab & keep its last valid layout and anchor while editing.
+                        hold_frozen = !tab_mut.layout.nodes.is_empty();
+                        if hold_frozen {
+                            tab_mut.preview_banner = Some(super::TabPreviewBanner::FrozenLastValid);
+                            tab_mut.layout_dirty = false;
+                        }
+                    } else {
+                        // Genuine deletion under valid syntax: fall back to nearest parent / Workspace.
+                        let old_short = super::live_sync::scope_element_id(&tab_mut.scope)
+                            .map(|id| id.short_name().to_string())
+                            .unwrap_or_else(|| tab_mut.title.clone());
+                        let (new_scope, new_title) =
+                            super::live_sync::nearest_existing_parent_scope(
+                                &self.graph,
+                                &tab_mut.scope,
+                            );
+                        tab_mut.scope = new_scope;
+                        tab_mut.title = new_title.clone();
+                        tab_mut.last_valid_anchor =
+                            super::live_sync::scope_element_id(&tab_mut.scope)
+                                .and_then(|id| new_index.get(id).cloned());
+                        tab_mut.needs_fit = true;
+                        fallback_notice = Some(format!(
+                            "Element '{old_short}' removed — switched view to '{new_title}'"
+                        ));
+                    }
+                }
+
+                if hold_frozen {
+                    continue;
+                }
+
                 if let ViewScope::SysmlView(ref vid) = tab_mut.scope {
                     if let Some(v) = self.graph.views.get(vid) {
                         if v.layout_data != tab_mut.source_layout_raw
@@ -641,9 +778,15 @@ impl SyssurApp {
                 }
                 tab_mut.layout_dirty = true;
             }
+            let needs_immediate = self.view_tabs.get(&tab_id).is_some_and(|tab| {
+                Some(tab_id) == self.active_view_tab || tab.layout.nodes.is_empty()
+            });
             if needs_immediate {
                 self.rebuild_tab_layout(tab_id);
             }
+        }
+        if let Some(msg) = fallback_notice {
+            self.status_line = msg;
         }
         self.inspector.draft.invalidate();
     }
@@ -720,6 +863,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn save_model(&mut self) {
+        self.flush_pending_editor_reparse();
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(mut target) = self.save_target.take() {
@@ -771,6 +915,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn save_model_as(&mut self) {
+        self.flush_pending_editor_reparse();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let texts = self.collab.snapshot_texts();
@@ -878,6 +1023,7 @@ impl SyssurApp {
     }
 
     pub(crate) fn save_tab_layout(&mut self, tab_id: usize) {
+        self.flush_pending_editor_reparse();
         let Some((scope, view_kind, ar, overrides, dsl)) = self.view_tabs.get(&tab_id).map(|t| {
             let default_dir = default_direction_for_view(t.view_kind);
             let overrides = t.current_layout_overrides();

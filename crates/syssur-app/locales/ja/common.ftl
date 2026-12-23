@@ -272,3 +272,6 @@ governance-read-only-badge = 読み取り専用 (Black-Box):
 governance-add-rule = + ルール追加
 governance-save-policy = サーバーにポリシーを保存
 governance-audit-heading = 監査ログ
+canvas-preview-draft = 一時プレビュー — 編集中
+canvas-preview-partial = 部分プレビュー — コードに構文エラーがあります
+canvas-preview-frozen = 最後の有効な図を表示中 — コードに構文エラーがあります

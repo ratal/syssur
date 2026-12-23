@@ -907,12 +907,14 @@ pub fn show_code_tab(
             draft.code_editor.ac_open = false;
         }
 
+        let mut ac_accepted = false;
         if let (Some(anchor), true) = (caret_anchor, draft.code_editor.ac_open) {
             if let Some(clicked_idx) = show_autocomplete_popup(ui, anchor, &mut draft.code_editor) {
                 if let Some(new_c) =
                     apply_completion(&mut text, &mut draft.code_editor, clicked_idx)
                 {
                     changed = true;
+                    ac_accepted = true;
                     draft.code_editor.pending_jump = Some((
                         display_file.clone(),
                         char_to_byte_idx(&text, new_c),
@@ -923,9 +925,27 @@ pub fn show_code_tab(
         }
 
         if changed {
+            let immediate = ac_accepted
+                || key_ev.consumed_enter
+                || text.len().abs_diff(syntax_text_len) > 1
+                || ui.input(|i| {
+                    i.events.iter().any(|ev| match ev {
+                        egui::Event::Paste(_) => true,
+                        egui::Event::Text(s) => {
+                            s.contains(';') || s.contains('}') || s.contains('\n')
+                        }
+                        egui::Event::Key {
+                            key: egui::Key::Enter,
+                            pressed: true,
+                            ..
+                        } => true,
+                        _ => false,
+                    })
+                });
             action = Some(InspectorAction::EditFileText {
                 file: active_file.to_string(),
                 text,
+                immediate,
             });
         }
     }

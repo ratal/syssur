@@ -275,3 +275,6 @@ governance-read-only-badge = Schreibgeschützt (Black-Box):
 governance-add-rule = + Regel hinzufügen
 governance-save-policy = Richtlinie auf Server speichern
 governance-audit-heading = Audit-Protokoll
+canvas-preview-draft = Temporäre Vorschau — Bearbeitung läuft
+canvas-preview-partial = Teilvorschau — Syntaxfehler im Code
+canvas-preview-frozen = Letztes gültiges Diagramm — Syntaxfehler im Code

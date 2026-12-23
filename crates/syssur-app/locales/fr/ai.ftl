@@ -48,3 +48,6 @@ ai-refresh-tip = Interroger les modèles disponibles auprès de cet agent CLI ou
 ai-available-models = Modèles disponibles :
 ai-default-cli-config = Par défaut (config CLI)
 ai-choose-model = Choisir un modèle
+ai-context-length-label = Fenêtre de contexte :
+ai-context-length-auto = Auto (défaut Ollama)
+ai-context-length-tip = Taille de fenêtre de contexte (num_ctx) envoyée à Ollama. Mettre à 0 / Auto pour le défaut du serveur.

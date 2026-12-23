@@ -8,6 +8,47 @@ use syssur_cmd::{apply_text_edit, plan_text_edit, HistoryEntry, SyssurCommand};
 use syssur_lang::SysmlEngine;
 use syssur_model::{DiagnosticSeverity, VerificationStatus};
 
+const MAX_TOOL_RESULT_CHARS: usize = 16_000;
+const DEFAULT_ELEMENTS_LIMIT: usize = 80;
+const MAX_ELEMENTS_LIMIT: usize = 250;
+const DEFAULT_DIAGNOSTICS_LIMIT: usize = 60;
+const MAX_DIAGNOSTICS_LIMIT: usize = 200;
+const DEFAULT_FILE_SOURCE_MAX_LINES: usize = 250;
+const MAX_FILE_SOURCE_SLICE_LINES: usize = 400;
+const MAX_MUTATION_DIAGNOSTICS: usize = 30;
+
+pub(crate) fn truncate_utf8_chars(s: &str, max_chars: usize) -> &str {
+    match s.char_indices().nth(max_chars) {
+        Some((idx, _)) => &s[..idx],
+        None => s,
+    }
+}
+
+fn encode_tool_json(val: &Value) -> String {
+    let raw = serde_json::to_string(val).unwrap_or_default();
+    let total_chars = raw.chars().count();
+    if total_chars <= MAX_TOOL_RESULT_CHARS {
+        return raw;
+    }
+    let preview = truncate_utf8_chars(&raw, MAX_TOOL_RESULT_CHARS.saturating_sub(256));
+    serde_json::to_string(&json!({
+        "truncated": true,
+        "original_chars": total_chars,
+        "preview": preview,
+        "hint": "Output exceeded size cap; pass narrower filters (file, kind, severity, start_line/end_line, limit).",
+    }))
+    .unwrap_or(raw)
+}
+
+fn diag_severity_rank(val: &Value) -> u8 {
+    match val.get("severity").and_then(Value::as_str) {
+        Some("error") => 0,
+        Some("warning") => 1,
+        Some("info") => 2,
+        _ => 3,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ToolExecOutcome {
     pub summary: String,
@@ -22,7 +63,7 @@ pub fn build_system_prompt() -> String {
 You can inspect the open workspace and modify `.sysml`/`.kerml` files live through tools. Every edit you apply updates the diagram immediately.
 
 ## Workflow Rules
-1. Always inspect the workspace first (`list_files`, `get_file_source`, `list_elements`) before making changes so you match existing package names, element spellings, and file organization.
+1. Always inspect the workspace first (`list_files`, `get_file_source`, `list_elements`) before making changes so you match existing package names, element spellings, and file organization. On large models, pass `severity`/`file` filters to `get_diagnostics` and `kind`/`file`/`limit` filters to `list_elements` to conserve context.
 2. Prefer `apply_command` for atomic structured edits (`CreatePackage`, `CreatePartDef`, `CreatePartUsage`, `CreatePort`, `CreateConnection`, `CreateInterface`, `CreateRequirement`, `LinkSatisfy`, `CreateView`, `ExposeInView`, `SetViewRendering`, `CreateAction`, `CreateStateTransition`, `CreateSysmlElement`, `RenameElement`, `DeleteElement`, etc.).
 3. Use `edit_file` (with a unique `old_text` snippet) or `create_file` when creating rich multi-element SysML v2 blocks, ports, attributes, constraints, state machines, or action flows in one pass.
 4. Check diagnostics returned after every edit (or call `get_diagnostics`). If any syntax or semantic error appears, fix it immediately before replying to the user.
@@ -148,20 +189,27 @@ pub fn sysml_tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "list_elements",
-            description: "Lists parsed SysML v2 model elements. Optional `kind`: package, part_def, port_def, part, requirement, action, state, sequence, view, connection, generic.",
+            description: "Lists parsed SysML v2 model elements with compact pagination and kind counts. Optional filters: `kind`, `file`, `limit` (default 80, max 250), `offset` (default 0).",
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "kind": { "type": "string", "description": "Optional element kind filter" }
+                    "kind": { "type": "string", "description": "Optional element kind filter: package, part_def, port_def, part, requirement, action, state, sequence, view, connection, generic" },
+                    "file": { "type": "string", "description": "Optional workspace filename filter" },
+                    "limit": { "type": "integer", "description": "Max elements to return (default 80, max 250)" },
+                    "offset": { "type": "integer", "description": "Pagination offset (default 0)" }
                 }
             }),
         },
         ToolSpec {
             name: "get_diagnostics",
-            description: "Returns all current SysML v2 syntax and semantic diagnostics with file, line, severity, and message.",
+            description: "Returns SysML v2 syntax and semantic diagnostics sorted by severity (errors first). Optional filters: `severity` (error|warning|info|hint|all), `file`, `limit` (default 60, max 200).",
             parameters: json!({
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "severity": { "type": "string", "description": "Optional filter: error, warning, info, hint, or all" },
+                    "file": { "type": "string", "description": "Optional workspace filename filter" },
+                    "limit": { "type": "integer", "description": "Max diagnostics to return (default 60, max 200)" }
+                }
             }),
         },
         ToolSpec {
@@ -242,8 +290,7 @@ pub fn execute_tool_call(app: &mut SyssurApp, call: &ToolCall) -> ToolExecOutcom
                 .collect();
             ToolExecOutcome {
                 summary: format!("{} file(s)", list.len()),
-                result_json: serde_json::to_string_pretty(&json!({ "files": list }))
-                    .unwrap_or_default(),
+                result_json: encode_tool_json(&json!({ "files": list })),
                 is_error: false,
                 undo_steps_added: 0,
             }
@@ -260,32 +307,51 @@ pub fn execute_tool_call(app: &mut SyssurApp, call: &ToolCall) -> ToolExecOutcom
             let text = doc.text();
             let lines: Vec<&str> = text.lines().collect();
             let total = lines.len();
-            let start = call
-                .arguments
-                .get("start_line")
-                .and_then(Value::as_u64)
+            let start_arg = call.arguments.get("start_line").and_then(Value::as_u64);
+            let end_arg = call.arguments.get("end_line").and_then(Value::as_u64);
+            let start = start_arg
                 .map(|n| (n.max(1) as usize).saturating_sub(1))
                 .unwrap_or(0)
                 .min(total);
-            let end = call
-                .arguments
-                .get("end_line")
-                .and_then(Value::as_u64)
-                .map(|n| (n as usize).min(total))
-                .unwrap_or(total);
+            let (end, truncated) = if start_arg.is_none() && end_arg.is_none() {
+                if total > DEFAULT_FILE_SOURCE_MAX_LINES {
+                    (DEFAULT_FILE_SOURCE_MAX_LINES, true)
+                } else {
+                    (total, false)
+                }
+            } else {
+                let requested_end = end_arg.map(|n| (n as usize).min(total)).unwrap_or(total);
+                let capped_end = requested_end.min(start + MAX_FILE_SOURCE_SLICE_LINES);
+                let was_truncated =
+                    capped_end < total && (end_arg.is_none() || capped_end < requested_end);
+                (capped_end.max(start), was_truncated)
+            };
             let mut numbered = String::new();
             for (i, line) in lines[start..end.max(start)].iter().enumerate() {
                 let ln = start + i + 1;
                 numbered.push_str(&format!("{ln}: {line}\n"));
             }
+            let mut payload = json!({
+                "file": file,
+                "total_lines": total,
+                "start_line": if total == 0 { 0 } else { start + 1 },
+                "end_line": end,
+                "truncated": truncated,
+                "source": numbered,
+            });
+            if truncated {
+                payload["hint"] = json!("Pass start_line/end_line to read remaining lines.");
+            }
             ToolExecOutcome {
-                summary: format!("Read {file} ({total} lines)"),
-                result_json: serde_json::to_string_pretty(&json!({
-                    "file": file,
-                    "total_lines": total,
-                    "source": numbered,
-                }))
-                .unwrap_or_default(),
+                summary: if truncated {
+                    format!(
+                        "Read {file} (lines {}-{end}/{total})",
+                        if total == 0 { 0 } else { start + 1 }
+                    )
+                } else {
+                    format!("Read {file} ({total} lines)")
+                },
+                result_json: encode_tool_json(&payload),
                 is_error: false,
                 undo_steps_added: 0,
             }
@@ -295,31 +361,114 @@ pub fn execute_tool_call(app: &mut SyssurApp, call: &ToolCall) -> ToolExecOutcom
                 .arguments
                 .get("kind")
                 .and_then(Value::as_str)
-                .map(|s| s.trim().to_ascii_lowercase());
-            let elements = collect_elements_json(app, kind.as_deref());
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            let file_filter = call
+                .arguments
+                .get("file")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let limit = call
+                .arguments
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|n| (n as usize).clamp(1, MAX_ELEMENTS_LIMIT))
+                .unwrap_or(DEFAULT_ELEMENTS_LIMIT);
+            let offset = call
+                .arguments
+                .get("offset")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+                .unwrap_or(0);
+            let elements = collect_elements_json(app, kind.as_deref(), file_filter);
+            let total = elements.len();
+            let mut counts_by_kind: BTreeMap<String, usize> = BTreeMap::new();
+            for el in &elements {
+                if let Some(k) = el.get("kind").and_then(Value::as_str) {
+                    *counts_by_kind.entry(k.to_string()).or_insert(0) += 1;
+                }
+            }
+            let page: Vec<Value> = elements.into_iter().skip(offset).take(limit).collect();
+            let returned = page.len();
+            let truncated = offset + returned < total;
+            let mut payload = json!({
+                "total": total,
+                "returned": returned,
+                "offset": offset,
+                "truncated": truncated,
+                "counts_by_kind": counts_by_kind,
+                "elements": page,
+            });
+            if truncated {
+                payload["hint"] =
+                    json!("Pass kind, file, offset, or limit to inspect additional elements.");
+            }
             ToolExecOutcome {
-                summary: format!("{} element(s)", elements.len()),
-                result_json: serde_json::to_string_pretty(&json!({
-                    "count": elements.len(),
-                    "elements": elements,
-                }))
-                .unwrap_or_default(),
+                summary: if truncated {
+                    format!("{returned}/{total} element(s)")
+                } else {
+                    format!("{total} element(s)")
+                },
+                result_json: encode_tool_json(&payload),
                 is_error: false,
                 undo_steps_added: 0,
             }
         }
         "get_diagnostics" => {
             let texts = app.collab.snapshot_texts();
-            let diags = diagnostics_json(app, &texts, None);
+            let file_filter = call
+                .arguments
+                .get("file")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let sev_filter = call
+                .arguments
+                .get("severity")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty() && s != "all");
+            let limit = call
+                .arguments
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|n| (n as usize).clamp(1, MAX_DIAGNOSTICS_LIMIT))
+                .unwrap_or(DEFAULT_DIAGNOSTICS_LIMIT);
+            let mut diags = diagnostics_json(app, &texts, file_filter);
+            diags.sort_by_key(diag_severity_rank);
+            let total = diags.len();
             let errs = diags.iter().filter(|d| d["severity"] == "error").count();
+            let warns = diags.iter().filter(|d| d["severity"] == "warning").count();
+            let infos = total.saturating_sub(errs + warns);
+            let filtered: Vec<Value> = if let Some(ref sev) = sev_filter {
+                diags
+                    .into_iter()
+                    .filter(|d| d.get("severity").and_then(Value::as_str) == Some(sev.as_str()))
+                    .collect()
+            } else {
+                diags
+            };
+            let matched = filtered.len();
+            let shown: Vec<Value> = filtered.into_iter().take(limit).collect();
+            let returned = shown.len();
+            let truncated = returned < matched;
+            let mut payload = json!({
+                "total": total,
+                "errors": errs,
+                "warnings": warns,
+                "infos": infos,
+                "returned": returned,
+                "truncated": truncated,
+                "diagnostics": shown,
+            });
+            if truncated {
+                payload["hint"] =
+                    json!("Pass severity (e.g. 'error'), file, or limit to narrow diagnostics.");
+            }
             ToolExecOutcome {
-                summary: format!("{} diagnostic(s) ({errs} error)", diags.len()),
-                result_json: serde_json::to_string_pretty(&json!({
-                    "total": diags.len(),
-                    "errors": errs,
-                    "diagnostics": diags,
-                }))
-                .unwrap_or_default(),
+                summary: format!("{total} diagnostic(s) ({errs} error, {warns} warn)"),
+                result_json: encode_tool_json(&payload),
                 is_error: false,
                 undo_steps_added: 0,
             }
@@ -362,14 +511,13 @@ pub fn execute_tool_call(app: &mut SyssurApp, call: &ToolCall) -> ToolExecOutcom
                 .collect();
             ToolExecOutcome {
                 summary: format!("{satisfied} ok, {violated} violated, {undecided} undecided"),
-                result_json: serde_json::to_string_pretty(&json!({
+                result_json: encode_tool_json(&json!({
                     "passed": violated == 0,
                     "satisfied": satisfied,
                     "violated": violated,
                     "undecided": undecided,
                     "verdicts": verdicts,
-                }))
-                .unwrap_or_default(),
+                })),
                 is_error: false,
                 undo_steps_added: 0,
             }
@@ -385,10 +533,28 @@ pub fn execute_tool_call(app: &mut SyssurApp, call: &ToolCall) -> ToolExecOutcom
 fn err_outcome(msg: String) -> ToolExecOutcome {
     ToolExecOutcome {
         summary: msg.clone(),
-        result_json: serde_json::to_string_pretty(&json!({ "error": msg })).unwrap_or(msg),
+        result_json: encode_tool_json(&json!({ "error": msg })),
         is_error: true,
         undo_steps_added: 0,
     }
+}
+
+fn bounded_file_diagnostics(
+    app: &SyssurApp,
+    texts: &BTreeMap<String, String>,
+    file: &str,
+) -> (usize, Vec<Value>, bool) {
+    let mut file_diags = diagnostics_json(app, texts, Some(file));
+    file_diags.sort_by_key(diag_severity_rank);
+    let errs = file_diags
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .count();
+    let truncated = file_diags.len() > MAX_MUTATION_DIAGNOSTICS;
+    if truncated {
+        file_diags.truncate(MAX_MUTATION_DIAGNOSTICS);
+    }
+    (errs, file_diags, truncated)
 }
 
 fn parse_command_value(val: Value) -> Result<SyssurCommand, String> {
@@ -441,21 +607,20 @@ fn exec_apply_command(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
         app.status_line = format!("AI applied: {summary}");
     }
     let texts = app.collab.snapshot_texts();
-    let file_diags = diagnostics_json(app, &texts, Some(&file));
-    let errs = file_diags
-        .iter()
-        .filter(|d| d["severity"] == "error")
-        .count();
+    let (errs, file_diags, diags_truncated) = bounded_file_diagnostics(app, &texts, &file);
+    let mut payload = json!({
+        "applied": changed,
+        "summary": summary,
+        "file": file,
+        "file_errors": errs,
+        "diagnostics": file_diags,
+    });
+    if diags_truncated {
+        payload["diagnostics_truncated"] = json!(true);
+    }
     ToolExecOutcome {
         summary: format!("{summary} ({errs} error)"),
-        result_json: serde_json::to_string_pretty(&json!({
-            "applied": changed,
-            "summary": summary,
-            "file": file,
-            "file_errors": errs,
-            "diagnostics": file_diags,
-        }))
-        .unwrap_or_default(),
+        result_json: encode_tool_json(&payload),
         is_error: false,
         undo_steps_added,
     }
@@ -508,20 +673,19 @@ fn exec_edit_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
         app.status_line = format!("AI edited {file}");
     }
     let texts = app.collab.snapshot_texts();
-    let file_diags = diagnostics_json(app, &texts, Some(file));
-    let errs = file_diags
-        .iter()
-        .filter(|d| d["severity"] == "error")
-        .count();
+    let (errs, file_diags, diags_truncated) = bounded_file_diagnostics(app, &texts, file);
+    let mut payload = json!({
+        "edited": changed,
+        "file": file,
+        "file_errors": errs,
+        "diagnostics": file_diags,
+    });
+    if diags_truncated {
+        payload["diagnostics_truncated"] = json!(true);
+    }
     ToolExecOutcome {
         summary: format!("Edited {file} ({errs} error)"),
-        result_json: serde_json::to_string_pretty(&json!({
-            "edited": changed,
-            "file": file,
-            "file_errors": errs,
-            "diagnostics": file_diags,
-        }))
-        .unwrap_or_default(),
+        result_json: encode_tool_json(&payload),
         is_error: false,
         undo_steps_added,
     }
@@ -559,20 +723,19 @@ fn exec_create_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     app.status_line = format!("AI created {file}");
 
     let texts = app.collab.snapshot_texts();
-    let file_diags = diagnostics_json(app, &texts, Some(file));
-    let errs = file_diags
-        .iter()
-        .filter(|d| d["severity"] == "error")
-        .count();
+    let (errs, file_diags, diags_truncated) = bounded_file_diagnostics(app, &texts, file);
+    let mut payload = json!({
+        "created": true,
+        "file": file,
+        "file_errors": errs,
+        "diagnostics": file_diags,
+    });
+    if diags_truncated {
+        payload["diagnostics_truncated"] = json!(true);
+    }
     ToolExecOutcome {
         summary: format!("Created {file} ({errs} error)"),
-        result_json: serde_json::to_string_pretty(&json!({
-            "created": true,
-            "file": file,
-            "file_errors": errs,
-            "diagnostics": file_diags,
-        }))
-        .unwrap_or_default(),
+        result_json: encode_tool_json(&payload),
         is_error: false,
         undo_steps_added: 1,
     }
@@ -604,17 +767,20 @@ fn exec_format_file(app: &mut SyssurApp, args: &Value) -> ToolExecOutcome {
     }
     ToolExecOutcome {
         summary: format!("Formatted {file}"),
-        result_json: serde_json::to_string_pretty(&json!({
+        result_json: encode_tool_json(&json!({
             "formatted": changed,
             "file": file,
-        }))
-        .unwrap_or_default(),
+        })),
         is_error: false,
         undo_steps_added,
     }
 }
 
-fn collect_elements_json(app: &SyssurApp, filter: Option<&str>) -> Vec<Value> {
+fn collect_elements_json(
+    app: &SyssurApp,
+    filter: Option<&str>,
+    file_filter: Option<&str>,
+) -> Vec<Value> {
     let matches = |k: &str| filter.is_none_or(|f| f == k);
     let mut out = Vec::new();
     let g = &app.graph;
@@ -744,6 +910,9 @@ fn collect_elements_json(app: &SyssurApp, filter: Option<&str>) -> Vec<Value> {
                 "file": el.span.file,
             }));
         }
+    }
+    if let Some(file) = file_filter {
+        out.retain(|el| el.get("file").and_then(Value::as_str) == Some(file));
     }
     out
 }

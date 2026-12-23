@@ -41,7 +41,6 @@ fn push_unique_model(out: &mut Vec<String>, raw: &str) {
 }
 
 /// Extracts `models[].name` from an Ollama `/api/tags` JSON payload.
-#[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn parse_ollama_tags_json(body: &str) -> Vec<String> {
     let Ok(val) = serde_json::from_str::<Value>(body) else {
         return Vec::new();

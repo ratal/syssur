@@ -42,6 +42,7 @@ pub struct CanvasViewInput<'a> {
     pub view_title: &'a str,
     pub locale: Locale,
     pub sim_animation: Option<&'a syssur_sim::behavior::CanvasAnimationState>,
+    pub preview_banner: Option<&'a str>,
 }
 
 pub struct DiagramCanvas {
@@ -383,6 +384,7 @@ impl DiagramCanvas {
             view_title,
             locale,
             sim_animation,
+            preview_banner,
         } = *input;
         let mut action = None;
         let palette = ThemePalette::from_visuals(ui.visuals());
@@ -480,6 +482,10 @@ impl DiagramCanvas {
         );
 
         self.paint_overlays_and_hud(&frame, pointer_interact, pointer_world, hover_screen);
+
+        if let Some(banner_text) = preview_banner {
+            paint_preview_banner(ui, avail, &palette, banner_text);
+        }
 
         self.paint_floating_hud(ui, avail, layout, locale, &palette, view_title);
 
@@ -670,4 +676,42 @@ impl DiagramCanvas {
     pub(crate) fn screen_to_world(&self, p: Pos2, origin: Pos2) -> Pos2 {
         (((p - origin) - self.pan) / self.zoom).to_pos2()
     }
+}
+
+fn paint_preview_banner(ui: &mut Ui, avail: Rect, palette: &ThemePalette, text: &str) {
+    let (bg, border, fg) = if palette.is_dark {
+        (
+            egui::Color32::from_rgba_unmultiplied(58, 44, 18, 225),
+            egui::Color32::from_rgb(180, 134, 48),
+            egui::Color32::from_rgb(252, 224, 152),
+        )
+    } else {
+        (
+            egui::Color32::from_rgba_unmultiplied(254, 243, 199, 238),
+            egui::Color32::from_rgb(217, 119, 6),
+            egui::Color32::from_rgb(120, 53, 15),
+        )
+    };
+    let font = egui::FontId::proportional(12.0);
+    let painter = ui.painter().with_clip_rect(avail);
+    let galley = painter.layout_no_wrap(text.to_string(), font, fg);
+    let pad_x = 12.0;
+    let pad_y = 5.0;
+    let pill_size = egui::vec2(galley.size().x + pad_x * 2.0, galley.size().y + pad_y * 2.0);
+    let pill_rect = Rect::from_center_size(
+        egui::pos2(avail.center().x, avail.top() + 10.0 + pill_size.y * 0.5),
+        pill_size,
+    );
+    painter.rect(
+        pill_rect,
+        CornerRadius::same(12),
+        bg,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Middle,
+    );
+    painter.galley(
+        egui::pos2(pill_rect.left() + pad_x, pill_rect.top() + pad_y),
+        galley,
+        fg,
+    );
 }

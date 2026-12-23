@@ -4,6 +4,7 @@
 
 mod ast_util;
 pub mod completion;
+pub mod draft_repair;
 mod extract;
 pub mod highlight;
 pub mod interchange;
@@ -207,6 +208,23 @@ pub struct WorkspaceParseResult {
 
 pub struct SysmlEngine;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LivePreviewMode {
+    #[default]
+    Exact,
+    ShadowRepaired {
+        repaired_files: Vec<String>,
+    },
+    RawWithSyntaxErrors {
+        error_files: Vec<String>,
+    },
+}
+
+pub struct LiveWorkspaceParseResult {
+    pub parsed: WorkspaceParseResult,
+    pub preview_mode: LivePreviewMode,
+}
+
 impl SysmlEngine {
     /// Parses all `.sysml` files, runs cross-file semantic validation and constraint
     /// evaluation via `sysmlv2-model` against the full OMG SysML v2 standard library,
@@ -358,6 +376,56 @@ impl SysmlEngine {
         WorkspaceParseResult {
             graph,
             parsed_units,
+        }
+    }
+
+    /// Parses a workspace for live editing: always computes authoritative diagnostics from the
+    /// raw buffers, and when any file has syntax errors attempts a non-destructive shadow repair
+    /// so the diagram keeps rendering existing and newly typed blocks.
+    pub fn parse_workspace_live_preview(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+        lint_opts: &lint::LintOptions,
+    ) -> LiveWorkspaceParseResult {
+        let raw = Self::parse_workspace_with_options(files, external_libraries, lint_opts);
+        let error_files: Vec<String> = files
+            .iter()
+            .filter(|&(file, content)| draft_repair::source_has_syntax_errors(file, content))
+            .map(|(file, _)| file.clone())
+            .collect();
+
+        if error_files.is_empty() {
+            return LiveWorkspaceParseResult {
+                parsed: raw,
+                preview_mode: LivePreviewMode::Exact,
+            };
+        }
+
+        let mut shadow_files = files.clone();
+        let mut repaired_files = Vec::new();
+        for file in &error_files {
+            if let Some(content) = files.get(file) {
+                if let Some(repaired) = draft_repair::repair_incomplete_sysml_for_preview(content) {
+                    shadow_files.insert(file.clone(), repaired);
+                    repaired_files.push(file.clone());
+                }
+            }
+        }
+
+        if repaired_files.is_empty() {
+            return LiveWorkspaceParseResult {
+                parsed: raw,
+                preview_mode: LivePreviewMode::RawWithSyntaxErrors { error_files },
+            };
+        }
+
+        let mut preview =
+            Self::parse_workspace_with_options(&shadow_files, external_libraries, lint_opts);
+        // Preserve authoritative diagnostics verbatim from the unedited buffers.
+        preview.graph.diagnostics = raw.graph.diagnostics;
+        LiveWorkspaceParseResult {
+            parsed: preview,
+            preview_mode: LivePreviewMode::ShadowRepaired { repaired_files },
         }
     }
 

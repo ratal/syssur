@@ -218,10 +218,18 @@ impl SyssurApp {
                                 tab.recompute_layout_only();
                             }
                         }
-                        InspectorAction::EditFileText { file, text } => {
-                            self.apply_and_broadcast_text(&file, &text);
+                        InspectorAction::EditFileText {
+                            file,
+                            text,
+                            immediate,
+                        } => {
+                            let now = ui.input(|i| i.time);
+                            self.apply_editor_text_debounced(
+                                &file, &text, immediate, now, &ctx_clone,
+                            );
                         }
                         InspectorAction::FormatFile { file } => {
+                            self.flush_pending_editor_reparse();
                             if let Some(doc) = self.collab.files.get(&file) {
                                 let formatted = SysmlEngine::format_source(&doc.text());
                                 self.apply_and_broadcast_text(&file, &formatted);

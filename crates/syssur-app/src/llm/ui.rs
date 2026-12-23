@@ -2,7 +2,70 @@ use super::config::{LlmProviderPreset, LlmRuntime};
 use super::detect::{apply_detected_backend, DetectedBackend};
 use super::{ChatEntry, LlmAssistantState, LlmUiAction};
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
-use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
+use crate::ui::theme::ThemePalette;
+use egui::{Color32, RichText, ScrollArea, Stroke, TextEdit, Ui};
+
+#[derive(Clone, Copy, Debug)]
+struct AiUiColors {
+    user_bg: Color32,
+    user_stroke: Color32,
+    user_role: Color32,
+    assistant_bg: Color32,
+    assistant_stroke: Color32,
+    assistant_role: Color32,
+    body_text: Color32,
+    tool_ok: Color32,
+    tool_err: Color32,
+    error_bg: Color32,
+    error_stroke: Color32,
+    error_text: Color32,
+    badge_info: Color32,
+    hint_ok: Color32,
+    inline_error: Color32,
+}
+
+impl AiUiColors {
+    fn from_visuals(visuals: &egui::Visuals) -> Self {
+        let palette = ThemePalette::from_visuals(visuals);
+        if palette.is_dark {
+            Self {
+                user_bg: Color32::from_rgb(38, 52, 74),
+                user_stroke: Color32::from_rgb(66, 92, 130),
+                user_role: Color32::from_rgb(145, 200, 255),
+                assistant_bg: Color32::from_rgb(30, 34, 42),
+                assistant_stroke: Color32::from_rgb(56, 65, 82),
+                assistant_role: Color32::from_rgb(130, 225, 175),
+                body_text: palette.text_primary,
+                tool_ok: Color32::from_rgb(145, 215, 165),
+                tool_err: Color32::from_rgb(245, 140, 140),
+                error_bg: Color32::from_rgb(70, 30, 34),
+                error_stroke: Color32::from_rgb(138, 62, 68),
+                error_text: Color32::from_rgb(255, 165, 165),
+                badge_info: Color32::from_rgb(130, 200, 255),
+                hint_ok: Color32::from_rgb(120, 210, 145),
+                inline_error: Color32::from_rgb(255, 165, 165),
+            }
+        } else {
+            Self {
+                user_bg: Color32::from_rgb(224, 236, 252),
+                user_stroke: Color32::from_rgb(168, 198, 238),
+                user_role: Color32::from_rgb(29, 78, 216),
+                assistant_bg: palette.elevated_bg,
+                assistant_stroke: palette.border_hairline,
+                assistant_role: Color32::from_rgb(15, 118, 82),
+                body_text: palette.text_primary,
+                tool_ok: Color32::from_rgb(17, 110, 54),
+                tool_err: Color32::from_rgb(185, 28, 28),
+                error_bg: Color32::from_rgb(254, 236, 236),
+                error_stroke: Color32::from_rgb(239, 154, 154),
+                error_text: Color32::from_rgb(153, 27, 27),
+                badge_info: palette.info,
+                hint_ok: Color32::from_rgb(17, 110, 54),
+                inline_error: Color32::from_rgb(185, 28, 28),
+            }
+        }
+    }
+}
 
 pub fn show_ai_tab(
     ui: &mut Ui,
@@ -150,34 +213,37 @@ pub fn show_ai_tab(
                         }
                     }
 
+                    let colors = AiUiColors::from_visuals(ui.visuals());
                     for (idx, entry) in state.chat_log.iter().enumerate() {
                         match entry {
                             ChatEntry::User(txt) => {
                                 egui::Frame::group(ui.style())
-                                    .fill(Color32::from_rgb(38, 52, 74))
+                                    .fill(colors.user_bg)
+                                    .stroke(Stroke::new(1.0, colors.user_stroke))
                                     .show(ui, |ui| {
                                         ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
                                             RichText::new(tr(locale, TextKey::AiRoleUser))
                                                 .small()
                                                 .strong()
-                                                .color(Color32::from_rgb(145, 200, 255)),
+                                                .color(colors.user_role),
                                         );
-                                        ui.label(txt);
+                                        ui.label(RichText::new(txt).color(colors.body_text));
                                     });
                             }
                             ChatEntry::Assistant(txt) => {
                                 egui::Frame::group(ui.style())
-                                    .fill(Color32::from_rgb(30, 34, 42))
+                                    .fill(colors.assistant_bg)
+                                    .stroke(Stroke::new(1.0, colors.assistant_stroke))
                                     .show(ui, |ui| {
                                         ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
                                             RichText::new("Syssur AI")
                                                 .small()
                                                 .strong()
-                                                .color(Color32::from_rgb(130, 225, 175)),
+                                                .color(colors.assistant_role),
                                         );
-                                        ui.label(txt);
+                                        ui.label(RichText::new(txt).color(colors.body_text));
                                     });
                             }
                             ChatEntry::ToolActivity {
@@ -187,9 +253,9 @@ pub fn show_ai_tab(
                                 is_error,
                             } => {
                                 let (icon, color) = if *is_error {
-                                    ("!", Color32::from_rgb(245, 140, 140))
+                                    ("!", colors.tool_err)
                                 } else {
-                                    ("*", Color32::from_rgb(145, 215, 165))
+                                    ("*", colors.tool_ok)
                                 };
                                 egui::CollapsingHeader::new(
                                     RichText::new(format!("[{icon}] {name}: {summary}"))
@@ -209,13 +275,12 @@ pub fn show_ai_tab(
                             }
                             ChatEntry::Error(err) => {
                                 egui::Frame::group(ui.style())
-                                    .fill(Color32::from_rgb(70, 30, 34))
+                                    .fill(colors.error_bg)
+                                    .stroke(Stroke::new(1.0, colors.error_stroke))
                                     .show(ui, |ui| {
                                         ui.set_width((ui.available_width() - 16.0).max(80.0));
                                         ui.label(
-                                            RichText::new(err)
-                                                .small()
-                                                .color(Color32::from_rgb(255, 165, 165)),
+                                            RichText::new(err).small().color(colors.error_text),
                                         );
                                     });
                             }
@@ -271,6 +336,7 @@ pub fn show_ai_settings_panel(
     let mut action: Option<LlmUiAction> = None;
     let runtime = LlmRuntime::current();
     state.config.sanitize_for_runtime(runtime);
+    let colors = AiUiColors::from_visuals(ui.visuals());
 
     // 1. Detected Local Agents & Providers
     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -301,7 +367,7 @@ pub fn show_ai_settings_panel(
                         RichText::new(format!("[{}]", backend.kind.badge()))
                             .small()
                             .strong()
-                            .color(Color32::from_rgb(130, 200, 255)),
+                            .color(colors.badge_info),
                     );
                     ui.label(RichText::new(&backend.label).strong());
                     ui.add(
@@ -401,7 +467,7 @@ pub fn show_ai_settings_panel(
             ui.label(
                 RichText::new(tr(locale, TextKey::AiCliAuthHint))
                     .small()
-                    .color(Color32::from_rgb(120, 210, 145)),
+                    .color(colors.hint_ok),
             );
             ui.horizontal(|ui| {
                 ui.label(tr(locale, TextKey::AiCliBinaryLabel));
@@ -516,7 +582,7 @@ pub fn show_ai_settings_panel(
                     ui.label(
                         RichText::new(detected_msg)
                             .small()
-                            .color(Color32::from_rgb(120, 210, 145)),
+                            .color(colors.hint_ok),
                     );
                 }
 
@@ -537,6 +603,54 @@ pub fn show_ai_settings_panel(
                     );
                 });
             } else {
+                if state.config.preset == LlmProviderPreset::Ollama {
+                    let tip = tr(locale, TextKey::AiContextLengthTip);
+                    let auto_lbl = tr(locale, TextKey::AiContextLengthAuto);
+                    ui.horizontal(|ui| {
+                        ui.label(tr(locale, TextKey::AiContextLengthLabel))
+                            .on_hover_text(tip);
+                        let sel_text = if state.config.ollama_num_ctx == 0 {
+                            auto_lbl.to_string()
+                        } else {
+                            state.config.ollama_num_ctx.to_string()
+                        };
+                        egui::ComboBox::from_id_salt("settings_llm_ollama_num_ctx")
+                            .selected_text(sel_text)
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_value(&mut state.config.ollama_num_ctx, 0, auto_lbl)
+                                    .clicked()
+                                {
+                                    state.user_modified_config = true;
+                                }
+                                for preset_ctx in
+                                    [8_192u32, 16_384, 32_768, 65_536, 131_072, 262_144]
+                                {
+                                    if ui
+                                        .selectable_value(
+                                            &mut state.config.ollama_num_ctx,
+                                            preset_ctx,
+                                            preset_ctx.to_string(),
+                                        )
+                                        .clicked()
+                                    {
+                                        state.user_modified_config = true;
+                                    }
+                                }
+                            });
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut state.config.ollama_num_ctx)
+                                    .range(0..=1_048_576)
+                                    .speed(1024),
+                            )
+                            .on_hover_text(tip)
+                            .changed()
+                        {
+                            state.user_modified_config = true;
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::DragValue::new(&mut state.config.max_tool_steps)
@@ -576,11 +690,8 @@ fn show_available_models_selector(
     locale: Locale,
 ) {
     if let Some(ref err) = state.models_fetch_error {
-        ui.label(
-            RichText::new(err)
-                .small()
-                .color(Color32::from_rgb(255, 165, 165)),
-        );
+        let colors = AiUiColors::from_visuals(ui.visuals());
+        ui.label(RichText::new(err).small().color(colors.inline_error));
     }
     if models.is_empty() {
         return;
@@ -621,4 +732,126 @@ fn show_available_models_selector(
                 }
             });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::theme::{apply_theme, ThemeMode};
+
+    fn relative_luminance(c: Color32) -> f32 {
+        fn channel(v: u8) -> f32 {
+            let s = v as f32 / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+
+    fn contrast_ratio(fg: Color32, bg: Color32) -> f32 {
+        let l1 = relative_luminance(fg);
+        let l2 = relative_luminance(bg);
+        let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn ai_ui_colors_meet_wcag_aa_contrast_in_dark_and_light_modes() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let ctx = egui::Context::default();
+            apply_theme(&ctx, mode);
+            let palette = ThemePalette::for_mode(mode);
+            let visuals = if mode.is_dark() {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            let colors = AiUiColors::from_visuals(&visuals);
+
+            let checks = [
+                ("user_role/user_bg", colors.user_role, colors.user_bg),
+                ("body_text/user_bg", colors.body_text, colors.user_bg),
+                (
+                    "assistant_role/assistant_bg",
+                    colors.assistant_role,
+                    colors.assistant_bg,
+                ),
+                (
+                    "body_text/assistant_bg",
+                    colors.body_text,
+                    colors.assistant_bg,
+                ),
+                ("error_text/error_bg", colors.error_text, colors.error_bg),
+                ("tool_ok/panel_bg", colors.tool_ok, palette.panel_bg),
+                ("tool_err/panel_bg", colors.tool_err, palette.panel_bg),
+                ("badge_info/panel_bg", colors.badge_info, palette.panel_bg),
+                ("badge_info/modal_bg", colors.badge_info, palette.modal_bg),
+                ("hint_ok/panel_bg", colors.hint_ok, palette.panel_bg),
+                ("hint_ok/modal_bg", colors.hint_ok, palette.modal_bg),
+                (
+                    "inline_error/panel_bg",
+                    colors.inline_error,
+                    palette.panel_bg,
+                ),
+                (
+                    "inline_error/modal_bg",
+                    colors.inline_error,
+                    palette.modal_bg,
+                ),
+            ];
+            for (label, fg, bg) in checks {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= 4.5,
+                    "{mode:?} {label}: contrast ratio {ratio:.2} < 4.5 (fg={fg:?}, bg={bg:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ai_chat_renders_cleanly_in_light_and_dark_themes() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let ctx = egui::Context::default();
+            apply_theme(&ctx, mode);
+            let mut state = LlmAssistantState {
+                chat_log: vec![
+                    ChatEntry::User("can you fix the errors?".into()),
+                    ChatEntry::Assistant("I will inspect the diagnostics first.".into()),
+                    ChatEntry::ToolActivity {
+                        name: "get_diagnostics".into(),
+                        summary: "18 error".into(),
+                        output: "err details".into(),
+                        is_error: false,
+                    },
+                    ChatEntry::ToolActivity {
+                        name: "apply_edit".into(),
+                        summary: "failed".into(),
+                        output: "parse error".into(),
+                        is_error: true,
+                    },
+                    ChatEntry::Error("LLM API error (HTTP 400)".into()),
+                ],
+                ..Default::default()
+            };
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(420.0, 800.0),
+                )),
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(raw.take(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        let _ = show_ai_tab(ui, &mut state, "test.sysml", false, Locale::Fr);
+                    });
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
 }

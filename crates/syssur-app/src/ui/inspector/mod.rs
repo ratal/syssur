@@ -124,6 +124,7 @@ pub enum InspectorAction {
     EditFileText {
         file: String,
         text: String,
+        immediate: bool,
     },
     ApplyDiagnosticFix(DiagnosticFix),
     JumpToSpan {

@@ -48,3 +48,6 @@ ai-refresh-tip = Verfügbare Modelle von diesem CLI-Agenten oder API-Anbieter ab
 ai-available-models = Verfügbare Modelle:
 ai-default-cli-config = Standard (aus CLI-Konfig)
 ai-choose-model = Modell wählen
+ai-context-length-label = Kontextlänge:
+ai-context-length-auto = Auto (Ollama-Standard)
+ai-context-length-tip = An Ollama gesendetes Kontextfenster (num_ctx). Auf 0 / Auto setzen, um den Server-Standard zu verwenden.

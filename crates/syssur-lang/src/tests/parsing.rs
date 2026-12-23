@@ -781,3 +781,41 @@ view compositeView {
         vec![ElementId::new("Ch7Full::compositeView::subView")]
     );
 }
+
+#[test]
+fn parse_workspace_live_preview_repairs_incomplete_block_and_keeps_raw_diagnostics() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "live.sysml".to_string(),
+        "package Live {\n    part def Existing;\n    part def NewSensor {\n".to_string(),
+    );
+
+    let res = SysmlEngine::parse_workspace_live_preview(
+        &files,
+        &BTreeMap::new(),
+        &lint::LintOptions::default(),
+    );
+    assert!(matches!(
+        res.preview_mode,
+        LivePreviewMode::ShadowRepaired { ref repaired_files }
+            if repaired_files == &vec!["live.sysml".to_string()]
+    ));
+    assert!(res
+        .parsed
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Live::Existing")));
+    assert!(res
+        .parsed
+        .graph
+        .part_defs
+        .contains_key(&ElementId::new("Live::NewSensor")));
+    assert!(
+        res.parsed
+            .graph
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == DiagnosticSeverity::Error && d.span.file == "live.sysml"),
+        "raw syntax error diagnostics must be preserved verbatim"
+    );
+}

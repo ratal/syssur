@@ -332,6 +332,9 @@ pub enum TextKey {
     AiAvailableModels,
     AiDefaultCliConfig,
     AiChooseModel,
+    AiContextLengthLabel,
+    AiContextLengthAuto,
+    AiContextLengthTip,
     CjkFontLoading,
     CjkFontUnavailable,
     ThemeAppearance,
@@ -525,6 +528,9 @@ pub enum TextKey {
     GovernanceAddRule,
     GovernanceSavePolicy,
     GovernanceAuditHeading,
+    CanvasPreviewDraft,
+    CanvasPreviewPartial,
+    CanvasPreviewFrozen,
 }
 
 impl TextKey {
@@ -845,6 +851,9 @@ impl TextKey {
         Self::AiAvailableModels,
         Self::AiDefaultCliConfig,
         Self::AiChooseModel,
+        Self::AiContextLengthLabel,
+        Self::AiContextLengthAuto,
+        Self::AiContextLengthTip,
         Self::CjkFontLoading,
         Self::CjkFontUnavailable,
         Self::ThemeAppearance,
@@ -1038,6 +1047,9 @@ impl TextKey {
         Self::GovernanceAddRule,
         Self::GovernanceSavePolicy,
         Self::GovernanceAuditHeading,
+        Self::CanvasPreviewDraft,
+        Self::CanvasPreviewPartial,
+        Self::CanvasPreviewFrozen,
     ];
 
     /// Fluent message ID corresponding to this key.
@@ -1359,6 +1371,9 @@ impl TextKey {
             Self::AiAvailableModels => "ai-available-models",
             Self::AiDefaultCliConfig => "ai-default-cli-config",
             Self::AiChooseModel => "ai-choose-model",
+            Self::AiContextLengthLabel => "ai-context-length-label",
+            Self::AiContextLengthAuto => "ai-context-length-auto",
+            Self::AiContextLengthTip => "ai-context-length-tip",
             Self::CjkFontLoading => "cjk-font-loading",
             Self::CjkFontUnavailable => "cjk-font-unavailable",
             Self::ThemeAppearance => "theme-appearance",
@@ -1552,6 +1567,9 @@ impl TextKey {
             Self::GovernanceAddRule => "governance-add-rule",
             Self::GovernanceSavePolicy => "governance-save-policy",
             Self::GovernanceAuditHeading => "governance-audit-heading",
+            Self::CanvasPreviewDraft => "canvas-preview-draft",
+            Self::CanvasPreviewPartial => "canvas-preview-partial",
+            Self::CanvasPreviewFrozen => "canvas-preview-frozen",
         }
     }
 }
