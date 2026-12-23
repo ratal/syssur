@@ -1,5 +1,5 @@
 use super::config::{LlmConfig, LlmProviderPreset, WireProtocol};
-use super::detect::{
+use super::models::{
     parse_gemini_api_models_json, parse_ollama_tags_json, parse_openai_models_json,
 };
 use serde::{Deserialize, Serialize};

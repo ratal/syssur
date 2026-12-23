@@ -21,6 +21,7 @@ ai-detected-heading = 检测到的本地代理与提供商
 ai-rescan = 重新扫描
 ai-scanning-hint = 正在扫描已安装的 CLI 代理、Ollama/LM Studio 与环境变量 API 密钥...
 ai-no-backends-hint = 未检测到本地 CLI 代理 (claude, gemini, codex, opencode)、运行中的 Ollama/LM Studio 或环境变量 API 密钥。
+ai-detection-details = 检测详情
 ai-active = 当前使用
 ai-use = 使用
 ai-provider-config = 提供商配置

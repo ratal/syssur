@@ -567,6 +567,13 @@ fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
     assert_eq!(cfg.cli_command, "/usr/local/bin/claude");
     assert_eq!(cfg.model, "");
 
+    let cli_with_models = DetectedBackend {
+        models: vec!["claude-sonnet-test".into()],
+        ..cli_backend
+    };
+    apply_detected_backend(&mut cfg, &cli_with_models);
+    assert_eq!(cfg.model, "claude-sonnet-test");
+
     apply_detected_backend(&mut cfg, &local_backend);
     assert_eq!(cfg.preset, LlmProviderPreset::Ollama);
     assert_eq!(cfg.base_url, "http://localhost:11434");

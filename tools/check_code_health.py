@@ -5,7 +5,8 @@ Reports:
   - Per-crate source file and line counts
   - Non-test, non-preset Rust source files exceeding `--max-file-lines` (default 800)
   - Non-test functions exceeding `--max-fn-lines` (default 200)
-  - Fails with exit code 1 if any `#[allow(clippy::...)]` or `#![allow(clippy::...)]` exists in `crates/`
+  -   Fails with exit code 1 if any `#[allow(clippy::...)]` or `#![allow(clippy::...)]` exists in `crates/`.
+  Optionally fails when configured file or function size limits are exceeded.
 """
 
 import argparse
@@ -67,6 +68,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Check Syssur workspace code health.")
     parser.add_argument("--max-file-lines", type=int, default=800)
     parser.add_argument("--max-fn-lines", type=int, default=200)
+    parser.add_argument(
+        "--fail-on-size-regressions",
+        action="store_true",
+        help="Fail when any reported file or function exceeds its configured limit.",
+    )
     parser.add_argument("--top", type=int, default=20)
     args = parser.parse_args()
 
@@ -122,8 +128,17 @@ def main() -> int:
     for hit in allow_hits:
         print(f"  {hit}")
 
+    failed = False
     if allow_hits:
-        print("\nFAIL: forbidden #[allow(clippy::...)] attribute(s) found.", file=sys.stderr)
+        print(
+            "\nFAIL: forbidden #[allow(clippy::...)] attribute(s) found.",
+            file=sys.stderr,
+        )
+        failed = True
+    if args.fail_on_size_regressions and (large_files or long_fns):
+        print("\nFAIL: configured code-size limits were exceeded.", file=sys.stderr)
+        failed = True
+    if failed:
         return 1
     return 0
 

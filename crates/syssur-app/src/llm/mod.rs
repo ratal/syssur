@@ -1,6 +1,7 @@
 pub mod cli_agent;
 pub mod config;
 pub mod detect;
+mod models;
 pub mod protocol;
 pub mod tools;
 pub mod ui;
@@ -15,6 +16,7 @@ use self::cli_agent::{
 use self::config::{LlmConfig, LlmProviderPreset, WireProtocol};
 use self::detect::{
     apply_detected_backend, pick_preferred_backend, spawn_detection, DetectedBackend,
+    DetectionDiagnostic, DetectionReport,
 };
 use self::protocol::{
     build_http_request, build_list_models_request, parse_http_response, parse_list_models_response,
@@ -184,13 +186,14 @@ pub struct LlmAssistantState {
     pub live_cli_log: Vec<String>,
     pub cli_started_at: Option<f64>,
     pub detected_backends: Vec<DetectedBackend>,
+    pub detection_diagnostics: Vec<DetectionDiagnostic>,
     pub detection_started: bool,
     pub detection_in_progress: bool,
     pub fetched_http_models: BTreeMap<LlmProviderPreset, Vec<String>>,
     pub models_fetch_in_progress: bool,
     pub models_fetch_error: Option<String>,
     pub cli_session_id: Option<String>,
-    detect_rx: Option<mpsc::Receiver<Vec<DetectedBackend>>>,
+    detect_rx: Option<mpsc::Receiver<DetectionReport>>,
     models_rx: Option<mpsc::Receiver<ModelsFetchResult>>,
     in_flight: Option<(u64, mpsc::Receiver<HttpFetchResult>)>,
     in_flight_cli: Option<(u64, mpsc::Receiver<CliStreamEvent>, Arc<AtomicBool>)>,
@@ -228,6 +231,7 @@ impl LlmAssistantState {
             live_cli_log: Vec::new(),
             cli_started_at: None,
             detected_backends: Vec::new(),
+            detection_diagnostics: Vec::new(),
             detection_started: false,
             detection_in_progress: false,
             fetched_http_models: BTreeMap::new(),
@@ -323,6 +327,7 @@ impl SyssurApp {
         self.llm.detection_started = true;
         self.llm.detection_in_progress = true;
         self.llm.models_fetch_error = None;
+        self.llm.detection_diagnostics.clear();
         self.llm.detect_rx = Some(spawn_detection(ctx.clone()));
     }
 
@@ -546,7 +551,9 @@ impl SyssurApp {
         if let Some(res) = detect_done {
             self.llm.detect_rx = None;
             self.llm.detection_in_progress = false;
-            if let Ok(backends) = res {
+            if let Ok(report) = res {
+                let backends = report.backends;
+                self.llm.detection_diagnostics = report.diagnostics;
                 let requested_models_for = self
                     .llm
                     .models_fetch_in_progress

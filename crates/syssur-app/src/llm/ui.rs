@@ -481,6 +481,19 @@ pub fn show_ai_settings_panel(
                 });
             }
         }
+        if !state.detection_diagnostics.is_empty() {
+            egui::CollapsingHeader::new(tr(locale, TextKey::AiDetectionDetails))
+                .default_open(false)
+                .show(ui, |ui| {
+                    for diagnostic in &state.detection_diagnostics {
+                        ui.label(
+                            RichText::new(format!("{}: {}", diagnostic.probe, diagnostic.message))
+                                .small()
+                                .weak(),
+                        );
+                    }
+                });
+        }
     });
 
     ui.add_space(6.0);

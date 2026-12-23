@@ -22,6 +22,7 @@ ai-detected-heading = Agenti CLI e provider locali rilevati
 ai-rescan = Rianalizza
 ai-scanning-hint = Ricerca di agenti CLI installati, Ollama/LM Studio e chiavi API d'ambiente...
 ai-no-backends-hint = Nessun agente CLI locale (claude, gemini, codex, opencode), Ollama/LM Studio attivo o chiave API rilevata.
+ai-detection-details = Dettagli del rilevamento
 ai-active = Attivo
 ai-use = Usa
 ai-provider-config = Configurazione provider

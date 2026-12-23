@@ -22,6 +22,7 @@ ai-detected-heading = Detected Local Agents & Providers
 ai-rescan = Rescan
 ai-scanning-hint = Scanning for installed CLI agents, Ollama/LM Studio, and env API keys...
 ai-no-backends-hint = No local CLI agent (claude, gemini, codex, opencode), running Ollama/LM Studio, or env API key detected.
+ai-detection-details = Detection details
 ai-active = Active
 ai-use = Use
 ai-provider-config = Provider Configuration

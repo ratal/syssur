@@ -21,6 +21,7 @@ ai-detected-heading = 감지된 로컬 에이전트 및 공급자
 ai-rescan = 다시 스캔
 ai-scanning-hint = 설치된 CLI 에이전트, Ollama/LM Studio 및 환경 API 키를 검색하는 중...
 ai-no-backends-hint = 로컬 CLI 에이전트 (claude, gemini, codex, opencode), 실행 중인 Ollama/LM Studio 또는 환경 API 키가 감지되지 않았습니다.
+ai-detection-details = 감지 세부 정보
 ai-active = 사용 중
 ai-use = 사용
 ai-provider-config = 공급자 구성

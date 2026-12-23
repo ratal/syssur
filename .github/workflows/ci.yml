@@ -37,6 +37,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Verify Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run strict workspace Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Prevent code-size regressions
+        run: python3 tools/check_code_health.py --max-file-lines 1800 --max-fn-lines 1300 --fail-on-size-regressions
+
       - name: Run workspace test suite
         run: cargo test --workspace
 

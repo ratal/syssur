@@ -5733,6 +5733,7 @@ dependencies = [
  "ehttp",
  "ewebsock",
  "js-sys",
+ "libc",
  "log",
  "rfd",
  "rstar",

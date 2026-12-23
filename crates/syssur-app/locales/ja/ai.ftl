@@ -21,6 +21,7 @@ ai-detected-heading = 検出されたローカルエージェント & プロバ�
 ai-rescan = 再スキャン
 ai-scanning-hint = インストール済み CLI エージェント、Ollama/LM Studio、環境変数 API キーを検出中...
 ai-no-backends-hint = ローカル CLI エージェント (claude, gemini, codex, opencode)、稼働中の Ollama/LM Studio、または環境 API キーが見つかりません。
+ai-detection-details = 検出の詳細
 ai-active = 使用中
 ai-use = 使用
 ai-provider-config = プロバイダー設定
