@@ -362,7 +362,11 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
                         query_cli_models_with_timeout(&resolved, &["models", "-o", "json"], 4000)
                     }
                     LlmProviderPreset::CopilotCli => {
-                        query_copilot_help_models_with_timeout(&resolved, 4000)
+                        let Some(models) = query_copilot_help_models_with_timeout(&resolved, 4000)
+                        else {
+                            continue;
+                        };
+                        models
                     }
                     _ => Vec::new(),
                 };
@@ -499,10 +503,9 @@ fn query_cli_models_with_timeout(program: &str, args: &[&str], timeout_ms: u64) 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn query_copilot_help_models_with_timeout(program: &str, timeout_ms: u64) -> Vec<String> {
+fn query_copilot_help_models_with_timeout(program: &str, timeout_ms: u64) -> Option<Vec<String>> {
     run_cli_stdout_with_timeout(program, &["--help"], timeout_ms)
         .map(|raw| parse_copilot_help_models(&raw))
-        .unwrap_or_default()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -594,5 +597,50 @@ fn probe_localhost_http(port: u16, path: &str) -> Option<String> {
         Some(body.to_string())
     } else {
         None
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::query_copilot_help_models_with_timeout;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn executable_script(contents: &str) -> std::path::PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time before Unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("syssur-copilot-probe-{unique}.sh"));
+        std::fs::write(&path, contents).expect("write probe script");
+        let mut permissions = std::fs::metadata(&path)
+            .expect("probe metadata")
+            .permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(&path, permissions).expect("make probe executable");
+        path
+    }
+
+    #[test]
+    fn copilot_probe_rejects_an_unusable_cli_shim() {
+        let path = executable_script("#!/bin/sh\necho 'Copilot CLI was not found' >&2\nexit 127\n");
+
+        assert_eq!(
+            query_copilot_help_models_with_timeout(path.to_str().unwrap(), 1000),
+            None
+        );
+
+        std::fs::remove_file(path).expect("remove probe script");
+    }
+
+    #[test]
+    fn copilot_probe_accepts_a_working_cli_even_without_model_choices() {
+        let path = executable_script("#!/bin/sh\necho 'Usage: copilot [options]'\n");
+
+        assert_eq!(
+            query_copilot_help_models_with_timeout(path.to_str().unwrap(), 1000),
+            Some(Vec::new())
+        );
+
+        std::fs::remove_file(path).expect("remove probe script");
     }
 }

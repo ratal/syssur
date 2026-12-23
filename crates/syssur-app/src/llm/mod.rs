@@ -348,6 +348,7 @@ impl SyssurApp {
                 LlmProviderPreset::Ollama | LlmProviderPreset::LmStudio
             )
         {
+            self.llm.models_fetch_in_progress = true;
             self.trigger_llm_detection(ctx);
             return;
         }
@@ -546,13 +547,39 @@ impl SyssurApp {
             self.llm.detect_rx = None;
             self.llm.detection_in_progress = false;
             if let Ok(backends) = res {
+                let requested_models_for = self
+                    .llm
+                    .models_fetch_in_progress
+                    .then_some(self.llm.config.preset);
+                self.llm.models_fetch_in_progress = false;
                 if !self.llm.has_saved_config && !self.llm.user_modified_config {
                     if let Some(best) = pick_preferred_backend(&backends) {
                         apply_detected_backend(&mut self.llm.config, best);
                         self.status_line = format!("Auto-detected AI backend: {}", best.label);
                     }
                 }
+                if let Some(preset) = requested_models_for {
+                    let backend = backends.iter().find(|backend| backend.preset == preset);
+                    self.llm.models_fetch_error = match backend {
+                        None if preset.is_cli_agent() => Some(format!(
+                            "{} is not installed or is not usable from Syssur. Install the CLI agent, then refresh.",
+                            preset.display_name()
+                        )),
+                        Some(backend) if preset.is_cli_agent() && backend.models.is_empty() => {
+                            Some(format!(
+                                "{} is usable, but its help output did not advertise model choices. The CLI default remains available.",
+                                preset.display_name()
+                            ))
+                        }
+                        None => Some("The selected local model provider is not available.".into()),
+                        Some(_) => None,
+                    };
+                }
                 self.llm.detected_backends = backends;
+            } else {
+                self.llm.models_fetch_in_progress = false;
+                self.llm.models_fetch_error =
+                    Some("Backend detection failed unexpectedly.".to_string());
             }
         }
 

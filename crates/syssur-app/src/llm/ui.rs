@@ -178,7 +178,16 @@ pub fn show_ai_tab(
                                 ui.close();
                             }
                         }
-                        if state.available_models_for(state.config.preset).is_empty() {
+                        if let Some(err) = state.models_fetch_error.as_deref() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(err)
+                                        .small()
+                                        .color(ui.visuals().error_fg_color),
+                                )
+                                .wrap(),
+                            );
+                        } else if state.available_models_for(state.config.preset).is_empty() {
                             ui.label(
                                 RichText::new(tr(locale, TextKey::AiChooseModel))
                                     .small()
