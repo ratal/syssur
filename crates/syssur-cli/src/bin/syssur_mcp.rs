@@ -1,3 +1,4 @@
+use anyhow::Context;
 use clap::Parser;
 use std::process::ExitCode;
 use syssur_cli::{init_stderr_tracing, launch_mcp, McpArgs, WorkspaceCliArgs};
@@ -19,13 +20,22 @@ struct McpCli {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    init_stderr_tracing();
-    let cli = McpCli::parse();
-    match launch_mcp(&cli.ws, &cli.mcp).await {
+    match run().await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("Error: {e}");
+        Err(error) => {
+            eprintln!(
+                "Error: {}",
+                syssur_model::diagnostics::error_chain(error.as_ref())
+            );
             ExitCode::from(2)
         }
     }
+}
+
+async fn run() -> anyhow::Result<()> {
+    init_stderr_tracing();
+    let cli = McpCli::parse();
+    launch_mcp(&cli.ws, &cli.mcp)
+        .await
+        .context("launch MCP server")
 }

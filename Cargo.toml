@@ -54,6 +54,7 @@ sysmlv2-solve = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", branch
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
+anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1.54", features = ["full"] }

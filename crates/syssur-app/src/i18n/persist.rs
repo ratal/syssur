@@ -112,13 +112,11 @@ pub fn save_locale_preference(pref: LocalePreference) -> Result<(), SettingsPers
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| SettingsPersistenceError::Write {
                     path: parent.to_path_buf(),
-                    message: format!("create locale config directory: {e}"),
+                    source: e,
                 })?;
             }
-            std::fs::write(&path, json).map_err(|e| SettingsPersistenceError::Write {
-                path,
-                message: e.to_string(),
-            })?;
+            std::fs::write(&path, json)
+                .map_err(|e| SettingsPersistenceError::Write { path, source: e })?;
             return Ok(());
         }
         Err(SettingsPersistenceError::Unavailable(

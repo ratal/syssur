@@ -12,7 +12,7 @@ pub(crate) async fn run(cli: &Cli) -> Option<CommandResult> {
             launch_mcp(&cli.ws, args)
                 .await
                 .map(|()| CommandOutcome::SUCCESS)
-                .map_err(CommandError::plain),
+                .map_err(|error| CommandError::from_error("MCP error", error)),
         ),
         Command::Alm { action } => {
             let root = workspace_root(&cli.ws);
@@ -23,7 +23,7 @@ pub(crate) async fn run(cli: &Cli) -> Option<CommandResult> {
                     move || run_alm_command(&root, action)
                 })
                 .await
-                .map_err(|error| CommandError::new("ALM task panicked", error.to_string()))
+                .map_err(|error| CommandError::from_error("ALM task panicked", error))
                 .and_then(|result| result.map_err(|error| CommandError::new("ALM error", error)))
                 .map(|outcome| {
                     println!("{}", outcome.output_text);
@@ -110,7 +110,7 @@ async fn run_sync_permissions(args: SyncPermissionArgs<'_>) -> CommandResult {
     };
     let synced = syssur_store::forge::sync_forge_permissions(&config)
         .await
-        .map_err(|error| CommandError::new("Forge sync failed", error.to_string()))?;
+        .map_err(|error| CommandError::from_error("Forge sync failed", error))?;
 
     if let Some(destination) = args.out {
         let payload = if let Some(policy) = &synced.policy_for_user {
@@ -119,10 +119,10 @@ async fn run_sync_permissions(args: SyncPermissionArgs<'_>) -> CommandResult {
             serde_json::to_string_pretty(&synced)
         }
         .map_err(|error| {
-            CommandError::new("Permission output serialization failed", error.to_string())
+            CommandError::from_error("Permission output serialization failed", error)
         })?;
         std::fs::write(destination, format!("{payload}\n"))
-            .map_err(|error| CommandError::new("Write error", error.to_string()))?;
+            .map_err(|error| CommandError::from_error("Write error", error))?;
         println!("Wrote synced permissions to {}", destination.display());
     } else {
         match args.format {

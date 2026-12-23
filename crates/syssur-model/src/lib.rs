@@ -2,6 +2,7 @@
 //! from the dynamic Contextual Instance Tree (`InstancePath`), view filters,
 //! and cross-model traceability graph.
 
+pub mod diagnostics;
 mod elements;
 mod filter;
 mod graph;

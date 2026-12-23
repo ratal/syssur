@@ -121,8 +121,12 @@ pub(crate) async fn api_verify(
     .await
     {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "verification_worker_failed",
+            "Verification worker failed.",
+            "verify_workspace",
+            &error,
             &user,
         ),
     }
@@ -146,8 +150,12 @@ pub(crate) async fn api_eval(
     .await
     {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "evaluation_worker_failed",
+            "Evaluation worker failed.",
+            "evaluate_expression",
+            &error,
             &user,
         ),
     }
@@ -176,8 +184,12 @@ pub(crate) async fn api_sim_capabilities(AuthenticatedUser(user): AuthenticatedU
     .await
     {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "simulation_capability_worker_failed",
+            "Simulation capability inspection failed.",
+            "probe_simulation_capabilities",
+            &error,
             &user,
         ),
     }
@@ -200,8 +212,12 @@ pub(crate) async fn api_sim_fmu_inspect(
     {
         Ok(Ok(manifest)) => with_cors_and_identity(Json(manifest).into_response(), &user),
         Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "fmu_inspection_worker_failed",
+            "FMU inspection worker failed.",
+            "inspect_fmu",
+            &error,
             &user,
         ),
     }
@@ -223,9 +239,20 @@ pub(crate) async fn api_sim_fmu_run(
         .await
     {
         Ok(Ok(res)) => with_cors_and_identity(Json(res).into_response(), &user),
-        Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Ok(Err(error)) => crate::diagnostics::api_error(
+            StatusCode::BAD_REQUEST,
+            "fmu_run_failed",
+            "The FMU could not be run with the supplied configuration.",
+            "run_fmu",
+            error,
+            &user,
+        ),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "fmu_run_worker_failed",
+            "FMU execution worker failed.",
+            "run_fmu",
+            &error,
             &user,
         ),
     }
@@ -240,8 +267,12 @@ pub(crate) async fn api_sim_solver_eval(
         .await
     {
         Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "solver_worker_failed",
+            "External solver worker failed.",
+            "evaluate_external_solver",
+            &error,
             &user,
         ),
     }
@@ -288,8 +319,12 @@ pub(crate) async fn api_deps_resolve(
     }
     match resolve_dependencies(&specs, &state.deps_cache, req.offline, req.max_depth).await {
         Ok(report) => with_cors_and_identity(Json(report).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_typed_error(
+            StatusCode::BAD_GATEWAY,
+            "dependency_resolution_failed",
+            "Dependency resolution failed.",
+            "resolve_dependencies",
+            &error,
             &user,
         ),
     }
@@ -329,16 +364,12 @@ pub(crate) async fn api_forge_sync_permissions(
                 if let Err(err) =
                     rbac::persist_forge_permissions_to_policy(&state, &pid, &result, &user).await
                 {
-                    warn!(project_id = %pid, error = %err, "failed to persist forge permissions to project policy");
-                    return with_cors_and_identity(
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(serde_json::json!({
-                                "error": "forge_permissions_persistence_failed",
-                                "message": err,
-                            })),
-                        )
-                            .into_response(),
+                    return crate::diagnostics::api_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "forge_permissions_persistence_failed",
+                        "Failed to persist the synchronized permissions.",
+                        "persist_forge_permissions",
+                        err,
                         &user,
                     );
                 }
@@ -346,8 +377,12 @@ pub(crate) async fn api_forge_sync_permissions(
             }
             with_cors_and_identity(Json(result).into_response(), &user)
         }
-        Err(err) => with_cors_and_identity(
-            (StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+        Err(error) => crate::diagnostics::api_error(
+            StatusCode::BAD_GATEWAY,
+            "forge_sync_failed",
+            "Forge permission synchronization failed.",
+            "sync_forge_permissions",
+            error.to_string(),
             &user,
         ),
     }

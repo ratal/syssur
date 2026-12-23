@@ -10,7 +10,7 @@ pub mod workspace;
 use crate::code_mode::CodeModeLimits;
 use crate::mcp::{run_http, run_stdio, McpMode, McpServerState};
 use crate::policy::{CliRole, LocalPolicy};
-use crate::workspace::{WorkspaceSession, WorkspaceSource};
+use crate::workspace::{WorkspaceError, WorkspaceSession, WorkspaceSource};
 use clap::Args;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,6 +18,30 @@ use std::sync::Arc;
 use syssur_store::git_deps::{
     discover_dependencies, resolve_dependencies, DependencyResolutionReport, DEFAULT_MAX_DEPTH,
 };
+use syssur_store::StoreError;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum WorkspaceOpenError {
+    #[error("Invalid workspace configuration: {0}")]
+    InvalidConfiguration(String),
+    #[error("Failed to load workspace policy: {0}")]
+    Policy(String),
+    #[error("Failed to load workspace: {0}")]
+    Workspace(#[source] WorkspaceError),
+    #[error("Failed to discover workspace dependencies: {0}")]
+    DependencyDiscovery(#[source] StoreError),
+    #[error("Failed to resolve workspace dependencies: {0}")]
+    DependencyResolution(#[source] StoreError),
+}
+
+#[derive(Debug, Error)]
+pub enum McpLaunchError {
+    #[error("Failed to open MCP workspace: {0}")]
+    Workspace(#[from] WorkspaceOpenError),
+    #[error("MCP transport failed: {0}")]
+    Transport(String),
+}
 
 #[derive(Args, Clone, Debug)]
 pub struct WorkspaceCliArgs {
@@ -137,16 +161,18 @@ impl WorkspaceCliArgs {
             Arc<LocalPolicy>,
             Option<DependencyResolutionReport>,
         ),
-        String,
+        WorkspaceOpenError,
     > {
-        let source = self.resolve_source()?;
-        let policy = self.build_policy()?;
+        let source = self
+            .resolve_source()
+            .map_err(WorkspaceOpenError::InvalidConfiguration)?;
+        let policy = self.build_policy().map_err(WorkspaceOpenError::Policy)?;
         let mut session = WorkspaceSession::load(source, BTreeMap::new())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(WorkspaceOpenError::Workspace)?;
         let ws_dir = self.workspace_manifest_dir();
         let specs = discover_dependencies(ws_dir.as_deref(), &session.files)
-            .map_err(|e| format!("Failed to discover workspace dependencies: {e}"))?;
+            .map_err(WorkspaceOpenError::DependencyDiscovery)?;
         let dep_report = if specs.is_empty() {
             None
         } else {
@@ -154,7 +180,7 @@ impl WorkspaceCliArgs {
             let report =
                 resolve_dependencies(&specs, &cache_dir, self.offline_deps, DEFAULT_MAX_DEPTH)
                     .await
-                    .map_err(|e| format!("Failed to resolve Git dependencies: {e}"))?;
+                    .map_err(WorkspaceOpenError::DependencyResolution)?;
             if !report.library_files.is_empty() {
                 session
                     .external_libraries
@@ -166,7 +192,9 @@ impl WorkspaceCliArgs {
         Ok((session, policy, dep_report))
     }
 
-    pub async fn open_session(&self) -> Result<(WorkspaceSession, Arc<LocalPolicy>), String> {
+    pub async fn open_session(
+        &self,
+    ) -> Result<(WorkspaceSession, Arc<LocalPolicy>), WorkspaceOpenError> {
         let (session, policy, _) = self.open_session_with_deps().await?;
         Ok((session, policy))
     }
@@ -200,7 +228,7 @@ pub fn init_stderr_tracing() {
         .try_init();
 }
 
-pub async fn launch_mcp(ws: &WorkspaceCliArgs, mcp: &McpArgs) -> Result<(), String> {
+pub async fn launch_mcp(ws: &WorkspaceCliArgs, mcp: &McpArgs) -> Result<(), McpLaunchError> {
     let (session, policy) = ws.open_session().await?;
     let limits = CodeModeLimits {
         max_operations: mcp.max_ops,
@@ -209,8 +237,38 @@ pub async fn launch_mcp(ws: &WorkspaceCliArgs, mcp: &McpArgs) -> Result<(), Stri
     };
     let state = Arc::new(McpServerState::new(session, policy, mcp.mode, limits));
     if let Some(ref addr) = mcp.http {
-        run_http(state, addr).await
+        run_http(state, addr)
+            .await
+            .map_err(McpLaunchError::Transport)
     } else {
-        run_stdio(state).await
+        run_stdio(state).await.map_err(McpLaunchError::Transport)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn workspace_open_errors_remain_classifiable() {
+        let args = WorkspaceCliArgs {
+            workspace: None,
+            deps_cache: None,
+            offline_deps: false,
+            db: Some("sqlite::memory:".into()),
+            project: None,
+            server_ws: None,
+            role: None,
+            policy: None,
+            allow_pkgs: Vec::new(),
+            black_box_pkgs: Vec::new(),
+            deny_pkgs: Vec::new(),
+        };
+
+        let error = match args.open_session_with_deps().await {
+            Ok(_) => panic!("invalid configuration unexpectedly opened a workspace"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, WorkspaceOpenError::InvalidConfiguration(_)));
     }
 }

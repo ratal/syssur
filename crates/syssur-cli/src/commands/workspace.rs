@@ -130,7 +130,7 @@ async fn run_fmt(session: &mut WorkspaceSession, check: bool) -> CommandResult {
     session
         .commit_files(next_files, &changed)
         .await
-        .map_err(|error| CommandError::new("Format failed", error.to_string()))?;
+        .map_err(|error| CommandError::from_error("Format failed", error))?;
     println!(
         "Formatted {} file(s): {}",
         changed.len(),
@@ -211,7 +211,7 @@ fn run_deps(
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let path = lock_dir.join(syssur_store::git_deps::LOCKFILE_FILENAME);
         syssur_store::git_deps::write_lockfile(&path, &lock)
-            .map_err(|error| CommandError::new("Error writing lockfile", error.to_string()))?;
+            .map_err(|error| CommandError::from_error("Error writing lockfile", error))?;
     }
     match format {
         SimpleFormat::Json => print_json(&report)?,

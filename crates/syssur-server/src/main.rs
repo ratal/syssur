@@ -5,11 +5,13 @@
 
 mod alm_automation;
 mod alm_proxy;
+mod diagnostics;
 mod omg_api;
 mod oslc;
 mod rbac;
 mod services;
 
+use anyhow::Context;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -21,6 +23,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use syssur_analysis::eval::{evaluate_expression, verify_workspace_with_solver};
@@ -57,15 +60,28 @@ use self::ws::*;
 pub(crate) use self::ws::{apply_file_updates_to_room, broadcast_policy_refresh};
 
 #[tokio::main]
-async fn main() {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!(
+                "syssur-server failed: {}",
+                syssur_model::diagnostics::error_chain(error.as_ref())
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     if let Some(arg) = std::env::args().nth(1) {
         if arg == "--version" {
             println!("syssur-server {}", syssur_model::version::LONG_VERSION);
-            return;
+            return Ok(());
         }
         if arg == "-V" {
             println!("syssur-server {}", syssur_model::version::APP_VERSION);
-            return;
+            return Ok(());
         }
     }
 
@@ -93,10 +109,15 @@ async fn main() {
     let deps_cache = PathBuf::from(
         std::env::var("SYSSUR_DEPS_CACHE").unwrap_or_else(|_| ".syssur-deps-cache".to_string()),
     );
-    let auth_config = AuthConfig::from_env().expect("load OIDC/JWT auth config");
-    let auth = TokenValidator::new(auth_config).expect("initialize TokenValidator");
-    let policy_cfg =
-        rbac::ServerPolicyConfig::from_env(auth.mode()).expect("load server RBAC policy config");
+    let auth_config = AuthConfig::from_env()
+        .map_err(anyhow::Error::msg)
+        .context("load OIDC/JWT auth config")?;
+    let auth = TokenValidator::new(auth_config)
+        .map_err(anyhow::Error::msg)
+        .context("initialize token validator")?;
+    let policy_cfg = rbac::ServerPolicyConfig::from_env(auth.mode())
+        .map_err(anyhow::Error::msg)
+        .context("load server RBAC policy config")?;
     info!(
         auth_mode = auth.mode().as_str(),
         default_role = policy_cfg.default_role.as_str(),
@@ -107,7 +128,7 @@ async fn main() {
 
     let store = StoreBackend::connect(&db_url, max_conns)
         .await
-        .expect("connect database store");
+        .context("connect project store")?;
     info!(
         db_backend = store.backend_name(),
         max_conns,
@@ -121,7 +142,7 @@ async fn main() {
     let addr = std::env::var("SYSSUR_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .expect("bind tcp listener");
+        .with_context(|| format!("bind server listener at {addr}"))?;
     info!(
         version = syssur_model::version::APP_VERSION,
         git_sha = syssur_model::version::GIT_SHA,
@@ -134,7 +155,8 @@ async fn main() {
             tasks.shutdown().await;
         })
         .await
-        .expect("serve axum");
+        .context("serve Axum HTTP and WebSocket application")?;
+    Ok(())
 }
 
 async fn shutdown_signal() {

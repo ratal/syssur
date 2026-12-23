@@ -85,6 +85,23 @@ Commit messages should be concise and describe the change being made. Avoid gene
 
 ### Rust
 
+#### Error design
+
+- Use `thiserror` for errors returned from reusable library, domain, and
+  transport APIs. Preserve sources with `#[source]`/`#[from]`, and expose variants
+  for failures callers need to classify or recover from.
+- Use `anyhow` only inside binary/application composition roots when adding
+  operational context and propagating failures to one terminal boundary. Do not
+  expose `anyhow::Result` from public crate APIs.
+- Convert errors to a presentation DTO at CLI, HTTP, MCP, and UI boundaries.
+  Keep the displayed message stable and safe; include the full source chain only
+  in developer diagnostics.
+- Use `tracing` for operational logging. Record structured fields for the
+  operation and resource, and never log credentials, tokens, authorization
+  headers, or full unredacted callback/request payloads.
+- Use [`syssur_model::diagnostics::error_chain`](crates/syssur-model/src/diagnostics.rs)
+  when a boundary needs the complete source chain.
+
 - Follow standard Rust formatting:
 
   ```bash

@@ -1,3 +1,4 @@
+use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,27 +19,34 @@ mod commands;
 
 use self::cli_args::Cli;
 use self::cli_args::*;
-use self::commands::CommandError;
-
 #[tokio::main]
 async fn main() -> ExitCode {
+    match run().await {
+        Ok(exit_code) => exit_code,
+        Err(error) => {
+            eprintln!(
+                "Error: {}",
+                syssur_model::diagnostics::error_chain(error.as_ref())
+            );
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<ExitCode> {
     init_stderr_tracing();
     let cli = Cli::parse();
 
     if let Some(result) = commands::standalone::run(&cli).await {
-        return commands::outcome::finish(result);
+        return Ok(commands::outcome::finish(result));
     }
 
-    let (mut session, policy, dependencies) = match cli.ws.open_session_with_deps().await {
-        Ok(opened) => opened,
-        Err(error) => {
-            return commands::outcome::finish(Err(CommandError::new(
-                "Error loading workspace",
-                error,
-            )));
-        }
-    };
-    commands::outcome::finish(
+    let (mut session, policy, dependencies) = cli
+        .ws
+        .open_session_with_deps()
+        .await
+        .context("load workspace")?;
+    Ok(commands::outcome::finish(
         commands::workspace::run(&cli.ws, &mut session, policy, dependencies, cli.cmd).await,
-    )
+    ))
 }

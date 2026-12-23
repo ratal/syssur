@@ -333,15 +333,12 @@ pub fn save_theme_mode(
                 std::fs::create_dir_all(parent).map_err(|e| {
                     crate::app::settings_store::SettingsPersistenceError::Write {
                         path: parent.to_path_buf(),
-                        message: format!("create theme config directory: {e}"),
+                        source: e,
                     }
                 })?;
             }
             std::fs::write(&path, json).map_err(|e| {
-                crate::app::settings_store::SettingsPersistenceError::Write {
-                    path,
-                    message: e.to_string(),
-                }
+                crate::app::settings_store::SettingsPersistenceError::Write { path, source: e }
             })?;
             return Ok(());
         }

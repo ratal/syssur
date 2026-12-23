@@ -15,6 +15,7 @@ syssur-alm = { workspace = true }
 syssur-cmd = { workspace = true }
 syssur-sim = { workspace = true }
 axum = { workspace = true }
+anyhow = { workspace = true }
 base64 = { workspace = true }
 futures-util = { workspace = true }
 ring = { workspace = true }
