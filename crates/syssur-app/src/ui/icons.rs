@@ -20,6 +20,9 @@ pub enum UiIcon {
     Inspector,
     Fit,
     Focus,
+    CollapseAll,
+    ExpandAll,
+    Reveal,
     PortLabels,
     Help,
     AlmSync,
@@ -251,6 +254,56 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: UiIcon, color: Colo
         UiIcon::Focus => {
             painter.circle_stroke(c, r * 0.72, stroke);
             painter.circle_filled(c, r * 0.26, color);
+        }
+        UiIcon::CollapseAll => {
+            for (y, direction) in [(c.y - r * 0.52, 1.0), (c.y + r * 0.52, -1.0)] {
+                painter.line_segment(
+                    [
+                        pos2(c.x - r, y - direction * r * 0.28),
+                        pos2(c.x, y + direction * r * 0.12),
+                    ],
+                    stroke,
+                );
+                painter.line_segment(
+                    [
+                        pos2(c.x, y + direction * r * 0.12),
+                        pos2(c.x + r, y - direction * r * 0.28),
+                    ],
+                    stroke,
+                );
+            }
+            painter.line_segment(
+                [pos2(c.x - r, c.y), pos2(c.x + r, c.y)],
+                Stroke::new(stroke.width * 0.8, color.gamma_multiply(0.65)),
+            );
+        }
+        UiIcon::ExpandAll => {
+            for (y, direction) in [(c.y - r * 0.35, -1.0), (c.y + r * 0.35, 1.0)] {
+                painter.line_segment(
+                    [
+                        pos2(c.x - r, y - direction * r * 0.28),
+                        pos2(c.x, y + direction * r * 0.12),
+                    ],
+                    stroke,
+                );
+                painter.line_segment(
+                    [
+                        pos2(c.x, y + direction * r * 0.12),
+                        pos2(c.x + r, y - direction * r * 0.28),
+                    ],
+                    stroke,
+                );
+            }
+        }
+        UiIcon::Reveal => {
+            let extent = r * 0.82;
+            let arm = r * 0.34;
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = pos2(c.x + sx * extent, c.y + sy * extent);
+                painter.line_segment([corner, pos2(corner.x - sx * arm, corner.y)], stroke);
+                painter.line_segment([corner, pos2(corner.x, corner.y - sy * arm)], stroke);
+            }
+            painter.circle_filled(c, r * 0.18, color);
         }
         UiIcon::PortLabels => {
             let tag = Rect::from_center_size(c, vec2(r * 1.75, r * 1.05));

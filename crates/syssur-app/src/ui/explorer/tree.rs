@@ -9,6 +9,8 @@ use crate::i18n::{tr, tr_args, FluentValue, TextKey};
 use crate::ui::inspector::SelectedTarget;
 use crate::ui::theme::ThemePalette;
 use egui::{Color32, RichText, Stroke, StrokeKind, TextEdit, Ui};
+use std::cell::RefCell;
+use std::rc::Rc;
 use syssur_cmd::{SyssurCommand, TransferMode};
 use syssur_model::{
     ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstanceNode,
@@ -19,6 +21,28 @@ pub(super) struct ExplorerTreeView<'a> {
     pub graph: &'a DefinitionGraph,
     pub selected_target: &'a SelectedTarget,
     pub filter_q: &'a str,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExplorerVisibleRow {
+    pub id: ElementId,
+    pub depth: usize,
+    pub can_expand: bool,
+    pub expanded: bool,
+    pub has_focus: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExplorerNavigation {
+    pub open_override: Option<bool>,
+    pub node_open: Option<(ElementId, bool)>,
+    pub reveal_target: Option<ElementId>,
+    pub scroll_target: Option<ElementId>,
+    pub focused_id: Option<ElementId>,
+    pub pending_focus: Option<ElementId>,
+    pub filter_active: bool,
+    pub visible_rows: Rc<RefCell<Vec<ExplorerVisibleRow>>>,
+    pub row_focus_request: Rc<RefCell<Option<ElementId>>>,
 }
 
 struct ExplorerRowSpec<'a> {
@@ -61,7 +85,7 @@ pub(super) fn render_explorer_package(
     let header_resp = explorer_collapsing_with_icon(
         ui,
         ("exp_pkg", pkg.id.as_str()),
-        true,
+        depth == 0,
         depth,
         ExplorerRowSpec {
             selected: pkg_selected,
@@ -72,6 +96,7 @@ pub(super) fn render_explorer_package(
             payload: draggable_pkg,
             cut_tag: cut_tag_for(locale, clipboard, &pkg.id),
         },
+        actions.navigation.clone(),
         |ui| {
             let child_depth = depth + 1;
             let mut child_pkgs: Vec<_> = graph
@@ -119,6 +144,7 @@ pub(super) fn render_explorer_package(
                         payload: None,
                         cut_tag: None,
                     },
+                    actions.navigation.clone(),
                     |ui| {
                         let row_h = explorer_row_height(ui);
                         for mid in &pkg.filtered_members {
@@ -361,6 +387,7 @@ pub(super) fn render_explorer_namespace_members(
                 payload: Some(v.id.clone()),
                 cut_tag: cut_tag_for(locale, clipboard, &v.id),
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.open_view_id = Some(v.id.clone());
@@ -418,6 +445,7 @@ pub(super) fn render_explorer_namespace_members(
                 payload: Some(pd.id.clone()),
                 cut_tag: cut_tag_for(locale, clipboard, &pd.id),
             },
+            &actions.navigation,
         );
         let default_view = if graph.sequences.contains_key(&pd.id) {
             ViewKind::Sequence
@@ -471,6 +499,7 @@ pub(super) fn render_explorer_namespace_members(
                 payload: Some(pdef.id.clone()),
                 cut_tag: cut_tag_for(locale, clipboard, &pdef.id),
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.select_elem = Some(pdef.id.clone());
@@ -542,6 +571,7 @@ pub(super) fn render_explorer_namespace_members(
                 payload: Some(req.id.clone()),
                 cut_tag: cut_tag_for(locale, clipboard, &req.id),
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.select_elem = Some(req.id.clone());
@@ -610,6 +640,7 @@ pub(super) fn render_explorer_namespace_members(
                 payload: Some(elem.id.clone()),
                 cut_tag: cut_tag_for(locale, clipboard, &elem.id),
             },
+            &actions.navigation,
         );
         let inspect_kind = if graph.sequences.contains_key(&elem.id) {
             Some(ViewKind::Sequence)
@@ -889,7 +920,14 @@ fn paint_tree_chevron(ui: &Ui, rect: egui::Rect, openness: f32, hovered: bool) {
         .add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
 }
 
-fn explorer_icon_row_inner(ui: &mut Ui, spec: ExplorerRowSpec<'_>) -> egui::Response {
+fn explorer_icon_row_inner(
+    ui: &mut Ui,
+    spec: ExplorerRowSpec<'_>,
+    depth: usize,
+    can_expand: bool,
+    expanded: bool,
+    navigation: &ExplorerNavigation,
+) -> egui::Response {
     let ExplorerRowSpec {
         selected,
         category,
@@ -978,6 +1016,15 @@ fn explorer_icon_row_inner(ui: &mut Ui, spec: ExplorerRowSpec<'_>) -> egui::Resp
         ui.painter().galley(galley_pos, galley, text_color);
     }
 
+    record_visible_row(
+        &resp,
+        payload.clone(),
+        depth,
+        can_expand,
+        expanded,
+        ui,
+        navigation,
+    );
     if let Some(p) = payload {
         let tip = p.as_str().to_string();
         resp.dnd_set_drag_payload(p);
@@ -986,12 +1033,17 @@ fn explorer_icon_row_inner(ui: &mut Ui, spec: ExplorerRowSpec<'_>) -> egui::Resp
     resp
 }
 
-fn explorer_icon_row(ui: &mut Ui, depth: usize, spec: ExplorerRowSpec<'_>) -> egui::Response {
+fn explorer_icon_row(
+    ui: &mut Ui,
+    depth: usize,
+    spec: ExplorerRowSpec<'_>,
+    navigation: &ExplorerNavigation,
+) -> egui::Response {
     let row_height = explorer_row_height(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         paint_tree_indent(ui, depth, row_height, false);
-        explorer_icon_row_inner(ui, spec)
+        explorer_icon_row_inner(ui, spec, depth, false, false, navigation)
     })
     .inner
 }
@@ -1002,6 +1054,7 @@ fn explorer_collapsing_with_icon(
     default_open: bool,
     depth: usize,
     spec: ExplorerRowSpec<'_>,
+    navigation: ExplorerNavigation,
     add_body: impl FnOnce(&mut Ui),
 ) -> egui::Response {
     let id = ui.make_persistent_id(id_salt);
@@ -1011,6 +1064,29 @@ fn explorer_collapsing_with_icon(
         id,
         default_open,
     );
+    let row_id = spec.payload.as_ref();
+    let mut requested_open = navigation.open_override;
+    if let (Some(row_id), Some((target, open))) = (row_id, navigation.node_open.as_ref()) {
+        if row_id == target {
+            requested_open = Some(*open);
+        }
+    }
+    if navigation.filter_active
+        || row_id.is_some_and(|row_id| {
+            navigation.reveal_target.as_ref().is_some_and(|target| {
+                target == row_id
+                    || target
+                        .as_str()
+                        .starts_with(&format!("{}::", row_id.as_str()))
+            })
+        })
+    {
+        requested_open = Some(true);
+    }
+    if let Some(open) = requested_open {
+        state.set_open(open);
+    }
+    let expanded = state.is_open();
     let header_resp = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -1028,12 +1104,56 @@ fn explorer_collapsing_with_icon(
                 state.openness(ui.ctx()),
                 toggle_resp.hovered(),
             );
-            explorer_icon_row_inner(ui, spec)
+            explorer_icon_row_inner(ui, spec, depth, true, expanded, &navigation)
         })
         .inner;
     state.show_body_unindented(ui, add_body);
     state.store(ui.ctx());
     header_resp
+}
+
+fn record_visible_row(
+    response: &egui::Response,
+    payload: Option<ElementId>,
+    depth: usize,
+    can_expand: bool,
+    expanded: bool,
+    ui: &mut Ui,
+    navigation: &ExplorerNavigation,
+) {
+    let Some(id) = payload else {
+        return;
+    };
+    if response.clicked() {
+        response.request_focus();
+        *navigation.row_focus_request.borrow_mut() = Some(id.clone());
+    }
+    if navigation.pending_focus.as_ref() == Some(&id) {
+        response.request_focus();
+    }
+    let keyboard_focused = navigation.focused_id.as_ref() == Some(&id)
+        || navigation.row_focus_request.borrow().as_ref() == Some(&id);
+    if keyboard_focused {
+        ui.painter().rect_stroke(
+            response.rect.shrink(1.0),
+            3.0,
+            Stroke::new(1.0, ui.visuals().strong_text_color().gamma_multiply(0.9)),
+            StrokeKind::Inside,
+        );
+    }
+    if navigation.scroll_target.as_ref() == Some(&id) {
+        response.scroll_to_me(Some(egui::Align::Center));
+    }
+    navigation
+        .visible_rows
+        .borrow_mut()
+        .push(ExplorerVisibleRow {
+            id,
+            depth,
+            can_expand,
+            expanded,
+            has_focus: response.has_focus(),
+        });
 }
 
 fn render_explorer_part(
@@ -1064,6 +1184,7 @@ fn render_explorer_part(
                 payload: Some(part.id.clone()),
                 cut_tag,
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.select_elem = Some(part.id.clone());
@@ -1095,6 +1216,7 @@ fn render_explorer_part(
                 payload: Some(part.id.clone()),
                 cut_tag,
             },
+            actions.navigation.clone(),
             |ui| {
                 for child in &part.nested_parts {
                     render_explorer_part(ui, child, depth + 1, false, selected_target, actions);
@@ -1160,6 +1282,7 @@ fn render_explorer_action(
                 payload: Some(act.id.clone()),
                 cut_tag,
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.select_elem = Some(act.id.clone());
@@ -1188,6 +1311,7 @@ fn render_explorer_action(
                 payload: Some(act.id.clone()),
                 cut_tag,
             },
+            actions.navigation.clone(),
             |ui| {
                 for child in &act.children {
                     render_explorer_action(ui, child, depth + 1, selected_target, actions);
@@ -1235,6 +1359,7 @@ fn render_explorer_state(
                 payload: Some(st.id.clone()),
                 cut_tag,
             },
+            &actions.navigation,
         );
         if resp.clicked() {
             actions.select_elem = Some(st.id.clone());
@@ -1263,6 +1388,7 @@ fn render_explorer_state(
                 payload: Some(st.id.clone()),
                 cut_tag,
             },
+            actions.navigation.clone(),
             |ui| {
                 for child in &st.children {
                     render_explorer_state(ui, child, depth + 1, selected_target, actions);
