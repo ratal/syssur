@@ -209,14 +209,7 @@ fn explorer_search_results(graph: &DefinitionGraph, query: &str) -> Vec<Explorer
         collect_parts(&mut results, query, part);
     }
     for port in graph.port_defs.values() {
-        push_if_matching(
-            &mut results,
-            query,
-            &port.id,
-            &port.name,
-            "port def",
-            None,
-        );
+        push_if_matching(&mut results, query, &port.id, &port.name, "port def", None);
     }
     for action in graph.actions.values() {
         collect_actions(&mut results, query, action);
@@ -277,7 +270,9 @@ fn render_explorer_search_results(
         let selected = selected_element_id(selected_target) == Some(&result.id);
         let response = ui.add_sized(
             [ui.available_width(), 22.0],
-            egui::Button::new(result.label).frame(false).selected(selected),
+            egui::Button::new(result.label)
+                .frame(false)
+                .selected(selected),
         );
         if response.clicked() {
             response.request_focus();
@@ -668,8 +663,7 @@ impl SyssurApp {
                                 0,
                                 &mut actions,
                             )
-                        {
-                        }
+                        {}
                     }
                     ExplorerTab::Instances => {
                         if let Some(tree) =
@@ -808,8 +802,7 @@ impl SyssurApp {
                     }
                 }
                 if let Some(elem) = actions.select_elem {
-                    self.inspector.selected_target = SelectedTarget::Element(elem);
-                    self.inspector.tab = InspectorTab::Details;
+                    self.select_model_target(SelectedTarget::Element(elem));
                 }
                 if let Some(name) = unmount_lib {
                     self.unmount_external_library(&name);

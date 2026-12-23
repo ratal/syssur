@@ -2,6 +2,10 @@
 
 settings-tab-editor = 편집기
 editor-heading = SysML v2 코드 편집기
+editor-quick-open = 파일 빠른 열기 (Ctrl/Cmd+P)
+editor-quick-open-hint = 프로젝트 파일 검색…
+editor-no-files-found = 일치하는 파일이 없습니다
+editor-more-files = { $count }개 더보기
 editor-syntax-highlighting = AST 기반 SysML v2 구문 강조
 editor-line-numbers = 줄 번호 및 여백 심각도 점 표시
 editor-sticky-scroll = 스티키 스크롤 (상위 헤더 고정)

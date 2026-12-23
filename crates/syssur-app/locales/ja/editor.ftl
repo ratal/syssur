@@ -2,6 +2,10 @@
 
 settings-tab-editor = エディター
 editor-heading = SysML v2 コードエディター
+editor-quick-open = ファイルをクイックオープン (Ctrl/Cmd+P)
+editor-quick-open-hint = プロジェクトファイルを検索…
+editor-no-files-found = 一致するファイルはありません
+editor-more-files = 他 { $count } 件
 editor-syntax-highlighting = AST ベースの SysML v2 構文ハイライト
 editor-line-numbers = 行番号とガター重要度ドットを表示
 editor-sticky-scroll = スティッキースクロール（親ヘッダーを固定表示）

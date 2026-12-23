@@ -2,6 +2,10 @@
 
 settings-tab-editor = 编辑器
 editor-heading = SysML v2 代码编辑器
+editor-quick-open = 快速打开文件 (Ctrl/Cmd+P)
+editor-quick-open-hint = 搜索项目文件…
+editor-no-files-found = 没有匹配的文件
+editor-more-files = 另有 { $count } 个
 editor-syntax-highlighting = 基于 AST 的 SysML v2 语法高亮
 editor-line-numbers = 显示行号与侧边栏严重程度标记
 editor-sticky-scroll = 粘性滚动（固定上级作用域标题）

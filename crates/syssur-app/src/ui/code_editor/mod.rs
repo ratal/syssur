@@ -15,7 +15,8 @@ use crate::app::EditorSettings;
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::inspector::{InspectorAction, InspectorDraft, SelectedTarget};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use syssur_collab::ProjectCollab;
 use syssur_lang::completion::{complete_at, CompletionItem};
 use syssur_lang::highlight::{highlight_sysml, HighlightSpan};
@@ -39,6 +40,140 @@ pub struct CodeEditorState {
     pub ac_dismissed_cursor: Option<usize>,
     pub ac_last_cursor_byte: Option<usize>,
     pub last_seen_len: usize,
+    pub recent_files: Vec<String>,
+    pub quick_open: bool,
+    pub quick_open_query: String,
+    pub quick_open_selected: usize,
+    pub quick_open_focus_requests: u8,
+}
+
+impl CodeEditorState {
+    fn reconcile_recent_files(&mut self, files: &[String], active_file: &str) {
+        let available: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+        self.recent_files
+            .retain(|file| available.contains(file.as_str()));
+        for file in files {
+            if !self.recent_files.contains(file) {
+                self.recent_files.push(file.clone());
+            }
+        }
+        self.promote_recent_file(active_file);
+    }
+
+    pub(crate) fn promote_recent_file(&mut self, file: &str) {
+        if file.is_empty() {
+            return;
+        }
+        self.recent_files.retain(|candidate| candidate != file);
+        self.recent_files.insert(0, file.to_string());
+    }
+}
+
+fn fuzzy_file_score(path: &str, query: &str) -> Option<i32> {
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let path_lower = path.to_ascii_lowercase();
+    let file_lower = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    if file_lower == query {
+        return Some(1200);
+    }
+    if file_lower.starts_with(&query) {
+        return Some(1000);
+    }
+    if let Some(index) = file_lower.find(&query) {
+        return Some(800 - index.min(200) as i32);
+    }
+    if let Some(index) = path_lower.find(&query) {
+        return Some(600 - index.min(200) as i32);
+    }
+    let mut chars = query.chars().filter(|ch| !ch.is_whitespace());
+    let Some(mut expected) = chars.next() else {
+        return Some(0);
+    };
+    let mut matched = 0;
+    for ch in path_lower.chars() {
+        if ch == expected {
+            matched += 1;
+            match chars.next() {
+                Some(next) => expected = next,
+                None => return Some(200 + matched),
+            }
+        }
+    }
+    None
+}
+
+fn duplicate_file_labels(files: &[String]) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::<String, Vec<String>>::new();
+    for file in files {
+        let name = Path::new(file)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(file)
+            .to_string();
+        names.entry(name).or_default().push(file.clone());
+    }
+    let mut labels = BTreeMap::new();
+    for (name, paths) in names {
+        let duplicate = paths.len() > 1;
+        for path in paths {
+            let parent = Path::new(&path)
+                .parent()
+                .and_then(|parent| parent.to_str())
+                .filter(|parent| !parent.is_empty() && *parent != ".");
+            let label = if !duplicate || parent.is_none() {
+                name.clone()
+            } else {
+                format!("{}/{}", parent.unwrap_or(""), name)
+            };
+            labels.insert(path, label);
+        }
+    }
+    labels
+}
+
+fn file_tab_width(label: &str) -> f32 {
+    (label.chars().count() as f32 * 7.0 + 28.0).clamp(68.0, 170.0)
+}
+
+fn adaptive_file_tabs(
+    recent_files: &[String],
+    active_file: &str,
+    labels: &BTreeMap<String, String>,
+    available_width: f32,
+) -> (Vec<String>, Vec<String>) {
+    let mut ordered = Vec::new();
+    if !active_file.is_empty() && labels.contains_key(active_file) {
+        ordered.push(active_file.to_string());
+    }
+    for file in recent_files {
+        if file != active_file && labels.contains_key(file) && !ordered.contains(file) {
+            ordered.push(file.clone());
+        }
+    }
+    let mut visible = Vec::new();
+    let mut hidden = Vec::new();
+    let reserved = 120.0;
+    let mut used = reserved;
+    for file in ordered {
+        let width = labels
+            .get(&file)
+            .map(|label| file_tab_width(label))
+            .unwrap_or(90.0);
+        if visible.is_empty() || used + width + 4.0 <= available_width {
+            visible.push(file);
+            used += width + 4.0;
+        } else {
+            hidden.push(file);
+        }
+    }
+    (visible, hidden)
 }
 
 fn fnv1a64(s: &str) -> u64 {
@@ -215,6 +350,152 @@ pub struct CodeTabContext<'a> {
     pub locale: Locale,
 }
 
+fn quick_open_files(files: &[String], recent_files: &[String], query: &str) -> Vec<(String, i32)> {
+    let mut recent_rank: BTreeMap<&str, i32> = BTreeMap::new();
+    for (index, file) in recent_files.iter().enumerate() {
+        recent_rank.insert(file, -(index as i32));
+    }
+    let mut results: Vec<_> = files
+        .iter()
+        .filter_map(|file| {
+            fuzzy_file_score(file, query).map(|score| {
+                let rank = score * 10 + recent_rank.get(file.as_str()).copied().unwrap_or(-10000);
+                (file.clone(), rank)
+            })
+        })
+        .collect();
+    results.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    results
+}
+
+fn show_quick_open(
+    ui: &mut Ui,
+    draft: &mut InspectorDraft,
+    files: &[String],
+    locale: Locale,
+) -> Option<String> {
+    if ui.input_mut(|input| {
+        input.consume_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND,
+            egui::Key::P,
+        ))
+    }) {
+        draft.code_editor.quick_open = true;
+        draft.code_editor.quick_open_query.clear();
+        draft.code_editor.quick_open_selected = 0;
+        draft.code_editor.quick_open_focus_requests = 2;
+    }
+    if !draft.code_editor.quick_open {
+        return None;
+    }
+
+    let results = quick_open_files(
+        files,
+        &draft.code_editor.recent_files,
+        &draft.code_editor.quick_open_query,
+    );
+    if results.is_empty() {
+        draft.code_editor.quick_open_selected = 0;
+    } else {
+        draft.code_editor.quick_open_selected = draft
+            .code_editor
+            .quick_open_selected
+            .min(results.len().saturating_sub(1));
+    }
+    let escape = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    if escape {
+        draft.code_editor.quick_open = false;
+        return None;
+    }
+    let key_move = ui.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+            Some(1_i32)
+        } else if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+            Some(-1_i32)
+        } else {
+            None
+        }
+    });
+    if let Some(delta) = key_move {
+        if !results.is_empty() {
+            let len = results.len() as i32;
+            draft.code_editor.quick_open_selected =
+                (draft.code_editor.quick_open_selected as i32 + delta).rem_euclid(len) as usize;
+        }
+    }
+    let enter = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    if enter {
+        if let Some((file, _)) = results.get(draft.code_editor.quick_open_selected) {
+            let file = file.clone();
+            draft.code_editor.quick_open = false;
+            draft.code_editor.promote_recent_file(&file);
+            return Some(file);
+        }
+    }
+
+    let mut chosen = None;
+    let screen = ui.ctx().viewport_rect();
+    let width = (screen.width() - 32.0).clamp(320.0, 620.0);
+    let labels = duplicate_file_labels(files);
+    egui::Area::new(egui::Id::unique("syssur_file_quick_open"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(egui::pos2(
+            screen.center().x - width * 0.5,
+            screen.top() + 70.0,
+        ))
+        .default_size(egui::vec2(width, 360.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::window(ui.style())
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    let response = ui.add(
+                        TextEdit::singleline(&mut draft.code_editor.quick_open_query)
+                            .id(egui::Id::unique("syssur_file_quick_open_input"))
+                            .desired_width(width)
+                            .hint_text(tr(locale, TextKey::EditorQuickOpenHint)),
+                    );
+                    if draft.code_editor.quick_open_focus_requests > 0 {
+                        response.request_focus();
+                        draft.code_editor.quick_open_focus_requests -= 1;
+                        ui.ctx().request_repaint();
+                    }
+                    if response.changed() {
+                        draft.code_editor.quick_open_selected = 0;
+                    }
+                    ui.separator();
+                    if results.is_empty() {
+                        ui.label(tr(locale, TextKey::EditorNoFilesFound));
+                    } else {
+                        ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                            for (index, (file, _)) in results.iter().enumerate() {
+                                let selected = index == draft.code_editor.quick_open_selected;
+                                let response = ui.add_sized(
+                                    [width, 27.0],
+                                    egui::Button::new(
+                                        labels.get(file).cloned().unwrap_or_else(|| file.clone()),
+                                    )
+                                    .frame(false)
+                                    .selected(selected),
+                                );
+                                if selected {
+                                    response.scroll_to_me(Some(egui::Align::Center));
+                                }
+                                if response.clicked() {
+                                    chosen = Some(file.clone());
+                                }
+                            }
+                        });
+                    }
+                });
+        });
+    if let Some(ref file) = chosen {
+        draft.code_editor.quick_open = false;
+        draft.code_editor.promote_recent_file(&file);
+    }
+    chosen
+}
+
 pub fn show_code_tab(
     ui: &mut Ui,
     draft: &mut InspectorDraft,
@@ -247,19 +528,81 @@ pub fn show_code_tab(
         _ => None,
     };
 
-    ui.horizontal_wrapped(|ui| {
-        let filenames: Vec<String> = collab.files.keys().cloned().collect();
-        for fname in filenames {
+    let filenames: Vec<String> = collab.files.keys().cloned().collect();
+    draft
+        .code_editor
+        .reconcile_recent_files(&filenames, active_file);
+    let file_labels = duplicate_file_labels(&filenames);
+    let (visible_files, hidden_files) = adaptive_file_tabs(
+        &draft.code_editor.recent_files,
+        active_file,
+        &file_labels,
+        ui.available_width(),
+    );
+
+    ui.horizontal(|ui| {
+        for fname in &visible_files {
             let is_active = library_view.is_none() && active_file == fname;
-            if ui.selectable_label(is_active, &fname).clicked() {
+            let label = file_labels
+                .get(fname)
+                .cloned()
+                .unwrap_or_else(|| fname.clone());
+            let response = ui.add_sized(
+                [file_tab_width(&label), 24.0],
+                egui::Button::new(label).frame(false).selected(is_active),
+            );
+            response.clone().on_hover_text(fname);
+            if response.clicked() {
                 if !draft.code_search.is_empty() {
                     draft.code_search_index = 0;
                     draft.code_search_scroll_pending = true;
                 }
                 draft.code_editor.ac_open = false;
-                action = Some(InspectorAction::SelectFile(fname));
+                draft.code_editor.promote_recent_file(fname);
+                action = Some(InspectorAction::SelectFile(fname.clone()));
             }
         }
+        if !hidden_files.is_empty() {
+            ui.menu_button(
+                tr_args(
+                    locale,
+                    "editor-more-files",
+                    &[("count", FluentValue::from(hidden_files.len()))],
+                ),
+                |ui| {
+                    ui.set_min_width(240.0);
+                    for fname in &hidden_files {
+                        let label = file_labels
+                            .get(fname)
+                            .cloned()
+                            .unwrap_or_else(|| fname.clone());
+                        let response = ui.selectable_label(active_file == fname, label);
+                        response.clone().on_hover_text(fname);
+                        if response.clicked() {
+                            draft.code_editor.promote_recent_file(fname);
+                            action = Some(InspectorAction::SelectFile(fname.clone()));
+                            ui.close();
+                        }
+                    }
+                },
+            );
+        }
+        let quick_open = ui
+            .small_button("⌕")
+            .on_hover_text(tr(locale, TextKey::EditorQuickOpen));
+        if quick_open.clicked() {
+            draft.code_editor.quick_open = true;
+            draft.code_editor.quick_open_query.clear();
+            draft.code_editor.quick_open_selected = 0;
+            draft.code_editor.quick_open_focus_requests = 2;
+        }
+    });
+
+    if let Some(file) = show_quick_open(ui, draft, &filenames, locale) {
+        action = Some(InspectorAction::SelectFile(file));
+    }
+
+    ui.horizontal(|ui| {
         if library_view.is_none() && ui.button(tr(locale, TextKey::Format)).clicked() {
             action = Some(InspectorAction::FormatFile {
                 file: active_file.to_string(),
@@ -1186,6 +1529,83 @@ mod tests {
         assert_eq!(
             full_line,
             "[WARN] [vehicle.sysml:2:5] unresolved reference `DiagramLayout`"
+        );
+    }
+
+    #[test]
+    fn recent_files_reconcile_and_promote_the_active_file() {
+        let files = vec![
+            "models/a.sysml".to_string(),
+            "models/b.sysml".to_string(),
+            "models/c.sysml".to_string(),
+        ];
+        let mut state = CodeEditorState {
+            recent_files: vec!["deleted.sysml".into(), "models/c.sysml".into()],
+            ..Default::default()
+        };
+
+        state.reconcile_recent_files(&files, "models/b.sysml");
+
+        assert_eq!(
+            state.recent_files.first().map(String::as_str),
+            Some("models/b.sysml")
+        );
+        assert!(!state.recent_files.contains(&"deleted.sysml".to_string()));
+        assert_eq!(state.recent_files.len(), files.len());
+    }
+
+    #[test]
+    fn duplicate_basenames_include_a_distinguishing_parent() {
+        let files = vec![
+            "vehicle/powertrain/model.sysml".to_string(),
+            "vehicle/safety/model.sysml".to_string(),
+            "vehicle/overview.sysml".to_string(),
+        ];
+        let labels = duplicate_file_labels(&files);
+
+        assert_eq!(
+            labels["vehicle/powertrain/model.sysml"],
+            "vehicle/powertrain/model.sysml"
+        );
+        assert_eq!(
+            labels["vehicle/safety/model.sysml"],
+            "vehicle/safety/model.sysml"
+        );
+        assert_eq!(labels["vehicle/overview.sysml"], "overview.sysml");
+    }
+
+    #[test]
+    fn adaptive_tabs_keep_the_active_file_visible_and_overflow_the_rest() {
+        let files = vec![
+            "active.sysml".to_string(),
+            "very-long-recent-model-name.sysml".to_string(),
+            "short.sysml".to_string(),
+        ];
+        let labels = duplicate_file_labels(&files);
+        let (visible, hidden) = adaptive_file_tabs(&files, "active.sysml", &labels, 210.0);
+
+        assert_eq!(visible.first().map(String::as_str), Some("active.sysml"));
+        assert!(!hidden.contains(&"active.sysml".to_string()));
+        assert_eq!(visible.len() + hidden.len(), files.len());
+    }
+
+    #[test]
+    fn quick_open_fuzzy_scores_rank_filename_matches_and_recent_files() {
+        let files = vec![
+            "models/powertrain/controller.sysml".to_string(),
+            "models/safety/braking.sysml".to_string(),
+            "models/vehicle.sysml".to_string(),
+        ];
+        let filename_match =
+            quick_open_files(&files, &["models/safety/braking.sysml".into()], "brak");
+        assert_eq!(
+            filename_match.first().map(|(file, _)| file.as_str()),
+            Some("models/safety/braking.sysml")
+        );
+        let no_query = quick_open_files(&files, &["models/safety/braking.sysml".into()], "");
+        assert_eq!(
+            no_query.first().map(|(file, _)| file.as_str()),
+            Some("models/safety/braking.sysml")
         );
     }
 }

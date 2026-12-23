@@ -9,6 +9,43 @@ use syssur_layout::Point2;
 use syssur_model::{InstancePath, RelationshipKind, ViewKind};
 
 impl SyssurApp {
+    pub(crate) fn select_model_target(&mut self, target: SelectedTarget) {
+        let follow_source = self.inspector.open && self.inspector.tab == InspectorTab::Code;
+        self.inspector.selected_target = target.clone();
+        if !follow_source {
+            self.inspector.tab = InspectorTab::Details;
+            return;
+        }
+
+        let source = match &target {
+            SelectedTarget::Element(element_id) | SelectedTarget::Node { element_id, .. } => {
+                crate::ui::inspector::element_source_span(&self.graph, element_id)
+            }
+            SelectedTarget::Edge {
+                span: Some(span),
+                file,
+                ..
+            } => Some((file.clone(), span.start, span.end)),
+            _ => None,
+        };
+        let Some((file, start, end)) =
+            source.filter(|(file, _, _)| !file.is_empty() && self.collab.files.contains_key(file))
+        else {
+            return;
+        };
+        self.active_file = file.clone();
+        self.inspector.draft.code_editor.promote_recent_file(&file);
+        self.inspector.draft.code_editor.pending_jump = Some((file.clone(), start, end));
+        #[cfg(target_arch = "wasm32")]
+        if crate::vscode::is_vscode_host() {
+            let _ = crate::vscode::post_to_host(&crate::vscode::AppToHostMessage::OpenFileAtSpan {
+                path: file,
+                byte_start: start,
+                byte_end: end,
+            });
+        }
+    }
+
     pub(crate) fn handle_canvas_action(
         &mut self,
         tab_id: usize,
@@ -252,11 +289,10 @@ impl SyssurApp {
             }
             CanvasAction::SelectNode { path } => {
                 if let Some(leaf) = path.leaf().cloned() {
-                    self.inspector.tab = InspectorTab::Details;
-                    self.inspector.selected_target = SelectedTarget::Node {
+                    self.select_model_target(SelectedTarget::Node {
                         path,
                         element_id: leaf,
-                    };
+                    });
                 }
             }
             CanvasAction::SelectPort {
@@ -381,8 +417,7 @@ impl SyssurApp {
             }
             CanvasAction::SelectEdge { index } => {
                 if let Some(target) = self.resolve_edge_target(tab_id, index) {
-                    self.inspector.tab = InspectorTab::Details;
-                    self.inspector.selected_target = target;
+                    self.select_model_target(target);
                 }
             }
             CanvasAction::DeleteEdge { index } => {

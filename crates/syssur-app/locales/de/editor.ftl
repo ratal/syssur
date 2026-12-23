@@ -2,6 +2,10 @@
 
 settings-tab-editor = Editor
 editor-heading = SysML-v2-Code-Editor
+editor-quick-open = Dateien schnell öffnen (Strg/Cmd+P)
+editor-quick-open-hint = Projektdateien durchsuchen…
+editor-no-files-found = Keine Dateien gefunden
+editor-more-files = { $count } weitere
 editor-syntax-highlighting = AST-basierte SysML-v2-Syntaxhervorhebung
 editor-line-numbers = Zeilennummern & Schweregrad-Punkte anzeigen
 editor-sticky-scroll = Sticky Scroll (übergeordnete Kopfzeilen anheften)

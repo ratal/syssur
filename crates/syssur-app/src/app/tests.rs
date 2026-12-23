@@ -1,9 +1,74 @@
 use super::SyssurApp;
 use crate::canvas::{CanvasAction, PortEndpoint};
 use crate::io::ProjectPreset;
-use crate::ui::inspector::SelectedTarget;
+use crate::ui::inspector::{InspectorTab, SelectedTarget};
 use syssur_layout::{LayoutDirection, Point2};
 use syssur_model::{ElementId, ViewKind};
+
+#[test]
+fn code_tab_selection_follows_element_source_and_promotes_its_file() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![
+            (
+                "models/alpha.sysml".into(),
+                "package Alpha { part def Sensor; }\n".into(),
+            ),
+            (
+                "models/beta.sysml".into(),
+                "package Beta { part def Motor; }\n".into(),
+            ),
+        ],
+        true,
+    );
+    app.inspector.tab = InspectorTab::Code;
+
+    let target = ElementId::new("Beta::Motor");
+    app.select_model_target(SelectedTarget::Element(target.clone()));
+
+    assert_eq!(app.inspector.tab, InspectorTab::Code);
+    assert_eq!(app.active_file, "models/beta.sysml");
+    assert_eq!(
+        app.inspector
+            .draft
+            .code_editor
+            .recent_files
+            .first()
+            .map(String::as_str),
+        Some("models/beta.sysml")
+    );
+    assert_eq!(
+        app.inspector.selected_target,
+        SelectedTarget::Element(target)
+    );
+    let (file, start, end) = app
+        .inspector
+        .draft
+        .code_editor
+        .pending_jump
+        .as_ref()
+        .expect("selection should schedule an exact source jump");
+    assert_eq!(file, "models/beta.sysml");
+    assert!(*start < *end);
+}
+
+#[test]
+fn selection_opens_details_when_code_tab_is_not_active() {
+    let mut app = SyssurApp::default();
+    app.open_imported_files(
+        vec![(
+            "models/alpha.sysml".into(),
+            "package Alpha { part def Sensor; }\n".into(),
+        )],
+        true,
+    );
+    app.inspector.tab = InspectorTab::Details;
+
+    app.select_model_target(SelectedTarget::Element(ElementId::new("Alpha::Sensor")));
+
+    assert_eq!(app.inspector.tab, InspectorTab::Details);
+    assert!(app.inspector.draft.code_editor.pending_jump.is_none());
+}
 
 #[test]
 fn doorbell_and_rover_presets_build_non_empty_layouts() {
