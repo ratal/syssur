@@ -117,6 +117,24 @@ fn tool_err(message: impl Into<String>) -> Value {
     })
 }
 
+#[derive(Debug)]
+pub(super) struct ToolError(String);
+
+impl ToolError {
+    pub(super) fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+pub(super) type ToolResult = Result<Value, ToolError>;
+
+fn render_tool_result(result: ToolResult) -> Value {
+    match result {
+        Ok(payload) => tool_ok(payload),
+        Err(error) => tool_err(error.0),
+    }
+}
+
 pub async fn handle_jsonrpc(state: &McpServerState, req: Value) -> Option<Value> {
     let id = req.get("id").cloned();
     let Some(method) = req.get("method").and_then(Value::as_str) else {
@@ -204,9 +222,17 @@ async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
             {
                 Ok(outcome) => {
                     let is_err = outcome.rolled_back || outcome.error.is_some();
-                    let val = serde_json::to_value(&outcome).unwrap_or(Value::Null);
+                    let val = match serde_json::to_value(&outcome) {
+                        Ok(value) => value,
+                        Err(e) => return tool_err(format!("Serialize execution outcome: {e}")),
+                    };
                     if is_err {
-                        let text = serde_json::to_string_pretty(&val).unwrap_or_default();
+                        let text = match serde_json::to_string_pretty(&val) {
+                            Ok(text) => text,
+                            Err(e) => {
+                                return tool_err(format!("Serialize execution error: {e}"));
+                            }
+                        };
                         json!({ "content": [{ "type": "text", "text": text }], "isError": true })
                     } else {
                         tool_ok(val)
@@ -219,7 +245,9 @@ async fn call_tool(state: &McpServerState, name: &str, args: Value) -> Value {
             call_alm_mcp_tool(state, name, args).await
         }
         "migrate_sysml_v1" => call_migrate_mcp_tool(state, args).await,
-        other if state.mode == McpMode::Hybrid => call_hybrid_tool(state, other, args).await,
+        other if state.mode == McpMode::Hybrid => {
+            render_tool_result(call_hybrid_tool(state, other, args).await)
+        }
         other => tool_err(format!("Unknown tool '{other}' in {:?} mode", state.mode)),
     }
 }

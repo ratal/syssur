@@ -115,7 +115,7 @@ pub(crate) async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: 
                                 Some(&mapping.target_package),
                                 WriteScope::VerificationOnly,
                             ) {
-                                return tool_err(err);
+                                return tool_err(err.to_string());
                             }
                         }
                     }
@@ -144,7 +144,7 @@ pub(crate) async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: 
                     let diag_report = lint_report(&next_files, &next_graph, &*state.policy, false);
                     if !dry_run && !changed.is_empty() {
                         if let Err(err) = session.commit_files(next_files, &changed).await {
-                            return tool_err(err);
+                            return tool_err(err.to_string());
                         }
                     }
                     if let Some(obj) = summary.as_object_mut() {
@@ -224,7 +224,7 @@ pub(crate) async fn call_alm_mcp_tool(state: &McpServerState, name: &str, args: 
             let diag_report = lint_report(&next_files, &next_graph, &*state.policy, false);
             if !dry_run && !changed.is_empty() {
                 if let Err(e) = session.commit_files(next_files, &changed).await {
-                    return tool_err(e);
+                    return tool_err(e.to_string());
                 }
             }
             tool_ok(json!({
@@ -412,7 +412,15 @@ pub(crate) async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -
             {
                 let sibling = inp.with_extension("notation");
                 if sibling.is_file() {
-                    std::fs::read_to_string(&sibling).ok()
+                    match std::fs::read_to_string(&sibling) {
+                        Ok(raw) => Some(raw),
+                        Err(e) => {
+                            return tool_err(format!(
+                                "Failed to read discovered notation file {}: {e}",
+                                sibling.display()
+                            ));
+                        }
+                    }
                 } else {
                     None
                 }
@@ -461,7 +469,7 @@ pub(crate) async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -
     let next_graph = session.parse_files(&next_files);
     if !dry_run {
         if let Err(err) = state.policy.can_write(None, WriteScope::General) {
-            return tool_err(err);
+            return tool_err(err.to_string());
         }
         for fname in &changed {
             if next_files.contains_key(fname) {
@@ -472,7 +480,7 @@ pub(crate) async fn call_migrate_mcp_tool(state: &McpServerState, args: Value) -
         }
         if !changed.is_empty() {
             if let Err(err) = session.commit_files(next_files.clone(), &changed).await {
-                return tool_err(err);
+                return tool_err(err.to_string());
             }
         }
     }

@@ -47,7 +47,12 @@ fn main() -> eframe::Result<()> {
         Box::new(move |_cc| {
             let mut app = SyssurApp::default();
             if let Some(arg) = initial_path {
-                let _ = app.open_from_path(std::path::Path::new(&arg));
+                if let Err(error) = app.open_from_path(std::path::Path::new(&arg)) {
+                    app.status_line = format!(
+                        "Failed to open {}: {error}",
+                        std::path::Path::new(&arg).display()
+                    );
+                }
             }
             Ok(Box::new(app))
         }),

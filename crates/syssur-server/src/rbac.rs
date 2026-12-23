@@ -91,9 +91,8 @@ pub(crate) async fn load_project_policy_doc(
     project_id: &str,
 ) -> Option<ProjectPolicyDocument> {
     {
-        let cache = state.policy_cache.lock().await;
-        if let Some(entry) = cache.get(project_id) {
-            return entry.clone();
+        if let Some(entry) = state.policies.get_policy(project_id).await {
+            return entry;
         }
     }
 
@@ -119,17 +118,13 @@ pub(crate) async fn load_project_policy_doc(
         }
     };
 
-    state
-        .policy_cache
-        .lock()
-        .await
-        .insert(project_id.to_string(), loaded.clone());
+    state.policies.put_policy(project_id, loaded.clone()).await;
     loaded
 }
 
 /// Invalidates the cached policy for `project_id` so the next lookup reads from DB.
 pub(crate) async fn invalidate_policy_cache(state: &AppState, project_id: &str) {
-    state.policy_cache.lock().await.remove(project_id);
+    state.policies.invalidate_policy(project_id).await;
 }
 
 /// Resolves the effective [`LocalPolicy`] for `user` on `project_id`.
@@ -362,18 +357,24 @@ pub(crate) async fn save_and_broadcast_policy(
         .map_err(|e| format!("Failed to save project policy: {e}"))?;
 
     state
-        .policy_cache
-        .lock()
-        .await
-        .insert(project_id.to_string(), Some(doc.clone()));
+        .policies
+        .put_policy(project_id, Some(doc.clone()))
+        .await;
 
-    let _ = state
+    if let Err(err) = state
         .store
         .publish_cluster_event(&ClusterEvent::PolicyUpdated {
             project_id: project_id.to_string(),
             origin_node: state.node_id.clone(),
         })
-        .await;
+        .await
+    {
+        warn!(
+            project_id,
+            error = %err,
+            "failed to publish project policy cluster event"
+        );
+    }
 
     broadcast_policy_refresh(state, project_id).await;
 

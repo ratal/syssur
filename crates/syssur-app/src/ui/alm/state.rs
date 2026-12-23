@@ -1,4 +1,5 @@
 use super::*;
+use syssur_alm::AlmError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum AlmModalTab {
@@ -77,7 +78,10 @@ pub(crate) struct AlmModalState {
 impl Default for AlmModalState {
     fn default() -> Self {
         let profile = AlmConnectionProfile::default();
-        let secrets = load_alm_secrets_initial();
+        let (secrets, secrets_error) = match load_alm_secrets_initial() {
+            Ok(secrets) => (secrets, None),
+            Err(e) => (AlmSecretStore::default(), Some(e.to_string())),
+        };
         let creds = secrets
             .entries
             .get(&profile.name)
@@ -100,7 +104,7 @@ impl Default for AlmModalState {
             fetched_fields: Vec::new(),
             plan: None,
             status_msg: None,
-            error_msg: None,
+            error_msg: secrets_error,
             busy: false,
             #[cfg(target_arch = "wasm32")]
             reqif_paste_buf: String::new(),
@@ -113,26 +117,32 @@ impl Default for AlmModalState {
     }
 }
 
-pub(super) fn load_alm_secrets_initial() -> AlmSecretStore {
+pub(super) fn load_alm_secrets_initial() -> Result<AlmSecretStore, AlmError> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        AlmSecretStore::load_default()
+        AlmSecretStore::load_default_result()
     }
     #[cfg(target_arch = "wasm32")]
     {
         if let Some(storage) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
-            if let Ok(Some(raw)) = storage.get_item("syssur_alm_secrets_v1") {
-                if let Ok(parsed) = serde_json::from_str(&raw) {
-                    return parsed;
-                }
+            let raw = storage
+                .get_item("syssur_alm_secrets_v1")
+                .map_err(|_| AlmError::Io("Read ALM sessionStorage failed".to_string()))?;
+            if let Some(raw) = raw {
+                return serde_json::from_str(&raw)
+                    .map_err(|e| AlmError::Parse(format!("Parse ALM session secrets: {e}")));
             }
         }
-        AlmSecretStore::default()
+        Ok(AlmSecretStore::default())
     }
 }
 
-pub(super) fn persist_alm_secrets(conn_name: &str, creds: &AlmCredentials, remember: bool) {
-    let mut store = load_alm_secrets_initial();
+pub(super) fn persist_alm_secrets(
+    conn_name: &str,
+    creds: &AlmCredentials,
+    remember: bool,
+) -> Result<(), AlmError> {
+    let mut store = load_alm_secrets_initial()?;
     if remember {
         store.entries.insert(conn_name.to_string(), creds.clone());
     } else {
@@ -140,15 +150,18 @@ pub(super) fn persist_alm_secrets(conn_name: &str, creds: &AlmCredentials, remem
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = store.save_default();
+        store.save_default()
     }
     #[cfg(target_arch = "wasm32")]
     {
         if let Some(storage) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
-            if let Ok(raw) = serde_json::to_string(&store) {
-                let _ = storage.set_item("syssur_alm_secrets_v1", &raw);
-            }
+            let raw = serde_json::to_string(&store)
+                .map_err(|e| AlmError::Parse(format!("Serialize ALM session secrets: {e}")))?;
+            storage
+                .set_item("syssur_alm_secrets_v1", &raw)
+                .map_err(|_| AlmError::Io("Write ALM sessionStorage failed".to_string()))?;
         }
+        Ok(())
     }
 }
 
@@ -192,19 +205,25 @@ impl AlmModalState {
             let key = dir.to_string_lossy().into_owned();
             if self.config_loaded_from_root.as_deref() != Some(key.as_str()) {
                 self.config_loaded_from_root = Some(key);
-                if let Ok(loaded) = AlmWorkspaceConfig::load_from_workspace(dir) {
-                    if !loaded.connections.is_empty() {
+                match AlmWorkspaceConfig::load_from_workspace(dir) {
+                    Ok(loaded) if !loaded.connections.is_empty() => {
                         self.config = loaded;
                         self.selected_conn = 0;
                         self.selected_tracker = 0;
                         let cname = self.config.connections[0].name.clone();
-                        let secrets = AlmSecretStore::load_default();
-                        self.credentials = secrets.resolve_credentials(
-                            &self.config.connections[0],
-                            &AlmCredentials::default(),
-                        );
-                        self.remember_credentials = secrets.entries.contains_key(&cname);
+                        match AlmSecretStore::load_default_result() {
+                            Ok(secrets) => {
+                                self.credentials = secrets.resolve_credentials(
+                                    &self.config.connections[0],
+                                    &AlmCredentials::default(),
+                                );
+                                self.remember_credentials = secrets.entries.contains_key(&cname);
+                            }
+                            Err(e) => self.error_msg = Some(e.to_string()),
+                        }
                     }
+                    Ok(_) => {}
+                    Err(e) => self.error_msg = Some(e.to_string()),
                 }
             }
         }
@@ -240,7 +259,11 @@ impl AlmModalState {
                 self.credentials = creds.clone();
                 if self.selected_conn < self.config.connections.len() {
                     let cname = self.config.connections[self.selected_conn].name.clone();
-                    persist_alm_secrets(&cname, &self.credentials, self.remember_credentials);
+                    if let Err(e) =
+                        persist_alm_secrets(&cname, &self.credentials, self.remember_credentials)
+                    {
+                        self.error_msg = Some(e.to_string());
+                    }
                 }
                 self.status_msg = Some("OAuth2 SSO sign-in succeeded".to_string());
                 None
@@ -285,18 +308,29 @@ impl AlmModalState {
         }
     }
 
-    pub(super) fn resolved_creds(&self, profile: &AlmConnectionProfile) -> AlmCredentials {
-        let store = load_alm_secrets_initial();
-        store.resolve_credentials(profile, &self.credentials)
+    pub(super) fn resolved_creds(&mut self, profile: &AlmConnectionProfile) -> AlmCredentials {
+        match load_alm_secrets_initial() {
+            Ok(store) => store.resolve_credentials(profile, &self.credentials),
+            Err(e) => {
+                self.error_msg = Some(e.to_string());
+                self.credentials.clone()
+            }
+        }
     }
 
     pub(super) fn spawn_test_connection(&mut self, ctx: &egui::Context, ws_url: &str) {
         self.ensure_active_slots();
+        self.error_msg = None;
         let profile = self.config.connections[self.selected_conn].clone();
         let creds = self.resolved_creds(&profile);
-        persist_alm_secrets(&profile.name, &self.credentials, self.remember_credentials);
+        if let Err(e) =
+            persist_alm_secrets(&profile.name, &self.credentials, self.remember_credentials)
+        {
+            self.error_msg = Some(e.to_string());
+            self.busy = false;
+            return;
+        }
         self.busy = true;
-        self.error_msg = None;
         self.status_msg = Some("Testing connection...".into());
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
@@ -309,7 +343,7 @@ impl AlmModalState {
                 let outcome = (|| -> Result<(String, Vec<AlmTrackerInfo>), String> {
                     let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
                     let status = conn.test_connection().map_err(|e| e.to_string())?;
-                    let trackers = conn.list_trackers().unwrap_or_default();
+                    let trackers = conn.list_trackers().map_err(|e| e.to_string())?;
                     Ok((status, trackers))
                 })();
                 let _ = tx.send(match outcome {
@@ -348,7 +382,15 @@ impl AlmModalState {
                 url,
                 ehttp::Headers::new(&[("Content-Type", "application/json")]),
             );
-            req.body = serde_json::to_vec(&body).unwrap_or_default();
+            req.body = match serde_json::to_vec(&body) {
+                Ok(body) => body,
+                Err(e) => {
+                    self.busy = false;
+                    self.rx = None;
+                    self.error_msg = Some(format!("Serialize ALM proxy request failed: {e}"));
+                    return;
+                }
+            };
             ehttp::fetch(req, move |res| {
                 let msg = match res {
                     Ok(r) if (200..300).contains(&r.status) => {
@@ -381,15 +423,21 @@ impl AlmModalState {
         ws_url: &str,
     ) {
         self.ensure_active_slots();
+        self.error_msg = None;
         let profile = self.config.connections[self.selected_conn].clone();
         let mapping = profile.trackers[self.selected_tracker].clone();
         let creds = self.resolved_creds(&profile);
-        persist_alm_secrets(&profile.name, &self.credentials, self.remember_credentials);
+        if let Err(e) =
+            persist_alm_secrets(&profile.name, &self.credentials, self.remember_credentials)
+        {
+            self.error_msg = Some(e.to_string());
+            self.busy = false;
+            return;
+        }
         let direction = self.direction;
         let local = extract_local_alm_records(graph, &mapping);
 
         self.busy = true;
-        self.error_msg = None;
         self.status_msg = Some("Computing ALM diff...".into());
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
@@ -462,7 +510,15 @@ impl AlmModalState {
                 url,
                 ehttp::Headers::new(&[("Content-Type", "application/json")]),
             );
-            req.body = serde_json::to_vec(&body).unwrap_or_default();
+            req.body = match serde_json::to_vec(&body) {
+                Ok(body) => body,
+                Err(e) => {
+                    self.busy = false;
+                    self.rx = None;
+                    self.error_msg = Some(format!("Serialize ALM proxy request failed: {e}"));
+                    return;
+                }
+            };
             ehttp::fetch(req, move |res| {
                 let msg = match res {
                     Ok(r) if (200..300).contains(&r.status) => {
@@ -566,7 +622,15 @@ impl AlmModalState {
                 url,
                 ehttp::Headers::new(&[("Content-Type", "application/json")]),
             );
-            req.body = serde_json::to_vec(&body).unwrap_or_default();
+            req.body = match serde_json::to_vec(&body) {
+                Ok(body) => body,
+                Err(e) => {
+                    self.busy = false;
+                    self.rx = None;
+                    self.error_msg = Some(format!("Serialize ALM proxy request failed: {e}"));
+                    return;
+                }
+            };
             ehttp::fetch(req, move |res| {
                 let msg = match res {
                     Ok(r) if (200..300).contains(&r.status) => {
@@ -659,7 +723,15 @@ impl AlmModalState {
                 url,
                 ehttp::Headers::new(&[("Content-Type", "application/json")]),
             );
-            req.body = serde_json::to_vec(&body).unwrap_or_default();
+            req.body = match serde_json::to_vec(&body) {
+                Ok(body) => body,
+                Err(e) => {
+                    self.busy = false;
+                    self.rx = None;
+                    self.error_msg = Some(format!("Serialize ALM proxy request failed: {e}"));
+                    return;
+                }
+            };
             ehttp::fetch(req, move |res| {
                 let msg = match res {
                     Ok(r) if (200..300).contains(&r.status) => {

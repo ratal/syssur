@@ -168,15 +168,17 @@ pub fn run_doc_standalone(args: &DocCommandArgs) -> Option<Result<ExitCode, Stri
                         })
                     })
                     .collect();
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "presets": presets,
-                        "sections": sections,
-                        "locales": DocLocale::ALL.iter().map(|l| l.code()).collect::<Vec<_>>(),
-                    }))
-                    .unwrap_or_default()
-                );
+                let output = match serde_json::to_string_pretty(&json!({
+                    "presets": presets,
+                    "sections": sections,
+                    "locales": DocLocale::ALL.iter().map(|l| l.code()).collect::<Vec<_>>(),
+                })) {
+                    Ok(output) => output,
+                    Err(e) => {
+                        return Some(Err(format!("Failed to serialize DocGen presets: {e}")));
+                    }
+                };
+                println!("{output}");
             } else {
                 println!("Available Syssur DocGen presets:");
                 for p in DocPreset::ALL {
@@ -324,16 +326,14 @@ pub fn run_doc_generate(
         .map_err(|e| format!("Failed to write {}: {e}", out.display()))?;
 
     if *as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "output": out.display().to_string(),
-                "format": generated.format.extension(),
-                "bytes": generated.bytes.len(),
-                "outline": generated.outline,
-            }))
-            .unwrap_or_default()
-        );
+        let output = serde_json::to_string_pretty(&json!({
+            "output": out.display().to_string(),
+            "format": generated.format.extension(),
+            "bytes": generated.bytes.len(),
+            "outline": generated.outline,
+        }))
+        .map_err(|e| format!("Failed to serialize DocGen output: {e}"))?;
+        println!("{output}");
     } else {
         println!(
             "Generated {} ({} bytes, {} section(s), {} table(s), {} vector figure(s))",

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Locale;
+use crate::app::settings_store::SettingsPersistenceError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LocalePreference {
@@ -97,30 +98,43 @@ pub fn load_locale_preference() -> LocalePreference {
     }
 }
 
-pub fn save_locale_preference(pref: LocalePreference) {
+pub fn save_locale_preference(pref: LocalePreference) -> Result<(), SettingsPersistenceError> {
     if cfg!(test) {
-        return;
+        return Ok(());
     }
     let payload = PersistedLocale {
         mode: pref.to_tag().to_string(),
     };
-    let Ok(json) = serde_json::to_string_pretty(&payload) else {
-        return;
-    };
+    let json = serde_json::to_string_pretty(&payload)?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(path) = locale_config_path() {
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent).map_err(|e| SettingsPersistenceError::Write {
+                    path: parent.to_path_buf(),
+                    message: format!("create locale config directory: {e}"),
+                })?;
             }
-            let _ = std::fs::write(&path, json);
+            std::fs::write(&path, json).map_err(|e| SettingsPersistenceError::Write {
+                path,
+                message: e.to_string(),
+            })?;
+            return Ok(());
         }
+        Err(SettingsPersistenceError::Unavailable(
+            "could not determine locale config directory".to_string(),
+        ))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.set_item(WASM_LOCALE_KEY, &json);
-        }
+        let storage = web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .ok_or_else(|| {
+                SettingsPersistenceError::Unavailable("browser localStorage".to_string())
+            })?;
+        storage.set_item(WASM_LOCALE_KEY, &json).map_err(|_| {
+            SettingsPersistenceError::Unavailable("writing locale browser localStorage".to_string())
+        })
     }
 }
 

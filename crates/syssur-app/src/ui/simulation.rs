@@ -18,7 +18,7 @@ use syssur_sim::fmi::archive::{
     build_fmi3_virtual_archive, inspect_fmu_bytes, FmiMode, FmuManifest,
 };
 use syssur_sim::fmi::ode::OdeMethod;
-use syssur_sim::fmi::{run_fmu_bytes, FmuRunConfig, FmuRunResult};
+use syssur_sim::fmi::{FmuRunConfig, FmuRunResult};
 use syssur_sim::mockup::{derive_auto_mockup, MockupWidgetKind};
 use syssur_sim::rhai_sil::{run_rhai_sil_script, SilRunResult, DEFAULT_EV_SIL_RHAI_SCRIPT};
 
@@ -609,7 +609,7 @@ fn show_fmi_and_rhai_sil(
                     step_size_s: state.step_size_s,
                     parameters: BTreeMap::new(),
                 };
-                match run_fmu_bytes(bytes, &cfg) {
+                match syssur_sim::fmi::run_fmu_bytes_typed(bytes, &cfg) {
                     Ok(res) => {
                         state.status_msg = Some(format!(
                             "FMU {} finished ({} steps, {} CAN frames)",

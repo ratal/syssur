@@ -52,6 +52,7 @@ pub struct NativeFmu {
     ode_method: OdeMethod,
     time_s: f64,
     vrs: BTreeMap<String, u32>,
+    real_vrs: BTreeMap<String, u32>,
     inner: NativeFmuInner,
 }
 
@@ -67,6 +68,12 @@ impl NativeFmu {
         let vrs: BTreeMap<String, u32> = manifest
             .variables
             .iter()
+            .map(|v| (v.name.clone(), v.value_reference))
+            .collect();
+        let real_vrs: BTreeMap<String, u32> = manifest
+            .variables
+            .iter()
+            .filter(|v| v.data_type.contains("Float") || v.data_type.contains("Real"))
             .map(|v| (v.name.clone(), v.value_reference))
             .collect();
 
@@ -121,7 +128,8 @@ impl NativeFmu {
                 inst.exit_initialization_mode()
                     .map_err(|e| format!("FMI 2.0 exit_initialization_mode failed: {e}"))?;
                 let mut flags = EventFlags::default();
-                let _ = inst.new_discrete_states(&mut flags);
+                inst.new_discrete_states(&mut flags)
+                    .map_err(|e| format!("FMI 2.0 initial discrete-state update failed: {e}"))?;
                 inst.enter_continuous_time_mode()
                     .map_err(|e| format!("FMI 2.0 enter_continuous_time_mode failed: {e}"))?;
                 NativeFmuInner::Fmi2Me {
@@ -154,11 +162,16 @@ impl NativeFmu {
                 inst.exit_initialization_mode()
                     .map_err(|e| format!("FMI 3.0 exit_initialization_mode failed: {e}"))?;
                 let mut flags = EventFlags::default();
-                let _ = inst.update_discrete_states(&mut flags);
+                inst.update_discrete_states(&mut flags)
+                    .map_err(|e| format!("FMI 3.0 initial discrete-state update failed: {e}"))?;
                 inst.enter_continuous_time_mode()
                     .map_err(|e| format!("FMI 3.0 enter_continuous_time_mode failed: {e}"))?;
-                let nx = inst.get_number_of_continuous_states().unwrap_or(0);
-                let ni = inst.get_number_of_event_indicators().unwrap_or(0);
+                let nx = inst
+                    .get_number_of_continuous_states()
+                    .map_err(|e| format!("FMI3 get_number_of_continuous_states: {e}"))?;
+                let ni = inst
+                    .get_number_of_event_indicators()
+                    .map_err(|e| format!("FMI3 get_number_of_event_indicators: {e}"))?;
                 NativeFmuInner::Fmi3Me {
                     _import: imp,
                     inst,
@@ -174,6 +187,7 @@ impl NativeFmu {
             ode_method,
             time_s: 0.0,
             vrs,
+            real_vrs,
             inner,
         })
     }
@@ -199,8 +213,17 @@ impl FmuInstance for NativeFmu {
         self.vrs.keys().cloned().collect()
     }
 
+    fn real_variable_names(&self) -> Vec<String> {
+        self.real_vrs.keys().cloned().collect()
+    }
+
     fn set_f64(&mut self, name: &str, value: f64) -> Result<(), String> {
-        let vr = self.vr_of(name)?;
+        let vr = self.real_vrs.get(name).copied().ok_or_else(|| {
+            format!(
+                "FMU '{}': variable '{name}' is not a Real/Float variable",
+                self.name
+            )
+        })?;
         match &mut self.inner {
             NativeFmuInner::Fmi2Cs { inst, .. } => inst
                 .set_real(&[vr], &[value])
@@ -222,7 +245,12 @@ impl FmuInstance for NativeFmu {
     }
 
     fn get_f64(&mut self, name: &str) -> Result<f64, String> {
-        let vr = self.vr_of(name)?;
+        let vr = self.real_vrs.get(name).copied().ok_or_else(|| {
+            format!(
+                "FMU '{}': variable '{name}' is not a Real/Float variable",
+                self.name
+            )
+        })?;
         let mut out = [0.0f64];
         match &mut self.inner {
             NativeFmuInner::Fmi2Cs { inst, .. } => inst
@@ -270,7 +298,10 @@ impl FmuInstance for NativeFmu {
                 .map_err(|e| format!("FMI3 ME get_binary '{name}': {e}"))?,
             _ => return Err("Binary variables (FMI-LS-BUS) require FMI 3.0".to_string()),
         };
-        let len = sizes.first().copied().unwrap_or(0);
+        let len = sizes
+            .first()
+            .copied()
+            .ok_or_else(|| format!("FMI3 get_binary '{name}' returned no size"))?;
         buf.truncate(len);
         Ok(buf)
     }
@@ -335,17 +366,21 @@ impl FmuInstance for NativeFmu {
                 }
                 if ni_v > 0 {
                     let mut z = vec![0.0; ni_v];
-                    let _ = inst.get_event_indicators(&mut z);
+                    inst.get_event_indicators(&mut z)
+                        .map_err(|e| format!("FMI2 get_event_indicators: {e}"))?;
                 }
                 let mut enter_ev = false;
                 let mut term = false;
                 inst.completed_integrator_step(true, &mut enter_ev, &mut term)
                     .map_err(|e| format!("FMI2 completed_integrator_step: {e}"))?;
                 if enter_ev {
-                    let _ = inst.enter_event_mode();
+                    inst.enter_event_mode()
+                        .map_err(|e| format!("FMI2 enter_event_mode: {e}"))?;
                     let mut flags = EventFlags::default();
-                    let _ = inst.new_discrete_states(&mut flags);
-                    let _ = inst.enter_continuous_time_mode();
+                    inst.new_discrete_states(&mut flags)
+                        .map_err(|e| format!("FMI2 update_discrete_states: {e}"))?;
+                    inst.enter_continuous_time_mode()
+                        .map_err(|e| format!("FMI2 enter_continuous_time_mode: {e}"))?;
                 }
                 self.time_s = outcome.t_end;
             }
@@ -383,17 +418,21 @@ impl FmuInstance for NativeFmu {
                 }
                 if ni_v > 0 {
                     let mut z = vec![0.0; ni_v];
-                    let _ = inst.get_event_indicators(&mut z);
+                    inst.get_event_indicators(&mut z)
+                        .map_err(|e| format!("FMI3 get_event_indicators: {e}"))?;
                 }
                 let mut enter_ev = false;
                 let mut term = false;
                 inst.completed_integrator_step(true, &mut enter_ev, &mut term)
                     .map_err(|e| format!("FMI3 completed_integrator_step: {e}"))?;
                 if enter_ev {
-                    let _ = inst.enter_event_mode();
+                    inst.enter_event_mode()
+                        .map_err(|e| format!("FMI3 enter_event_mode: {e}"))?;
                     let mut flags = EventFlags::default();
-                    let _ = inst.update_discrete_states(&mut flags);
-                    let _ = inst.enter_continuous_time_mode();
+                    inst.update_discrete_states(&mut flags)
+                        .map_err(|e| format!("FMI3 update_discrete_states: {e}"))?;
+                    inst.enter_continuous_time_mode()
+                        .map_err(|e| format!("FMI3 enter_continuous_time_mode: {e}"))?;
                 }
                 self.time_s = outcome.t_end;
             }

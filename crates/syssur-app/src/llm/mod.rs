@@ -210,8 +210,10 @@ impl Default for LlmAssistantState {
 
 impl LlmAssistantState {
     pub fn load() -> Self {
-        let (cfg, has_saved) = LlmConfig::load_with_source();
-        Self::new_with_source(cfg, has_saved)
+        let (cfg, has_saved, error) = LlmConfig::load_with_source();
+        let mut state = Self::new_with_source(cfg, has_saved);
+        state.status_hint = error.map(|e| format!("LLM config load failed: {e}"));
+        state
     }
 
     pub fn new_with_source(config: LlmConfig, has_saved_config: bool) -> Self {

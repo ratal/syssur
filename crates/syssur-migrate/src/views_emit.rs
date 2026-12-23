@@ -6,6 +6,8 @@ use crate::transform::{format_v2_name, EmitCtx};
 use crate::v1_ir::{V1Diagram, V1DiagramKind, V1Kind};
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
+
+// Formatting into String is infallible; ignored fmt results below are intentional.
 use syssur_layout::{LayoutDirection, LayoutOverrides, Point2};
 
 /// Emits migrated `view <name> : <StandardView>` blocks into `package <Root>Views`

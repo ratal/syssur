@@ -12,6 +12,7 @@ use crate::fmi::archive::{inspect_fmu_bytes, FmiMode, FmuManifest};
 use crate::fmi::bus::{decode_ls_bus_operations, BusFrame};
 use crate::fmi::ode::OdeMethod;
 use crate::fmi::virtual_fmu::{VirtualFmu, VirtualFmuSpec};
+use crate::SimulationError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -20,6 +21,9 @@ pub trait FmuInstance {
     fn name(&self) -> &str;
     fn mode(&self) -> FmiMode;
     fn variable_names(&self) -> Vec<String>;
+    fn real_variable_names(&self) -> Vec<String> {
+        self.variable_names()
+    }
     fn set_f64(&mut self, name: &str, value: f64) -> Result<(), String>;
     fn get_f64(&mut self, name: &str) -> Result<f64, String>;
     fn set_binary(&mut self, name: &str, data: &[u8]) -> Result<(), String>;
@@ -147,20 +151,26 @@ impl CoSimMaster {
         self.connections.push(conn);
     }
 
-    pub fn step_all(&mut self, dt: f64) -> Result<(), String> {
+    pub fn step_all(&mut self, dt: f64) -> Result<(), SimulationError> {
         // 1. Propagate wired signal connections
         let mut transfers = Vec::with_capacity(self.connections.len());
         for c in &self.connections {
-            if let Some(src) = self.instances.get_mut(&c.from_fmu) {
-                if let Ok(val) = src.get_f64(&c.from_var) {
-                    transfers.push((c.to_fmu.clone(), c.to_var.clone(), val));
-                }
-            }
+            let src = self.instances.get_mut(&c.from_fmu).ok_or_else(|| {
+                SimulationError::Fmu(format!(
+                    "connection source FMU '{}' is not registered",
+                    c.from_fmu
+                ))
+            })?;
+            let val = src.get_f64(&c.from_var).map_err(SimulationError::Fmu)?;
+            transfers.push((c.to_fmu.clone(), c.to_var.clone(), val));
         }
         for (dst_name, dst_var, val) in transfers {
-            if let Some(dst) = self.instances.get_mut(&dst_name) {
-                let _ = dst.set_f64(&dst_var, val);
-            }
+            let dst = self.instances.get_mut(&dst_name).ok_or_else(|| {
+                SimulationError::Fmu(format!(
+                    "connection destination FMU '{dst_name}' is not registered"
+                ))
+            })?;
+            dst.set_f64(&dst_var, val).map_err(SimulationError::Fmu)?;
         }
 
         // 2. Advance every FMU by dt
@@ -168,11 +178,10 @@ impl CoSimMaster {
         let sim_ms = (self.time_s * 1000.0).round() as u64;
         let mut row = BTreeMap::new();
         for (inst_name, inst) in &mut self.instances {
-            inst.step(dt)?;
-            for vname in inst.variable_names() {
-                if let Ok(val) = inst.get_f64(&vname) {
-                    row.insert(format!("{inst_name}.{vname}"), val);
-                }
+            inst.step(dt).map_err(SimulationError::Fmu)?;
+            for vname in inst.real_variable_names() {
+                let val = inst.get_f64(&vname).map_err(SimulationError::Fmu)?;
+                row.insert(format!("{inst_name}.{vname}"), val);
             }
             if let Ok(bin) = inst.get_binary("can_tx") {
                 if !bin.is_empty() {
@@ -185,7 +194,7 @@ impl CoSimMaster {
         Ok(())
     }
 
-    pub fn run(&mut self, duration_s: f64, dt: f64) -> Result<usize, String> {
+    pub fn run(&mut self, duration_s: f64, dt: f64) -> Result<usize, SimulationError> {
         let step_dt = dt.max(1e-4);
         let n_steps = ((duration_s / step_dt).round() as usize).clamp(1, 20_000);
         for _ in 0..n_steps {
@@ -198,7 +207,15 @@ impl CoSimMaster {
 /// Runs a raw `.fmu` archive: uses `fmi-tools/rust-fmi` on Native when native binaries exist,
 /// or falls back gracefully with full manifest inspection + virtual plant execution if pure-XML.
 pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunResult, String> {
-    let manifest = inspect_fmu_bytes(archive_bytes)?;
+    run_fmu_bytes_typed(archive_bytes, cfg).map_err(|e| e.to_string())
+}
+
+/// Strict FMU execution API that preserves the failure category.
+pub fn run_fmu_bytes_typed(
+    archive_bytes: &[u8],
+    cfg: &FmuRunConfig,
+) -> Result<FmuRunResult, SimulationError> {
+    let manifest = inspect_fmu_bytes(archive_bytes).map_err(SimulationError::Fmu)?;
     let dt = cfg.step_size_s.max(1e-4);
     let n_steps = ((cfg.duration_s / dt).round() as usize).clamp(1, 20_000);
     let mut notes = Vec::new();
@@ -210,9 +227,10 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
             cfg.mode,
             cfg.ode_method,
             Some(cfg.duration_s),
-        )?;
+        )
+        .map_err(SimulationError::Fmu)?;
         for (k, &v) in &cfg.parameters {
-            let _ = inst.set_f64(k, v);
+            inst.set_f64(k, v).map_err(SimulationError::Fmu)?;
         }
         let mode_used = inst.mode();
         let mut series = TimeSeriesTable::default();
@@ -231,23 +249,21 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
             .collect();
 
         for _ in 0..n_steps {
-            inst.step(dt)?;
+            inst.step(dt).map_err(SimulationError::Fmu)?;
             let mut row = BTreeMap::new();
             for vn in &rec_vars {
-                if let Ok(val) = inst.get_f64(vn) {
-                    row.insert(vn.clone(), val);
-                }
+                let val = inst.get_f64(vn).map_err(SimulationError::Fmu)?;
+                row.insert(vn.clone(), val);
             }
             series.record_row(inst.current_time(), &row);
             for bn in &bin_outputs {
-                if let Ok(raw) = inst.get_binary(bn) {
-                    if !raw.is_empty() {
-                        bus_frames.extend(decode_ls_bus_operations(
-                            &raw,
-                            (inst.current_time() * 1000.0).round() as u64,
-                            &manifest.model_name,
-                        ));
-                    }
+                let raw = inst.get_binary(bn).map_err(SimulationError::Fmu)?;
+                if !raw.is_empty() {
+                    bus_frames.extend(decode_ls_bus_operations(
+                        &raw,
+                        (inst.current_time() * 1000.0).round() as u64,
+                        &manifest.model_name,
+                    ));
                 }
             }
         }
@@ -282,11 +298,10 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
     spec.name = manifest.model_name.clone();
     spec.mode = cfg.mode;
     spec.ode_method = cfg.ode_method;
-    for v in &manifest.variables {
-        if let Some(st) = v.start.as_deref().and_then(|s| s.parse::<f64>().ok()) {
-            spec.initial_vars.insert(v.name.clone(), st);
-        }
+    for (name, value) in real_start_values(&manifest.variables)? {
+        spec.initial_vars.insert(name, value);
     }
+
     for (k, &v) in &cfg.parameters {
         spec.initial_vars.insert(k.clone(), v);
     }
@@ -295,22 +310,20 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
     let mut series = TimeSeriesTable::default();
     let mut bus_frames = Vec::new();
     for _ in 0..n_steps {
-        vfmu.step(dt)?;
+        vfmu.step(dt).map_err(SimulationError::Fmu)?;
         let mut row = BTreeMap::new();
         for vn in vfmu.variable_names() {
-            if let Ok(val) = vfmu.get_f64(&vn) {
-                row.insert(vn, val);
-            }
+            let val = vfmu.get_f64(&vn).map_err(SimulationError::Fmu)?;
+            row.insert(vn, val);
         }
         series.record_row(vfmu.current_time(), &row);
-        if let Ok(bin) = vfmu.get_binary("can_tx") {
-            if !bin.is_empty() {
-                bus_frames.extend(decode_ls_bus_operations(
-                    &bin,
-                    (vfmu.current_time() * 1000.0).round() as u64,
-                    &manifest.model_name,
-                ));
-            }
+        let bin = vfmu.get_binary("can_tx").map_err(SimulationError::Fmu)?;
+        if !bin.is_empty() {
+            bus_frames.extend(decode_ls_bus_operations(
+                &bin,
+                (vfmu.current_time() * 1000.0).round() as u64,
+                &manifest.model_name,
+            ));
         }
     }
 
@@ -323,4 +336,25 @@ pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunR
         bus_frames,
         notes,
     })
+}
+
+pub(crate) fn real_start_values(
+    variables: &[archive::FmuVariableInfo],
+) -> Result<BTreeMap<String, f64>, SimulationError> {
+    let mut values = BTreeMap::new();
+    for variable in variables {
+        if !variable.data_type.contains("Float") && !variable.data_type.contains("Real") {
+            continue;
+        }
+        if let Some(raw) = variable.start.as_deref() {
+            let value = raw.parse::<f64>().map_err(|error| {
+                SimulationError::InvalidData(format!(
+                    "invalid start value '{raw}' for FMU variable '{}': {error}",
+                    variable.name
+                ))
+            })?;
+            values.insert(variable.name.clone(), value);
+        }
+    }
+    Ok(values)
 }

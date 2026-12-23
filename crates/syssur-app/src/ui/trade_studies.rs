@@ -595,7 +595,7 @@ fn show_solvers_and_sensors(
                         let parsed = if name.to_ascii_lowercase().ends_with(".xlsx") {
                             std::fs::read(&path)
                                 .map_err(|e| e.to_string())
-                                .and_then(|b| parse_xlsx(&name, &b))
+                                .and_then(|b| parse_xlsx(&name, &b).map_err(|e| e.to_string()))
                         } else {
                             std::fs::read_to_string(&path)
                                 .map_err(|e| e.to_string())

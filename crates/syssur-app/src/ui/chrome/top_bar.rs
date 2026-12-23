@@ -368,7 +368,9 @@ impl SyssurApp {
                         .clicked()
                         {
                             self.settings.theme = self.settings.theme.toggle();
-                            save_theme_mode(self.settings.theme);
+                            if let Err(error) = save_theme_mode(self.settings.theme) {
+                                self.status_line = format!("Theme persistence failed: {error}");
+                            }
                             self.settings.save();
                             crate::ui::theme::apply_theme(ui.ctx(), self.settings.theme);
                         }

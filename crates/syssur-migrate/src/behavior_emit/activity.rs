@@ -1,5 +1,7 @@
 use super::*;
 
+// Formatting into String is infallible; ignored fmt results below are intentional.
+
 pub(crate) fn emit_activity(
     ctx: &mut EmitCtx<'_>,
     el: &V1Element,

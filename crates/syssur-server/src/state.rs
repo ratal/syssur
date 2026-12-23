@@ -1,35 +1,18 @@
 use crate::*;
 
 #[derive(Clone)]
-pub(crate) struct PeerSession {
-    pub(crate) user: UserIdentity,
-    pub(crate) direct_tx: mpsc::UnboundedSender<String>,
-}
-
-pub(crate) struct RoomState {
-    pub(crate) collab: Mutex<ProjectCollab>,
-    pub(crate) sessions: Mutex<HashMap<u64, PeerSession>>,
-    pub(crate) next_session_id: AtomicU64,
-}
-
-pub(crate) type AlmSyncLockMap = HashMap<(String, String), Arc<Mutex<()>>>;
-
-#[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) store: StoreBackend,
     pub(crate) git_root: PathBuf,
     pub(crate) deps_cache: PathBuf,
     pub(crate) auth: TokenValidator,
     pub(crate) policy_cfg: rbac::ServerPolicyConfig,
-    pub(crate) policy_cache: Arc<Mutex<HashMap<String, Option<ProjectPolicyDocument>>>>,
     pub(crate) node_id: String,
-    pub(crate) synced_permissions: Arc<Mutex<HashMap<String, ForgePermissionSyncResult>>>,
-    pub(crate) rooms: Arc<Mutex<HashMap<String, Arc<RoomState>>>>,
-    pub(crate) trs_log: Arc<Mutex<HashMap<String, oslc::TrsState>>>,
-    pub(crate) alm_registry:
-        Arc<Mutex<HashMap<(String, String), alm_automation::AlmRegisteredConnection>>>,
-    pub(crate) alm_runs: Arc<Mutex<Vec<alm_automation::AlmSyncRunRecord>>>,
-    pub(crate) alm_sync_locks: Arc<Mutex<AlmSyncLockMap>>,
+    pub(crate) rooms: RoomService,
+    pub(crate) policies: PolicyService,
+    pub(crate) trs: TrsService,
+    pub(crate) alm: AlmService,
+    pub(crate) tasks: BackgroundTasks,
 }
 
 #[derive(Serialize)]

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
+// Formatting into String is infallible; ignored fmt results below are intentional.
+
 /// Classification of how a single SysML v1 source element was handled during migration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

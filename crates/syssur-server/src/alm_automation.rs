@@ -9,7 +9,6 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use syssur_alm::{
     build_connector, compute_sync_plan, execute_sync, extract_local_alm_records, now_unix_secs,
     AlmAutomationConfig, AlmConnectionProfile, AlmCredentials, AlmSecretStore, ConflictResolution,
@@ -18,7 +17,6 @@ use syssur_alm::{
 use syssur_auth::Role;
 use syssur_cmd::TextEdit;
 use syssur_lang::SysmlEngine;
-use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 const MAX_AUTOMATION_RUNS: usize = 50;
@@ -120,14 +118,6 @@ fn apply_edits_to_files(
     updates
 }
 
-async fn get_sync_lock(state: &AppState, project_id: &str, conn_name: &str) -> Arc<Mutex<()>> {
-    let mut locks = state.alm_sync_locks.lock().await;
-    locks
-        .entry((project_id.to_string(), conn_name.to_string()))
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone()
-}
-
 fn resolve_automation_config(profile: &AlmConnectionProfile) -> AlmAutomationConfig {
     profile.automation.clone().unwrap_or_default()
 }
@@ -140,15 +130,37 @@ pub(crate) async fn run_project_alm_sync(
     tracker_filter: Option<String>,
     trigger: AlmTriggerKind,
 ) -> Result<AlmSyncRunRecord, String> {
-    let lock = get_sync_lock(state, project_id, &profile.name).await;
-    let _guard = lock.lock().await;
+    let connection = profile.name.clone();
+    state
+        .alm
+        .with_sync_lock(project_id, &connection, || {
+            run_project_alm_sync_locked(
+                state,
+                project_id,
+                profile,
+                credentials,
+                tracker_filter,
+                trigger,
+            )
+        })
+        .await
+}
+
+async fn run_project_alm_sync_locked(
+    state: &AppState,
+    project_id: &str,
+    profile: AlmConnectionProfile,
+    credentials: AlmCredentials,
+    tracker_filter: Option<String>,
+    trigger: AlmTriggerKind,
+) -> Result<AlmSyncRunRecord, String> {
     let _dist_lock = state
         .store
         .acquire_project_lock(project_id, &format!("alm:{}", profile.name))
         .await
         .map_err(|e| format!("Failed to acquire ALM lock: {e}"))?;
 
-    let room = crate::get_or_load_room(state, project_id).await;
+    let room = crate::get_or_load_room(state, project_id).await?;
     let mut working_files = {
         let collab = room.collab.lock().await;
         collab.snapshot_texts()
@@ -266,12 +278,7 @@ pub(crate) async fn run_project_alm_sync(
     }
 
     let now = now_unix_secs();
-    {
-        let mut reg = state.alm_registry.lock().await;
-        if let Some(entry) = reg.get_mut(&(project_id.to_string(), profile.name.clone())) {
-            entry.last_run_unix = Some(now);
-        }
-    }
+    state.alm.mark_run(project_id, &profile.name, now).await;
 
     let summary = format!(
         "{:?} sync '{}' on project '{}': {} pulled, {} pushed, {} conflicts ({} tracker(s))",
@@ -290,11 +297,7 @@ pub(crate) async fn run_project_alm_sync(
         summary,
     };
 
-    let mut runs = state.alm_runs.lock().await;
-    runs.insert(0, rec.clone());
-    if runs.len() > MAX_AUTOMATION_RUNS {
-        runs.truncate(MAX_AUTOMATION_RUNS);
-    }
+    state.alm.record_run(rec.clone(), MAX_AUTOMATION_RUNS).await;
 
     info!("{}", rec.summary);
     Ok(rec)
@@ -307,10 +310,7 @@ pub(crate) async fn api_alm_webhook(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let reg_opt = {
-        let reg = state.alm_registry.lock().await;
-        reg.get(&(project_id.clone(), connection.clone())).cloned()
-    };
+    let reg_opt = state.alm.registration(&project_id, &connection).await;
     let Some(entry) = reg_opt else {
         return with_cors_and_identity(
             (
@@ -384,23 +384,24 @@ pub(crate) async fn api_alm_automation_list(
     State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
 ) -> Response {
-    let entries: Vec<Value> = {
-        let reg = state.alm_registry.lock().await;
-        reg.values()
-            .map(|e| {
-                json!({
-                    "project_id": e.project_id,
-                    "connection": e.profile.name,
-                    "provider": e.profile.provider,
-                    "base_url": e.profile.base_url,
-                    "automation": e.profile.automation,
-                    "last_run_unix": e.last_run_unix,
-                    "tracker_count": e.profile.trackers.len(),
-                })
+    let entries: Vec<Value> = state
+        .alm
+        .registrations()
+        .await
+        .iter()
+        .map(|e| {
+            json!({
+                "project_id": e.project_id,
+                "connection": e.profile.name,
+                "provider": e.profile.provider,
+                "base_url": e.profile.base_url,
+                "automation": e.profile.automation,
+                "last_run_unix": e.last_run_unix,
+                "tracker_count": e.profile.trackers.len(),
             })
-            .collect()
-    };
-    let runs = state.alm_runs.lock().await.clone();
+        })
+        .collect();
+    let runs = state.alm.runs().await;
     with_cors_and_identity(
         Json(json!({ "registrations": entries, "runs": runs })).into_response(),
         &user,
@@ -443,7 +444,7 @@ pub(crate) async fn api_alm_automation_register(
         credentials: req.credentials,
         last_run_unix: None,
     };
-    state.alm_registry.lock().await.insert(key, entry);
+    state.alm.register(&key.0, &key.1, entry).await;
     rbac::record_audit(
         &state,
         rbac::AuditEvent {
@@ -481,11 +482,9 @@ pub(crate) async fn api_alm_automation_delete(
         return *resp;
     }
     let removed = state
-        .alm_registry
-        .lock()
-        .await
-        .remove(&(project_id.clone(), connection.clone()))
-        .is_some();
+        .alm
+        .remove_registration(&project_id, &connection)
+        .await;
     if removed {
         rbac::record_audit(
             &state,
@@ -518,14 +517,19 @@ pub(crate) async fn api_alm_automation_delete(
 }
 
 pub(crate) fn spawn_alm_scheduler(state: AppState) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
-        loop {
-            interval.tick().await;
-            let now = now_unix_secs();
-            let due: Vec<AlmRegisteredConnection> = {
-                let reg = state.alm_registry.lock().await;
-                reg.values()
+    state
+        .tasks
+        .clone()
+        .spawn("alm-automation-scheduler", async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+            loop {
+                interval.tick().await;
+                let now = now_unix_secs();
+                let due: Vec<AlmRegisteredConnection> = state
+                    .alm
+                    .registrations()
+                    .await
+                    .into_iter()
                     .filter(|entry| {
                         let Some(ref auto) = entry.profile.automation else {
                             return false;
@@ -541,28 +545,26 @@ pub(crate) fn spawn_alm_scheduler(state: AppState) {
                             .last_run_unix
                             .is_none_or(|prev| now.saturating_sub(prev) >= effective_secs)
                     })
-                    .cloned()
-                    .collect()
-            };
+                    .collect();
 
-            for entry in due {
-                let st = state.clone();
-                if let Err(err) = run_project_alm_sync(
-                    &st,
-                    &entry.project_id,
-                    entry.profile,
-                    entry.credentials,
-                    None,
-                    AlmTriggerKind::Schedule,
-                )
-                .await
-                {
-                    warn!(
-                        "Scheduled ALM sync failed for '{}': {err}",
-                        entry.project_id
-                    );
+                for entry in due {
+                    let st = state.clone();
+                    if let Err(err) = run_project_alm_sync(
+                        &st,
+                        &entry.project_id,
+                        entry.profile,
+                        entry.credentials,
+                        None,
+                        AlmTriggerKind::Schedule,
+                    )
+                    .await
+                    {
+                        warn!(
+                            "Scheduled ALM sync failed for '{}': {err}",
+                            entry.project_id
+                        );
+                    }
                 }
             }
-        }
-    });
+        });
 }

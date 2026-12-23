@@ -8,6 +8,7 @@ mod alm_proxy;
 mod omg_api;
 mod oslc;
 mod rbac;
+mod services;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Path, State};
@@ -20,7 +21,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use syssur_analysis::eval::{evaluate_expression, verify_workspace_with_solver};
 use syssur_auth::{
@@ -38,7 +39,7 @@ use syssur_store::git_deps::{
     discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
 };
 use syssur_store::{ClusterEvent, ProjectStore, StoreBackend, StoredFileSnapshot};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 mod routes;
@@ -49,6 +50,7 @@ mod ws;
 
 use self::routes::*;
 pub(crate) use self::routes::{with_cors, with_cors_and_identity};
+use self::services::*;
 use self::state::*;
 pub(crate) use self::state::{AppState, AuthenticatedUser};
 use self::ws::*;
@@ -113,7 +115,8 @@ async fn main() {
         "connected project store"
     );
 
-    let app = build_router_with_policy(store, git_root, deps_cache, auth, policy_cfg);
+    let (app, state) =
+        build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg);
 
     let addr = std::env::var("SYSSUR_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -124,7 +127,39 @@ async fn main() {
         git_sha = syssur_model::version::GIT_SHA,
         "syssur-server listening on http://{addr}"
     );
-    axum::serve(listener, app).await.expect("serve axum");
+    let tasks = state.tasks.clone();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            tasks.shutdown().await;
+        })
+        .await
+        .expect("serve axum");
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %err, "failed to install Ctrl-C handler");
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => tracing::error!(error = %err, "failed to install SIGTERM handler"),
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+    info!("shutdown signal received");
 }
 
 #[cfg(test)]
@@ -153,6 +188,7 @@ pub(crate) fn build_router_with_auth(
     build_router_with_policy(store.into(), git_root, deps_cache, auth, policy_cfg)
 }
 
+#[cfg(test)]
 pub(crate) fn build_router_with_policy(
     store: StoreBackend,
     git_root: PathBuf,
@@ -160,32 +196,54 @@ pub(crate) fn build_router_with_policy(
     auth: TokenValidator,
     policy_cfg: rbac::ServerPolicyConfig,
 ) -> Router {
+    build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg).0
+}
+
+pub(crate) fn build_router_with_policy_and_state(
+    store: StoreBackend,
+    git_root: PathBuf,
+    deps_cache: PathBuf,
+    auth: TokenValidator,
+    policy_cfg: rbac::ServerPolicyConfig,
+) -> (Router, AppState) {
     let mut init_alm_registry = HashMap::new();
     if let Ok(cfg_path) = std::env::var("SYSSUR_ALM_CONFIG") {
         let p = PathBuf::from(cfg_path.trim());
-        if let Ok(raw) = std::fs::read_to_string(&p) {
-            if let Ok(cfg) = syssur_alm::AlmWorkspaceConfig::from_json_str(&raw) {
-                for profile in cfg.connections {
-                    if let Some(ref auto) = profile.automation {
-                        if auto.enabled {
-                            let pid = auto
-                                .project_id
-                                .clone()
-                                .or_else(|| profile.project_id.clone())
-                                .unwrap_or_else(|| "default".to_string());
-                            init_alm_registry.insert(
-                                (pid.clone(), profile.name.clone()),
-                                alm_automation::AlmRegisteredConnection {
-                                    project_id: pid,
-                                    profile,
-                                    credentials: syssur_alm::AlmCredentials::default(),
-                                    last_run_unix: None,
-                                },
-                            );
+        match std::fs::read_to_string(&p) {
+            Ok(raw) => match syssur_alm::AlmWorkspaceConfig::from_json_str(&raw) {
+                Ok(cfg) => {
+                    for profile in cfg.connections {
+                        if let Some(ref auto) = profile.automation {
+                            if auto.enabled {
+                                let pid = auto
+                                    .project_id
+                                    .clone()
+                                    .or_else(|| profile.project_id.clone())
+                                    .unwrap_or_else(|| "default".to_string());
+                                init_alm_registry.insert(
+                                    (pid.clone(), profile.name.clone()),
+                                    alm_automation::AlmRegisteredConnection {
+                                        project_id: pid,
+                                        profile,
+                                        credentials: syssur_alm::AlmCredentials::default(),
+                                        last_run_unix: None,
+                                    },
+                                );
+                            }
                         }
                     }
                 }
-            }
+                Err(err) => warn!(
+                    config = %p.display(),
+                    error = %err,
+                    "failed to parse ALM automation configuration"
+                ),
+            },
+            Err(err) => warn!(
+                config = %p.display(),
+                error = %err,
+                "failed to read ALM automation configuration"
+            ),
         }
     }
 
@@ -197,21 +255,19 @@ pub(crate) fn build_router_with_policy(
         deps_cache,
         auth,
         policy_cfg,
-        policy_cache: Arc::new(Mutex::new(HashMap::new())),
         node_id,
-        synced_permissions: Arc::new(Mutex::new(HashMap::new())),
-        rooms: Arc::new(Mutex::new(HashMap::new())),
-        trs_log: Arc::new(Mutex::new(HashMap::new())),
-        alm_registry: Arc::new(Mutex::new(init_alm_registry)),
-        alm_runs: Arc::new(Mutex::new(Vec::new())),
-        alm_sync_locks: Arc::new(Mutex::new(HashMap::new())),
+        rooms: RoomService::default(),
+        policies: PolicyService::default(),
+        trs: TrsService::default(),
+        alm: AlmService::with_registry(init_alm_registry),
+        tasks: BackgroundTasks::default(),
     };
     alm_automation::spawn_alm_scheduler(state.clone());
     if pg_sync {
         spawn_cluster_event_relay(state.clone());
     }
 
-    Router::new()
+    let router = Router::new()
         .route("/health", get(health))
         .route("/ws/projects/{project_id}", get(ws_handler))
         .route("/api/v1/auth/me", get(api_auth_me).options(cors_preflight))
@@ -377,5 +433,6 @@ pub(crate) fn build_router_with_policy(
             "/api/omg/v2/projects/{project_id}/query-results",
             post(omg_api::post_query_results_project).options(cors_preflight),
         )
-        .with_state(state)
+        .with_state(state.clone());
+    (router, state)
 }

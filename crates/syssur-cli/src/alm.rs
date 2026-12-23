@@ -215,272 +215,10 @@ pub fn apply_edits_to_disk(ws_root: &Path, edits: &[TextEdit]) -> Result<usize, 
     Ok(touched)
 }
 
-pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutcome, String> {
-    let cfg = AlmWorkspaceConfig::load_from_workspace(ws_root).map_err(|e| e.to_string())?;
-    let files = load_workspace_sysml_files(ws_root)?;
-    let parsed = SysmlEngine::parse_workspace(&files);
-    let secrets = AlmSecretStore::load_default();
+mod commands;
 
-    match cmd {
-        AlmSubcommand::Status { format } => {
-            let linked = parsed
-                .graph
-                .metadata_annotations
-                .iter()
-                .filter(|a| syssur_alm::AlmItemMeta::from_annotation(a).is_some())
-                .count();
-            let constraints = parsed
-                .graph
-                .generic_elements
-                .values()
-                .filter(|e| {
-                    matches!(
-                        e.kind,
-                        syssur_model::SysmlElementKind::Constraint
-                            | syssur_model::SysmlElementKind::AssertConstraint
-                    )
-                })
-                .count();
-            let status = AlmStatusOutput {
-                connections: cfg
-                    .connections
-                    .iter()
-                    .map(|c| format!("{} ({})", c.name, c.provider.as_str()))
-                    .collect(),
-                requirement_count: parsed.graph.requirements.len(),
-                constraint_count: constraints,
-                linked_alm_items: linked,
-            };
-            let text = match format {
-                CliAlmFormat::Json => serde_json::to_string_pretty(&status).unwrap_or_default(),
-                CliAlmFormat::Human => format!(
-                    "ALM Status: {} connection(s), {} requirement(s), {} constraint(s), {} @AlmItem link(s)",
-                    status.connections.len(),
-                    status.requirement_count,
-                    status.constraint_count,
-                    status.linked_alm_items
-                ),
-            };
-            Ok(AlmCliOutcome {
-                has_drift: false,
-                output_text: text,
-            })
-        }
-        AlmSubcommand::Diff {
-            connection,
-            direction,
-            fail_on_drift,
-            format,
-        } => {
-            let plans = build_plans_for_selection(
-                &cfg,
-                &secrets,
-                &parsed.graph,
-                connection.as_deref(),
-                direction.into(),
-                ConflictResolution::Skip,
-            )?;
-            let has_drift = fail_on_drift
-                && plans.iter().any(|p| {
-                    p.items
-                        .iter()
-                        .any(|i| i.action != SyncActionKind::Unchanged)
-                });
-            let output_text = format_plans(&plans, format);
-            Ok(AlmCliOutcome {
-                has_drift,
-                output_text,
-            })
-        }
-        AlmSubcommand::Pull {
-            connection,
-            apply,
-            format,
-        } => execute_direction(
-            ws_root,
-            &cfg,
-            &secrets,
-            &files,
-            &parsed.graph,
-            ExecuteDirectionOpts {
-                conn_name: connection.as_deref(),
-                direction: SyncDirection::Pull,
-                conflict_policy: ConflictResolution::TakeRemote,
-                apply,
-                format,
-            },
-        ),
-        AlmSubcommand::Push {
-            connection,
-            apply,
-            format,
-        } => execute_direction(
-            ws_root,
-            &cfg,
-            &secrets,
-            &files,
-            &parsed.graph,
-            ExecuteDirectionOpts {
-                conn_name: connection.as_deref(),
-                direction: SyncDirection::Push,
-                conflict_policy: ConflictResolution::KeepLocal,
-                apply,
-                format,
-            },
-        ),
-        AlmSubcommand::Sync {
-            connection,
-            on_conflict,
-            apply,
-            format,
-        } => execute_direction(
-            ws_root,
-            &cfg,
-            &secrets,
-            &files,
-            &parsed.graph,
-            ExecuteDirectionOpts {
-                conn_name: connection.as_deref(),
-                direction: SyncDirection::Bidirectional,
-                conflict_policy: on_conflict.into(),
-                apply,
-                format,
-            },
-        ),
-        AlmSubcommand::ReqifImport {
-            file,
-            target_file,
-            package,
-            item_kind,
-            apply,
-            format,
-        } => {
-            let bytes = std::fs::read(&file)
-                .map_err(|e| format!("Failed to read {}: {e}", file.display()))?;
-            let fname = file
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("import.reqif");
-            let wanted_kind: AlmItemKind = item_kind.into();
-            let remote: Vec<_> = parse_reqif_bytes(&bytes, fname)
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .filter(|r| r.kind == wanted_kind)
-                .collect();
-            let mapping = TrackerMapping {
-                tracker_id: "reqif".into(),
-                tracker_name: "ReqIF".into(),
-                item_kind: wanted_kind,
-                target_file,
-                target_package: package,
-                ..Default::default()
-            };
-            let local = extract_local_alm_records(&parsed.graph, &mapping);
-            let mut plan = compute_sync_plan(
-                &local,
-                &remote,
-                SyncDirection::Pull,
-                &mapping,
-                AlmProviderKind::ReqIf,
-                "reqif",
-            );
-            for item in &mut plan.items {
-                if item.action == SyncActionKind::Conflict {
-                    item.resolution = ConflictResolution::TakeRemote;
-                }
-            }
-            if !apply {
-                return Ok(AlmCliOutcome {
-                    has_drift: false,
-                    output_text: format_plans(&[plan], format),
-                });
-            }
-            let updates = plan_to_applied_updates(&plan, &mapping);
-            let edits = plan_sysml_edits(
-                &files,
-                &parsed.graph,
-                &mapping,
-                AlmProviderKind::ReqIf,
-                &updates,
-            )
-            .map_err(|e| e.to_string())?;
-            let touched = apply_edits_to_disk(ws_root, &edits)?;
-            let text = match format {
-                CliAlmFormat::Json => serde_json::to_string_pretty(&edits).unwrap_or_default(),
-                CliAlmFormat::Human => format!(
-                    "Imported {} item(s) from {} ({} edit(s) written across {} file(s))",
-                    updates.len(),
-                    file.display(),
-                    edits.len(),
-                    touched
-                ),
-            };
-            Ok(AlmCliOutcome {
-                has_drift: false,
-                output_text: text,
-            })
-        }
-        AlmSubcommand::ReqifExport {
-            out,
-            package,
-            format,
-        } => {
-            let pkg_filter = package.unwrap_or_default();
-            let req_map = TrackerMapping {
-                tracker_id: "reqif-requirements".into(),
-                item_kind: AlmItemKind::Requirement,
-                target_package: pkg_filter.clone(),
-                ..Default::default()
-            };
-            let cst_map = TrackerMapping {
-                tracker_id: "reqif-constraints".into(),
-                item_kind: AlmItemKind::Constraint,
-                target_package: pkg_filter,
-                ..Default::default()
-            };
-            let mut records: Vec<_> = extract_local_alm_records(&parsed.graph, &req_map)
-                .into_iter()
-                .map(|l| l.record)
-                .collect();
-            records.extend(
-                extract_local_alm_records(&parsed.graph, &cst_map)
-                    .into_iter()
-                    .map(|l| l.record),
-            );
-            let as_reqifz = out
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("reqifz"));
-            let bytes = export_reqif_bytes(&records, "Syssur SysML v2 Export", as_reqifz)
-                .map_err(|e| e.to_string())?;
-            if let Some(parent) = out.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("Failed to create dir {}: {e}", parent.display()))?;
-                }
-            }
-            std::fs::write(&out, &bytes)
-                .map_err(|e| format!("Failed to write {}: {e}", out.display()))?;
-            let text = match format {
-                CliAlmFormat::Json => serde_json::json!({
-                    "exported": records.len(),
-                    "path": out.display().to_string(),
-                    "bytes": bytes.len(),
-                })
-                .to_string(),
-                CliAlmFormat::Human => format!(
-                    "Exported {} requirement/constraint record(s) to {} ({} bytes)",
-                    records.len(),
-                    out.display(),
-                    bytes.len()
-                ),
-            };
-            Ok(AlmCliOutcome {
-                has_drift: false,
-                output_text: text,
-            })
-        }
-    }
+pub fn run_alm_command(ws_root: &Path, cmd: AlmSubcommand) -> Result<AlmCliOutcome, String> {
+    commands::run(ws_root, cmd)
 }
 
 fn select_connections<'a>(
@@ -565,7 +303,7 @@ fn execute_direction(
             build_plans_for_selection(cfg, secrets, graph, conn_name, direction, conflict_policy)?;
         return Ok(AlmCliOutcome {
             has_drift: false,
-            output_text: format_plans(&plans, format),
+            output_text: format_plans(&plans, format)?,
         });
     }
 
@@ -613,7 +351,8 @@ fn execute_direction(
     }
 
     let text = match format {
-        CliAlmFormat::Json => serde_json::to_string_pretty(&total_reports).unwrap_or_default(),
+        CliAlmFormat::Json => serde_json::to_string_pretty(&total_reports)
+            .map_err(|e| format!("Failed to serialize ALM reports: {e}"))?,
         CliAlmFormat::Human => {
             let (mut pc, mut pu, mut sc, mut su, mut sk) = (0, 0, 0, 0, 0);
             for r in &total_reports {
@@ -634,9 +373,10 @@ fn execute_direction(
     })
 }
 
-fn format_plans(plans: &[SyncPlan], format: CliAlmFormat) -> String {
-    match format {
-        CliAlmFormat::Json => serde_json::to_string_pretty(plans).unwrap_or_default(),
+fn format_plans(plans: &[SyncPlan], format: CliAlmFormat) -> Result<String, String> {
+    Ok(match format {
+        CliAlmFormat::Json => serde_json::to_string_pretty(plans)
+            .map_err(|e| format!("Failed to serialize ALM plans: {e}"))?,
         CliAlmFormat::Human => {
             let mut lines = Vec::new();
             for p in plans {
@@ -655,7 +395,7 @@ fn format_plans(plans: &[SyncPlan], format: CliAlmFormat) -> String {
             }
             lines.join("\n")
         }
-    }
+    })
 }
 
 fn plan_to_applied_updates(plan: &SyncPlan, mapping: &TrackerMapping) -> Vec<AppliedItemUpdate> {
@@ -772,7 +512,7 @@ pub(crate) fn mcp_alm_diff_blocking(
         "ALM workspace config (.syssur/alm.json) requires a disk-backed workspace".to_string()
     })?;
     let cfg = AlmWorkspaceConfig::load_from_workspace(&root).map_err(|e| e.to_string())?;
-    let secrets = AlmSecretStore::load_default();
+    let secrets = AlmSecretStore::load_default_result().map_err(|e| e.to_string())?;
     let conns = select_connections(&cfg, connection.as_deref())?;
     let mut plans = Vec::new();
     for prof in conns {
@@ -837,7 +577,7 @@ pub(crate) fn mcp_alm_sync_blocking(req: McpAlmSyncRequest) -> StagedAlmResult<s
         "ALM workspace config (.syssur/alm.json) requires a disk-backed workspace".to_string()
     })?;
     let cfg = AlmWorkspaceConfig::load_from_workspace(&root).map_err(|e| e.to_string())?;
-    let secrets = AlmSecretStore::load_default();
+    let secrets = AlmSecretStore::load_default_result().map_err(|e| e.to_string())?;
     let conns = select_connections(&cfg, connection.as_deref())?;
 
     let mut working_files = files;

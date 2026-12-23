@@ -13,11 +13,12 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Postgres, Row, SqlitePool};
+use sqlx::{AssertSqlSafe, Connection, Postgres, Row, SqlitePool};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 use syssur_model::TraceLink;
 use thiserror::Error;
 use tokio::sync::{broadcast, Mutex, OwnedMutexGuard};
@@ -28,12 +29,73 @@ pub use postgres::{advisory_lock_key, postgres_migrations, PostgresStore, PG_CLU
 pub enum StoreError {
     #[error("database error: {0}")]
     Db(#[from] sqlx::Error),
+    #[error("database {operation} failed: {source}")]
+    DatabaseContext {
+        operation: &'static str,
+        #[source]
+        source: sqlx::Error,
+    },
+    #[error("failed to initialize the {backend} migration ledger: {source}")]
+    MigrationLedger {
+        backend: &'static str,
+        #[source]
+        source: sqlx::Error,
+    },
+    #[error("failed to apply {backend} migration {version}: {source}")]
+    Migration {
+        backend: &'static str,
+        version: i32,
+        #[source]
+        source: sqlx::Error,
+    },
+    #[error("failed to {operation} PostgreSQL advisory lock {key}: {source}")]
+    AdvisoryLock {
+        operation: &'static str,
+        key: i64,
+        #[source]
+        source: sqlx::Error,
+    },
+    #[error("PostgreSQL advisory lock {key} was not held while releasing it")]
+    AdvisoryLockNotHeld { key: i64 },
+    #[error("{primary}; additional cleanup failure: {secondary}")]
+    Combined {
+        #[source]
+        primary: Box<StoreError>,
+        secondary: Box<StoreError>,
+    },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("git error: {0}")]
     Git(String),
     #[error("serialization error: {0}")]
     Serialization(String),
+}
+
+fn combine_store_error(primary: StoreError, secondary: StoreError) -> StoreError {
+    StoreError::Combined {
+        primary: Box::new(primary),
+        secondary: Box::new(secondary),
+    }
+}
+
+async fn unlock_postgres_advisory_lock(
+    conn: &mut PoolConnection<Postgres>,
+    key: i64,
+) -> Result<(), StoreError> {
+    let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1);")
+        .bind(key)
+        .fetch_one(&mut **conn)
+        .await
+        .map_err(|source| StoreError::AdvisoryLock {
+            operation: "release",
+            key,
+            source,
+        })?;
+
+    if !unlocked {
+        return Err(StoreError::AdvisoryLockNotHeld { key });
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,16 +185,18 @@ impl ProjectLockGuard {
         }
     }
 
-    /// Explicitly unlocks the advisory lock before returning the connection to the pool.
-    pub async fn release(mut self) {
+    /// Explicitly unlocks the advisory lock.
+    ///
+    /// The checked-out connection is closed even after a successful unlock. This ensures a
+    /// cancelled release future can never return a connection with a session lock still held.
+    pub async fn release(mut self) -> Result<(), StoreError> {
         if let LockGuardInner::Postgres { ref mut conn, key } = self.inner {
             if let Some(mut c) = conn.take() {
-                let _ = sqlx::query("SELECT pg_advisory_unlock($1);")
-                    .bind(key)
-                    .execute(&mut *c)
-                    .await;
+                c.close_on_drop();
+                unlock_postgres_advisory_lock(&mut c, key).await?;
             }
         }
+        Ok(())
     }
 }
 
@@ -140,13 +204,24 @@ impl Drop for ProjectLockGuard {
     fn drop(&mut self) {
         if let LockGuardInner::Postgres { ref mut conn, key } = self.inner {
             if let Some(mut c) = conn.take() {
+                c.close_on_drop();
                 if let Ok(handle) = tokio::runtime::Handle::try_current() {
                     handle.spawn(async move {
-                        let _ = sqlx::query("SELECT pg_advisory_unlock($1);")
-                            .bind(key)
-                            .execute(&mut *c)
-                            .await;
+                        if let Err(error) = unlock_postgres_advisory_lock(&mut c, key).await {
+                            tracing::warn!(
+                                %error,
+                                %key,
+                                "failed to release PostgreSQL advisory lock from drop"
+                            );
+                        }
                     });
+                } else {
+                    let raw = c.detach();
+                    drop(raw);
+                    tracing::warn!(
+                        %key,
+                        "closing PostgreSQL connection without a runtime while releasing advisory lock"
+                    );
                 }
             }
         }
@@ -261,7 +336,9 @@ impl SqliteStore {
     }
 
     pub async fn connect_with_max_conns(url: &str, max_conns: u32) -> Result<Self, StoreError> {
-        let opts = SqliteConnectOptions::from_str(url)?.create_if_missing(true);
+        let opts = SqliteConnectOptions::from_str(url)?
+            .create_if_missing(true)
+            .busy_timeout(Duration::from_secs(30));
         let pool = SqlitePoolOptions::new()
             .max_connections(max_conns.clamp(1, 32))
             .connect_with(opts)
@@ -275,7 +352,19 @@ impl SqliteStore {
     }
 
     async fn migrate(&self) -> Result<(), StoreError> {
-        sqlx::query(
+        self.migrate_with(sqlite_migrations()).await
+    }
+
+    async fn migrate_with(&self, migrations: &[(i32, &[&str])]) -> Result<(), StoreError> {
+        let mut conn = self.pool.acquire().await?;
+
+        let mut ledger_tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(|source| {
+            StoreError::MigrationLedger {
+                backend: "SQLite",
+                source,
+            }
+        })?;
+        let ledger_result = sqlx::query(
             r#"
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
@@ -283,27 +372,99 @@ impl SqliteStore {
             );
             "#,
         )
-        .execute(&self.pool)
-        .await?;
-
-        for &(version, statements) in sqlite_migrations() {
-            let already: Option<i32> =
-                sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1;")
-                    .bind(version)
-                    .fetch_optional(&self.pool)
-                    .await?;
-            if already.is_some() {
-                continue;
+        .execute(&mut *ledger_tx)
+        .await
+        .map_err(|source| StoreError::MigrationLedger {
+            backend: "SQLite",
+            source,
+        });
+        match ledger_result {
+            Ok(_) => ledger_tx
+                .commit()
+                .await
+                .map_err(|source| StoreError::MigrationLedger {
+                    backend: "SQLite",
+                    source,
+                })?,
+            Err(error) => {
+                return match ledger_tx.rollback().await {
+                    Ok(()) => Err(error),
+                    Err(source) => Err(combine_store_error(
+                        error,
+                        StoreError::DatabaseContext {
+                            operation: "rollback SQLite migration ledger",
+                            source,
+                        },
+                    )),
+                };
             }
-            for stmt in statements {
-                sqlx::query(*stmt).execute(&self.pool).await?;
-            }
-            sqlx::query("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?1);")
-                .bind(version)
-                .execute(&self.pool)
-                .await?;
         }
 
+        for &(version, statements) in migrations {
+            let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(|source| {
+                StoreError::Migration {
+                    backend: "SQLite",
+                    version,
+                    source,
+                }
+            })?;
+            let apply_result = async {
+                let already: Option<i32> =
+                    sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = ?1;")
+                        .bind(version)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(|source| StoreError::Migration {
+                            backend: "SQLite",
+                            version,
+                            source,
+                        })?;
+                if already.is_some() {
+                    return Ok::<(), StoreError>(());
+                }
+                for stmt in statements {
+                    sqlx::query(AssertSqlSafe(*stmt))
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|source| StoreError::Migration {
+                            backend: "SQLite",
+                            version,
+                            source,
+                        })?;
+                }
+                sqlx::query("INSERT INTO schema_migrations (version) VALUES (?1);")
+                    .bind(version)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|source| StoreError::Migration {
+                        backend: "SQLite",
+                        version,
+                        source,
+                    })?;
+                Ok(())
+            }
+            .await;
+
+            match apply_result {
+                Ok(()) => tx.commit().await.map_err(|source| StoreError::Migration {
+                    backend: "SQLite",
+                    version,
+                    source,
+                })?,
+                Err(error) => {
+                    return match tx.rollback().await {
+                        Ok(()) => Err(error),
+                        Err(source) => Err(combine_store_error(
+                            error,
+                            StoreError::DatabaseContext {
+                                operation: "rollback SQLite migration",
+                                source,
+                            },
+                        )),
+                    };
+                }
+            }
+        }
         Ok(())
     }
 
@@ -449,8 +610,11 @@ impl StoreBackend {
         let guard = self.acquire_project_lock(project_id, "git").await?;
         let res =
             commit_store_git_snapshot_as(self, project_id, repo_dir, message, None, None).await;
-        guard.release().await;
-        res
+        match (res, guard.release().await) {
+            (result, Ok(())) => result,
+            (Ok(_), Err(error)) => Err(error),
+            (Err(error), Err(cleanup)) => Err(combine_store_error(error, cleanup)),
+        }
     }
 
     pub async fn commit_git_snapshot_as(
@@ -471,8 +635,11 @@ impl StoreBackend {
             author_email,
         )
         .await;
-        guard.release().await;
-        res
+        match (res, guard.release().await) {
+            (result, Ok(())) => result,
+            (Ok(_), Err(error)) => Err(error),
+            (Err(error), Err(cleanup)) => Err(combine_store_error(error, cleanup)),
+        }
     }
 }
 
@@ -1020,8 +1187,9 @@ mod tests {
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].requirement_id, "PowerBudgetReq");
 
-        let temp_repo =
-            std::env::temp_dir().join(format!("syssur_git_test_{}", std::process::id()));
+        let temp_repo = std::path::Path::new("target")
+            .join("syssur-store-tests")
+            .join(format!("git_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_repo);
         let (sha, files) = store
             .commit_git_snapshot_as(
@@ -1042,6 +1210,116 @@ mod tests {
             .unwrap();
         assert_eq!(log_author.trim(), "Alice Engineer <alice@syssur.example>");
         let _ = std::fs::remove_dir_all(&temp_repo);
+    }
+
+    #[tokio::test]
+    async fn sqlite_migration_failure_rolls_back_ddl_and_ledger_entry() {
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let version = 9_100;
+        let statements: &[&str] = &[
+            "CREATE TABLE migration_atomic_test (id INTEGER PRIMARY KEY);",
+            "THIS IS NOT VALID SQL;",
+        ];
+        let migrations = [(version, statements)];
+
+        let error = store.migrate_with(&migrations).await.unwrap_err();
+        assert!(matches!(
+            error,
+            StoreError::Migration {
+                backend: "SQLite",
+                version: found,
+                ..
+            } if found == version
+        ));
+
+        let table_exists: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'migration_atomic_test';",
+        )
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+        let ledger_exists: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM schema_migrations WHERE version = ?1;")
+                .bind(version)
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(table_exists, 0);
+        assert_eq!(ledger_exists, 0);
+    }
+
+    #[tokio::test]
+    async fn sqlite_concurrent_migrations_apply_once() {
+        const VERSION: i32 = 9_101;
+        const MIGRATIONS: &[(i32, &[&str])] = &[(
+            VERSION,
+            &[
+                "CREATE TABLE migration_concurrency_test (id INTEGER PRIMARY KEY);",
+                "INSERT INTO migration_concurrency_test (id) VALUES (1);",
+            ],
+        )];
+
+        let test_dir = std::path::Path::new("target").join("syssur-store-tests");
+        tokio::fs::create_dir_all(&test_dir).await.unwrap();
+        let db_path = test_dir.join(format!("migration_concurrency_{}.db", std::process::id()));
+        let _ = tokio::fs::remove_file(&db_path).await;
+        let url = format!("sqlite://{}", db_path.display());
+        let store = SqliteStore::connect_with_max_conns(&url, 6).await.unwrap();
+
+        let barrier = Arc::new(tokio::sync::Barrier::new(6));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..6 {
+            let store = store.clone();
+            let barrier = barrier.clone();
+            tasks.spawn(async move {
+                barrier.wait().await;
+                store.migrate_with(MIGRATIONS).await
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap().unwrap();
+        }
+
+        let ledger_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM schema_migrations WHERE version = ?1;")
+                .bind(VERSION)
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        let row_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM migration_concurrency_test;")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(ledger_count, 1);
+        assert_eq!(row_count, 1);
+
+        store.pool.close().await;
+        tokio::fs::remove_file(&db_path).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sqlite_project_lock_serializes_callers() {
+        let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+        let first = store
+            .acquire_project_lock("concurrent", "git")
+            .await
+            .unwrap();
+        let waiter_store = store.clone();
+        let waiter =
+            tokio::spawn(
+                async move { waiter_store.acquire_project_lock("concurrent", "git").await },
+            );
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiter.is_finished());
+        first.release().await.unwrap();
+
+        let second = tokio::time::timeout(Duration::from_secs(2), waiter)
+            .await
+            .expect("second local lock acquisition timed out")
+            .unwrap()
+            .unwrap();
+        second.release().await.unwrap();
     }
 
     /// Real PostgreSQL integration test: runs automatically when `SYSSUR_TEST_POSTGRES_URL` is set
@@ -1106,9 +1384,67 @@ mod tests {
         assert!(!logs.is_empty());
         assert_eq!(logs[0].actor_subject, "ci-admin");
 
-        // Verify distributed advisory lock acquisition & clean release
+        // Verify distributed advisory locks serialize independent callers and release cleanly.
         let lock = store.acquire_project_lock(&pid, "git").await.unwrap();
-        lock.release().await;
+        let waiter_store = store.clone();
+        let waiter_pid = pid.clone();
+        let waiter =
+            tokio::spawn(
+                async move { waiter_store.acquire_project_lock(&waiter_pid, "git").await },
+            );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!waiter.is_finished());
+        lock.release().await.unwrap();
+        let next_lock = tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
+            .await
+            .expect("second PostgreSQL lock acquisition timed out")
+            .unwrap()
+            .unwrap();
+        next_lock.release().await.unwrap();
+
+        // A failed migration must roll back both DDL and its migration ledger update.
+        let StoreBackend::Postgres(pg) = &store else {
+            unreachable!("the test URL selected a non-PostgreSQL backend");
+        };
+        const FAILURE_VERSION: i32 = 9_102;
+        sqlx::query("DROP TABLE IF EXISTS syssur_migration_atomic_test;")
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM schema_migrations WHERE version = $1;")
+            .bind(FAILURE_VERSION)
+            .execute(pg.pool())
+            .await
+            .unwrap();
+        let statements: &[&str] = &[
+            "CREATE TABLE syssur_migration_atomic_test (id INTEGER PRIMARY KEY);",
+            "THIS IS NOT VALID SQL;",
+        ];
+        let migrations = [(FAILURE_VERSION, statements)];
+        let error = pg.migrate_with(&migrations).await.unwrap_err();
+        assert!(matches!(
+            error,
+            StoreError::Migration {
+                backend: "PostgreSQL",
+                version: FAILURE_VERSION,
+                ..
+            }
+        ));
+        let table_exists: bool = sqlx::query_scalar(
+            "SELECT to_regclass('public.syssur_migration_atomic_test') IS NOT NULL;",
+        )
+        .fetch_one(pg.pool())
+        .await
+        .unwrap();
+        let ledger_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1);",
+        )
+        .bind(FAILURE_VERSION)
+        .fetch_one(pg.pool())
+        .await
+        .unwrap();
+        assert!(!table_exists);
+        assert!(!ledger_exists);
 
         // Verify LISTEN/NOTIFY propagation
         let ev = ClusterEvent::PolicyUpdated {

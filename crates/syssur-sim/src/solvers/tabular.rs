@@ -3,6 +3,7 @@
 
 use crate::fmi::zip_util::read_zip_entries;
 use crate::fmi::TimeSeriesTable;
+use crate::SimulationError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -92,16 +93,17 @@ fn split_csv_line(line: &str, delim: char) -> Vec<String> {
 }
 
 /// Pure-Rust Excel `.xlsx` (OOXML ZIP + `sharedStrings.xml` + `sheet1.xml`) parser.
-pub fn parse_xlsx(source_name: &str, bytes: &[u8]) -> Result<TabularDataset, String> {
-    let entries = read_zip_entries(bytes)?;
+pub fn parse_xlsx(source_name: &str, bytes: &[u8]) -> Result<TabularDataset, SimulationError> {
+    let entries = read_zip_entries(bytes).map_err(SimulationError::InvalidData)?;
 
     // 1. Parse optional sharedStrings.xml
     let mut shared_strings = Vec::new();
     if let Some(ss_bytes) = entries.get("xl/sharedStrings.xml") {
-        let ss_xml = std::str::from_utf8(ss_bytes)
-            .map_err(|e| format!("sharedStrings.xml UTF-8 error: {e}"))?;
+        let ss_xml = std::str::from_utf8(ss_bytes).map_err(|e| {
+            SimulationError::InvalidData(format!("sharedStrings.xml UTF-8 error: {e}"))
+        })?;
         let doc = roxmltree::Document::parse(ss_xml)
-            .map_err(|e| format!("sharedStrings.xml parse error: {e}"))?;
+            .map_err(|e| SimulationError::InvalidData(format!("sharedStrings.xml: {e}")))?;
         for si in doc.descendants().filter(|n| n.tag_name().name() == "si") {
             let mut text = String::new();
             for t in si.descendants().filter(|n| n.tag_name().name() == "t") {
@@ -122,11 +124,15 @@ pub fn parse_xlsx(source_name: &str, bytes: &[u8]) -> Result<TabularDataset, Str
                 .find(|(k, _)| k.starts_with("xl/worksheets/sheet") && k.ends_with(".xml"))
                 .map(|(_, v)| v)
         })
-        .ok_or_else(|| "XLSX archive missing xl/worksheets/sheet1.xml".to_string())?;
-    let sheet_xml =
-        std::str::from_utf8(sheet_bytes).map_err(|e| format!("worksheet XML UTF-8 error: {e}"))?;
+        .ok_or_else(|| {
+            SimulationError::InvalidData(
+                "XLSX archive missing xl/worksheets/sheet1.xml".to_string(),
+            )
+        })?;
+    let sheet_xml = std::str::from_utf8(sheet_bytes)
+        .map_err(|e| SimulationError::InvalidData(format!("worksheet XML UTF-8 error: {e}")))?;
     let doc = roxmltree::Document::parse(sheet_xml)
-        .map_err(|e| format!("worksheet XML parse error: {e}"))?;
+        .map_err(|e| SimulationError::InvalidData(format!("worksheet XML: {e}")))?;
 
     let mut all_rows: Vec<Vec<String>> = Vec::new();
     for row_node in doc.descendants().filter(|n| n.tag_name().name() == "row") {
@@ -153,11 +159,16 @@ pub fn parse_xlsx(source_name: &str, bytes: &[u8]) -> Result<TabularDataset, Str
                     .and_then(|n| n.text())
                     .unwrap_or("");
                 if cell_type == "s" {
-                    raw.parse::<usize>()
-                        .ok()
-                        .and_then(|idx| shared_strings.get(idx))
-                        .cloned()
-                        .unwrap_or_default()
+                    let index = raw.parse::<usize>().map_err(|e| {
+                        SimulationError::InvalidData(format!(
+                            "invalid shared-string index '{raw}': {e}"
+                        ))
+                    })?;
+                    shared_strings.get(index).cloned().ok_or_else(|| {
+                        SimulationError::InvalidData(format!(
+                            "shared-string index {index} is out of range"
+                        ))
+                    })?
                 } else {
                     raw.to_string()
                 }

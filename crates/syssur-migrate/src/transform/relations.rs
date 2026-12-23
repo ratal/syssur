@@ -1,5 +1,7 @@
 use super::*;
 
+// Formatting into String is infallible; ignored fmt results below are intentional.
+
 pub(super) fn format_connector_end(ctx: &EmitCtx<'_>, end: &V1ConnectorEnd) -> Option<String> {
     let role_name = end
         .role_id

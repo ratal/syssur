@@ -280,7 +280,9 @@ impl SyssurApp {
                                     self.status_line = msg;
                                 }
                                 Err(err) => {
-                                    self.llm.chat_log.push(crate::llm::ChatEntry::Error(err));
+                                    self.llm
+                                        .chat_log
+                                        .push(crate::llm::ChatEntry::Error(err.to_string()));
                                 }
                             },
                             crate::llm::LlmUiAction::OpenSettings => {

@@ -67,10 +67,8 @@ pub(crate) async fn api_project_sessions(
     State(state): State<AppState>,
     Path(project_id): Path<String>,
 ) -> Response {
-    let rooms = state.rooms.lock().await;
-    let sessions: Vec<UserIdentity> = match rooms.get(&project_id).cloned() {
+    let sessions: Vec<UserIdentity> = match state.rooms.get(&project_id).await {
         Some(room) => {
-            drop(rooms);
             let guard = room.sessions.lock().await;
             let mut entries: Vec<(u64, UserIdentity)> = guard
                 .iter()
@@ -328,16 +326,23 @@ pub(crate) async fn api_forge_sync_permissions(
     match sync_forge_permissions(&req.config).await {
         Ok(result) => {
             if let Some(pid) = pid_opt {
-                state
-                    .synced_permissions
-                    .lock()
-                    .await
-                    .insert(pid.clone(), result.clone());
                 if let Err(err) =
                     rbac::persist_forge_permissions_to_policy(&state, &pid, &result, &user).await
                 {
                     warn!(project_id = %pid, error = %err, "failed to persist forge permissions to project policy");
+                    return with_cors_and_identity(
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(serde_json::json!({
+                                "error": "forge_permissions_persistence_failed",
+                                "message": err,
+                            })),
+                        )
+                            .into_response(),
+                        &user,
+                    );
                 }
+                state.policies.put_permissions(&pid, result.clone()).await;
             }
             with_cors_and_identity(Json(result).into_response(), &user)
         }
@@ -365,8 +370,7 @@ pub(crate) async fn api_forge_get_permissions(
     {
         return *resp;
     }
-    let guard = state.synced_permissions.lock().await;
-    match guard.get(&project_id) {
+    match state.policies.get_permissions(&project_id).await {
         Some(res) => with_cors_and_identity(Json(res).into_response(), &user),
         None => with_cors_and_identity(
             (StatusCode::NOT_FOUND, "No synced permissions for project").into_response(),

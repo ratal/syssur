@@ -3,13 +3,14 @@
 //! event propagation, and distributed `pg_advisory_lock` coordination.
 
 use crate::{
-    AuditLogEntry, ClusterEvent, ProjectLockGuard, ProjectStore, StoreError, StoredFileSnapshot,
-    StoredProjectPolicy, StoredTraceEdge,
+    combine_store_error, unlock_postgres_advisory_lock, AuditLogEntry, ClusterEvent,
+    ProjectLockGuard, ProjectStore, StoreError, StoredFileSnapshot, StoredProjectPolicy,
+    StoredTraceEdge,
 };
 use async_trait::async_trait;
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
-use sqlx::{PgPool, Postgres, Row};
+use sqlx::{AssertSqlSafe, Connection, PgPool, Postgres, Row};
 use std::str::FromStr;
 use syssur_model::TraceLink;
 use tokio::sync::broadcast;
@@ -17,6 +18,24 @@ use tracing::{debug, warn};
 
 pub const PG_CLUSTER_CHANNEL: &str = "syssur_events";
 pub const SCHEMA_VERSION_LATEST: i32 = 3;
+
+#[derive(Debug, thiserror::Error)]
+enum ClusterRelayError {
+    #[error("invalid cluster event payload: {0}")]
+    InvalidPayload(#[from] serde_json::Error),
+    #[error("no cluster event subscribers remain")]
+    NoSubscribers,
+}
+
+fn relay_cluster_payload(
+    tx: &broadcast::Sender<ClusterEvent>,
+    payload: &str,
+) -> Result<(), ClusterRelayError> {
+    let event = serde_json::from_str(payload)?;
+    tx.send(event)
+        .map(|_| ())
+        .map_err(|_| ClusterRelayError::NoSubscribers)
+}
 
 /// Deterministic 64-bit FNV-1a key used for `pg_advisory_lock(bigint)` scoping.
 pub fn advisory_lock_key(project_id: &str, scope: &str) -> i64 {
@@ -120,16 +139,36 @@ impl PostgresStore {
     }
 
     async fn migrate(&self) -> Result<(), StoreError> {
+        self.migrate_with(postgres_migrations()).await
+    }
+
+    pub(crate) async fn migrate_with(
+        &self,
+        migrations: &[(i32, &[&str])],
+    ) -> Result<(), StoreError> {
         // Serialize concurrent startup migrations across multiple replicas.
         let lock_key = advisory_lock_key("__global__", "schema_migrations");
         let mut conn = self.pool.acquire().await?;
+        conn.close_on_drop();
         sqlx::query("SELECT pg_advisory_lock($1);")
             .bind(lock_key)
             .execute(&mut *conn)
-            .await?;
+            .await
+            .map_err(|source| StoreError::AdvisoryLock {
+                operation: "acquire",
+                key: lock_key,
+                source,
+            })?;
 
-        let result = async {
-            sqlx::query(
+        let migration_result = async {
+            let mut ledger_tx =
+                conn.begin()
+                    .await
+                    .map_err(|source| StoreError::MigrationLedger {
+                        backend: "PostgreSQL",
+                        source,
+                    })?;
+            let ledger_result = sqlx::query(
                 r#"
                 CREATE TABLE IF NOT EXISTS schema_migrations (
                     version INTEGER PRIMARY KEY,
@@ -137,38 +176,113 @@ impl PostgresStore {
                 );
                 "#,
             )
-            .execute(&mut *conn)
-            .await?;
+            .execute(&mut *ledger_tx)
+            .await
+            .map_err(|source| StoreError::MigrationLedger {
+                backend: "PostgreSQL",
+                source,
+            });
+            match ledger_result {
+                Ok(_) => {
+                    ledger_tx
+                        .commit()
+                        .await
+                        .map_err(|source| StoreError::MigrationLedger {
+                            backend: "PostgreSQL",
+                            source,
+                        })?
+                }
+                Err(error) => {
+                    return match ledger_tx.rollback().await {
+                        Ok(()) => Err(error),
+                        Err(source) => Err(combine_store_error(
+                            error,
+                            StoreError::DatabaseContext {
+                                operation: "rollback PostgreSQL migration ledger",
+                                source,
+                            },
+                        )),
+                    };
+                }
+            }
 
-            for &(version, statements) in postgres_migrations() {
-                let already: Option<i32> =
-                    sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = $1;")
+            for &(version, statements) in migrations {
+                let mut tx = conn.begin().await.map_err(|source| StoreError::Migration {
+                    backend: "PostgreSQL",
+                    version,
+                    source,
+                })?;
+                let apply_result = async {
+                    let already: Option<i32> = sqlx::query_scalar(
+                        "SELECT version FROM schema_migrations WHERE version = $1;",
+                    )
+                    .bind(version)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|source| StoreError::Migration {
+                        backend: "PostgreSQL",
+                        version,
+                        source,
+                    })?;
+                    if already.is_some() {
+                        return Ok::<(), StoreError>(());
+                    }
+                    for stmt in statements {
+                        sqlx::query(AssertSqlSafe(*stmt))
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(|source| StoreError::Migration {
+                                backend: "PostgreSQL",
+                                version,
+                                source,
+                            })?;
+                    }
+                    sqlx::query("INSERT INTO schema_migrations (version) VALUES ($1);")
                         .bind(version)
-                        .fetch_optional(&mut *conn)
-                        .await?;
-                if already.is_some() {
-                    continue;
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|source| StoreError::Migration {
+                            backend: "PostgreSQL",
+                            version,
+                            source,
+                        })?;
+                    Ok(())
                 }
-                for stmt in statements {
-                    sqlx::query(*stmt).execute(&mut *conn).await?;
+                .await;
+
+                match apply_result {
+                    Ok(()) => tx.commit().await.map_err(|source| StoreError::Migration {
+                        backend: "PostgreSQL",
+                        version,
+                        source,
+                    })?,
+                    Err(error) => {
+                        return match tx.rollback().await {
+                            Ok(()) => Err(error),
+                            Err(source) => Err(combine_store_error(
+                                error,
+                                StoreError::DatabaseContext {
+                                    operation: "rollback PostgreSQL migration",
+                                    source,
+                                },
+                            )),
+                        };
+                    }
                 }
-                sqlx::query(
-                    "INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING;",
-                )
-                .bind(version)
-                .execute(&mut *conn)
-                .await?;
             }
             Ok::<(), StoreError>(())
         }
         .await;
 
-        let _ = sqlx::query("SELECT pg_advisory_unlock($1);")
-            .bind(lock_key)
-            .execute(&mut *conn)
-            .await;
-
-        result
+        match (
+            migration_result,
+            unlock_postgres_advisory_lock(&mut conn, lock_key).await,
+        ) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Ok(()), Err(unlock)) => Err(unlock),
+            (Err(error), Ok(())) => Err(error),
+            (Err(error), Err(unlock)) => Err(combine_store_error(error, unlock)),
+        }
     }
 
     /// Publishes a lightweight JSON cluster event over PostgreSQL `LISTEN/NOTIFY`.
@@ -201,10 +315,12 @@ impl PostgresStore {
                         loop {
                             match listener.recv().await {
                                 Ok(notif) => {
-                                    if let Ok(ev) =
-                                        serde_json::from_str::<ClusterEvent>(notif.payload())
+                                    if let Err(error) = relay_cluster_payload(&tx, notif.payload())
                                     {
-                                        let _ = tx.send(ev);
+                                        warn!(%error, "failed to relay PostgreSQL cluster event");
+                                        if matches!(error, ClusterRelayError::NoSubscribers) {
+                                            return;
+                                        }
                                     }
                                 }
                                 Err(err) => {
@@ -235,10 +351,16 @@ impl PostgresStore {
     ) -> Result<ProjectLockGuard, StoreError> {
         let key = advisory_lock_key(project_id, scope);
         let mut conn: PoolConnection<Postgres> = self.pool.acquire().await?;
+        conn.close_on_drop();
         sqlx::query("SELECT pg_advisory_lock($1);")
             .bind(key)
             .execute(&mut *conn)
-            .await?;
+            .await
+            .map_err(|source| StoreError::AdvisoryLock {
+                operation: "acquire",
+                key,
+                source,
+            })?;
         Ok(ProjectLockGuard::from_pg(conn, key))
     }
 }
@@ -487,5 +609,26 @@ impl ProjectStore for PostgresStore {
                 }
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cluster_event_relay_reports_payload_and_delivery_failures() {
+        let (tx, rx) = broadcast::channel(1);
+        let invalid = relay_cluster_payload(&tx, "not-json").unwrap_err();
+        assert!(matches!(invalid, ClusterRelayError::InvalidPayload(_)));
+
+        drop(rx);
+        let payload = serde_json::to_string(&ClusterEvent::PolicyUpdated {
+            project_id: "atomicity".into(),
+            origin_node: "test".into(),
+        })
+        .unwrap();
+        let delivery = relay_cluster_payload(&tx, &payload).unwrap_err();
+        assert!(matches!(delivery, ClusterRelayError::NoSubscribers));
     }
 }

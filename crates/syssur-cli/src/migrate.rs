@@ -133,12 +133,13 @@ pub struct MigrateCommandArgs {
     pub format: CliMigrateFormat,
 }
 
-fn read_existing_sysml(dir: &std::path::Path) -> BTreeMap<String, String> {
+fn read_existing_sysml(dir: &std::path::Path) -> Result<BTreeMap<String, String>, String> {
     let mut existing = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return existing;
-    };
-    for ent in entries.flatten() {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("Failed to read output directory {}: {e}", dir.display()))?;
+    for ent in entries {
+        let ent =
+            ent.map_err(|e| format!("Failed to read output entry in {}: {e}", dir.display()))?;
         let path = ent.path();
         if path.is_file()
             && path
@@ -146,15 +147,16 @@ fn read_existing_sysml(dir: &std::path::Path) -> BTreeMap<String, String> {
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("sysml") || e.eq_ignore_ascii_case("kerml"))
         {
-            if let (Some(name), Ok(body)) = (
-                path.file_name().and_then(|n| n.to_str()),
-                std::fs::read_to_string(&path),
-            ) {
-                existing.insert(name.to_string(), body);
-            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| format!("Output path {} is not valid UTF-8", path.display()))?;
+            let body = std::fs::read_to_string(&path)
+                .map_err(|e| format!("Failed to read existing {}: {e}", path.display()))?;
+            existing.insert(name.to_string(), body);
         }
     }
-    existing
+    Ok(existing)
 }
 
 pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String> {
@@ -179,7 +181,12 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
     {
         let sibling = args.input.with_extension("notation");
         if sibling.is_file() {
-            std::fs::read_to_string(&sibling).ok()
+            Some(std::fs::read_to_string(&sibling).map_err(|e| {
+                format!(
+                    "Failed to read discovered notation file {}: {e}",
+                    sibling.display()
+                )
+            })?)
         } else {
             None
         }
@@ -213,7 +220,7 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
             )
         })?;
         if args.mode == CliMigrateMode::Extend {
-            let existing = read_existing_sysml(out_dir);
+            let existing = read_existing_sysml(out_dir)?;
             let plan = plan_workspace_merge(&existing, &result.files, args.collision.into());
             files_to_write = plan.files_to_write.clone();
             merge_plan = Some(plan);
@@ -252,16 +259,14 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
 
     match args.format {
         CliMigrateFormat::Json => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "detected_dialect": result.detected_dialect.as_str(),
-                    "files": files_to_write,
-                    "merge_plan": merge_plan,
-                    "report": result.report,
-                }))
-                .unwrap_or_default()
-            );
+            let output = serde_json::to_string_pretty(&json!({
+                "detected_dialect": result.detected_dialect.as_str(),
+                "files": files_to_write,
+                "merge_plan": merge_plan,
+                "report": result.report,
+            }))
+            .map_err(|e| format!("Failed to serialize migration output: {e}"))?;
+            println!("{output}");
         }
         CliMigrateFormat::Human => {
             let s = &result.report.summary;

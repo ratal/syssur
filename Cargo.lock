@@ -5708,6 +5708,7 @@ dependencies = [
  "syssur-model",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5752,6 +5753,7 @@ dependencies = [
  "syssur-migrate",
  "syssur-model",
  "syssur-sim",
+ "thiserror 2.0.21",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -5947,6 +5949,7 @@ dependencies = [
  "serde_json",
  "syssur-lang",
  "syssur-model",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

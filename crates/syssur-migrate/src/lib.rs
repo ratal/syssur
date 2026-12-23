@@ -34,6 +34,10 @@ pub enum MigrateError {
     ArchiveError { filename: String, message: String },
     #[error("Invalid XML/XMI in `{filename}`: {message}")]
     XmlError { filename: String, message: String },
+    #[error("Input `{filename}` is not valid UTF-8 XML/XMI: {message}")]
+    Utf8Error { filename: String, message: String },
+    #[error("Invalid Papyrus notation document: {message}")]
+    NotationError { message: String },
     #[error("No UML/SysML model elements found in `{0}`")]
     NoModelFound(String),
     #[error("Strict migration failed with {unmapped} unmapped element(s) and {errors} validation error(s)")]

@@ -1,6 +1,6 @@
 use crate::{
-    migrate_bytes, migrate_xml, plan_workspace_merge, CollisionStrategy, MigrateOptions,
-    MigrationVerdict, SourceDialect,
+    migrate_bytes, migrate_bytes_with_notation, migrate_xml, plan_workspace_merge,
+    CollisionStrategy, MigrateError, MigrateOptions, MigrationVerdict, SourceDialect,
 };
 use std::collections::BTreeMap;
 use syssur_lang::interchange::write_zip;
@@ -69,6 +69,22 @@ const OMG_XMI_FIXTURE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   <sysml:Verify xmi:id="st_ver" base_Abstraction="ver_1"/>
   <sysml:Allocate xmi:id="st_alloc" base_Abstraction="alloc_1"/>
 </xmi:XMI>"#;
+
+#[test]
+fn malformed_input_is_reported_as_typed_failure() {
+    let err = migrate_bytes("broken.xmi", b"\xff\xfe", &MigrateOptions::default())
+        .expect_err("invalid UTF-8 must fail");
+    assert!(matches!(err, MigrateError::Utf8Error { .. }));
+
+    let err = migrate_bytes_with_notation(
+        "model.uml",
+        PAPYRUS_UML_FIXTURE.as_bytes(),
+        Some("<broken"),
+        &MigrateOptions::default(),
+    )
+    .expect_err("malformed notation must fail");
+    assert!(matches!(err, MigrateError::NotationError { .. }));
+}
 
 const PAPYRUS_UML_FIXTURE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <xmi:XMI xmi:version="20131001"

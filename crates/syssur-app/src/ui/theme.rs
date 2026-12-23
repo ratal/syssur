@@ -319,27 +319,52 @@ pub fn load_theme_mode() -> ThemeMode {
     }
 }
 
-pub fn save_theme_mode(mode: ThemeMode) {
+pub fn save_theme_mode(
+    mode: ThemeMode,
+) -> Result<(), crate::app::settings_store::SettingsPersistenceError> {
     if cfg!(test) {
-        return;
+        return Ok(());
     }
-    let Ok(json) = serde_json::to_string_pretty(&PersistedTheme { mode }) else {
-        return;
-    };
+    let json = serde_json::to_string_pretty(&PersistedTheme { mode })?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(path) = theme_config_path() {
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    crate::app::settings_store::SettingsPersistenceError::Write {
+                        path: parent.to_path_buf(),
+                        message: format!("create theme config directory: {e}"),
+                    }
+                })?;
             }
-            let _ = std::fs::write(&path, json);
+            std::fs::write(&path, json).map_err(|e| {
+                crate::app::settings_store::SettingsPersistenceError::Write {
+                    path,
+                    message: e.to_string(),
+                }
+            })?;
+            return Ok(());
         }
+        Err(
+            crate::app::settings_store::SettingsPersistenceError::Unavailable(
+                "could not determine theme config directory".to_string(),
+            ),
+        )
     }
     #[cfg(target_arch = "wasm32")]
     {
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.set_item(WASM_THEME_KEY, &json);
-        }
+        let storage = web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .ok_or_else(|| {
+                crate::app::settings_store::SettingsPersistenceError::Unavailable(
+                    "browser localStorage".to_string(),
+                )
+            })?;
+        storage.set_item(WASM_THEME_KEY, &json).map_err(|_| {
+            crate::app::settings_store::SettingsPersistenceError::Unavailable(
+                "writing theme browser localStorage".to_string(),
+            )
+        })
     }
 }
 

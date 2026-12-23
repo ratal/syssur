@@ -830,9 +830,11 @@ pub fn spawn_cli_turn(
                     let mut reader = BufReader::new(pipe);
                     let mut full = String::new();
                     let mut line = String::new();
-                    while let Ok(n) = reader.read_line(&mut line) {
-                        if n == 0 {
-                            break;
+                    loop {
+                        match reader.read_line(&mut line) {
+                            Ok(0) => break,
+                            Ok(_) => {}
+                            Err(e) => return Err(format!("Failed reading CLI stdout: {e}")),
                         }
                         let clean = strip_ansi(line.trim_end_matches(&['\r', '\n'][..]));
                         full.push_str(&clean);
@@ -843,7 +845,7 @@ pub fn spawn_cli_turn(
                         }
                         line.clear();
                     }
-                    full
+                    Ok(full)
                 })
             });
             let stderr_handle = child.stderr.take().map(|pipe| {
@@ -853,9 +855,11 @@ pub fn spawn_cli_turn(
                     let mut reader = BufReader::new(pipe);
                     let mut full = String::new();
                     let mut line = String::new();
-                    while let Ok(n) = reader.read_line(&mut line) {
-                        if n == 0 {
-                            break;
+                    loop {
+                        match reader.read_line(&mut line) {
+                            Ok(0) => break,
+                            Ok(_) => {}
+                            Err(e) => return Err(format!("Failed reading CLI stderr: {e}")),
                         }
                         let clean = strip_ansi(line.trim_end_matches(&['\r', '\n'][..]));
                         full.push_str(&clean);
@@ -866,12 +870,13 @@ pub fn spawn_cli_turn(
                         }
                         line.clear();
                     }
-                    full
+                    Ok(full)
                 })
             });
 
             let status = loop {
                 if cancel_flag.load(Ordering::Relaxed) {
+                    // Cancellation is cleanup-only after the child is intentionally terminated.
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err("Cancelled by user.".to_string());
@@ -883,15 +888,21 @@ pub fn spawn_cli_turn(
                 }
             };
 
-            let stdout_str = stdout_handle
-                .and_then(|h| h.join().ok())
-                .unwrap_or_default();
-            let stderr_str = stderr_handle
-                .and_then(|h| h.join().ok())
-                .unwrap_or_default();
+            let stdout_str = match stdout_handle {
+                Some(handle) => handle
+                    .join()
+                    .map_err(|_| "Failed to join CLI stdout reader".to_string())??,
+                None => String::new(),
+            };
+            let stderr_str = match stderr_handle {
+                Some(handle) => handle
+                    .join()
+                    .map_err(|_| "Failed to join CLI stderr reader".to_string())??,
+                None => String::new(),
+            };
 
             let mut after = BTreeMap::new();
-            collect_sysml_files(&mirror_dir, &mirror_dir, &mut after);
+            collect_sysml_files(&mirror_dir, &mirror_dir, &mut after)?;
             let (modified_files, created_files) = diff_workspace_files(&files, &after);
 
             if !status.success()
@@ -938,6 +949,7 @@ pub fn spawn_cli_turn(
             })
         })();
 
+        // The mirror is scratch data; failure to remove it cannot change the completed result.
         let _ = std::fs::remove_dir_all(&mirror_dir);
         let _ = tx.send(CliStreamEvent::Finished(result));
         ctx.request_repaint();
@@ -967,25 +979,27 @@ fn collect_sysml_files(
     root: &std::path::Path,
     dir: &std::path::Path,
     out: &mut BTreeMap<String, String>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("Failed to read agent workspace {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read agent workspace entry: {e}"))?;
         let path = entry.path();
         if path.is_dir() {
             if entry.file_name() == ".git" {
                 continue;
             }
-            collect_sysml_files(root, &path, out);
+            collect_sysml_files(root, &path, out)?;
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             if ext == "sysml" || ext == "kerml" {
-                if let (Ok(rel), Ok(text)) =
-                    (path.strip_prefix(root), std::fs::read_to_string(&path))
-                {
-                    out.insert(rel.to_string_lossy().replace('\\', "/"), text);
-                }
+                let rel = path
+                    .strip_prefix(root)
+                    .map_err(|e| format!("Failed to relativize {}: {e}", path.display()))?;
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("Failed to read agent output {}: {e}", path.display()))?;
+                out.insert(rel.to_string_lossy().replace('\\', "/"), text);
             }
         }
     }
+    Ok(())
 }

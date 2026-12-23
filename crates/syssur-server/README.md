@@ -3,6 +3,10 @@
 Collaborative WebSocket CRDT hub with per-peer RBAC / `BlackBox` / `Deny` enforcement, dual SQLite & PostgreSQL (`LISTEN/NOTIFY` + `pg_advisory_lock`) persistence, persistent audit trail, verification/simulation offload, OSLC Core 3.0 / RM 2.1 / AM 2.1 provider, and ALM CORS proxy built on `axum` and `tokio`.
 
 ## Responsibilities & Modules
+- **Runtime Services & Lifecycle (`src/services.rs`, `src/state.rs`)**:
+  - `AppState` exposes cohesive room, policy/cache, TRS, ALM, and background-task services rather than route-owned mutable maps.
+  - Policy and Forge caches are bounded and time-limited; TRS histories and ALM run histories are bounded. Empty WebSocket rooms and idle ALM synchronization locks are removed.
+  - Scheduler, cluster relay, and WebSocket sender tasks are registered centrally, supervised for panics, and cancelled during graceful server shutdown.
 - **Per-Peer Filtered WebSocket CRDT Hub & Core APIs (`src/main.rs`)**:
   - Per-session filtered `loro` CRDT fan-out: `WhiteBox` files sync bidirectionally via CRDT deltas, `BlackBox` files are delivered as read-only sanitized public interface snapshots (`SyncMessage::ReadOnlySnapshot`), and `Deny` files are omitted from versions, deltas, and presence.
   - Role enforcement on WebSockets (`Viewer` read-only, `Verifier` verification-only diff guard, `Editor`/`Admin` full writes & Git commits) with structured `SyncMessage::Error` rejections.
@@ -33,4 +37,5 @@ cargo run -p syssur-server
 ## Testing
 ```bash
 cargo test -p syssur-server
+cargo clippy -p syssur-server --all-targets -- -D warnings
 ```

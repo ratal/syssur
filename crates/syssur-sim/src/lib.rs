@@ -4,12 +4,15 @@
 
 pub mod behavior;
 pub mod domain_libs;
+pub mod error;
 pub mod expr;
 pub mod fmi;
 pub mod mockup;
 pub mod rhai_sil;
 pub mod solvers;
 pub mod study;
+
+pub use error::SimulationError;
 
 #[cfg(test)]
 mod tests {
@@ -24,7 +27,7 @@ mod tests {
     use crate::fmi::ode::{integrate_step, OdeMethod};
     use crate::fmi::virtual_fmu::{VirtualFmu, VirtualFmuSpec};
     use crate::fmi::zip_util::write_zip_entries;
-    use crate::fmi::{run_fmu_bytes, CoSimMaster, FmuConnection, FmuRunConfig};
+    use crate::fmi::{run_fmu_bytes, CoSimMaster, FmuConnection, FmuInstance, FmuRunConfig};
     use crate::mockup::derive_auto_mockup;
     use crate::rhai_sil::{run_rhai_sil_script, DEFAULT_EV_SIL_RHAI_SCRIPT};
     use crate::solvers::tabular::{parse_csv, parse_xlsx};
@@ -232,6 +235,91 @@ package EvThermalCruise {
     }
 
     #[test]
+    fn fmu_real_start_values_ignore_boolean_and_reject_invalid_real_values() {
+        use crate::fmi::archive::FmuVariableInfo;
+        use crate::fmi::real_start_values;
+
+        let variables = vec![
+            FmuVariableInfo {
+                name: "enabled".into(),
+                value_reference: 1,
+                data_type: "Boolean".into(),
+                causality: "input".into(),
+                variability: "discrete".into(),
+                start: Some("true".into()),
+                description: None,
+            },
+            FmuVariableInfo {
+                name: "speed".into(),
+                value_reference: 2,
+                data_type: "Float64".into(),
+                causality: "input".into(),
+                variability: "continuous".into(),
+                start: Some("42.5".into()),
+                description: None,
+            },
+        ];
+        assert_eq!(
+            real_start_values(&variables).expect("numeric starts"),
+            BTreeMap::from([("speed".to_string(), 42.5)])
+        );
+
+        let invalid = vec![FmuVariableInfo {
+            start: Some("fast".into()),
+            ..variables[1].clone()
+        }];
+        assert!(real_start_values(&invalid).is_err());
+    }
+
+    #[test]
+    fn cosimulation_records_only_real_variables() {
+        struct MixedVariables;
+
+        impl FmuInstance for MixedVariables {
+            fn name(&self) -> &str {
+                "mixed"
+            }
+            fn mode(&self) -> FmiMode {
+                FmiMode::CoSimulation
+            }
+            fn variable_names(&self) -> Vec<String> {
+                vec!["enabled".into(), "speed".into()]
+            }
+            fn real_variable_names(&self) -> Vec<String> {
+                vec!["speed".into()]
+            }
+            fn set_f64(&mut self, _name: &str, _value: f64) -> Result<(), String> {
+                Ok(())
+            }
+            fn get_f64(&mut self, name: &str) -> Result<f64, String> {
+                if name == "speed" {
+                    Ok(12.0)
+                } else {
+                    Err("not a Real variable".into())
+                }
+            }
+            fn set_binary(&mut self, _name: &str, _data: &[u8]) -> Result<(), String> {
+                Ok(())
+            }
+            fn get_binary(&mut self, _name: &str) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            fn step(&mut self, _dt: f64) -> Result<(), String> {
+                Ok(())
+            }
+            fn current_time(&self) -> f64 {
+                0.0
+            }
+        }
+
+        let mut master = CoSimMaster::new();
+        master.add_instance("mixed", Box::new(MixedVariables));
+        master.step_all(0.1).expect("record mixed FMU");
+        assert_eq!(master.series.signals.get("mixed.speed"), Some(&vec![12.0]));
+        assert!(!master.series.signals.contains_key("mixed.enabled"));
+    }
+
+    #[test]
     fn native_sysml_behavior_stepping_breakpoints_step_back_and_auto_mockup() {
         let graph = sample_sil_workspace();
         let targets = list_executable_behaviors(&graph);
@@ -394,7 +482,7 @@ package SampledDemo {
     attribute torqueCurve : SampledFunction {
         attribute samples = ((0.0, 100.0), (1000.0, 200.0), (2000.0, 180.0));
     }
-}
+
 "#
             .to_string(),
         );
@@ -434,5 +522,57 @@ package SampledDemo {
         let d_traj = disc.simulate(&[0.0], &[vec![1.0], vec![1.0]], 1.0);
         assert!((d_traj[1][0] - 1.0).abs() < 1e-9);
         assert!((d_traj[2][0] - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn xlsx_rejects_invalid_shared_string_references() {
+        let ss_xml = br#"<?xml version="1.0"?><sst><si><t>time</t></si></sst>"#;
+        let sh_xml = br#"<?xml version="1.0"?><worksheet><sheetData><row><c r="A1" t="s"><v>9</v></c></row></sheetData></worksheet>"#;
+        let xlsx = write_zip_entries(&[
+            ("xl/sharedStrings.xml", ss_xml),
+            ("xl/worksheets/sheet1.xml", sh_xml),
+        ])
+        .expect("build xlsx");
+
+        let err = parse_xlsx("broken.xlsx", &xlsx).expect_err("out-of-range index must fail");
+        assert!(err.to_string().contains("out of range"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn http_solver_surfaces_non_success_status() {
+        use crate::solvers::{evaluate_external_solver, SolverBackend, SolverRequest};
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let addr = listener.local_addr().expect("local address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept request");
+            let mut request = [0u8; 2048];
+            let _read = stream.read(&mut request).expect("read request");
+            let body = "solver unavailable";
+            write!(
+                stream,
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .expect("write response");
+        });
+
+        let response = evaluate_external_solver(&SolverRequest {
+            backend: SolverBackend::HttpJson,
+            script_or_expression: "x".to_string(),
+            inputs: BTreeMap::new(),
+            endpoint_url: Some(format!("http://{addr}/solve")),
+            timeout_ms: 1_000,
+        });
+        server.join().expect("server thread");
+
+        assert!(!response.success);
+        assert!(response
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("503") && error.contains("unavailable")));
     }
 }

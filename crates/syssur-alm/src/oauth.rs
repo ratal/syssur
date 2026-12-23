@@ -268,7 +268,9 @@ pub fn finish_pkce_loopback_session(
         }
     };
 
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| AlmError::Io(format!("Set OAuth2 callback read timeout failed: {e}")))?;
     let mut buf = [0u8; 4096];
     let n = stream
         .read(&mut buf)
@@ -286,21 +288,17 @@ pub fn finish_pkce_loopback_session(
             "HTTP/1.1 400 Bad Request",
             "<!DOCTYPE html><html><body><h2>OAuth2 State Mismatch</h2></body></html>",
         ),
-        Err(e) => {
-            let _ = e;
-            (
-                "HTTP/1.1 400 Bad Request",
-                "<!DOCTYPE html><html><body><h2>OAuth2 Login Failed</h2></body></html>",
-            )
-        }
+        Err(_) => (
+            "HTTP/1.1 400 Bad Request",
+            "<!DOCTYPE html><html><body><h2>OAuth2 Login Failed</h2></body></html>",
+        ),
     };
     let http_resp = format!(
         "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         html.len(),
         html
     );
-    let _ = stream.write_all(http_resp.as_bytes());
-    let _ = stream.flush();
+    write_callback_response_best_effort(&mut stream, &http_resp);
 
     let (code, recv_state) = parsed?;
     if recv_state != session.state {
@@ -319,6 +317,19 @@ pub fn finish_pkce_loopback_session(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn write_callback_response_best_effort(stream: &mut impl Write, response: &str) {
+    if let Err(error) = stream
+        .write_all(response.as_bytes())
+        .and_then(|()| stream.flush())
+    {
+        tracing::warn!(
+            error = %error,
+            "failed to write OAuth2 browser callback response; continuing authorization exchange"
+        );
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_pkce_loopback_flow<F: FnOnce(&str)>(
     auth: &AlmAuthConfig,
     creds: &AlmCredentials,
@@ -328,6 +339,29 @@ pub fn run_pkce_loopback_flow<F: FnOnce(&str)>(
     let session = begin_pkce_loopback_session(auth)?;
     open_browser(&session.auth_url);
     finish_pkce_loopback_session(session, auth, creds, timeout_secs)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::write_callback_response_best_effort;
+    use std::io;
+
+    struct DisconnectedBrowser;
+
+    impl io::Write for DisconnectedBrowser {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn disconnected_browser_response_does_not_mask_callback_processing() {
+        write_callback_response_best_effort(&mut DisconnectedBrowser, "HTTP/1.1 200 OK\r\n\r\n");
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

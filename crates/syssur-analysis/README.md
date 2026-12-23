@@ -13,7 +13,7 @@ Domain engineering analysis engines, expression evaluation, and interval/Z3 SMT 
 - **Variability / MBPLE (`src/variability/`)**: Native `variation`/`variant` extraction, embedded MRV CSP/SAT solver (Native & WASM), native Z3 verification, and `.sysml` variant materialization.
 - **Requirements Engineering (`src/req_engineering/`)**: Configurable hierarchical auto-numbering (`@IdScheme`), duplicate-ID lint, hybrid glossary (`@GlossaryTerm`), EN/FR INCOSE/EARS quality scoring, and constraint formalization edit plans.
 - **Traceability Suspect Links (`src/suspect/`)**: SHA-256 `@SuspectBaseline` direct & transitive suspect link detection across `Satisfy` and `Verify`, acknowledgement/reflag edit plans, and lint rules.
-- **Workspace Enrichment (`src/lib.rs`)**: `enrich_workspace_diagnostics`, `parse_and_analyze_workspace`, and `parse_and_analyze`.
+- **Workspace Enrichment (`src/lib.rs`, `src/coordinator.rs`)**: `enrich_workspace_diagnostics`, workspace parse/analyze entry points, and a bounded generation-tagged cache that reuses immutable live-analysis snapshots for identical inputs.
 
 ## Targets & Testing
 - Portable pure Rust (`native` + `wasm32-unknown-unknown`; Z3 SMT solver enabled automatically on native).

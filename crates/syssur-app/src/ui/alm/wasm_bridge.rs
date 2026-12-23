@@ -139,8 +139,8 @@ pub(super) mod wasm_vscode_alm {
                     )
                     .await
                     {
-                        Ok(tbody) => parse_trackers_json(&tbody).unwrap_or_default(),
-                        Err(_) => Vec::new(),
+                        Ok(tbody) => parse_trackers_json(&tbody).map_err(|e| e.to_string())?,
+                        Err(e) => return Err(format!("Failed to load Codebeamer trackers: {e}")),
                     }
                 } else {
                     Vec::new()

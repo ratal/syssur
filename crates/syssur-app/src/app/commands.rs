@@ -42,7 +42,7 @@ impl SyssurApp {
                     ref new_name,
                 } = cmd
                 {
-                    self.pending_rename_hint = Some(super::live_sync::ExplicitRenameHint {
+                    self.reparse.pending_rename_hint = Some(super::live_sync::ExplicitRenameHint {
                         file: rfile.clone(),
                         old_name: old_name.clone(),
                         new_name: new_name.clone(),

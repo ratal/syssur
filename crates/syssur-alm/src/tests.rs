@@ -34,6 +34,17 @@ fn apply_text_edits_to_map(files: &mut BTreeMap<String, String>, edits: &[TextEd
 }
 
 #[test]
+fn malformed_codebeamer_items_are_not_partial_successes() {
+    let tracker_err = crate::codebeamer::parse_trackers_json(r#"[{"name":"Requirements"}]"#)
+        .expect_err("tracker without id must fail");
+    assert!(tracker_err.to_string().contains("missing an id"));
+
+    let field_err = crate::parse_tracker_fields_json(r#"[{"name":"Summary"}]"#)
+        .expect_err("field without id must fail");
+    assert!(field_err.to_string().contains("missing an id"));
+}
+
+#[test]
 fn reqif_and_reqifz_roundtrip_preserves_requirements_constraints_and_traces() {
     let records = vec![
         AlmRecord {

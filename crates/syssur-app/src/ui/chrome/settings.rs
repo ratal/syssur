@@ -89,7 +89,9 @@ impl SyssurApp {
                                 )
                                 .changed()
                             {
-                                save_theme_mode(self.settings.theme);
+                                if let Err(error) = save_theme_mode(self.settings.theme) {
+                                    self.status_line = format!("Theme persistence failed: {error}");
+                                }
                                 self.settings.save();
                             }
                             if ui
@@ -100,7 +102,9 @@ impl SyssurApp {
                                 )
                                 .changed()
                             {
-                                save_theme_mode(self.settings.theme);
+                                if let Err(error) = save_theme_mode(self.settings.theme) {
+                                    self.status_line = format!("Theme persistence failed: {error}");
+                                }
                                 self.settings.save();
                             }
                         });
@@ -160,7 +164,9 @@ impl SyssurApp {
                             });
                         if changed_pref {
                             self.settings.locale = self.settings.locale_pref.resolve();
-                            save_locale_preference(self.settings.locale_pref);
+                            if let Err(error) = save_locale_preference(self.settings.locale_pref) {
+                                self.status_line = format!("Locale persistence failed: {error}");
+                            }
                             self.settings.save();
                         }
                         if self.cjk_fonts.is_loading() {
@@ -409,7 +415,9 @@ impl SyssurApp {
                                         self.status_line = msg;
                                     }
                                     Err(err) => {
-                                        self.llm.chat_log.push(crate::llm::ChatEntry::Error(err));
+                                        self.llm
+                                            .chat_log
+                                            .push(crate::llm::ChatEntry::Error(err.to_string()));
                                     }
                                 },
                                 crate::llm::LlmUiAction::RescanBackends => {

@@ -1,5 +1,17 @@
 use crate::*;
 
+macro_rules! print_analysis_json {
+    ($value:expr) => {
+        match serde_json::to_string_pretty(&$value) {
+            Ok(output) => println!("{output}"),
+            Err(error) => {
+                eprintln!("JSON output serialization failed: {error}");
+                return ExitCode::from(2);
+            }
+        }
+    };
+}
+
 pub(crate) fn parse_select_pairs(pairs: &[String]) -> std::collections::BTreeMap<String, String> {
     let mut map = std::collections::BTreeMap::new();
     for pair in pairs {
@@ -25,10 +37,7 @@ pub(crate) fn run_mbple_command(
             let eval = syssur_analysis::variability::evaluate_configuration(&model, &empty);
             match format {
                 MbpleListFormat::Json => {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&model).unwrap_or_default()
-                    );
+                    print_analysis_json!(model);
                 }
                 MbpleListFormat::Csv => {
                     print!(
@@ -83,10 +92,7 @@ pub(crate) fn run_mbple_command(
                         "evaluation": eval,
                         "z3": z3_rep,
                     });
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&payload).unwrap_or_default()
-                    );
+                    print_analysis_json!(payload);
                 }
                 MbpleListFormat::Csv => {
                     print!(
@@ -142,10 +148,7 @@ pub(crate) fn run_mbple_command(
             let eval = syssur_analysis::variability::evaluate_configuration(&model, &completed);
             match format {
                 MbpleListFormat::Json => {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&completed).unwrap_or_default()
-                    );
+                    print_analysis_json!(completed);
                 }
                 MbpleListFormat::Csv => {
                     print!(
@@ -210,7 +213,7 @@ pub(crate) async fn run_suspect_command(
             let rep = syssur_analysis::suspect::analyze_suspect_links(&session.graph);
             match format {
                 MbpleListFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    print_analysis_json!(rep);
                 }
                 MbpleListFormat::Csv => {
                     print!("{}", syssur_analysis::suspect::format_suspect_csv(&rep));
@@ -347,7 +350,7 @@ pub(crate) async fn run_req_command(
             let rep = syssur_analysis::req_engineering::analyze_requirements(&session.graph);
             match format {
                 MbpleListFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    print_analysis_json!(rep);
                 }
                 MbpleListFormat::Csv => {
                     print!(
@@ -422,10 +425,7 @@ pub(crate) async fn run_req_command(
             let entries = syssur_analysis::req_engineering::extract_glossary(&session.graph);
             match format {
                 MbpleListFormat::Json => {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&entries).unwrap_or_default()
-                    );
+                    print_analysis_json!(entries);
                 }
                 _ => {
                     println!("Glossary entries: {}", entries.len());
@@ -513,10 +513,7 @@ pub(crate) fn run_sim_command(
             }
             eng.run_until_breakpoint(graph, steps, dt);
             match format.to_ascii_lowercase().as_str() {
-                "json" => println!(
-                    "{}",
-                    serde_json::to_string_pretty(&eng.snapshots).unwrap_or_default()
-                ),
+                "json" => print_analysis_json!(eng.snapshots),
                 "csv" => println!("{}", eng.export_csv()),
                 "sysml" => println!("{}", eng.export_sysml_snapshots()),
                 _ => {
@@ -561,7 +558,7 @@ pub(crate) fn run_sim_command(
                     step_size_s: dt,
                     parameters: BTreeMap::new(),
                 };
-                match syssur_sim::fmi::run_fmu_bytes(&bytes, &cfg) {
+                match syssur_sim::fmi::run_fmu_bytes_typed(&bytes, &cfg) {
                     Ok(res) => {
                         if let Some(dest) = out {
                             if let Err(e) = std::fs::write(&dest, res.series.to_csv()) {
@@ -570,7 +567,7 @@ pub(crate) fn run_sim_command(
                             }
                             println!("Wrote {} steps to {}", res.steps, dest.display());
                         } else {
-                            println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default());
+                            print_analysis_json!(res);
                         }
                         ExitCode::SUCCESS
                     }
@@ -593,7 +590,11 @@ pub(crate) fn run_sim_command(
                 };
                 let res = syssur_sim::rhai_sil::run_rhai_sil_script(graph, &src);
                 if !res.success {
-                    eprintln!("Rhai SIL failed: {}", res.error.unwrap_or_default());
+                    eprintln!(
+                        "Rhai SIL failed: {}",
+                        res.error
+                            .unwrap_or_else(|| "unknown simulation failure".to_string())
+                    );
                     return ExitCode::from(2);
                 }
                 if let Some(dest) = out {
@@ -603,7 +604,7 @@ pub(crate) fn run_sim_command(
                     }
                     println!("Wrote SIL time series to {}", dest.display());
                 } else {
-                    println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default());
+                    print_analysis_json!(res);
                 }
                 ExitCode::SUCCESS
             }
@@ -612,7 +613,7 @@ pub(crate) fn run_sim_command(
             let rep =
                 syssur_sim::study::run_trade_study(graph, study.as_deref(), &[], &BTreeMap::new());
             match format.to_ascii_lowercase().as_str() {
-                "json" => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+                "json" => print_analysis_json!(rep),
                 "markdown" | "md" => println!("{}", rep.to_markdown()),
                 "csv" => println!("{}", rep.to_csv()),
                 _ => println!("{}", rep.to_markdown()),
@@ -633,7 +634,7 @@ pub(crate) fn run_sim_command(
                 Ok(rep) => {
                     match format.to_ascii_lowercase().as_str() {
                         "json" => {
-                            println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default())
+                            print_analysis_json!(rep)
                         }
                         "csv" => println!("{}", rep.to_csv()),
                         _ => println!("{}", rep.to_markdown()),
@@ -664,10 +665,7 @@ pub(crate) fn run_sim_command(
                     timeout_ms: 15_000,
                 },
             );
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&resp).unwrap_or_default()
-            );
+            print_analysis_json!(resp);
             if resp.success {
                 ExitCode::SUCCESS
             } else {

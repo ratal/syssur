@@ -47,7 +47,8 @@ pub(crate) async fn read_resource(state: &McpServerState, uri: &str) -> Result<V
         return Ok(vec![json!({
             "uri": uri,
             "mimeType": "application/json",
-            "text": serde_json::to_string_pretty(&readable).unwrap_or_default()
+            "text": serde_json::to_string_pretty(&readable)
+                .map_err(|e| format!("Serialize MCP resources failed: {e}"))?
         })]);
     }
     if uri == "sysml://diagnostics" {
@@ -55,14 +56,16 @@ pub(crate) async fn read_resource(state: &McpServerState, uri: &str) -> Result<V
         return Ok(vec![json!({
             "uri": uri,
             "mimeType": "application/json",
-            "text": serde_json::to_string_pretty(&rep).unwrap_or_default()
+            "text": serde_json::to_string_pretty(&rep)
+                .map_err(|e| format!("Serialize MCP diagnostics failed: {e}"))?
         })]);
     }
     if uri == "sysml://api-docs" {
         return Ok(vec![json!({
             "uri": uri,
             "mimeType": "application/json",
-            "text": serde_json::to_string_pretty(&search_api(None)).unwrap_or_default()
+            "text": serde_json::to_string_pretty(&search_api(None))
+                .map_err(|e| format!("Serialize MCP API docs failed: {e}"))?
         })]);
     }
     if let Some(file) = uri.strip_prefix("sysml://file/") {
@@ -111,7 +114,8 @@ pub async fn run_stdio(state: Arc<McpServerState>) -> Result<(), String> {
             Ok(v) => v,
             Err(e) => {
                 let err_resp = jsonrpc_err(Value::Null, -32700, format!("Parse error: {e}"));
-                let out_line = serde_json::to_string(&err_resp).unwrap_or_default();
+                let out_line = serde_json::to_string(&err_resp)
+                    .map_err(|e| format!("MCP parse-error serialization failed: {e}"))?;
                 stdout
                     .write_all(out_line.as_bytes())
                     .await
@@ -129,7 +133,8 @@ pub async fn run_stdio(state: Arc<McpServerState>) -> Result<(), String> {
         };
 
         if let Some(resp) = handle_jsonrpc(&state, val).await {
-            let out_line = serde_json::to_string(&resp).unwrap_or_default();
+            let out_line = serde_json::to_string(&resp)
+                .map_err(|e| format!("MCP response serialization failed: {e}"))?;
             stdout
                 .write_all(out_line.as_bytes())
                 .await

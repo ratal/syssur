@@ -423,14 +423,19 @@ fn parse_ea_path(raw: &str) -> Vec<(f32, f32)> {
 }
 
 /// Extracts Eclipse Papyrus diagrams from a `.notation` XML document.
-pub fn extract_papyrus_notation(xml_raw: &str, out: &mut Vec<V1Diagram>) {
+pub fn extract_papyrus_notation(
+    xml_raw: &str,
+    out: &mut Vec<V1Diagram>,
+) -> Result<(), crate::MigrateError> {
     let xml = xml_raw.trim_start_matches('\u{feff}').trim();
     if !xml.starts_with('<') {
-        return;
+        return Err(crate::MigrateError::NotationError {
+            message: "document is not XML".to_string(),
+        });
     }
-    let Ok(doc) = Document::parse(xml) else {
-        return;
-    };
+    let doc = Document::parse(xml).map_err(|e| crate::MigrateError::NotationError {
+        message: e.to_string(),
+    })?;
     let mut seen_ids: HashSet<String> = out.iter().map(|d| d.id.clone()).collect();
     let mut seq = 1usize;
 
@@ -495,6 +500,7 @@ pub fn extract_papyrus_notation(xml_raw: &str, out: &mut Vec<V1Diagram>) {
             edges,
         });
     }
+    Ok(())
 }
 
 fn walk_papyrus_children(

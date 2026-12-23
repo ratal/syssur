@@ -350,14 +350,39 @@ impl AlmSecretStore {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_from_path(path: &std::path::Path) -> Result<Self, AlmError> {
+        let raw = match std::fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => {
+                return Err(AlmError::Io(format!(
+                    "Failed to read {}: {e}",
+                    path.display()
+                )));
+            }
+        };
+        serde_json::from_str(&raw).map_err(|e| {
+            AlmError::Parse(format!(
+                "Failed to parse ALM secrets {}: {e}",
+                path.display()
+            ))
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_default_result() -> Result<Self, AlmError> {
+        let path = default_secrets_path()
+            .ok_or_else(|| AlmError::Config("Could not determine user config directory".into()))?;
+        Self::load_from_path(&path)
+    }
+
+    /// Best-effort compatibility loader for callers that cannot surface a diagnostic.
+    ///
+    /// New UI and command-line code should use [`Self::load_default_result`] so a malformed
+    /// or unreadable secrets file is not mistaken for an empty credential store.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_default() -> Self {
-        let Some(path) = default_secrets_path() else {
-            return Self::default();
-        };
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return Self::default();
-        };
-        serde_json::from_str(&raw).unwrap_or_default()
+        Self::load_default_result().unwrap_or_default()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -375,7 +400,8 @@ impl AlmSecretStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| AlmError::Io(format!("Secure ALM secrets permissions failed: {e}")))?;
         }
         Ok(())
     }
@@ -417,4 +443,41 @@ fn default_secrets_path() -> Option<std::path::PathBuf> {
             .join("syssur")
             .join("alm-secrets.json"),
     )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn test_path(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("alm-config-tests")
+            .join(name)
+            .join("alm-secrets.json")
+    }
+
+    #[test]
+    fn secret_store_reports_malformed_json_instead_of_returning_empty_store() {
+        let path = test_path("malformed");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create test dir");
+        std::fs::write(&path, "{ definitely not json").expect("write malformed config");
+
+        let err = AlmSecretStore::load_from_path(&path).expect_err("malformed JSON must fail");
+        assert!(matches!(err, AlmError::Parse(_)));
+        assert!(err.to_string().contains("alm-config-tests"));
+
+        let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
+    }
+
+    #[test]
+    fn secret_store_treats_only_missing_file_as_default() {
+        let path = test_path("missing");
+        let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
+        assert_eq!(
+            AlmSecretStore::load_from_path(&path).expect("missing file is valid"),
+            AlmSecretStore::default()
+        );
+    }
 }

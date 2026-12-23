@@ -141,7 +141,9 @@ impl WorkspaceCliArgs {
     > {
         let source = self.resolve_source()?;
         let policy = self.build_policy()?;
-        let mut session = WorkspaceSession::load(source, BTreeMap::new()).await?;
+        let mut session = WorkspaceSession::load(source, BTreeMap::new())
+            .await
+            .map_err(|e| e.to_string())?;
         let ws_dir = self.workspace_manifest_dir();
         let specs = discover_dependencies(ws_dir.as_deref(), &session.files)
             .map_err(|e| format!("Failed to discover workspace dependencies: {e}"))?;

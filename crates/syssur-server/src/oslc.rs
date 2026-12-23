@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use syssur_auth::{AccessPolicy, UserIdentity, WriteScope};
 use syssur_lang::rdf::{
     export_oslc_compact_preview, export_single_resource_rdf, list_projected_resource_iris,
@@ -15,6 +15,7 @@ use syssur_lang::visibility::policy_filtered_graph;
 use syssur_lang::SysmlEngine;
 use syssur_model::DefinitionGraph;
 use syssur_store::ProjectStore;
+use tracing::warn;
 
 #[derive(Clone, Debug)]
 pub(crate) enum TrsEventKind {
@@ -34,7 +35,7 @@ pub(crate) struct TrsChangeEvent {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TrsState {
     pub(crate) next_order: u64,
-    pub(crate) events: Vec<TrsChangeEvent>,
+    pub(crate) events: VecDeque<TrsChangeEvent>,
     pub(crate) known_resources: BTreeMap<String, String>,
 }
 
@@ -112,20 +113,25 @@ pub(crate) async fn load_project_files(
     state: &AppState,
     project_id: &str,
 ) -> BTreeMap<String, String> {
-    let room_opt = {
-        let rooms = state.rooms.lock().await;
-        rooms.get(project_id).cloned()
-    };
+    let room_opt = state.rooms.get(project_id).await;
     if let Some(room) = room_opt {
         let collab = room.collab.lock().await;
         collab.snapshot_texts()
-    } else if let Ok(snaps) = state.store.list_files(project_id).await {
-        snaps
-            .into_iter()
-            .map(|s| (s.file_path, s.content))
-            .collect()
     } else {
-        BTreeMap::new()
+        match state.store.list_files(project_id).await {
+            Ok(snaps) => snaps
+                .into_iter()
+                .map(|s| (s.file_path, s.content))
+                .collect(),
+            Err(err) => {
+                warn!(
+                    project_id,
+                    error = %err,
+                    "failed to load project files for OSLC request"
+                );
+                BTreeMap::new()
+            }
+        }
     }
 }
 
@@ -155,39 +161,7 @@ pub(crate) async fn record_trs_snapshot(
 ) {
     let projected = list_projected_resource_iris(graph, Some(base_iri));
     let next_map: BTreeMap<String, String> = projected.into_iter().collect();
-    let mut trs_all = state.trs_log.lock().await;
-    let entry = trs_all.entry(project_id.to_string()).or_default();
-
-    for (uuid, iri) in &next_map {
-        entry.next_order += 1;
-        let kind = if entry.known_resources.contains_key(uuid) {
-            TrsEventKind::Modification
-        } else {
-            TrsEventKind::Creation
-        };
-        entry.events.push(TrsChangeEvent {
-            id: format!("urn:syssur:trs:{project_id}:{}", entry.next_order),
-            changed_iri: iri.clone(),
-            order: entry.next_order,
-            kind,
-        });
-    }
-    let old_keys: Vec<(String, String)> = entry
-        .known_resources
-        .iter()
-        .filter(|(u, _)| !next_map.contains_key(*u))
-        .map(|(u, i)| (u.clone(), i.clone()))
-        .collect();
-    for (_uuid, old_iri) in old_keys {
-        entry.next_order += 1;
-        entry.events.push(TrsChangeEvent {
-            id: format!("urn:syssur:trs:{project_id}:{}", entry.next_order),
-            changed_iri: old_iri,
-            order: entry.next_order,
-            kind: TrsEventKind::Deletion,
-        });
-    }
-    entry.known_resources = next_map;
+    state.trs.record(project_id, next_map).await;
 }
 
 pub(crate) async fn get_oslc_catalog(
@@ -196,10 +170,7 @@ pub(crate) async fn get_oslc_catalog(
     headers: HeaderMap,
 ) -> Response {
     let origin = origin_for(&headers);
-    let mut project_ids: Vec<String> = {
-        let rooms = state.rooms.lock().await;
-        rooms.keys().cloned().collect()
-    };
+    let mut project_ids = state.rooms.project_ids().await;
     if project_ids.is_empty() {
         project_ids.push("default".to_string());
     }
@@ -504,7 +475,7 @@ pub(crate) async fn get_oslc_trs(
     let origin = origin_for(&headers);
     let base_iri = base_iri_for(&headers, &project_id);
     {
-        let already_init = state.trs_log.lock().await.contains_key(&project_id);
+        let already_init = state.trs.contains(&project_id).await;
         if !already_init {
             let graph = load_project_graph(&state, &project_id).await;
             record_trs_snapshot(&state, &project_id, &graph, &base_iri).await;
@@ -514,13 +485,7 @@ pub(crate) async fn get_oslc_trs(
     let trs_url = format!("{origin}/oslc/projects/{project_id}/trs");
     let trs_base = format!("{trs_url}/base");
     let trs_log = format!("{trs_url}/changelog");
-    let events_count = state
-        .trs_log
-        .lock()
-        .await
-        .get(&project_id)
-        .map(|s| s.events.len())
-        .unwrap_or(0);
+    let events_count = state.trs.event_count(&project_id).await;
 
     match negotiate_format(&headers, false) {
         OslcContentFormat::JsonLd => {
@@ -579,11 +544,9 @@ pub(crate) async fn get_oslc_trs_base(
     let pairs = list_projected_resource_iris(&graph, Some(&base_iri));
     let base_url = format!("{origin}/oslc/projects/{project_id}/trs/base");
     let cutoff = state
-        .trs_log
-        .lock()
+        .trs
+        .cutoff_event(&project_id)
         .await
-        .get(&project_id)
-        .and_then(|s| s.events.last().map(|e| e.id.clone()))
         .unwrap_or_else(|| "http://www.w3.org/1999/02/22-rdf-syntax-ns#nil".to_string());
 
     let members: Vec<_> = pairs.iter().map(|(_, iri)| json!({ "@id": iri })).collect();
@@ -613,7 +576,7 @@ pub(crate) async fn get_oslc_trs_changelog(
 ) -> Response {
     let origin = origin_for(&headers);
     let base_iri = base_iri_for(&headers, &project_id);
-    let already_init = state.trs_log.lock().await.contains_key(&project_id);
+    let already_init = state.trs.contains(&project_id).await;
     if !already_init {
         let graph = load_project_graph(&state, &project_id).await;
         record_trs_snapshot(&state, &project_id, &graph, &base_iri).await;
@@ -626,33 +589,29 @@ pub(crate) async fn get_oslc_trs_changelog(
             .map(|(_, iri)| iri)
             .collect();
     let events: Vec<_> = {
-        let trs_all = state.trs_log.lock().await;
-        trs_all
-            .get(&project_id)
-            .map(|s| {
-                s.events
-                    .iter()
-                    .filter(|ev| {
-                        matches!(ev.kind, TrsEventKind::Deletion)
-                            || visible_iris.contains(&ev.changed_iri)
-                    })
-                    .rev()
-                    .map(|ev| {
-                        let ty = match ev.kind {
-                            TrsEventKind::Creation => "trs:Creation",
-                            TrsEventKind::Modification => "trs:Modification",
-                            TrsEventKind::Deletion => "trs:Deletion",
-                        };
-                        json!({
-                            "@id": ev.id,
-                            "@type": ty,
-                            "trs:changed": { "@id": ev.changed_iri },
-                            "trs:order": ev.order
-                        })
-                    })
-                    .collect()
+        state
+            .trs
+            .events(&project_id)
+            .await
+            .iter()
+            .filter(|ev| {
+                matches!(ev.kind, TrsEventKind::Deletion) || visible_iris.contains(&ev.changed_iri)
             })
-            .unwrap_or_default()
+            .rev()
+            .map(|ev| {
+                let ty = match ev.kind {
+                    TrsEventKind::Creation => "trs:Creation",
+                    TrsEventKind::Modification => "trs:Modification",
+                    TrsEventKind::Deletion => "trs:Deletion",
+                };
+                json!({
+                    "@id": ev.id,
+                    "@type": ty,
+                    "trs:changed": { "@id": ev.changed_iri },
+                    "trs:order": ev.order
+                })
+            })
+            .collect()
     };
 
     let doc = json!({
@@ -1087,7 +1046,24 @@ pub(crate) async fn post_oslc_creation_dialog(
         }
     };
 
-    let room = crate::get_or_load_room(&state, &project_id).await;
+    let room = match crate::get_or_load_room(&state, &project_id).await {
+        Ok(room) => room,
+        Err(err) => {
+            warn!(
+                project_id = %project_id,
+                error = %err,
+                "failed to load room for OSLC creation"
+            );
+            return with_cors_and_identity(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "room_load_failed", "message": err })),
+                )
+                    .into_response(),
+                &user,
+            );
+        }
+    };
     let current_text = {
         let collab = room.collab.lock().await;
         collab

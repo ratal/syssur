@@ -4,6 +4,8 @@
 pub mod tabular;
 
 use crate::fmi::TimeSeriesTable;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::SimulationError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -181,6 +183,7 @@ fn run_openmodelica(req: &SolverRequest) -> SolverResponse {
         return err_resp(req.backend, format!("Failed to write .mos script: {e}"));
     }
     let out = std::process::Command::new("omc").arg(&tmp).output();
+    // The script is scratch data; cleanup must not replace the solver's completed outcome.
     let _ = std::fs::remove_file(&tmp);
     process_cli_output(req.backend, out)
 }
@@ -236,7 +239,7 @@ fn run_http_json_solver(req: &SolverRequest) -> SolverResponse {
         "script": req.script_or_expression,
         "inputs": req.inputs,
     });
-    match http_post_json_blocking(url, &payload.to_string()) {
+    match http_post_json_blocking(url, &payload.to_string(), req.timeout_ms) {
         Ok(body) => {
             let mut outputs = parse_key_value_outputs(&body);
             if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&body) {
@@ -262,18 +265,24 @@ fn run_http_json_solver(req: &SolverRequest) -> SolverResponse {
                 error: None,
             }
         }
-        Err(e) => err_resp(req.backend, e),
+        Err(e) => err_resp(req.backend, e.to_string()),
     }
 }
 
 /// Minimal pure-std HTTP/1.1 POST client (no extra TLS/reqwest dependency needed for localhost/LAN bridges).
 #[cfg(not(target_arch = "wasm32"))]
-fn http_post_json_blocking(url: &str, body: &str) -> Result<String, String> {
+fn http_post_json_blocking(
+    url: &str,
+    body: &str,
+    timeout_ms: u64,
+) -> Result<String, SimulationError> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
     let rest = url.strip_prefix("http://").ok_or_else(|| {
-        format!("Only http:// endpoints supported directly by native std bridge (got '{url}')")
+        SimulationError::Network(format!(
+            "Only http:// endpoints supported directly by native std bridge (got '{url}')"
+        ))
     })?;
     let (host_port, path) = match rest.split_once('/') {
         Some((hp, p)) => (hp, format!("/{p}")),
@@ -284,20 +293,41 @@ fn http_post_json_blocking(url: &str, body: &str) -> Result<String, String> {
     } else {
         format!("{host_port}:80")
     };
-    let mut stream = TcpStream::connect(&addr)
-        .map_err(|e| format!("Solver HTTP connect to {addr} failed: {e}"))?;
+    let mut stream = TcpStream::connect(&addr).map_err(|e| {
+        SimulationError::Network(format!("Solver HTTP connect to {addr} failed: {e}"))
+    })?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_millis(timeout_ms.max(1))))
+        .map_err(|e| SimulationError::Network(format!("Set solver read timeout failed: {e}")))?;
+    stream
+        .set_write_timeout(Some(std::time::Duration::from_millis(timeout_ms.max(1))))
+        .map_err(|e| SimulationError::Network(format!("Set solver write timeout failed: {e}")))?;
     let req_str = format!(
         "POST {path} HTTP/1.1\r\nHost: {host_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream
         .write_all(req_str.as_bytes())
-        .map_err(|e| format!("Solver HTTP write failed: {e}"))?;
+        .map_err(|e| SimulationError::Network(format!("Solver HTTP write failed: {e}")))?;
     let mut raw = String::new();
     stream
         .read_to_string(&mut raw)
-        .map_err(|e| format!("Solver HTTP read failed: {e}"))?;
-    let (_, resp_body) = raw.split_once("\r\n\r\n").unwrap_or(("", raw.as_str()));
+        .map_err(|e| SimulationError::Network(format!("Solver HTTP read failed: {e}")))?;
+    let (head, resp_body) = raw.split_once("\r\n\r\n").ok_or_else(|| {
+        SimulationError::Network("Solver HTTP response has no header/body separator".to_string())
+    })?;
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|raw| raw.parse::<u16>().ok())
+        .ok_or_else(|| SimulationError::Network("Malformed solver HTTP status line".to_string()))?;
+    if !(200..300).contains(&status) {
+        return Err(SimulationError::HttpStatus {
+            status,
+            message: resp_body.trim().to_string(),
+        });
+    }
     Ok(resp_body.trim().to_string())
 }
 

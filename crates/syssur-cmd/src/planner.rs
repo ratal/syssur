@@ -22,531 +22,70 @@ use crate::views::{
     set_view_rendering_edit, set_view_type_edit,
 };
 
+mod attributes;
+mod elements;
+mod structure;
+mod views;
+
 /// Compiles a `SyssurCommand` into a span-anchored `TextEdit` against the current `.sysml` text.
 pub fn plan_text_edit(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdit, CommandError> {
-    let file = cmd.target_file().to_string();
-    match cmd {
-        SyssurCommand::CreatePackage { name, .. } => {
-            let insert_at = current_text.len();
-            let prefix = if current_text.ends_with('\n') || current_text.is_empty() {
-                ""
-            } else {
-                "\n"
-            };
-            let fname = format_sysml_name(name);
-            Ok(TextEdit {
-                file,
-                start: insert_at,
-                end: insert_at,
-                replacement: format!(
-                    "{prefix}\npackage {fname} {{\n    import StandardViewDefinitions::*;\n}}\n"
-                ),
-            })
-        }
-        SyssurCommand::CreateView {
-            package,
-            name,
-            view_kind,
-            expose,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let mut body_lines = String::new();
-            for pat in expose {
-                body_lines.push_str(&format!("        expose {pat};\n"));
-            }
-            let stmt = format!("    view {fname} : {view_kind} {{\n{body_lines}    }}\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["standard library package", "library package", "package"],
-                package,
-                &stmt,
-            )
-        }
-        SyssurCommand::ExposeInView {
-            view_name,
-            target_pattern,
-            ..
-        } => {
-            let stmt = format!("        expose {target_pattern};\n");
-            plan_insert_into_container(&file, current_text, &["view def", "view"], view_name, &stmt)
-        }
-        SyssurCommand::RemoveExposeInView {
-            view_name,
-            target_pattern,
-            ..
-        } => remove_expose_in_view_edit(&file, current_text, view_name, target_pattern),
-        SyssurCommand::AddViewFilter {
-            view_name,
-            filter_expr,
-            ..
-        } => add_view_filter_edit(&file, current_text, view_name, filter_expr),
-        SyssurCommand::RemoveViewFilter {
-            view_name,
-            filter_expr,
-            ..
-        } => remove_view_filter_edit(&file, current_text, view_name, filter_expr),
-        SyssurCommand::SetViewRendering {
-            view_name,
-            rendering,
-            ..
-        } => set_view_rendering_edit(&file, current_text, view_name, rendering.as_deref()),
-        SyssurCommand::SetViewLayout {
-            view_name,
-            layout_data,
-            ..
-        } => set_view_layout_edit(&file, current_text, view_name, layout_data.as_deref()),
-        SyssurCommand::AddViewSatisfyViewpoint {
-            view_name,
-            viewpoint,
-            ..
-        } => add_view_satisfy_viewpoint_edit(&file, current_text, view_name, viewpoint),
-        SyssurCommand::RemoveViewSatisfyViewpoint {
-            view_name,
-            viewpoint,
-            ..
-        } => remove_view_satisfy_viewpoint_edit(&file, current_text, view_name, viewpoint),
-        SyssurCommand::SetViewType {
-            view_name,
-            is_def,
-            base_view,
-            ..
-        } => set_view_type_edit(
-            &file,
-            current_text,
-            view_name,
-            *is_def,
-            base_view.as_deref(),
-        ),
-        SyssurCommand::CreatePartDef {
-            package,
-            name,
-            specializes,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let spec = specializes
-                .as_ref()
-                .map(|s| format!(" :> {}", format_sysml_name(s)))
-                .unwrap_or_default();
-            let stmt = format!("    part def {fname}{spec} {{\n    }}\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["package", "part def", "part"],
-                package,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreatePartUsage {
-            owner_def,
-            name,
-            type_def,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let stmt = if type_def.trim().is_empty() {
-                format!("        part {fname};\n")
-            } else {
-                format!("        part {fname} : {};\n", format_sysml_name(type_def))
-            };
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["part def", "part", "package"],
-                owner_def,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreatePort {
-            owner_def,
-            name,
-            port_def,
-            conjugated,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let tilde = if *conjugated { "~" } else { "" };
-            let stmt = format!(
-                "        port {fname} : {tilde}{};\n",
-                format_sysml_name(port_def)
-            );
-            plan_insert_into_container(&file, current_text, &["part def", "part"], owner_def, &stmt)
-        }
-        SyssurCommand::CreateConnection {
-            owner_def,
-            source,
-            target,
-            ..
-        } => {
-            let stmt = format!("        connect {source} to {target};\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["part def", "part", "package"],
-                owner_def,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateInterface {
-            owner_def,
-            name,
-            interface_def,
-            source,
-            target,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let stmt = format!(
-                "        interface {fname} : {}\n            connect {source} to {target};\n",
-                format_sysml_name(interface_def)
-            );
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["part def", "part", "package"],
-                owner_def,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateAction {
-            container,
-            name,
-            is_def,
-            ..
-        } => {
-            let fname = format_sysml_name(name);
-            let kw = if *is_def { "action def" } else { "action" };
-            let stmt = format!("    {kw} {fname} {{\n    }}\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["action def", "action", "package"],
-                container,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateControlNode {
-            owner_action,
-            kind,
-            name,
-            ..
-        } => {
-            let stmt = match kind.as_str() {
-                "start" => "        first start;\n".to_string(),
-                "done" => "        // done terminal\n".to_string(),
-                _ => format!("        {kind} {};\n", format_sysml_name(name)),
-            };
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["action def", "action"],
-                owner_action,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateSuccession {
-            owner_action,
-            source,
-            target,
-            guard,
-            ..
-        } => {
-            let src = format_endpoint(source);
-            let dst = format_endpoint(target);
-            let stmt = match guard.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
-                Some(g) => format!("        first {src} if {g} then {dst};\n"),
-                None => format!("        first {src} then {dst};\n"),
-            };
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["action def", "action"],
-                owner_action,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateRequirement {
-            package,
-            short_id,
-            name,
-            doc,
-            is_usage,
-            ..
-        } => {
-            let kw = if *is_usage {
-                "requirement"
-            } else {
-                "requirement def"
-            };
-            let fname = format_sysml_name(name);
-            let short = short_id
-                .as_ref()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| format!("<'{}'> ", s.trim()))
-                .unwrap_or_default();
-            let stmt = if doc.trim().is_empty() {
-                format!("    {kw} {short}{fname} {{\n    }}\n")
-            } else {
-                format!(
-                    "    {kw} {short}{fname} {{\n        doc /* {} */\n    }}\n",
-                    doc.trim()
-                )
-            };
-            plan_insert_into_container(&file, current_text, &["package"], package, &stmt)
-        }
-        SyssurCommand::LinkSatisfy {
-            package,
-            requirement,
-            by_target,
-            ..
-        } => {
-            let req = format_sysml_name(requirement);
-            let stmt = format!("    satisfy {req} by {by_target};\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["package", "part def", "part"],
-                package,
-                &stmt,
-            )
-        }
-        SyssurCommand::RenameElement {
-            old_name, new_name, ..
-        } => {
-            let replaced = replace_sysml_name_tokens(current_text, old_name, new_name);
-            Ok(TextEdit {
-                file,
-                start: 0,
-                end: current_text.len(),
-                replacement: replaced,
-            })
-        }
-        SyssurCommand::UpdateElementDoc {
-            element_name,
-            new_doc,
-            ..
-        } => update_element_doc_edit(&file, current_text, element_name, new_doc),
-        SyssurCommand::UpdateElementShortId {
-            element_name,
-            new_short_id,
-            ..
-        } => update_element_short_id_edit(&file, current_text, element_name, new_short_id),
-        SyssurCommand::UpdateSuccessionGuard {
-            source,
-            target,
-            new_guard,
-            ..
-        } => update_succession_guard_edit(&file, current_text, source, target, new_guard),
-        SyssurCommand::UpdatePartUsageType {
-            part_name,
-            new_type,
-            multiplicity,
-            ..
-        } => update_part_type_edit(&file, current_text, part_name, new_type, *multiplicity),
-        SyssurCommand::DeleteElement {
-            kind_hint, name, ..
-        } => delete_element_edit(&file, current_text, kind_hint.as_deref(), name),
-        SyssurCommand::CreateSysmlElement {
-            container,
-            keyword,
-            name,
-            is_def,
-            specializes,
-            type_ref,
-            doc,
-            ..
-        } => create_sysml_element_edit(
-            &file,
-            current_text,
-            &SysmlElementSpec {
-                container,
-                keyword,
-                name,
-                is_def: *is_def,
-                specializes: specializes.as_deref(),
-                type_ref: type_ref.as_deref(),
-                doc: doc.as_deref(),
-            },
-        ),
-        SyssurCommand::CreateStateTransition {
-            owner_state,
-            source,
-            target,
-            trigger,
-            guard,
-            effect,
-            ..
-        } => {
-            let src = format_endpoint(source);
-            let dst = format_endpoint(target);
-            let trig = trigger
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|t| format!(" accept {t}"))
-                .unwrap_or_default();
-            let grd = guard
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|g| format!(" if {g}"))
-                .unwrap_or_default();
-            let eff = effect
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|e| format!(" do {e}"))
-                .unwrap_or_default();
-            let stmt = format!("        transition first {src}{trig}{grd}{eff} then {dst};\n");
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["state def", "state", "package"],
-                owner_state,
-                &stmt,
-            )
-        }
-        SyssurCommand::CreateRelationship {
-            owner_scope,
-            kind,
-            source,
-            target,
-            label,
-            guard,
-            ..
-        } => create_relationship_edit(
-            &file,
-            current_text,
-            &RelationshipSpec {
-                owner_scope,
-                kind,
-                source,
-                target,
-                label: label.as_deref(),
-                guard: guard.as_deref(),
-            },
-        ),
-        SyssurCommand::ToggleModifier {
-            element_name,
-            modifier,
-            ..
-        } => toggle_modifier_edit(&file, current_text, element_name, modifier),
-        SyssurCommand::SetVisibility {
-            element_name,
-            visibility,
-            ..
-        } => set_visibility_edit(&file, current_text, element_name, visibility.as_deref()),
-        SyssurCommand::SetDirection {
-            owner_name,
-            element_name,
-            direction,
-            ..
-        } => set_direction_edit(
-            &file,
-            current_text,
-            owner_name.as_deref(),
-            element_name,
-            direction.as_deref(),
-        ),
-        SyssurCommand::TogglePortConjugation {
-            owner_name,
-            port_name,
-            ..
-        } => toggle_port_conjugation_edit(&file, current_text, owner_name.as_deref(), port_name),
-        SyssurCommand::ToggleDefUsage { element_name, .. } => {
-            toggle_def_usage_edit(&file, current_text, element_name)
-        }
-        SyssurCommand::ChangeElementKind {
-            element_name,
-            new_keyword,
-            ..
-        } => change_element_kind_edit(&file, current_text, element_name, new_keyword),
-        SyssurCommand::ExtractDefinition {
-            package,
-            usage_name,
-            def_name,
-            ..
-        } => extract_definition_edit(&file, current_text, package, usage_name, def_name),
-        SyssurCommand::MoveElementToPackage {
-            element_name,
-            target_package,
-            ..
-        } => move_element_to_package_edit(&file, current_text, element_name, target_package),
-        SyssurCommand::SetFeatureValue {
-            element_name,
-            value_expr,
-            ..
-        } => set_feature_value_edit(&file, current_text, element_name, value_expr),
-        SyssurCommand::UpdateTransition {
-            source,
-            target,
-            trigger,
-            guard,
-            effect,
-            ..
-        } => update_transition_edit(&file, current_text, source, target, trigger, guard, effect),
-        SyssurCommand::CreateAttribute {
-            owner_name,
-            name,
-            type_name,
-            value_expr,
-            ..
-        } => {
-            let stmt = format_attribute_stmt(
-                "        ",
-                false,
-                name,
-                type_name.as_deref(),
-                value_expr.as_deref(),
-            );
-            plan_insert_into_container(
-                &file,
-                current_text,
-                &["part def", "part", "item def", "item"],
-                owner_name,
-                &stmt,
-            )
-        }
-        SyssurCommand::UpdateAttribute {
-            owner_name,
-            old_name,
-            new_name,
-            type_name,
-            value_expr,
-            ..
-        } => update_attribute_edit(
-            &file,
-            current_text,
-            owner_name,
-            old_name,
-            new_name,
-            type_name.as_deref(),
-            value_expr.as_deref(),
-        ),
-        SyssurCommand::DeleteAttribute {
-            owner_name,
-            attr_name,
-            ..
-        } => delete_attribute_edit(&file, current_text, owner_name, attr_name),
-        SyssurCommand::UpdatePartDefSpecializes {
-            def_name,
-            specializes,
-            ..
-        } => update_part_def_specializes_edit(&file, current_text, def_name, specializes),
-        SyssurCommand::DeleteSpan { start, end, .. } => {
-            delete_span_edit(&file, current_text, *start, *end)
-        }
-        SyssurCommand::AddPackageImport {
-            package_name,
-            target,
-            is_private,
-            ..
-        } => add_package_import_edit(&file, current_text, package_name, target, *is_private),
+    if matches!(
+        cmd,
+        SyssurCommand::CreatePackage { .. }
+            | SyssurCommand::CreateView { .. }
+            | SyssurCommand::ExposeInView { .. }
+            | SyssurCommand::RemoveExposeInView { .. }
+            | SyssurCommand::AddViewFilter { .. }
+            | SyssurCommand::RemoveViewFilter { .. }
+            | SyssurCommand::SetViewRendering { .. }
+            | SyssurCommand::SetViewLayout { .. }
+            | SyssurCommand::AddViewSatisfyViewpoint { .. }
+            | SyssurCommand::RemoveViewSatisfyViewpoint { .. }
+            | SyssurCommand::SetViewType { .. }
+    ) {
+        return views::plan(cmd, current_text);
     }
+    if matches!(
+        cmd,
+        SyssurCommand::CreatePartDef { .. }
+            | SyssurCommand::CreatePartUsage { .. }
+            | SyssurCommand::CreatePort { .. }
+            | SyssurCommand::CreateConnection { .. }
+            | SyssurCommand::CreateInterface { .. }
+            | SyssurCommand::CreateAction { .. }
+            | SyssurCommand::CreateControlNode { .. }
+            | SyssurCommand::CreateSuccession { .. }
+            | SyssurCommand::CreateRequirement { .. }
+            | SyssurCommand::LinkSatisfy { .. }
+    ) {
+        return structure::plan(cmd, current_text);
+    }
+    if matches!(
+        cmd,
+        SyssurCommand::RenameElement { .. }
+            | SyssurCommand::UpdateElementDoc { .. }
+            | SyssurCommand::UpdateElementShortId { .. }
+            | SyssurCommand::UpdateSuccessionGuard { .. }
+            | SyssurCommand::UpdatePartUsageType { .. }
+            | SyssurCommand::DeleteElement { .. }
+            | SyssurCommand::CreateSysmlElement { .. }
+            | SyssurCommand::CreateStateTransition { .. }
+            | SyssurCommand::CreateRelationship { .. }
+            | SyssurCommand::ToggleModifier { .. }
+            | SyssurCommand::SetVisibility { .. }
+            | SyssurCommand::SetDirection { .. }
+            | SyssurCommand::TogglePortConjugation { .. }
+            | SyssurCommand::ToggleDefUsage { .. }
+            | SyssurCommand::ChangeElementKind { .. }
+            | SyssurCommand::ExtractDefinition { .. }
+            | SyssurCommand::MoveElementToPackage { .. }
+            | SyssurCommand::SetFeatureValue { .. }
+            | SyssurCommand::UpdateTransition { .. }
+    ) {
+        return elements::plan(cmd, current_text);
+    }
+    attributes::plan(cmd, current_text)
 }
-
 pub fn apply_text_edit(text: &str, edit: &TextEdit) -> String {
     let removed = edit.end.saturating_sub(edit.start);
     let mut out =

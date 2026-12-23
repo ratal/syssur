@@ -3,7 +3,7 @@
 Pure-Rust multi-platform (Native Desktop + Browser WebAssembly) graphical SysML v2 IDE built on `egui`, `wgpu`, `eframe`, `egui_dock`, and `rstar`.
 
 ## Architecture & Modules
-- **Application State & Orchestration (`src/app/`)**: Workspace lifecycle (`project.rs`), action dispatch (`actions.rs`, `commands.rs`), selection & focus (`selection.rs`), persistent versioned `AppSettings` & MRU recent workspaces (`settings_store.rs`), and WebSocket `loro` CRDT/presence sync (`sync.rs`).
+- **Application State & Orchestration (`src/app/`)**: Workspace lifecycle (`project.rs`), generation-aware cached reparse and lazy tab relayout state (`reparse.rs`), action dispatch (`actions.rs`, `commands.rs`), selection & focus (`selection.rs`), persistent versioned `AppSettings` & MRU recent workspaces (`settings_store.rs`), and WebSocket `loro` CRDT/presence sync (`sync.rs`).
 - **Interactive Diagram Canvas (`src/canvas/`, `src/catalog.rs`)**: High-FPS `rstar` R-tree frustum-culled canvas supporting SysML v2 shapes (`shapes.rs`, `shape_palette.rs`), port pinning, orthogonal/manual edge routing (`edges.rs`), multi-select, drag/resize, context menus (`context_menu.rs`), focus mode, and live behavioral animation overlays.
 - **Workbench UI & Domain Tabs (`src/ui/`, `src/views/`)**:
   - IDE chrome (`chrome.rs`), `Ctrl+K` Command & Symbol Palette (`command_palette.rs`), Light/Dark theme system (`theme.rs`), custom vector icons (`icons.rs`), dock manager (`dock.rs`).

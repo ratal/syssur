@@ -59,29 +59,42 @@ pub fn load_v1_bytes_with_notation(
         let selected_name = selected.0.to_ascii_lowercase();
         let is_mdzip_model = selected_name.ends_with("com.nomagic.magicdraw.uml_model.model")
             || filename.to_ascii_lowercase().ends_with(".mdzip");
-        let xml = String::from_utf8_lossy(&selected.1).to_string();
+        let xml = std::str::from_utf8(&selected.1).map_err(|e| MigrateError::Utf8Error {
+            filename: selected.0.clone(),
+            message: e.to_string(),
+        })?;
         let mut extra_notations: Vec<String> = entries
             .iter()
             .filter(|(name, _)| name.to_ascii_lowercase().ends_with(".notation"))
-            .map(|(_, data)| String::from_utf8_lossy(data).to_string())
-            .collect();
+            .map(|(name, data)| {
+                std::str::from_utf8(data)
+                    .map(str::to_string)
+                    .map_err(|e| MigrateError::Utf8Error {
+                        filename: name.clone(),
+                        message: e.to_string(),
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         if let Some(ext) = external_notation_xml {
             extra_notations.push(ext.to_string());
         }
         return load_v1_xml_with_notations(
             filename,
-            &xml,
+            xml,
             &extra_notations,
             options,
             is_mdzip_model,
         );
     }
 
-    let xml = String::from_utf8_lossy(bytes).to_string();
+    let xml = std::str::from_utf8(bytes).map_err(|e| MigrateError::Utf8Error {
+        filename: filename.to_string(),
+        message: e.to_string(),
+    })?;
     let notations: Vec<String> = external_notation_xml
         .map(|s| vec![s.to_string()])
         .unwrap_or_default();
-    load_v1_xml_with_notations(filename, &xml, &notations, options, false)
+    load_v1_xml_with_notations(filename, xml, &notations, options, false)
 }
 
 pub fn load_v1_xml(
@@ -198,7 +211,7 @@ fn load_v1_xml_with_notations(
     extract_cameo_diagrams(&doc, &mut diagrams);
     extract_ea_diagrams(&doc, &mut diagrams);
     for notation_xml in notations {
-        extract_papyrus_notation(notation_xml, &mut diagrams);
+        extract_papyrus_notation(notation_xml, &mut diagrams)?;
     }
 
     Ok(V1Model {

@@ -3,6 +3,8 @@ use crate::v1_ir::{AggregationKind, V1ConnectorEnd, V1Element, V1Kind, V1Model, 
 use crate::{MigrateOptions, MigrationResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+
+// Formatting into String is infallible; ignored fmt results below are intentional.
 use syssur_lang::SysmlEngine;
 use syssur_model::DiagnosticSeverity;
 

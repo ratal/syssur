@@ -612,20 +612,32 @@ pub(crate) fn show_migrate_modal(
                 // 4. Footer Actions: Export Report (JSON/MD) + Apply Import
                 ui.horizontal(|ui| {
                     if ui.button(format!("{} (JSON)", tr(locale, TextKey::MigrateExportReport))).clicked() {
-                        if let Ok(json_str) = prev.report.to_json_pretty() {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            if let Some(dest) = rfd::FileDialog::new()
-                                .set_file_name("migration-report.json")
-                                .add_filter("JSON", &["json"])
-                                .save_file()
-                            {
-                                let _ = std::fs::write(dest, json_str);
+                        match prev.report.to_json_pretty() {
+                            Ok(json_str) => {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                if let Some(dest) = rfd::FileDialog::new()
+                                    .set_file_name("migration-report.json")
+                                    .add_filter("JSON", &["json"])
+                                    .save_file()
+                                {
+                                    if let Err(e) = std::fs::write(dest, json_str) {
+                                        state.error = Some(format!(
+                                            "Failed to export migration JSON report: {e}"
+                                        ));
+                                    }
+                                }
+                                #[cfg(target_arch = "wasm32")]
+                                if let Err(e) = crate::io::trigger_browser_download_bytes(
+                                    "migration-report.json",
+                                    json_str.as_bytes(),
+                                ) {
+                                    state.error =
+                                        Some(format!("Failed to download migration JSON: {e}"));
+                                }
                             }
-                            #[cfg(target_arch = "wasm32")]
-                            let _ = crate::io::trigger_browser_download_bytes(
-                                "migration-report.json",
-                                json_str.as_bytes(),
-                            );
+                            Err(e) => state.error = Some(format!(
+                                "Failed to serialize migration JSON report: {e}"
+                            )),
                         }
                     }
                     if ui.button(format!("{} (Markdown)", tr(locale, TextKey::MigrateExportReport))).clicked() {
@@ -636,13 +648,20 @@ pub(crate) fn show_migrate_modal(
                             .add_filter("Markdown", &["md"])
                             .save_file()
                         {
-                            let _ = std::fs::write(dest, md_str);
+                            if let Err(e) = std::fs::write(dest, md_str) {
+                                state.error = Some(format!(
+                                    "Failed to export migration Markdown report: {e}"
+                                ));
+                            }
                         }
                         #[cfg(target_arch = "wasm32")]
-                        let _ = crate::io::trigger_browser_download_bytes(
-                            "migration-report.md",
-                            md_str.as_bytes(),
-                        );
+                        if let Err(e) = crate::io::trigger_browser_download_bytes(
+                                "migration-report.md",
+                                md_str.as_bytes(),
+                            ) {
+                                state.error =
+                                    Some(format!("Failed to download migration report: {e}"));
+                            }
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

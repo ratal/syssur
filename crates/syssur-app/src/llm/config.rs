@@ -1,4 +1,17 @@
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum LlmConfigError {
+    #[error("Failed to serialize LLM config: {0}")]
+    Serialize(#[source] serde_json::Error),
+    #[error("Failed to parse LLM config: {0}")]
+    Parse(#[source] serde_json::Error),
+    #[error("LLM config storage is unavailable: {0}")]
+    Unavailable(String),
+    #[error("LLM config I/O failed: {0}")]
+    Io(#[from] std::io::Error),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum LlmProviderPreset {
@@ -298,7 +311,7 @@ impl LlmConfig {
         (String::new(), None)
     }
 
-    pub fn to_persisted_json(&self) -> Result<String, String> {
+    pub fn to_persisted_json(&self) -> Result<String, LlmConfigError> {
         let mut copy = self.clone();
         copy.max_tool_steps = copy.max_tool_steps.clamp(1, 20);
         if copy.ollama_num_ctx > 0 {
@@ -307,12 +320,11 @@ impl LlmConfig {
         if !copy.remember_api_key {
             copy.api_key.clear();
         }
-        serde_json::to_string_pretty(&copy).map_err(|e| format!("Serialize LLM config failed: {e}"))
+        serde_json::to_string_pretty(&copy).map_err(LlmConfigError::Serialize)
     }
 
-    pub fn from_persisted_json(raw: &str) -> Result<Self, String> {
-        let mut cfg: Self =
-            serde_json::from_str(raw).map_err(|e| format!("Parse LLM config failed: {e}"))?;
+    pub fn from_persisted_json(raw: &str) -> Result<Self, LlmConfigError> {
+        let mut cfg: Self = serde_json::from_str(raw).map_err(LlmConfigError::Parse)?;
         cfg.max_tool_steps = cfg.max_tool_steps.clamp(1, 20);
         if cfg.ollama_num_ctx > 0 {
             cfg.ollama_num_ctx = cfg.ollama_num_ctx.clamp(2048, 1_048_576);
@@ -329,28 +341,38 @@ impl LlmConfig {
     }
 
     /// Loads saved config if present, returning `(config, had_saved_config)`.
-    pub fn load_with_source() -> (Self, bool) {
+    pub fn load_with_source() -> (Self, bool, Option<LlmConfigError>) {
         let runtime = LlmRuntime::current();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = runtime;
             if let Some(path) = config_file_path() {
-                if let Ok(raw) = std::fs::read_to_string(&path) {
-                    if let Ok(mut cfg) = Self::from_persisted_json(&raw) {
-                        cfg.sanitize_for_runtime(LlmRuntime::Desktop);
-                        return (cfg, true);
+                match std::fs::read_to_string(&path) {
+                    Ok(raw) => match Self::from_persisted_json(&raw) {
+                        Ok(mut cfg) => {
+                            cfg.sanitize_for_runtime(LlmRuntime::Desktop);
+                            return (cfg, true, None);
+                        }
+                        Err(e) => return (Self::default(), false, Some(e)),
+                    },
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return (Self::default(), false, Some(LlmConfigError::Io(e)));
                     }
                 }
             }
-            (Self::default(), false)
+            (Self::default(), false, None)
         }
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(storage) = web_local_storage() {
                 if let Ok(Some(raw)) = storage.get_item(WASM_STORAGE_KEY) {
-                    if let Ok(mut cfg) = Self::from_persisted_json(&raw) {
-                        cfg.sanitize_for_runtime(runtime);
-                        return (cfg, true);
+                    match Self::from_persisted_json(&raw) {
+                        Ok(mut cfg) => {
+                            cfg.sanitize_for_runtime(runtime);
+                            return (cfg, true, None);
+                        }
+                        Err(e) => return (Self::default(), false, Some(e)),
                     }
                 }
             }
@@ -358,35 +380,35 @@ impl LlmConfig {
             if runtime == LlmRuntime::VsCodeWebview {
                 def.apply_preset(LlmProviderPreset::VsCodeCopilot);
             }
-            (def, false)
+            (def, false, None)
         }
     }
 
-    pub fn save(&self) -> Result<String, String> {
+    pub fn save(&self) -> Result<String, LlmConfigError> {
         let json = self.to_persisted_json()?;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = config_file_path()
-                .ok_or_else(|| "Could not determine user config directory".to_string())?;
+            let path = config_file_path().ok_or_else(|| {
+                LlmConfigError::Unavailable("Could not determine user config directory".to_string())
+            })?;
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("Create config dir failed: {e}"))?;
+                std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&path, &json).map_err(|e| format!("Write config failed: {e}"))?;
+            std::fs::write(&path, &json)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
             }
             Ok(format!("Saved LLM config to {}", path.display()))
         }
         #[cfg(target_arch = "wasm32")]
         {
             let storage = web_local_storage()
-                .ok_or_else(|| "Browser localStorage is unavailable".to_string())?;
-            storage
-                .set_item(WASM_STORAGE_KEY, &json)
-                .map_err(|_| "Failed to write LLM config to localStorage".to_string())?;
+                .ok_or_else(|| LlmConfigError::Unavailable("browser localStorage".to_string()))?;
+            storage.set_item(WASM_STORAGE_KEY, &json).map_err(|_| {
+                LlmConfigError::Unavailable("writing browser localStorage".to_string())
+            })?;
             Ok("Saved LLM config to browser localStorage".to_string())
         }
     }

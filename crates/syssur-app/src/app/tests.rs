@@ -516,6 +516,35 @@ fn lazy_tab_relayout_defers_inactive_tab_until_activated() {
 }
 
 #[test]
+fn identical_reparse_reuses_analysis_and_content_change_invalidates_it() {
+    let mut app = SyssurApp::default();
+    let file = app.active_file.clone();
+    let source = app.collab.snapshot_texts()[&file].clone();
+    let initial_graph = std::sync::Arc::clone(&app.graph);
+    let initial_generation = app.reparse.applied_generation;
+
+    app.reparse_and_relayout();
+
+    assert!(std::sync::Arc::ptr_eq(&initial_graph, &app.graph));
+    assert_eq!(app.reparse.applied_generation, initial_generation);
+
+    let changed = format!("{source}\n// coordinator invalidation\n");
+    let ctx = egui::Context::default();
+    app.apply_editor_text_debounced(&file, &changed, true, 1.0, &ctx);
+    assert!(!std::sync::Arc::ptr_eq(&initial_graph, &app.graph));
+    assert!(
+        app.reparse.applied_generation > initial_generation,
+        "changed editor content must publish a newer generation"
+    );
+
+    let changed_graph = std::sync::Arc::clone(&app.graph);
+    let changed_generation = app.reparse.applied_generation;
+    app.apply_editor_text_debounced(&file, &changed, true, 2.0, &ctx);
+    assert!(std::sync::Arc::ptr_eq(&changed_graph, &app.graph));
+    assert_eq!(app.reparse.applied_generation, changed_generation);
+}
+
+#[test]
 fn fast_node_move_updates_rect_and_finish_reroutes_orthogonally() {
     let mut app = SyssurApp::default();
     let tab_id = app
@@ -1585,7 +1614,10 @@ fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces()
     use crate::i18n::{Locale, LocalePreference};
     use crate::ui::theme::ThemeMode;
 
-    let dir = std::env::temp_dir().join(format!("syssur_settings_test_{}", std::process::id()));
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("app-settings-tests")
+        .join(std::process::id().to_string());
     let _ = std::fs::remove_dir_all(&dir);
     let settings_path = dir.join("settings.json");
 
@@ -1646,6 +1678,24 @@ fn persisted_app_settings_round_trip_clamps_and_deduplicates_recent_workspaces()
     assert_eq!(loaded.recent_workspaces.len(), MAX_RECENT_WORKSPACES);
     assert_eq!(loaded.recent_workspaces[0].path, "/tmp/proj-5");
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn malformed_app_settings_are_reported_instead_of_silently_reset() {
+    use crate::app::settings_store::{load_app_settings_from_path, SettingsPersistenceError};
+
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("app-settings-tests")
+        .join("malformed");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create test dir");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, "{broken").expect("write malformed settings");
+
+    let error = load_app_settings_from_path(&path).expect_err("malformed settings must fail");
+    assert!(matches!(error, SettingsPersistenceError::Parse { .. }));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

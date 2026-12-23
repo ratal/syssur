@@ -7,6 +7,7 @@
 //! - Traceability Suspect Links baseline, transitive propagation & acknowledgement (`suspect`)
 
 pub mod analytics;
+mod coordinator;
 pub mod csv;
 pub mod cyber;
 pub mod eval;
@@ -19,6 +20,8 @@ pub mod variability;
 
 #[cfg(test)]
 mod tests;
+
+pub use coordinator::{CoordinatedAnalysis, ParseAnalyzeCoordinator, WorkspaceAnalysisSnapshot};
 
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_lang::{

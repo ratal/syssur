@@ -7,10 +7,36 @@ use crate::ui::theme::{load_theme_mode, ThemeMode};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
+use thiserror::Error;
 
 pub(crate) const MAX_RECENT_WORKSPACES: usize = 10;
 #[cfg(target_arch = "wasm32")]
 const WASM_SETTINGS_KEY: &str = "syssur_settings_v1";
+
+#[derive(Debug, Error)]
+pub(crate) enum SettingsPersistenceError {
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("Failed to read {}: {source}", path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("Failed to parse settings {}: {source}", path.display())]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("Failed to write settings {}: {message}", path.display())]
+    Write { path: PathBuf, message: String },
+    #[error("Failed to serialize settings: {0}")]
+    Serialize(#[from] serde_json::Error),
+    #[error("Settings persistence is unavailable: {0}")]
+    Unavailable(String),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -123,27 +149,41 @@ pub(crate) fn record_recent_entry(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_app_settings_from_path(path: &Path) -> Option<PersistedAppSettings> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let mut parsed = serde_json::from_str::<PersistedAppSettings>(&raw).ok()?;
+pub(crate) fn load_app_settings_from_path(
+    path: &Path,
+) -> Result<PersistedAppSettings, SettingsPersistenceError> {
+    let raw = std::fs::read_to_string(path).map_err(|source| SettingsPersistenceError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut parsed = serde_json::from_str::<PersistedAppSettings>(&raw).map_err(|source| {
+        SettingsPersistenceError::Parse {
+            path: path.to_path_buf(),
+            source,
+        }
+    })?;
     sanitize_persisted_settings(&mut parsed);
-    Some(parsed)
+    Ok(parsed)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn save_app_settings_to_path(
     path: &Path,
     settings: &PersistedAppSettings,
-) -> Result<(), String> {
+) -> Result<(), SettingsPersistenceError> {
     let mut sanitized = settings.clone();
     sanitize_persisted_settings(&mut sanitized);
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create config dir {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| SettingsPersistenceError::Write {
+            path: parent.to_path_buf(),
+            message: format!("create config directory: {e}"),
+        })?;
     }
-    let json = serde_json::to_string_pretty(&sanitized)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    std::fs::write(path, json).map_err(|e| format!("Failed to write {}: {e}", path.display()))
+    let json = serde_json::to_string_pretty(&sanitized)?;
+    std::fs::write(path, json).map_err(|e| SettingsPersistenceError::Write {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -182,18 +222,21 @@ fn migrated_legacy_settings() -> PersistedAppSettings {
     }
 }
 
-pub(crate) fn load_app_settings() -> PersistedAppSettings {
+pub(crate) fn load_app_settings() -> (PersistedAppSettings, Option<SettingsPersistenceError>) {
     if cfg!(test) {
-        return PersistedAppSettings::default();
+        return (PersistedAppSettings::default(), None);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(path) = default_settings_path() {
-            if let Some(loaded) = load_app_settings_from_path(&path) {
-                return loaded;
+            match load_app_settings_from_path(&path) {
+                Ok(loaded) => return (loaded, None),
+                Err(SettingsPersistenceError::Read { source, .. })
+                    if source.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return (migrated_legacy_settings(), Some(err)),
             }
         }
-        migrated_legacy_settings()
+        (migrated_legacy_settings(), None)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -201,33 +244,47 @@ pub(crate) fn load_app_settings() -> PersistedAppSettings {
             if let Ok(Some(raw)) = storage.get_item(WASM_SETTINGS_KEY) {
                 if let Ok(mut parsed) = serde_json::from_str::<PersistedAppSettings>(&raw) {
                     sanitize_persisted_settings(&mut parsed);
-                    return parsed;
+                    return (parsed, None);
                 }
             }
         }
-        migrated_legacy_settings()
+        (
+            migrated_legacy_settings(),
+            Some(SettingsPersistenceError::Unavailable(
+                "browser settings could not be read".to_string(),
+            )),
+        )
     }
 }
 
-pub(crate) fn save_app_settings(settings: &PersistedAppSettings) {
+pub(crate) fn save_app_settings(
+    settings: &PersistedAppSettings,
+) -> Result<(), SettingsPersistenceError> {
     if cfg!(test) {
-        return;
+        return Ok(());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(path) = default_settings_path() {
-            let _ = save_app_settings_to_path(&path, settings);
+            save_app_settings_to_path(&path, settings)?;
+            return Ok(());
         }
+        Err(SettingsPersistenceError::Unavailable(
+            "could not determine user config directory".to_string(),
+        ))
     }
     #[cfg(target_arch = "wasm32")]
     {
         let mut sanitized = settings.clone();
         sanitize_persisted_settings(&mut sanitized);
-        if let Ok(json) = serde_json::to_string_pretty(&sanitized) {
-            if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten())
-            {
-                let _ = storage.set_item(WASM_SETTINGS_KEY, &json);
-            }
-        }
+        let json = serde_json::to_string_pretty(&sanitized)?;
+        let storage = web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .ok_or_else(|| {
+                SettingsPersistenceError::Unavailable("browser localStorage".to_string())
+            })?;
+        storage.set_item(WASM_SETTINGS_KEY, &json).map_err(|_| {
+            SettingsPersistenceError::Unavailable("writing browser localStorage".to_string())
+        })
     }
 }

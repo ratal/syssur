@@ -4,8 +4,29 @@ use std::path::{Component, Path, PathBuf};
 use syssur_collab::{ProjectCollab, SyncMessage};
 use syssur_model::DefinitionGraph;
 use syssur_store::{ProjectStore, StoreBackend, StoredFileSnapshot};
+use thiserror::Error;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+#[derive(Debug, Error)]
+pub enum WorkspaceError {
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{0}")]
+    Persistence(String),
+    #[error("CRDT operation failed: {0}")]
+    Collab(String),
+    #[error("WebSocket failure for {endpoint}: {message}")]
+    Network { endpoint: String, message: String },
+    #[error("Invalid workspace sync protocol: {0}")]
+    Protocol(String),
+    #[error("JSON serialization failed: {0}")]
+    Json(String),
+}
 
 #[derive(Clone, Debug)]
 pub enum WorkspaceSource {
@@ -28,7 +49,7 @@ impl WorkspaceSession {
     pub async fn load(
         source: WorkspaceSource,
         external_libraries: BTreeMap<String, String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, WorkspaceError> {
         let (collab, files) = load_source(&source).await?;
         let graph = syssur_analysis::parse_and_analyze_workspace(
             &files,
@@ -66,7 +87,7 @@ impl WorkspaceSession {
         }
     }
 
-    pub async fn reload(&mut self) -> Result<(), String> {
+    pub async fn reload(&mut self) -> Result<(), WorkspaceError> {
         let (collab, files) = load_source(&self.source).await?;
         self.collab = collab;
         self.files = files;
@@ -92,7 +113,7 @@ impl WorkspaceSession {
         &mut self,
         next_files: BTreeMap<String, String>,
         changed_files: &[String],
-    ) -> Result<(), String> {
+    ) -> Result<(), WorkspaceError> {
         let mut pending_deltas: Vec<(String, Vec<u8>, String)> = Vec::new();
         for path in changed_files {
             if let Some(new_text) = next_files.get(path) {
@@ -116,7 +137,9 @@ impl WorkspaceSession {
                     Ok(None) => {
                         pending_deltas.push((path.clone(), Vec::new(), new_text.clone()));
                     }
-                    Err(e) => return Err(format!("CRDT update error for {path}: {e}")),
+                    Err(e) => {
+                        return Err(WorkspaceError::Collab(format!("{path}: {e}")));
+                    }
                 }
             }
         }
@@ -129,32 +152,37 @@ impl WorkspaceSession {
                     if let Some(content) = next_files.get(path) {
                         let dest = dir.join(sanitize_relative_path(path));
                         if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-                            std::fs::create_dir_all(parent).map_err(|e| {
-                                format!("Failed to create directory {}: {e}", parent.display())
+                            std::fs::create_dir_all(parent).map_err(|e| WorkspaceError::Io {
+                                context: format!("Create {}", parent.display()),
+                                source: e,
                             })?;
                         }
-                        std::fs::write(&dest, content)
-                            .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+                        std::fs::write(&dest, content).map_err(|e| WorkspaceError::Io {
+                            context: format!("Write {}", dest.display()),
+                            source: e,
+                        })?;
                     }
                 }
             }
             WorkspaceSource::DiskFile(file_path) => {
                 if let Some(target_name) = changed_files.first() {
                     if let Some(content) = next_files.get(target_name) {
-                        std::fs::write(&*file_path, content)
-                            .map_err(|e| format!("Failed to write {}: {e}", file_path.display()))?;
+                        std::fs::write(&*file_path, content).map_err(|e| WorkspaceError::Io {
+                            context: format!("Write {}", file_path.display()),
+                            source: e,
+                        })?;
                     }
                 }
             }
             WorkspaceSource::Sqlite { db_url, project_id } => {
                 let store = StoreBackend::connect(db_url, 4)
                     .await
-                    .map_err(|e| format!("Database connect error: {e}"))?;
+                    .map_err(|e| WorkspaceError::Persistence(format!("connect: {e}")))?;
                 for path in changed_files {
                     if let Some(doc) = self.collab.files.get(path) {
                         let snap = doc
                             .export_snapshot()
-                            .map_err(|e| format!("CRDT snapshot error: {e}"))?;
+                            .map_err(|e| WorkspaceError::Collab(format!("snapshot {path}: {e}")))?;
                         store
                             .save_file_snapshot(&StoredFileSnapshot {
                                 project_id: project_id.clone(),
@@ -163,13 +191,17 @@ impl WorkspaceSession {
                                 crdt_snapshot: snap,
                             })
                             .await
-                            .map_err(|e| format!("SQLite save error: {e}"))?;
+                            .map_err(|e| {
+                                WorkspaceError::Persistence(format!("save {path}: {e}"))
+                            })?;
                     }
                 }
                 store
                     .replace_trace_links(project_id, &new_graph.trace_links)
                     .await
-                    .map_err(|e| format!("SQLite trace update error: {e}"))?;
+                    .map_err(|e| {
+                        WorkspaceError::Persistence(format!("replace trace links: {e}"))
+                    })?;
             }
             WorkspaceSource::LiveServer { ws_url } => {
                 let deltas_only: Vec<(String, Vec<u8>)> = pending_deltas
@@ -205,12 +237,21 @@ pub fn sanitize_relative_path(name: &str) -> PathBuf {
     rel
 }
 
-pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
-    fn visit(root: &Path, cur: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
-        let entries = std::fs::read_dir(cur)
-            .map_err(|e| format!("Failed to read directory {}: {e}", cur.display()))?;
+pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, WorkspaceError> {
+    fn visit(
+        root: &Path,
+        cur: &Path,
+        out: &mut BTreeMap<String, String>,
+    ) -> Result<(), WorkspaceError> {
+        let entries = std::fs::read_dir(cur).map_err(|e| WorkspaceError::Io {
+            context: format!("Read directory {}", cur.display()),
+            source: e,
+        })?;
         for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
+            let entry = entry.map_err(|e| WorkspaceError::Io {
+                context: format!("Read directory entry in {}", cur.display()),
+                source: e,
+            })?;
             let path = entry.path();
             let fname = entry.file_name();
             let fname_str = fname.to_string_lossy();
@@ -231,8 +272,11 @@ pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, S
                         .unwrap_or(&path)
                         .to_string_lossy()
                         .replace('\\', "/");
-                    let content = std::fs::read_to_string(&path)
-                        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+                    let content =
+                        std::fs::read_to_string(&path).map_err(|e| WorkspaceError::Io {
+                            context: format!("Read {}", path.display()),
+                            source: e,
+                        })?;
                     out.insert(rel, content);
                 }
             }
@@ -246,35 +290,44 @@ pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, S
 
 async fn load_source(
     source: &WorkspaceSource,
-) -> Result<(ProjectCollab, BTreeMap<String, String>), String> {
+) -> Result<(ProjectCollab, BTreeMap<String, String>), WorkspaceError> {
     match source {
         WorkspaceSource::DiskDir(dir) => {
             if !dir.exists() {
-                return Err(format!(
-                    "Workspace directory does not exist: {}",
-                    dir.display()
-                ));
+                return Err(WorkspaceError::Io {
+                    context: format!("Workspace directory does not exist: {}", dir.display()),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                });
             }
             let files = read_folder_model_files(dir)?;
             let mut collab = ProjectCollab::default();
             for (path, text) in &files {
-                let _ = collab.open_file(path, text);
+                collab
+                    .open_file(path, text)
+                    .map_err(|e| WorkspaceError::Collab(format!("{path}: {e}")))?;
             }
             Ok((collab, files))
         }
         WorkspaceSource::DiskFile(path) => {
             if !path.exists() {
-                return Err(format!("Model file does not exist: {}", path.display()));
+                return Err(WorkspaceError::Io {
+                    context: format!("Model file does not exist: {}", path.display()),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                });
             }
             let name = path
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("model.sysml")
                 .to_string();
-            let content = std::fs::read_to_string(path)
-                .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+            let content = std::fs::read_to_string(path).map_err(|e| WorkspaceError::Io {
+                context: format!("Read {}", path.display()),
+                source: e,
+            })?;
             let mut collab = ProjectCollab::default();
-            let _ = collab.open_file(&name, &content);
+            collab
+                .open_file(&name, &content)
+                .map_err(|e| WorkspaceError::Collab(format!("{name}: {e}")))?;
             let mut files = BTreeMap::new();
             files.insert(name, content);
             Ok((collab, files))
@@ -282,17 +335,21 @@ async fn load_source(
         WorkspaceSource::Sqlite { db_url, project_id } => {
             let store = StoreBackend::connect(db_url, 4)
                 .await
-                .map_err(|e| format!("Database connect error: {e}"))?;
+                .map_err(|e| WorkspaceError::Persistence(format!("connect: {e}")))?;
             let snaps = store
                 .list_files(project_id)
                 .await
-                .map_err(|e| format!("Database list_files error: {e}"))?;
+                .map_err(|e| WorkspaceError::Persistence(format!("list files: {e}")))?;
             let mut collab = ProjectCollab::default();
             for snap in snaps {
                 if !snap.crdt_snapshot.is_empty() {
-                    let _ = collab.import_file_delta(&snap.file_path, &snap.crdt_snapshot);
+                    collab
+                        .import_file_delta(&snap.file_path, &snap.crdt_snapshot)
+                        .map_err(|e| WorkspaceError::Collab(format!("{}: {e}", snap.file_path)))?;
                 } else {
-                    let _ = collab.open_file(&snap.file_path, &snap.content);
+                    collab
+                        .open_file(&snap.file_path, &snap.content)
+                        .map_err(|e| WorkspaceError::Collab(format!("{}: {e}", snap.file_path)))?;
                 }
             }
             let files = collab.snapshot_texts();
@@ -302,7 +359,9 @@ async fn load_source(
         WorkspaceSource::InMemory(map) => {
             let mut collab = ProjectCollab::default();
             for (path, text) in map {
-                let _ = collab.open_file(path, text);
+                collab
+                    .open_file(path, text)
+                    .map_err(|e| WorkspaceError::Collab(format!("{path}: {e}")))?;
             }
             Ok((collab, map.clone()))
         }
@@ -311,19 +370,25 @@ async fn load_source(
 
 async fn load_ws_workspace(
     ws_url: &str,
-) -> Result<(ProjectCollab, BTreeMap<String, String>), String> {
+) -> Result<(ProjectCollab, BTreeMap<String, String>), WorkspaceError> {
     let (mut ws, _) = connect_async(ws_url)
         .await
-        .map_err(|e| format!("WebSocket connect error ({ws_url}): {e}"))?;
+        .map_err(|e| WorkspaceError::Network {
+            endpoint: ws_url.to_string(),
+            message: e.to_string(),
+        })?;
     let mut collab = ProjectCollab::default();
 
     let hello = serde_json::to_string(&SyncMessage::Hello {
         versions: collab.encode_versions(),
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| WorkspaceError::Json(e.to_string()))?;
     ws.send(WsMessage::Text(hello.into()))
         .await
-        .map_err(|e| format!("WebSocket send Hello error: {e}"))?;
+        .map_err(|e| WorkspaceError::Network {
+            endpoint: ws_url.to_string(),
+            message: format!("send Hello: {e}"),
+        })?;
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(800);
     loop {
@@ -334,49 +399,89 @@ async fn load_ws_workspace(
         let idle = std::time::Duration::from_millis(150).min(deadline - now);
         match tokio::time::timeout(idle, ws.next()).await {
             Ok(Some(Ok(WsMessage::Text(txt)))) => {
-                if let Ok(msg) = serde_json::from_str::<SyncMessage>(&txt) {
-                    match msg {
-                        SyncMessage::Hello { versions } => {
-                            let reply = SyncMessage::Hello {
-                                versions: collab.encode_versions(),
-                            };
-                            if !versions.is_empty() {
-                                if let Ok(json) = serde_json::to_string(&reply) {
-                                    let _ = ws.send(WsMessage::Text(json.into())).await;
+                let msg = serde_json::from_str::<SyncMessage>(&txt)
+                    .map_err(|e| WorkspaceError::Protocol(format!("invalid JSON: {e}")))?;
+                match msg {
+                    SyncMessage::Hello { versions } => {
+                        let reply = SyncMessage::Hello {
+                            versions: collab.encode_versions(),
+                        };
+                        if !versions.is_empty() {
+                            let json = serde_json::to_string(&reply)
+                                .map_err(|e| WorkspaceError::Json(e.to_string()))?;
+                            ws.send(WsMessage::Text(json.into())).await.map_err(|e| {
+                                WorkspaceError::Network {
+                                    endpoint: ws_url.to_string(),
+                                    message: format!("send Hello reply: {e}"),
                                 }
-                            }
+                            })?;
                         }
-                        SyncMessage::Delta { file, bytes } => {
-                            let _ = collab.import_file_delta(&file, &bytes);
-                        }
-                        SyncMessage::ReadOnlySnapshot { file, content } => {
-                            let _ = collab.open_file(&file, &content);
-                        }
-                        _ => {}
                     }
+                    SyncMessage::Delta { file, bytes } => {
+                        collab
+                            .import_file_delta(&file, &bytes)
+                            .map_err(|e| WorkspaceError::Collab(format!("{file}: {e}")))?
+                    }
+                    SyncMessage::ReadOnlySnapshot { file, content } => collab
+                        .open_file(&file, &content)
+                        .map_err(|e| WorkspaceError::Collab(format!("{file}: {e}")))?,
+                    _ => {}
                 }
             }
-            _ => break,
+            Ok(Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_)))) => {}
+            Ok(Some(Ok(WsMessage::Close(_)))) => break,
+            Ok(Some(Ok(WsMessage::Binary(_)))) | Ok(Some(Ok(WsMessage::Frame(_)))) => {
+                return Err(WorkspaceError::Protocol(
+                    "unexpected binary sync frame".to_string(),
+                ));
+            }
+            Ok(Some(Err(e))) => {
+                return Err(WorkspaceError::Network {
+                    endpoint: ws_url.to_string(),
+                    message: e.to_string(),
+                });
+            }
+            Ok(None) | Err(_) => break,
         }
     }
-    let _ = ws.close(None).await;
+    close_ws_best_effort(&mut ws).await;
     let files = collab.snapshot_texts();
     Ok((collab, files))
 }
 
-async fn push_ws_deltas(ws_url: &str, deltas: Vec<(String, Vec<u8>)>) -> Result<(), String> {
+async fn push_ws_deltas(
+    ws_url: &str,
+    deltas: Vec<(String, Vec<u8>)>,
+) -> Result<(), WorkspaceError> {
     let (mut ws, _) = connect_async(ws_url)
         .await
-        .map_err(|e| format!("WebSocket connect error ({ws_url}): {e}"))?;
+        .map_err(|e| WorkspaceError::Network {
+            endpoint: ws_url.to_string(),
+            message: e.to_string(),
+        })?;
     for (file, bytes) in deltas {
         let json = serde_json::to_string(&SyncMessage::Delta { file, bytes })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| WorkspaceError::Json(e.to_string()))?;
         ws.send(WsMessage::Text(json.into()))
             .await
-            .map_err(|e| format!("WebSocket send Delta error: {e}"))?;
+            .map_err(|e| WorkspaceError::Network {
+                endpoint: ws_url.to_string(),
+                message: format!("send Delta: {e}"),
+            })?;
     }
-    let _ = ws.close(None).await;
+    close_ws_best_effort(&mut ws).await;
     Ok(())
+}
+
+async fn close_ws_best_effort(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) {
+    // Closing is cleanup only after the requested sync operation has completed.
+    if let Err(e) = ws.close(None).await {
+        tracing::debug!("WebSocket close failed during cleanup: {e}");
+    }
 }
 
 /// Converts a UTF-8 byte offset in `text` to 1-based `(line, column)`.
@@ -403,6 +508,7 @@ pub fn unified_diff(file: &str, before: &str, after: &str) -> String {
     if before == after {
         return String::new();
     }
+
     let a: Vec<&str> = before.lines().collect();
     let b: Vec<&str> = after.lines().collect();
     let m = a.len();
@@ -507,4 +613,34 @@ pub fn unified_diff(file: &str, before: &str, after: &str) -> String {
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::SinkExt;
+
+    #[tokio::test]
+    async fn live_workspace_rejects_malformed_sync_json() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind websocket test server");
+        let addr = listener.local_addr().expect("local address");
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept websocket");
+            let mut ws = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("upgrade websocket");
+            ws.send(WsMessage::Text("{not-json".into()))
+                .await
+                .expect("send malformed message");
+        });
+
+        let err = match load_ws_workspace(&format!("ws://{addr}")).await {
+            Ok(_) => panic!("malformed protocol must fail"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, WorkspaceError::Protocol(_)));
+        server.await.expect("server task");
+    }
 }

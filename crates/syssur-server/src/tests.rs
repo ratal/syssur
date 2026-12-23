@@ -3,6 +3,47 @@ use syssur_store::SqliteStore;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 
+#[tokio::test]
+async fn websocket_disconnect_evicts_an_empty_room() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let auth = TokenValidator::disabled();
+    let policy_cfg = rbac::ServerPolicyConfig::for_auth_mode(auth.mode());
+    let root = PathBuf::from("target/syssur-server-tests/disconnect");
+    let (app, state) = build_router_with_policy_and_state(
+        store.into(),
+        root.clone(),
+        root.join("deps"),
+        auth,
+        policy_cfg,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let (mut socket, _) = connect_async(format!("ws://{addr}/ws/projects/disconnect-test"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        socket.next().await.unwrap().unwrap(),
+        WsMsg::Text(_)
+    ));
+    socket.close(None).await.unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            if state.rooms.get("disconnect-test").await.is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("room should be evicted after the final WebSocket disconnect");
+
+    state.tasks.shutdown().await;
+    server_task.abort();
+}
+
 async fn read_sync_msg(
     rx: &mut futures_util::stream::SplitStream<
         tokio_tungstenite::WebSocketStream<

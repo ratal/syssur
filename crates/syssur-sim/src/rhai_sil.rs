@@ -311,7 +311,7 @@ pub fn register_sil_functions(
                     data,
                 };
                 let encoded = encode_ls_bus_operations(std::slice::from_ref(&frame));
-                let _ = fmu.0.set_binary("can_rx", &encoded);
+                fmu.0.set_binary("can_rx", &encoded).map_err(rhai_err)?;
                 st.bus_frames.push(frame.clone());
                 if let Ok(mut c) = cap_c.lock() {
                     c.bus_frames.push(frame);
@@ -335,7 +335,7 @@ pub fn register_sil_functions(
                     .get_mut(name)
                     .ok_or_else(|| rhai_err(format!("Unknown FMU '{name}'")))?;
                 let sim_ms = (fmu.0.current_time() * 1000.0).round() as u64;
-                let raw = fmu.0.get_binary("can_tx").unwrap_or_default();
+                let raw = fmu.0.get_binary("can_tx").map_err(rhai_err)?;
                 let frames = decode_ls_bus_operations(&raw, sim_ms, name);
                 if let Ok(mut c) = cap_c.lock() {
                     c.bus_frames.extend(frames.clone());
@@ -598,14 +598,25 @@ pub fn run_rhai_sil_script(graph: &DefinitionGraph, script: &str) -> SilRunResul
     let capture = register_sil_functions(&mut engine, graph.clone());
 
     let eval_res = engine.eval::<Dynamic>(script);
-    let cap = capture.lock().map(|g| {
-        let mut series = TimeSeriesTable::default();
-        for (&ms, row) in &g.series_rows {
-            series.record_row((ms as f64) / 1000.0, row);
+    let (series, bus_frames, logs) = match capture.lock() {
+        Ok(g) => {
+            let mut series = TimeSeriesTable::default();
+            for (&ms, row) in &g.series_rows {
+                series.record_row((ms as f64) / 1000.0, row);
+            }
+            (series, g.bus_frames.clone(), g.logs.clone())
         }
-        (series, g.bus_frames.clone(), g.logs.clone())
-    });
-    let (series, bus_frames, logs) = cap.unwrap_or_default();
+        Err(e) => {
+            return SilRunResult {
+                success: false,
+                series: TimeSeriesTable::default(),
+                bus_frames: Vec::new(),
+                logs: Vec::new(),
+                value: serde_json::Value::Null,
+                error: Some(format!("SIL capture state lock poisoned: {e}")),
+            };
+        }
+    };
 
     match eval_res {
         Ok(val) => {

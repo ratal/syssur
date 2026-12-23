@@ -324,13 +324,16 @@ pub(crate) async fn list_projects(
     State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
 ) -> Response {
-    let mut ids = state.store.list_projects().await.unwrap_or_default();
-    {
-        let rooms = state.rooms.lock().await;
-        for pid in rooms.keys() {
-            if !ids.contains(pid) {
-                ids.push(pid.clone());
-            }
+    let mut ids = match state.store.list_projects().await {
+        Ok(ids) => ids,
+        Err(err) => {
+            tracing::error!(error = %err, "failed to list projects");
+            return error_json(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user);
+        }
+    };
+    for pid in state.rooms.project_ids().await {
+        if !ids.contains(&pid) {
+            ids.push(pid);
         }
     }
     ids.sort();
@@ -593,7 +596,7 @@ pub(crate) async fn create_commit(
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let _ = apply_file_updates_to_room(
+    if let Err(err) = apply_file_updates_to_room(
         &state,
         &project_id,
         &update_vec,
@@ -602,7 +605,10 @@ pub(crate) async fn create_commit(
         &user.display_name,
         &desc,
     )
-    .await;
+    .await
+    {
+        return error_json(StatusCode::INTERNAL_SERVER_ERROR, err, &user);
+    }
     let merged = oslc::load_project_files(&state, &project_id).await;
     let cid = head_commit_id(&project_id, &merged);
     created_json(commit_json(&project_id, &cid, &desc), &user)

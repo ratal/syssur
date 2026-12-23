@@ -5,39 +5,43 @@ pub(crate) async fn ws_handler(
     Path(project_id): Path<String>,
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(project_id, socket, state, user))
-}
-
-pub(crate) async fn get_or_load_room(state: &AppState, project_id: &str) -> Arc<RoomState> {
-    let mut rooms = state.rooms.lock().await;
-    if let Some(existing) = rooms.get(project_id) {
-        return existing.clone();
-    }
-
-    let mut collab = ProjectCollab::default();
-    if let Ok(files) = state.store.list_files(project_id).await {
-        for snap in files {
-            if !snap.crdt_snapshot.is_empty() {
-                let _ = collab.import_file_delta(&snap.file_path, &snap.crdt_snapshot);
-            } else {
-                let _ = collab.open_file(snap.file_path, &snap.content);
-            }
+) -> Response {
+    match get_or_load_room(&state, &project_id).await {
+        Ok(room) => ws
+            .on_upgrade(move |socket| handle_socket(project_id, socket, state, user, room))
+            .into_response(),
+        Err(err) => {
+            warn!(project_id, error = %err, "failed to load WebSocket room");
+            with_cors_and_identity(
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": "room_load_failed",
+                        "message": err,
+                    })),
+                )
+                    .into_response(),
+                &user,
+            )
         }
     }
+}
 
-    let room = Arc::new(RoomState {
-        collab: Mutex::new(collab),
-        sessions: Mutex::new(HashMap::new()),
-        next_session_id: AtomicU64::new(1),
-    });
-    rooms.insert(project_id.to_string(), room.clone());
-    room
+pub(crate) async fn get_or_load_room(
+    state: &AppState,
+    project_id: &str,
+) -> Result<Arc<RoomState>, String> {
+    state.rooms.get_or_load(&state.store, project_id).await
 }
 
 pub(crate) fn send_sync(tx: &mpsc::UnboundedSender<String>, msg: &SyncMessage) {
-    if let Ok(json) = serde_json::to_string(msg) {
-        let _ = tx.send(json);
+    match serde_json::to_string(msg) {
+        Ok(json) => {
+            if tx.send(json).is_err() {
+                tracing::debug!("discarded sync message for disconnected peer");
+            }
+        }
+        Err(err) => warn!(error = %err, "failed to serialize sync message"),
     }
 }
 
@@ -58,7 +62,7 @@ pub(crate) fn send_policy_info(
 /// Pushes a live `PolicyInfo` + updated `ReadOnlySnapshot` refresh to all active WebSocket peers
 /// in `project_id` whenever an Admin updates the project's policy or Forge permissions sync.
 pub(crate) async fn broadcast_policy_refresh(state: &AppState, project_id: &str) {
-    let room_opt = state.rooms.lock().await.get(project_id).cloned();
+    let room_opt = state.rooms.get(project_id).await;
     let Some(room) = room_opt else {
         return;
     };
@@ -107,18 +111,23 @@ pub(crate) async fn fanout_file_update(
         let guard = room.sessions.lock().await;
         guard.values().cloned().collect()
     };
-    let raw_delta_json = serde_json::to_string(&SyncMessage::Delta {
+    let raw_delta_json = match serde_json::to_string(&SyncMessage::Delta {
         file: file.to_string(),
         bytes: delta_bytes.to_vec(),
-    })
-    .ok();
+    }) {
+        Ok(json) => json,
+        Err(err) => {
+            warn!(file, error = %err, "failed to serialize CRDT delta");
+            return;
+        }
+    };
 
     for peer in peers {
         let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
         match project_file_for_policy(graph, file, &policy) {
             FileProjection::WhiteBox => {
-                if let Some(ref json) = raw_delta_json {
-                    let _ = peer.direct_tx.send(json.clone());
+                if peer.direct_tx.send(raw_delta_json.clone()).is_err() {
+                    tracing::debug!("discarded file update for disconnected peer");
                 }
             }
             FileProjection::BlackBox(summary) => {
@@ -182,7 +191,9 @@ pub(crate) async fn fanout_all_peers(room: &RoomState, msg: &SyncMessage) {
         guard.values().cloned().collect()
     };
     for peer in peers {
-        let _ = peer.direct_tx.send(json.clone());
+        if peer.direct_tx.send(json.clone()).is_err() {
+            tracing::debug!("discarded broadcast for disconnected peer");
+        }
     }
 }
 
@@ -190,9 +201,11 @@ pub(crate) async fn fanout_all_peers(room: &RoomState, msg: &SyncMessage) {
 /// stay synchronized on file snapshots and policy changes without Redis or Kafka.
 pub(crate) fn spawn_cluster_event_relay(state: AppState) {
     let Some(mut rx) = state.store.subscribe_cluster_events() else {
+        warn!("PostgreSQL cluster synchronization requested without an event subscription");
         return;
     };
-    tokio::spawn(async move {
+    let task_state = state.clone();
+    state.tasks.spawn("cluster-event-relay", async move {
         loop {
             match rx.recv().await {
                 Ok(ClusterEvent::FileUpdated {
@@ -200,63 +213,113 @@ pub(crate) fn spawn_cluster_event_relay(state: AppState) {
                     file_path,
                     origin_node,
                 }) => {
-                    if origin_node == state.node_id {
+                    if origin_node == task_state.node_id {
                         continue;
                     }
-                    let room_opt = state.rooms.lock().await.get(&project_id).cloned();
+                    let room_opt = task_state.rooms.get(&project_id).await;
                     let Some(room) = room_opt else {
                         continue;
                     };
-                    if let Ok(Some(snap)) = state
+                    let snapshot = task_state
                         .store
                         .load_file_snapshot(&project_id, &file_path)
-                        .await
-                    {
-                        let (delta_bytes, all_texts) = {
-                            let mut collab = room.collab.lock().await;
-                            let bytes = if !snap.crdt_snapshot.is_empty() {
-                                let _ = collab.import_file_delta(&file_path, &snap.crdt_snapshot);
-                                snap.crdt_snapshot
-                            } else {
-                                let _ = collab.open_file(&file_path, &snap.content);
-                                collab
-                                    .files
-                                    .get(&file_path)
-                                    .and_then(|d| d.export_snapshot().ok())
-                                    .unwrap_or_default()
-                            };
-                            (bytes, collab.snapshot_texts())
-                        };
-                        let graph = SysmlEngine::parse_workspace(&all_texts).graph;
-                        fanout_file_update(
-                            &state,
-                            &room,
-                            &project_id,
-                            &file_path,
-                            &delta_bytes,
-                            &graph,
-                        )
                         .await;
+                    match snapshot {
+                        Ok(Some(snap)) => {
+                            let (delta_bytes, all_texts) = {
+                                let mut collab = room.collab.lock().await;
+                                let bytes = if !snap.crdt_snapshot.is_empty() {
+                                    if let Err(err) =
+                                        collab.import_file_delta(&file_path, &snap.crdt_snapshot)
+                                    {
+                                        warn!(
+                                            project_id = %project_id,
+                                            file_path = %file_path,
+                                            error = %err,
+                                            "failed to apply cluster CRDT snapshot"
+                                        );
+                                        continue;
+                                    }
+                                    snap.crdt_snapshot
+                                } else {
+                                    if let Err(err) = collab.open_file(&file_path, &snap.content) {
+                                        warn!(
+                                            project_id = %project_id,
+                                            file_path = %file_path,
+                                            error = %err,
+                                            "failed to open cluster file snapshot"
+                                        );
+                                        continue;
+                                    }
+                                    match collab.files.get(&file_path).map(FileDoc::export_snapshot)
+                                    {
+                                        Some(Ok(bytes)) => bytes,
+                                        Some(Err(err)) => {
+                                            warn!(
+                                                project_id = %project_id,
+                                                file_path = %file_path,
+                                                error = %err,
+                                                "failed to export cluster file snapshot"
+                                            );
+                                            continue;
+                                        }
+                                        None => {
+                                            warn!(
+                                                project_id = %project_id,
+                                                file_path = %file_path,
+                                                "cluster snapshot created no CRDT document"
+                                            );
+                                            continue;
+                                        }
+                                    }
+                                };
+                                (bytes, collab.snapshot_texts())
+                            };
+                            let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                            fanout_file_update(
+                                &task_state,
+                                &room,
+                                &project_id,
+                                &file_path,
+                                &delta_bytes,
+                                &graph,
+                            )
+                            .await;
+                        }
+                        Ok(None) => warn!(
+                            project_id = %project_id,
+                            file_path = %file_path,
+                            "cluster file update referenced a missing snapshot"
+                        ),
+                        Err(err) => warn!(
+                            project_id = %project_id,
+                            file_path = %file_path,
+                            error = %err,
+                            "failed to load cluster file snapshot"
+                        ),
                     }
                 }
                 Ok(ClusterEvent::PolicyUpdated {
                     project_id,
                     origin_node,
                 }) => {
-                    if origin_node == state.node_id {
+                    if origin_node == task_state.node_id {
                         continue;
                     }
-                    rbac::invalidate_policy_cache(&state, &project_id).await;
-                    broadcast_policy_refresh(&state, &project_id).await;
+                    rbac::invalidate_policy_cache(&task_state, &project_id).await;
+                    broadcast_policy_refresh(&task_state, &project_id).await;
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                     warn!(
                         lagged = n,
                         "cluster event relay lagged; clearing policy cache"
                     );
-                    state.policy_cache.lock().await.clear();
+                    task_state.policies.clear_policies().await;
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    warn!("cluster event relay closed");
+                    break;
+                }
             }
         }
     });
@@ -274,7 +337,7 @@ pub(crate) async fn apply_file_updates_to_room(
     if updates.is_empty() {
         return Ok(());
     }
-    let room = get_or_load_room(state, project_id).await;
+    let room = get_or_load_room(state, project_id).await?;
     let mut snapshots = Vec::new();
     let mut wire_deltas = Vec::new();
     let all_texts = {
@@ -292,17 +355,18 @@ pub(crate) async fn apply_file_updates_to_room(
                 return Err(format!("Failed to open CRDT file {file}: {err}"));
             }
             if let Some(doc) = collab.files.get(file) {
-                if let Ok(snapshot) = doc.export_snapshot() {
-                    if wire_deltas.iter().all(|(f, _)| f != file) {
-                        wire_deltas.push((file.clone(), snapshot.clone()));
-                    }
-                    snapshots.push(StoredFileSnapshot {
-                        project_id: project_id.to_string(),
-                        file_path: file.clone(),
-                        content: doc.text(),
-                        crdt_snapshot: snapshot,
-                    });
+                let snapshot = doc
+                    .export_snapshot()
+                    .map_err(|err| format!("Failed to export CRDT snapshot for {file}: {err}"))?;
+                if wire_deltas.iter().all(|(f, _)| f != file) {
+                    wire_deltas.push((file.clone(), snapshot.clone()));
                 }
+                snapshots.push(StoredFileSnapshot {
+                    project_id: project_id.to_string(),
+                    file_path: file.clone(),
+                    content: doc.text(),
+                    crdt_snapshot: snapshot,
+                });
             }
         }
         collab.snapshot_texts()
@@ -314,20 +378,29 @@ pub(crate) async fn apply_file_updates_to_room(
             .save_file_snapshot(snap)
             .await
             .map_err(|e| format!("Failed to persist {}: {e}", snap.file_path))?;
-        let _ = state
+        if let Err(err) = state
             .store
             .publish_cluster_event(&ClusterEvent::FileUpdated {
                 project_id: project_id.to_string(),
                 file_path: snap.file_path.clone(),
                 origin_node: state.node_id.clone(),
             })
-            .await;
+            .await
+        {
+            warn!(
+                project_id,
+                file_path = %snap.file_path,
+                error = %err,
+                "failed to publish file cluster event"
+            );
+        }
     }
     let parsed = syssur_analysis::parse_and_analyze(&all_texts);
-    let _ = state
+    state
         .store
         .replace_trace_links(project_id, &parsed.graph.trace_links)
-        .await;
+        .await
+        .map_err(|err| format!("Failed to persist trace links for {project_id}: {err}"))?;
     oslc::record_trs_snapshot(state, project_id, &parsed.graph, origin_base_iri).await;
     for (file, bytes) in &wire_deltas {
         fanout_file_update(state, &room, project_id, file, bytes, &parsed.graph).await;
@@ -355,19 +428,14 @@ pub(crate) async fn handle_socket(
     socket: WebSocket,
     state: AppState,
     user: UserIdentity,
+    loaded_room: Arc<RoomState>,
 ) {
-    let room = get_or_load_room(&state, &project_id).await;
-    let session_id = room.next_session_id.fetch_add(1, Ordering::Relaxed);
     let (mut ws_tx, mut ws_rx) = socket.split();
     let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<String>();
-
-    room.sessions.lock().await.insert(
-        session_id,
-        PeerSession {
-            user: user.clone(),
-            direct_tx: direct_tx.clone(),
-        },
-    );
+    let (room, session_id) = state
+        .rooms
+        .join_loaded(&project_id, loaded_room, user.clone(), direct_tx.clone())
+        .await;
     info!(
         project_id = %project_id,
         session_id,
@@ -402,7 +470,7 @@ pub(crate) async fn handle_socket(
         );
     }
 
-    let send_task = tokio::spawn(async move {
+    let send_task = state.tasks.spawn("websocket-sender", async move {
         while let Some(msg) = direct_rx.recv().await {
             if ws_tx.send(Message::Text(msg.into())).await.is_err() {
                 break;
@@ -410,9 +478,31 @@ pub(crate) async fn handle_socket(
         }
     });
 
-    while let Some(Ok(Message::Text(text))) = ws_rx.next().await {
+    loop {
+        let text = match ws_rx.next().await {
+            Some(Ok(Message::Text(text))) => text,
+            Some(Ok(Message::Close(frame))) => {
+                tracing::debug!(?frame, "websocket close frame received");
+                break;
+            }
+            Some(Ok(_)) => continue,
+            Some(Err(err)) => {
+                warn!(
+                    project_id = %project_id,
+                    session_id,
+                    error = %err,
+                    "websocket receive failed"
+                );
+                break;
+            }
+            None => break,
+        };
         let Ok(msg) = serde_json::from_str::<SyncMessage>(&text) else {
-            warn!("ignoring malformed sync message");
+            warn!(
+                project_id = %project_id,
+                session_id,
+                "ignoring malformed sync message"
+            );
             continue;
         };
 
@@ -423,7 +513,18 @@ pub(crate) async fn handle_socket(
                 let (all_texts, missing) = {
                     let collab = room.collab.lock().await;
                     let texts = collab.snapshot_texts();
-                    let deltas = collab.compute_missing_deltas(&versions).unwrap_or_default();
+                    let deltas = match collab.compute_missing_deltas(&versions) {
+                        Ok(deltas) => deltas,
+                        Err(err) => {
+                            warn!(
+                                project_id = %project_id,
+                                session_id,
+                                error = %err,
+                                "failed to compute missing CRDT deltas"
+                            );
+                            Vec::new()
+                        }
+                    };
                     (texts, deltas)
                 };
                 let graph = SysmlEngine::parse_workspace(&all_texts).graph;
@@ -487,11 +588,28 @@ pub(crate) async fn handle_socket(
                         .get(file)
                         .map(FileDoc::text)
                         .unwrap_or_default();
-                    let old_snap = collab
-                        .files
-                        .get(file)
-                        .and_then(|d| d.export_snapshot().ok());
+                    let old_snap = collab.files.get(file).map(|doc| doc.export_snapshot());
                     (collab.snapshot_texts(), old_text, old_snap)
+                };
+                let old_file_snap = match old_file_snap {
+                    Some(Ok(snapshot)) => Some(snapshot),
+                    Some(Err(err)) => {
+                        warn!(
+                            project_id = %project_id,
+                            file = %file,
+                            error = %err,
+                            "failed to export existing CRDT state for validation"
+                        );
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::Error {
+                                code: "snapshot_failed".to_string(),
+                                message: format!("Failed to read CRDT state for '{file}': {err}"),
+                            },
+                        );
+                        continue;
+                    }
+                    None => None,
                 };
                 let pre_graph = SysmlEngine::parse_workspace(&pre_texts).graph;
                 let scope = if policy.role == Role::Verifier {
@@ -587,34 +705,98 @@ pub(crate) async fn handle_socket(
                     let mut collab = room.collab.lock().await;
                     if let Err(err) = collab.import_file_delta(file, bytes) {
                         warn!("failed to apply CRDT delta for {file}: {err}");
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::Error {
+                                code: "invalid_delta".to_string(),
+                                message: err.to_string(),
+                            },
+                        );
                         continue;
                     }
-                    let snap = collab.files.get(file).and_then(|doc| {
-                        doc.export_snapshot().ok().map(|s| StoredFileSnapshot {
-                            project_id: project_id.clone(),
-                            file_path: file.clone(),
-                            content: doc.text(),
-                            crdt_snapshot: s,
-                        })
-                    });
+                    let snap = match collab.files.get(file) {
+                        Some(doc) => match doc.export_snapshot() {
+                            Ok(snapshot) => Some(StoredFileSnapshot {
+                                project_id: project_id.clone(),
+                                file_path: file.clone(),
+                                content: doc.text(),
+                                crdt_snapshot: snapshot,
+                            }),
+                            Err(err) => {
+                                warn!(
+                                    project_id = %project_id,
+                                    file = %file,
+                                    error = %err,
+                                    "failed to export CRDT document after delta"
+                                );
+                                None
+                            }
+                        },
+                        None => {
+                            warn!(
+                                project_id = %project_id,
+                                file = %file,
+                                "applied delta produced no CRDT document"
+                            );
+                            None
+                        }
+                    };
                     (snap, collab.snapshot_texts())
                 };
-                if let Some(snap) = saved_snap {
-                    let _ = state.store.save_file_snapshot(&snap).await;
-                    let _ = state
-                        .store
-                        .publish_cluster_event(&ClusterEvent::FileUpdated {
-                            project_id: project_id.clone(),
-                            file_path: file.clone(),
-                            origin_node: state.node_id.clone(),
-                        })
-                        .await;
+                let Some(snap) = saved_snap else {
+                    send_sync(
+                        &direct_tx,
+                        &SyncMessage::Error {
+                            code: "snapshot_failed".to_string(),
+                            message: format!("Failed to export CRDT snapshot for '{file}'"),
+                        },
+                    );
+                    continue;
+                };
+                if let Err(err) = state.store.save_file_snapshot(&snap).await {
+                    warn!(
+                        project_id = %project_id,
+                        file = %file,
+                        error = %err,
+                        "failed to persist CRDT file snapshot"
+                    );
+                    send_sync(
+                        &direct_tx,
+                        &SyncMessage::Error {
+                            code: "persistence_failed".to_string(),
+                            message: format!("Failed to persist '{file}': {err}"),
+                        },
+                    );
+                    continue;
+                }
+                if let Err(err) = state
+                    .store
+                    .publish_cluster_event(&ClusterEvent::FileUpdated {
+                        project_id: project_id.clone(),
+                        file_path: file.clone(),
+                        origin_node: state.node_id.clone(),
+                    })
+                    .await
+                {
+                    warn!(
+                        project_id = %project_id,
+                        file = %file,
+                        error = %err,
+                        "failed to publish CRDT cluster event"
+                    );
                 }
                 let parsed = syssur_analysis::parse_and_analyze(&all_texts);
-                let _ = state
+                if let Err(err) = state
                     .store
                     .replace_trace_links(&project_id, &parsed.graph.trace_links)
-                    .await;
+                    .await
+                {
+                    warn!(
+                        project_id = %project_id,
+                        error = %err,
+                        "failed to persist trace links after CRDT update"
+                    );
+                }
                 let base_iri =
                     format!("http://localhost:8090/oslc/projects/{project_id}/resources");
                 oslc::record_trs_snapshot(&state, &project_id, &parsed.graph, &base_iri).await;
@@ -708,19 +890,42 @@ pub(crate) async fn handle_socket(
                 let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
                 let (all_texts, snap_bytes) = {
                     let collab = room.collab.lock().await;
-                    let snap = collab
-                        .files
-                        .get(&file)
-                        .and_then(|doc| doc.export_snapshot().ok());
+                    let snap = collab.files.get(&file).map(FileDoc::export_snapshot);
                     (collab.snapshot_texts(), snap)
                 };
                 let graph = SysmlEngine::parse_workspace(&all_texts).graph;
                 match project_file_for_policy(&graph, &file, &policy) {
-                    FileProjection::WhiteBox => {
-                        if let Some(bytes) = snap_bytes {
+                    FileProjection::WhiteBox => match snap_bytes {
+                        Some(Ok(bytes)) => {
                             send_sync(&direct_tx, &SyncMessage::Delta { file, bytes });
                         }
-                    }
+                        Some(Err(err)) => {
+                            warn!(
+                                project_id = %project_id,
+                                file = %file,
+                                error = %err,
+                                "failed to export requested CRDT snapshot"
+                            );
+                            send_sync(
+                                &direct_tx,
+                                &SyncMessage::Error {
+                                    code: "snapshot_failed".to_string(),
+                                    message: format!(
+                                        "Failed to export CRDT snapshot for '{file}': {err}"
+                                    ),
+                                },
+                            );
+                        }
+                        None => {
+                            send_sync(
+                                &direct_tx,
+                                &SyncMessage::Error {
+                                    code: "not_found".to_string(),
+                                    message: format!("File '{file}' was not found"),
+                                },
+                            );
+                        }
+                    },
                     FileProjection::BlackBox(summary) => {
                         send_sync(
                             &direct_tx,
@@ -763,11 +968,12 @@ pub(crate) async fn handle_socket(
         }
     }
 
-    room.sessions.lock().await.remove(&session_id);
+    let room_evicted = state.rooms.leave(&project_id, &room, session_id).await;
     info!(
         project_id = %project_id,
         session_id,
         subject = %user.subject,
+        room_evicted,
         "websocket peer disconnected"
     );
     send_task.abort();

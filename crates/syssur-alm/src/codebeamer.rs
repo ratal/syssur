@@ -84,11 +84,14 @@ pub fn parse_trackers_json(body: &str) -> Result<Vec<AlmTrackerInfo>, AlmError> 
         .ok_or_else(|| AlmError::Parse("Expected tracker array in Codebeamer response".into()))?;
 
     let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let id = value_id_string(item.get("id")).unwrap_or_default();
-        if id.is_empty() {
-            continue;
-        }
+    for (index, item) in arr.iter().enumerate() {
+        let id = value_id_string(item.get("id"))
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                AlmError::Parse(format!(
+                    "Codebeamer tracker at index {index} is missing an id"
+                ))
+            })?;
         let name = item
             .get("name")
             .and_then(Value::as_str)
@@ -132,8 +135,14 @@ pub fn parse_tracker_fields_json(body: &str) -> Result<Vec<AlmFieldInfo>, AlmErr
         .ok_or_else(|| AlmError::Parse("Expected field array in Codebeamer response".into()))?;
 
     let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let id = value_id_string(item.get("id")).unwrap_or_default();
+    for (index, item) in arr.iter().enumerate() {
+        let id = value_id_string(item.get("id"))
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                AlmError::Parse(format!(
+                    "Codebeamer field at index {index} is missing an id"
+                ))
+            })?;
         let name = item
             .get("name")
             .or_else(|| item.get("label"))
@@ -142,9 +151,6 @@ pub fn parse_tracker_fields_json(body: &str) -> Result<Vec<AlmFieldInfo>, AlmErr
             .filter(|s| !s.is_empty())
             .unwrap_or(&id)
             .to_string();
-        if name.is_empty() {
-            continue;
-        }
         let legacy_rest_name = item
             .get("legacyRestName")
             .or_else(|| item.get("trackerItemField"))
