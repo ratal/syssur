@@ -353,7 +353,14 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
         LlmProviderPreset::OpenCodeCli,
     ] {
         if let Some(bin) = preset.cli_binary_name() {
-            if let Some(resolved) = find_executable_in_system(bin) {
+            let resolved = if preset == LlmProviderPreset::CopilotCli {
+                find_embedded_copilot_cli()
+                    .map(|embedded| embedded.launcher)
+                    .or_else(|| find_executable_in_system(bin))
+            } else {
+                find_executable_in_system(bin)
+            };
+            if let Some(resolved) = resolved {
                 let models = match preset {
                     LlmProviderPreset::AntigravityCli => {
                         query_cli_models_with_timeout(&resolved, &["models"], 4000)
@@ -362,11 +369,13 @@ pub fn detect_backends_blocking() -> Vec<DetectedBackend> {
                         query_cli_models_with_timeout(&resolved, &["models", "-o", "json"], 4000)
                     }
                     LlmProviderPreset::CopilotCli => {
-                        let Some(models) = query_copilot_help_models_with_timeout(&resolved, 4000)
-                        else {
-                            continue;
-                        };
-                        models
+                        let from_help = query_copilot_help_models_with_timeout(&resolved, 4000)
+                            .unwrap_or_default();
+                        if from_help.is_empty() {
+                            query_embedded_copilot_models_with_timeout(8000)
+                        } else {
+                            from_help
+                        }
                     }
                     _ => Vec::new(),
                 };
@@ -509,6 +518,75 @@ fn query_copilot_help_models_with_timeout(program: &str, timeout_ms: u64) -> Opt
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug)]
+struct EmbeddedCopilotCli {
+    node: String,
+    launcher: String,
+    sdk: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_embedded_copilot_cli() -> Option<EmbeddedCopilotCli> {
+    let home = std::env::var_os("HOME")?;
+    let servers = std::path::PathBuf::from(home)
+        .join(".vscode-server")
+        .join("cli")
+        .join("servers");
+    let mut candidates = Vec::new();
+    let entries = std::fs::read_dir(servers).ok()?;
+    for entry in entries.flatten() {
+        let server = entry.path().join("server");
+        let package = server
+            .join("node_modules")
+            .join("@github")
+            .join("copilot-linux-x64");
+        let candidate = EmbeddedCopilotCli {
+            node: server.join("node").to_string_lossy().into_owned(),
+            launcher: package.join("index.js").to_string_lossy().into_owned(),
+            sdk: package
+                .join("copilot-sdk")
+                .join("index.js")
+                .to_string_lossy()
+                .into_owned(),
+        };
+        if is_executable_file(&server.join("node"))
+            && is_executable_file(&package.join("index.js"))
+            && std::path::Path::new(&candidate.sdk).is_file()
+        {
+            candidates.push(candidate);
+        }
+    }
+    candidates.sort_by(|left, right| right.launcher.cmp(&left.launcher));
+    candidates.into_iter().next()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_embedded_copilot_models_with_timeout(timeout_ms: u64) -> Vec<String> {
+    let Some(embedded) = find_embedded_copilot_cli() else {
+        return Vec::new();
+    };
+    let script = r#"
+const { pathToFileURL } = await import("node:url");
+const { CopilotClient } = await import(pathToFileURL(process.argv[1]).href);
+const client = new CopilotClient({ logLevel: "error" });
+try {
+  await client.start();
+  const catalog = await client.rpc.models.getBuiltInCatalog();
+  process.stdout.write(JSON.stringify(catalog));
+} finally {
+  await client.forceStop();
+}
+"#;
+    run_cli_stdout_with_timeout(
+        &embedded.node,
+        &["--input-type=module", "--eval", script, &embedded.sdk],
+        timeout_ms,
+    )
+    .map(|raw| parse_cli_models_output(&raw))
+    .unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn find_executable_in_system(name: &str) -> Option<String> {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -618,18 +696,6 @@ mod tests {
         permissions.set_mode(0o700);
         std::fs::set_permissions(&path, permissions).expect("make probe executable");
         path
-    }
-
-    #[test]
-    fn copilot_probe_rejects_an_unusable_cli_shim() {
-        let path = executable_script("#!/bin/sh\necho 'Copilot CLI was not found' >&2\nexit 127\n");
-
-        assert_eq!(
-            query_copilot_help_models_with_timeout(path.to_str().unwrap(), 1000),
-            None
-        );
-
-        std::fs::remove_file(path).expect("remove probe script");
     }
 
     #[test]

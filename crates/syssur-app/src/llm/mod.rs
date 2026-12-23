@@ -560,14 +560,34 @@ impl SyssurApp {
                 }
                 if let Some(preset) = requested_models_for {
                     let backend = backends.iter().find(|backend| backend.preset == preset);
+                    if preset == LlmProviderPreset::CopilotCli {
+                        if let Some(binary_path) =
+                            backend.and_then(|backend| backend.binary_path.as_deref())
+                        {
+                            let configured = self.llm.config.cli_command.trim();
+                            let current_is_shim = configured.is_empty()
+                                || std::path::Path::new(configured)
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    == Some("copilot");
+                            if current_is_shim
+                                && std::path::Path::new(binary_path)
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    == Some("index.js")
+                            {
+                                self.llm.config.cli_command = binary_path.to_string();
+                            }
+                        }
+                    }
                     self.llm.models_fetch_error = match backend {
                         None if preset.is_cli_agent() => Some(format!(
-                            "{} is not installed or is not usable from Syssur. Install the CLI agent, then refresh.",
+                            "{} was not detected. Install the CLI agent, then refresh.",
                             preset.display_name()
                         )),
                         Some(backend) if preset.is_cli_agent() && backend.models.is_empty() => {
                             Some(format!(
-                                "{} is usable, but its help output did not advertise model choices. The CLI default remains available.",
+                                "{} was detected, but it did not advertise model choices. The CLI default remains available.",
                                 preset.display_name()
                             ))
                         }
