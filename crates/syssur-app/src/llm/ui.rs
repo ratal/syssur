@@ -77,16 +77,7 @@ pub fn show_ai_tab(
     let mut action: Option<LlmUiAction> = None;
     let busy = state.is_busy();
 
-    // 1. Header bar (two clean rows so long provider/model names never collide with actions)
-    let model_trimmed = state.config.model.trim();
-    let header_title = if model_trimmed.is_empty() {
-        state.config.preset.display_name().to_string()
-    } else {
-        format!("{} • {}", state.config.preset.display_name(), model_trimmed)
-    };
-    ui.add(egui::Label::new(RichText::new(&header_title).small().strong()).truncate())
-        .on_hover_text(&header_title);
-    ui.add_space(4.0);
+    // 1. Header actions
     ui.horizontal_wrapped(|ui| {
         if ui
             .button(tr(locale, TextKey::Settings))
@@ -156,24 +147,77 @@ pub fn show_ai_tab(
                 });
 
             ui.horizontal(|ui| {
-                if busy {
-                    if ui.button(tr(locale, TextKey::AiStop)).clicked() {
-                        action = Some(LlmUiAction::Cancel);
-                    }
-                } else {
-                    let can_send = !state.prompt_draft.trim().is_empty();
-                    if ui
-                        .add_enabled(can_send, egui::Button::new(tr(locale, TextKey::AiSend)))
-                        .clicked()
-                        || enter_send
-                    {
-                        let text = state.prompt_draft.trim().to_string();
-                        if !text.is_empty() {
-                            state.prompt_draft.clear();
-                            action = Some(LlmUiAction::SendPrompt(text));
+                let selector_width = (ui.available_width() - 76.0).clamp(120.0, 220.0);
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.set_max_width(selector_width);
+                    ui.menu_button(composer_model_label(state, locale), |ui| {
+                        let available_models =
+                            state.available_models_for(state.config.preset).to_vec();
+                        if state.config.preset.is_cli_agent()
+                            || state.config.preset == LlmProviderPreset::VsCodeCopilot
+                        {
+                            if ui
+                                .selectable_label(
+                                    state.config.model.trim().is_empty(),
+                                    tr(locale, TextKey::AiDefaultCliConfig),
+                                )
+                                .clicked()
+                            {
+                                state.config.model.clear();
+                                state.user_modified_config = true;
+                                ui.close();
+                            }
+                        }
+                        for model in available_models {
+                            if ui
+                                .selectable_label(state.config.model.trim() == model, &model)
+                                .clicked()
+                            {
+                                state.config.model = model;
+                                state.user_modified_config = true;
+                                ui.close();
+                            }
+                        }
+                        if state.available_models_for(state.config.preset).is_empty() {
+                            ui.label(
+                                RichText::new(tr(locale, TextKey::AiChooseModel))
+                                    .small()
+                                    .weak(),
+                            );
+                        }
+                        ui.separator();
+                        if ui.button(tr(locale, TextKey::AiRefresh)).clicked() {
+                            action = Some(LlmUiAction::FetchModels);
+                            ui.close();
+                        }
+                        if ui.button(tr(locale, TextKey::Settings)).clicked() {
+                            action = Some(LlmUiAction::OpenSettings);
+                            ui.close();
+                        }
+                    })
+                    .response
+                    .on_hover_text(composer_model_full_label(state, locale));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if busy {
+                        if ui.button(tr(locale, TextKey::AiStop)).clicked() {
+                            action = Some(LlmUiAction::Cancel);
+                        }
+                    } else {
+                        let can_send = !state.prompt_draft.trim().is_empty();
+                        if ui
+                            .add_enabled(can_send, egui::Button::new(tr(locale, TextKey::AiSend)))
+                            .clicked()
+                            || enter_send
+                        {
+                            let text = state.prompt_draft.trim().to_string();
+                            if !text.is_empty() {
+                                state.prompt_draft.clear();
+                                action = Some(LlmUiAction::SendPrompt(text));
+                            }
                         }
                     }
-                }
+                });
             });
         });
 
@@ -325,6 +369,34 @@ pub fn show_ai_tab(
         });
 
     action
+}
+
+fn composer_model_label(state: &LlmAssistantState, locale: Locale) -> String {
+    let full = composer_model_name(state, locale);
+    let model = if full.chars().count() > 24 {
+        let shortened: String = full.chars().take(21).collect();
+        format!("{shortened}…")
+    } else {
+        full.to_string()
+    };
+    format!("{} · {model} ▾", state.config.preset.display_name())
+}
+
+fn composer_model_full_label(state: &LlmAssistantState, locale: Locale) -> String {
+    format!(
+        "{} · {}",
+        state.config.preset.display_name(),
+        composer_model_name(state, locale)
+    )
+}
+
+fn composer_model_name(state: &LlmAssistantState, locale: Locale) -> &str {
+    let model = state.config.model.trim();
+    if model.is_empty() {
+        tr(locale, TextKey::AiDefaultCliConfig)
+    } else {
+        model
+    }
 }
 
 /// Renders the AI Assistant configuration UI inside the Settings window.
@@ -853,5 +925,18 @@ mod tests {
                 out.textures_delta.clear();
             }
         }
+    }
+
+    #[test]
+    fn composer_model_label_truncates_long_ids_but_preserves_full_tooltip() {
+        let mut state = LlmAssistantState::default();
+        state.config.model = "organization/very-long-model-identifier:latest".into();
+
+        let compact = composer_model_label(&state, Locale::En);
+        let full = composer_model_full_label(&state, Locale::En);
+
+        assert!(compact.contains('…'));
+        assert!(!compact.contains("identifier:latest"));
+        assert!(full.contains("organization/very-long-model-identifier:latest"));
     }
 }

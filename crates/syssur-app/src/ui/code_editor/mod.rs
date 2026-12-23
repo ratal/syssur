@@ -562,40 +562,52 @@ pub fn show_code_tab(
                 action = Some(InspectorAction::SelectFile(fname.clone()));
             }
         }
-        if !hidden_files.is_empty() {
-            ui.menu_button(
-                tr_args(
-                    locale,
-                    "editor-more-files",
-                    &[("count", FluentValue::from(hidden_files.len()))],
-                ),
-                |ui| {
-                    ui.set_min_width(240.0);
-                    for fname in &hidden_files {
-                        let label = file_labels
-                            .get(fname)
-                            .cloned()
-                            .unwrap_or_else(|| fname.clone());
-                        let response = ui.selectable_label(active_file == fname, label);
-                        response.clone().on_hover_text(fname);
-                        if response.clicked() {
-                            draft.code_editor.promote_recent_file(fname);
-                            action = Some(InspectorAction::SelectFile(fname.clone()));
-                            ui.close();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if library_view.is_none()
+                && ui
+                    .small_button("{ }")
+                    .on_hover_text(tr(locale, TextKey::Format))
+                    .clicked()
+            {
+                action = Some(InspectorAction::FormatFile {
+                    file: active_file.to_string(),
+                });
+            }
+            let quick_open = ui
+                .small_button("⌕")
+                .on_hover_text(tr(locale, TextKey::EditorQuickOpen));
+            if quick_open.clicked() {
+                draft.code_editor.quick_open = true;
+                draft.code_editor.quick_open_query.clear();
+                draft.code_editor.quick_open_selected = 0;
+                draft.code_editor.quick_open_focus_requests = 2;
+            }
+            if !hidden_files.is_empty() {
+                ui.menu_button(
+                    tr_args(
+                        locale,
+                        "editor-more-files",
+                        &[("count", FluentValue::from(hidden_files.len()))],
+                    ),
+                    |ui| {
+                        ui.set_min_width(240.0);
+                        for fname in &hidden_files {
+                            let label = file_labels
+                                .get(fname)
+                                .cloned()
+                                .unwrap_or_else(|| fname.clone());
+                            let response = ui.selectable_label(active_file == fname, label);
+                            response.clone().on_hover_text(fname);
+                            if response.clicked() {
+                                draft.code_editor.promote_recent_file(fname);
+                                action = Some(InspectorAction::SelectFile(fname.clone()));
+                                ui.close();
+                            }
                         }
-                    }
-                },
-            );
-        }
-        let quick_open = ui
-            .small_button("⌕")
-            .on_hover_text(tr(locale, TextKey::EditorQuickOpen));
-        if quick_open.clicked() {
-            draft.code_editor.quick_open = true;
-            draft.code_editor.quick_open_query.clear();
-            draft.code_editor.quick_open_selected = 0;
-            draft.code_editor.quick_open_focus_requests = 2;
-        }
+                    },
+                );
+            }
+        });
     });
 
     if let Some(file) = show_quick_open(ui, draft, &filenames, locale) {
@@ -603,11 +615,6 @@ pub fn show_code_tab(
     }
 
     ui.horizontal(|ui| {
-        if library_view.is_none() && ui.button(tr(locale, TextKey::Format)).clicked() {
-            action = Some(InspectorAction::FormatFile {
-                file: active_file.to_string(),
-            });
-        }
         if library_view.is_none() {
             for peer in collab.presences.values() {
                 if peer.active_file.as_deref() == Some(active_file) {
