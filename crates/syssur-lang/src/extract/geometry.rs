@@ -8,12 +8,12 @@ use crate::units::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use sysmlv2_syntax::ast::{
-    Arg, BinaryOp, DefKind, Expr, ExprKind, FeatureSpecialization, Literal, Member, MemberKind,
-    SourceUnit, UnaryOp, Usage, UsageKind,
+    Arg, BinaryOp, DefKind, Definition, Expr, ExprKind, FeatureSpecialization, Literal, Member,
+    MemberKind, SourceUnit, UnaryOp, Usage, UsageDetail, UsageKind,
 };
 use syssur_model::{
     identity_rotation_micro, CsgRole, DefinitionGraph, ElementId, FeatureOrigin, GeometryItem,
-    ShapeKind, Span,
+    GeometryParameters, GeometryTopology, GeometryTopologyRelation, ShapeKind, Span,
 };
 
 mod assembly;
@@ -27,7 +27,10 @@ pub(super) use eval::{
     resolve_shape_dimensions_with_scope,
 };
 pub(super) use primitive::{
-    apply_dim_kv, dim_usage_key, shape_copy_source_from_value, shape_ctor_from_value,
+    apply_geometry_dim_kv, dim_usage_key, shape_copy_source_from_value, shape_ctor_from_value,
+    GeometryDimensionMutation,
 };
-pub(crate) use primitive::{extract_geometry_from_usage, infer_shape_kind};
+pub(crate) use primitive::{
+    extract_geometry_from_definition, extract_geometry_from_usage, infer_shape_kind_with_graph,
+};
 pub(super) use scope::{usage_matches_feature, SpatialScope};

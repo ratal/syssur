@@ -45,14 +45,7 @@ pub(crate) fn collect_csg_roles(body: &[Member]) -> BTreeMap<String, CsgRole> {
 }
 
 fn geom_property_um(geom: &GeometryItem, prop: &str) -> Option<i64> {
-    match prop.to_ascii_lowercase().as_str() {
-        "length" | "depth" => geom.length_um,
-        "width" | "breadth" => geom.width_um,
-        "height" => geom.height_um,
-        "radius" => geom.radius_um,
-        "diameter" => geom.radius_um.map(|r| r * 2),
-        _ => None,
-    }
+    geom.parameter_um(prop)
 }
 
 fn unwrap_shape_owner_name(expr: &Expr) -> Option<Option<String>> {
@@ -354,26 +347,32 @@ pub(crate) fn resolve_shape_dimensions_with_scope(
             };
             if let Some(v) = eval_scalar_expr(&val.expr, scope, Some(&snapshot), unit) {
                 let um = (v * unit_um).round() as i64;
-                apply_dim_kv(
+                apply_geometry_dim_kv(
                     &key,
                     um,
-                    &mut geom.length_um,
-                    &mut geom.width_um,
-                    &mut geom.height_um,
-                    &mut geom.radius_um,
-                    &mut geom.position_um,
+                    &mut GeometryDimensionMutation {
+                        length_um: &mut geom.length_um,
+                        width_um: &mut geom.width_um,
+                        height_um: &mut geom.height_um,
+                        radius_um: &mut geom.radius_um,
+                        position_um: &mut geom.position_um,
+                        parameters: &mut geom.parameters,
+                    },
                 );
             } else {
                 let expr_str = format_expr(&val.expr);
                 if let Some(um) = parse_length_with_default_unit_um(&expr_str, unit) {
-                    apply_dim_kv(
+                    apply_geometry_dim_kv(
                         &key,
                         um,
-                        &mut geom.length_um,
-                        &mut geom.width_um,
-                        &mut geom.height_um,
-                        &mut geom.radius_um,
-                        &mut geom.position_um,
+                        &mut GeometryDimensionMutation {
+                            length_um: &mut geom.length_um,
+                            width_um: &mut geom.width_um,
+                            height_um: &mut geom.height_um,
+                            radius_um: &mut geom.radius_um,
+                            position_um: &mut geom.position_um,
+                            parameters: &mut geom.parameters,
+                        },
                     );
                 }
             }

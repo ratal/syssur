@@ -1409,7 +1409,7 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
             dialect: syssur_cli::migrate::CliSourceDialect::Auto,
             single_file: false,
             trace_ids: false,
-            strict: true,
+            strict: false,
             no_validate: false,
             include_tool_profiles: false,
             no_diagrams: false,
@@ -1422,6 +1422,27 @@ async fn migrate_cli_and_mcp_tool_enforce_policy_and_persist() {
     let pap_views = std::fs::read_to_string(pap_out.join("views.sysml")).expect("views.sysml");
     assert!(pap_views.contains("view MainBDD : GeneralView"));
     assert!(pap_views.contains("@DiagramLayout { data = \"v2;"));
+
+    let strict_pap_code =
+        syssur_cli::migrate::run_migrate_command(&syssur_cli::migrate::MigrateCommandArgs {
+            input: root.join("papyrus_model.uml"),
+            notation: None,
+            out: Some(root.join("pap_strict_out")),
+            mode: syssur_cli::migrate::CliMigrateMode::New,
+            collision: syssur_cli::migrate::CliCollisionStrategy::Rename,
+            dialect: syssur_cli::migrate::CliSourceDialect::Auto,
+            single_file: false,
+            trace_ids: false,
+            strict: true,
+            no_validate: false,
+            include_tool_profiles: false,
+            no_diagrams: false,
+            no_layouts: false,
+            report: None,
+            format: syssur_cli::migrate::CliMigrateFormat::Human,
+        })
+        .expect("strict papyrus auto-sibling migrate");
+    assert_eq!(strict_pap_code, std::process::ExitCode::from(1));
 
     // 2. MCP Viewer policy denies non-dry-run migrate_sysml_v1
     let viewer_session =

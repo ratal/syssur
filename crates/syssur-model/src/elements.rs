@@ -682,11 +682,235 @@ pub struct TradeStudyNode {
 /// Geometric shape primitive kind from `ShapeItems` / `SpatialItems`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShapeKind {
-    Box,
-    Cylinder,
-    Cone,
+    PlanarCurve,
+    PlanarSurface,
+    Line,
+    Path,
+    ConicSection,
+    Ellipse,
+    Circle,
+    Parabola,
+    Hyperbola,
+    Polygon,
+    Triangle,
+    RightTriangle,
+    Quadrilateral,
+    Rectangle,
+    Shell,
+    Disc,
+    CircularDisc,
+    ConicSurface,
+    Ellipsoid,
     Sphere,
+    Paraboloid,
+    Hyperboloid,
+    Toroid,
+    Torus,
+    RectangularToroid,
+    ConeOrCylinder,
+    Cone,
+    EccentricCone,
+    CircularCone,
+    RightCircularCone,
+    Cylinder,
+    EccentricCylinder,
+    CircularCylinder,
+    RightCircularCylinder,
+    Polyhedron,
+    CuboidOrTriangularPrism,
+    TriangularPrism,
+    RightTriangularPrism,
+    Wedge,
+    Cuboid,
+    RectangularCuboid,
+    Box,
+    Pyramid,
+    Tetrahedron,
+    RectangularPyramid,
     SpatialItem,
+}
+
+impl ShapeKind {
+    pub const fn is_abstract(self) -> bool {
+        matches!(
+            self,
+            Self::Path
+                | Self::Shell
+                | Self::PlanarCurve
+                | Self::PlanarSurface
+                | Self::ConicSurface
+                | Self::Toroid
+                | Self::ConeOrCylinder
+                | Self::Polyhedron
+                | Self::CuboidOrTriangularPrism
+        )
+    }
+
+    pub const fn is_box_like(self) -> bool {
+        matches!(
+            self,
+            Self::Cuboid | Self::RectangularCuboid | Self::Box | Self::SpatialItem
+        )
+    }
+
+    pub const fn is_cylinder_like(self) -> bool {
+        matches!(
+            self,
+            Self::Cylinder
+                | Self::EccentricCylinder
+                | Self::CircularCylinder
+                | Self::RightCircularCylinder
+                | Self::ConeOrCylinder
+        )
+    }
+
+    pub const fn is_cone_like(self) -> bool {
+        matches!(
+            self,
+            Self::Cone | Self::EccentricCone | Self::CircularCone | Self::RightCircularCone
+        )
+    }
+}
+
+/// Typed length parameters from the ShapeItems domain library, in micrometers.
+///
+/// Common legacy fields on `GeometryItem` remain populated for compatibility,
+/// while this structure preserves parameters not representable by the original
+/// length/width/height/radius model.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryParameters {
+    #[serde(default)]
+    pub semi_major_axis_um: Option<i64>,
+    #[serde(default)]
+    pub semi_minor_axis_um: Option<i64>,
+    #[serde(default)]
+    pub x_offset_um: Option<i64>,
+    #[serde(default)]
+    pub y_offset_um: Option<i64>,
+    #[serde(default)]
+    pub focal_distance_um: Option<i64>,
+    #[serde(default)]
+    pub transverse_axis_um: Option<i64>,
+    #[serde(default)]
+    pub conjugate_axis_um: Option<i64>,
+    #[serde(default)]
+    pub semi_axis1_um: Option<i64>,
+    #[serde(default)]
+    pub semi_axis2_um: Option<i64>,
+    #[serde(default)]
+    pub semi_axis3_um: Option<i64>,
+    #[serde(default)]
+    pub revolution_radius_um: Option<i64>,
+    #[serde(default)]
+    pub major_radius_um: Option<i64>,
+    #[serde(default)]
+    pub minor_radius_um: Option<i64>,
+    #[serde(default)]
+    pub rectangle_length_um: Option<i64>,
+    #[serde(default)]
+    pub rectangle_width_um: Option<i64>,
+    #[serde(default)]
+    pub base_length_um: Option<i64>,
+    #[serde(default)]
+    pub base_width_um: Option<i64>,
+}
+
+impl GeometryParameters {
+    pub fn get_um(&self, name: &str) -> Option<i64> {
+        match name.to_ascii_lowercase().as_str() {
+            "semimajoraxis" => self.semi_major_axis_um,
+            "semiminoraxis" => self.semi_minor_axis_um,
+            "xoffset" => self.x_offset_um,
+            "yoffset" => self.y_offset_um,
+            "focaldistance" => self.focal_distance_um,
+            "transverseaxis" => self.transverse_axis_um,
+            "conjugateaxis" => self.conjugate_axis_um,
+            "semiaxis1" => self.semi_axis1_um,
+            "semiaxis2" => self.semi_axis2_um,
+            "semiaxis3" => self.semi_axis3_um,
+            "revolutionradius" => self.revolution_radius_um,
+            "majorradius" => self.major_radius_um,
+            "minorradius" => self.minor_radius_um,
+            "rectanglelength" => self.rectangle_length_um,
+            "rectanglewidth" => self.rectangle_width_um,
+            "baselength" => self.base_length_um,
+            "basewidth" => self.base_width_um,
+            _ => None,
+        }
+    }
+
+    pub fn set_um(&mut self, name: &str, value: i64) -> bool {
+        let slot = match name.to_ascii_lowercase().as_str() {
+            "semimajoraxis" => &mut self.semi_major_axis_um,
+            "semiminoraxis" => &mut self.semi_minor_axis_um,
+            "xoffset" => &mut self.x_offset_um,
+            "yoffset" => &mut self.y_offset_um,
+            "focaldistance" => &mut self.focal_distance_um,
+            "transverseaxis" => &mut self.transverse_axis_um,
+            "conjugateaxis" => &mut self.conjugate_axis_um,
+            "semiaxis1" => &mut self.semi_axis1_um,
+            "semiaxis2" => &mut self.semi_axis2_um,
+            "semiaxis3" => &mut self.semi_axis3_um,
+            "revolutionradius" => &mut self.revolution_radius_um,
+            "majorradius" => &mut self.major_radius_um,
+            "minorradius" => &mut self.minor_radius_um,
+            "rectanglelength" => &mut self.rectangle_length_um,
+            "rectanglewidth" => &mut self.rectangle_width_um,
+            "baselength" => &mut self.base_length_um,
+            "basewidth" => &mut self.base_width_um,
+            _ => return false,
+        };
+        *slot = Some(value);
+        true
+    }
+
+    pub fn inherit_from(&mut self, base: &Self) {
+        macro_rules! inherit {
+            ($($field:ident),+ $(,)?) => {
+                $(if self.$field.is_none() {
+                    self.$field = base.$field;
+                })+
+            };
+        }
+        inherit!(
+            semi_major_axis_um,
+            semi_minor_axis_um,
+            x_offset_um,
+            y_offset_um,
+            focal_distance_um,
+            transverse_axis_um,
+            conjugate_axis_um,
+            semi_axis1_um,
+            semi_axis2_um,
+            semi_axis3_um,
+            revolution_radius_um,
+            major_radius_um,
+            minor_radius_um,
+            rectangle_length_um,
+            rectangle_width_um,
+            base_length_um,
+            base_width_um,
+        );
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryTopologyRelation {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub endpoints: Vec<String>,
+}
+
+/// Concrete topology references extracted from a ShapeItems usage.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeometryTopology {
+    #[serde(default)]
+    pub members: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub bindings: Vec<GeometryTopologyRelation>,
+    #[serde(default)]
+    pub connections: Vec<GeometryTopologyRelation>,
 }
 
 /// Constructive Solid Geometry (CSG) boolean role of a shape inside an assembly.
@@ -713,6 +937,8 @@ pub struct GeometryItem {
     pub owner_id: ElementId,
     pub name: String,
     pub shape_kind: ShapeKind,
+    #[serde(default)]
+    pub source_type: String,
     pub length_um: Option<i64>,
     pub width_um: Option<i64>,
     pub height_um: Option<i64>,
@@ -729,6 +955,10 @@ pub struct GeometryItem {
     pub csg_role: CsgRole,
     #[serde(default)]
     pub raw_dimensions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub parameters: GeometryParameters,
+    #[serde(default)]
+    pub topology: GeometryTopology,
     pub span: Span,
 }
 
@@ -747,6 +977,44 @@ impl GeometryItem {
 
     pub fn radius_m(&self) -> Option<f64> {
         self.radius_um.map(|um| um as f64 / 1_000_000.0)
+    }
+
+    pub fn parameter_um(&self, name: &str) -> Option<i64> {
+        match name.to_ascii_lowercase().as_str() {
+            "length" | "depth" => self.length_um,
+            "width" | "breadth" => self.width_um,
+            "height" => self.height_um,
+            "radius" => self.radius_um,
+            "diameter" => self.radius_um.map(|r| r * 2),
+            _ => self.parameters.get_um(name),
+        }
+    }
+
+    pub fn inherit_dimensions_from(&mut self, base: &Self) {
+        if self.length_um.is_none() {
+            self.length_um = base.length_um;
+        }
+        if self.width_um.is_none() {
+            self.width_um = base.width_um;
+        }
+        if self.height_um.is_none() {
+            self.height_um = base.height_um;
+        }
+        if self.radius_um.is_none() {
+            self.radius_um = base.radius_um;
+        }
+        self.parameters.inherit_from(&base.parameters);
+        for (key, value) in &base.raw_dimensions {
+            self.raw_dimensions
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
+        }
+        for (key, value) in &base.topology.members {
+            self.topology
+                .members
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
+        }
     }
 
     pub fn position_m(&self) -> [f64; 3] {

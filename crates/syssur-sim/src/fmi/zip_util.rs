@@ -18,19 +18,59 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
 }
 
 /// Extracts all files from a ZIP archive (`.fmu`, `.xlsx`, etc.) into an in-memory map.
+/// Resource limits applied while reading an in-memory ZIP archive.
+///
+/// Defaults allow at most 10,000 entries, 256 MiB per expanded entry, and
+/// 1 GiB of expanded data across the archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZipReadLimits {
+    /// Maximum number of entries accepted in one archive.
+    pub max_entries: usize,
+    /// Maximum uncompressed size accepted for one entry, in bytes.
+    pub max_entry_bytes: u64,
+    /// Maximum combined uncompressed size accepted for the archive, in bytes.
+    pub max_total_bytes: u64,
+}
+
+impl Default for ZipReadLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: 10_000,
+            max_entry_bytes: 256 * 1024 * 1024,
+            max_total_bytes: 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// Reads an archive after enforcing the supplied entry-count and expansion limits.
 pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    read_zip_entries_with_limits(archive, ZipReadLimits::default())
+}
+
+/// Reads an archive using caller-selected resource limits.
+pub fn read_zip_entries_with_limits(
+    archive: &[u8],
+    limits: ZipReadLimits,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let eocd_pos = find_eocd(archive).ok_or_else(|| {
         "Invalid ZIP archive: End-Of-Central-Directory record not found".to_string()
     })?;
     let total_entries = read_u16_le(archive, eocd_pos + 10)
         .ok_or_else(|| "Truncated ZIP EOCD entry count".to_string())?
         as usize;
+    if total_entries > limits.max_entries {
+        return Err(format!(
+            "ZIP entry count {total_entries} exceeds limit {}",
+            limits.max_entries
+        ));
+    }
     let cd_offset = read_u32_le(archive, eocd_pos + 16)
         .ok_or_else(|| "Truncated ZIP EOCD central directory offset".to_string())?
         as usize;
 
     let mut pos = cd_offset;
     let mut entries = BTreeMap::new();
+    let mut total_uncompressed = 0_u64;
     for _ in 0..total_entries {
         if read_u32_le(archive, pos) != Some(0x0201_4b50) {
             return Err(format!(
@@ -39,6 +79,23 @@ pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Str
         }
         let method = read_u16_le(archive, pos + 10).ok_or("Truncated ZIP method")?;
         let comp_size = read_u32_le(archive, pos + 20).ok_or("Truncated ZIP comp_size")? as usize;
+        let uncompressed_size =
+            read_u32_le(archive, pos + 24).ok_or("Truncated ZIP uncompressed_size")? as u64;
+        if uncompressed_size > limits.max_entry_bytes {
+            return Err(format!(
+                "ZIP entry expands to {uncompressed_size} bytes, exceeding limit {}",
+                limits.max_entry_bytes
+            ));
+        }
+        total_uncompressed = total_uncompressed
+            .checked_add(uncompressed_size)
+            .ok_or_else(|| "ZIP total uncompressed size overflow".to_string())?;
+        if total_uncompressed > limits.max_total_bytes {
+            return Err(format!(
+                "ZIP entries expand to {total_uncompressed} bytes, exceeding total limit {}",
+                limits.max_total_bytes
+            ));
+        }
         let name_len = read_u16_le(archive, pos + 28).ok_or("Truncated ZIP name_len")? as usize;
         let extra_len = read_u16_le(archive, pos + 30).ok_or("Truncated ZIP extra_len")? as usize;
         let comment_len =
@@ -68,12 +125,37 @@ pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Str
             .ok_or_else(|| format!("Truncated ZIP data for '{name}'"))?;
 
         let raw = match method {
-            0 => comp_slice.to_vec(),
-            8 => {
-                let mut dec = DeflateDecoder::new(comp_slice);
+            0 => {
+                if comp_size as u64 != uncompressed_size {
+                    return Err(format!(
+                        "Stored ZIP entry '{name}' has inconsistent compressed and uncompressed sizes"
+                    ));
+                }
                 let mut buf = Vec::new();
-                dec.read_to_end(&mut buf)
+                buf.try_reserve(comp_slice.len())
+                    .map_err(|e| format!("Unable to allocate ZIP entry '{name}': {e}"))?;
+                buf.extend_from_slice(comp_slice);
+                buf
+            }
+            8 => {
+                let dec = DeflateDecoder::new(comp_slice);
+                let mut buf = Vec::new();
+                let decode_limit = uncompressed_size
+                    .saturating_add(1)
+                    .min(limits.max_entry_bytes.saturating_add(1));
+                let reserve_len = usize::try_from(decode_limit)
+                    .map_err(|_| format!("ZIP entry '{name}' is too large for this platform"))?;
+                buf.try_reserve(reserve_len)
+                    .map_err(|e| format!("Unable to allocate ZIP entry '{name}': {e}"))?;
+                dec.take(decode_limit)
+                    .read_to_end(&mut buf)
                     .map_err(|e| format!("DEFLATE decode failed for '{name}': {e}"))?;
+                if buf.len() as u64 != uncompressed_size {
+                    return Err(format!(
+                        "DEFLATE size mismatch for '{name}': expected {uncompressed_size}, got {}",
+                        buf.len()
+                    ));
+                }
                 buf
             }
             other => {
@@ -182,4 +264,57 @@ pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_archives_over_entry_count_limit() {
+        let archive = write_zip_entries(&[("one", b"1"), ("two", b"2")]).unwrap();
+        let limits = ZipReadLimits {
+            max_entries: 1,
+            ..ZipReadLimits::default()
+        };
+
+        let error = read_zip_entries_with_limits(&archive, limits).unwrap_err();
+        assert!(error.contains("entry count"));
+    }
+
+    #[test]
+    fn rejects_entries_over_per_entry_expansion_limit() {
+        let archive = write_zip_entries(&[("model", b"123")]).unwrap();
+        let limits = ZipReadLimits {
+            max_entry_bytes: 2,
+            ..ZipReadLimits::default()
+        };
+
+        let error = read_zip_entries_with_limits(&archive, limits).unwrap_err();
+        assert!(error.contains("exceeding limit"));
+    }
+
+    #[test]
+    fn rejects_archives_over_total_expansion_limit() {
+        let archive = write_zip_entries(&[("one", b"123"), ("two", b"456")]).unwrap();
+        let limits = ZipReadLimits {
+            max_total_bytes: 5,
+            ..ZipReadLimits::default()
+        };
+
+        let error = read_zip_entries_with_limits(&archive, limits).unwrap_err();
+        assert!(error.contains("total limit"));
+    }
+
+    #[test]
+    fn bounds_deflate_output_to_declared_size() {
+        let payload = vec![b'x'; 4096];
+        let mut archive = write_zip_entries(&[("large", payload.as_slice())]).unwrap();
+        let eocd_pos = archive.len() - 22;
+        let cd_offset = read_u32_le(&archive, eocd_pos + 16).unwrap() as usize;
+        archive[cd_offset + 24..cd_offset + 28].copy_from_slice(&1_u32.to_le_bytes());
+
+        let error = read_zip_entries_with_limits(&archive, ZipReadLimits::default()).unwrap_err();
+        assert!(error.contains("DEFLATE size mismatch"));
+    }
 }

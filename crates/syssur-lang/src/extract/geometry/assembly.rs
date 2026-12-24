@@ -56,6 +56,67 @@ struct AssemblyPassState {
     instantiated_defs: BTreeSet<ElementId>,
 }
 
+fn materialize_item_shape_templates(
+    file: &str,
+    scope_id: Option<&ElementId>,
+    members: &[Member],
+    graph: &mut DefinitionGraph,
+) {
+    for member in members {
+        match &member.kind {
+            MemberKind::Package(package) => {
+                let Some(body) = &package.body else {
+                    continue;
+                };
+                let name = package
+                    .id
+                    .name
+                    .as_ref()
+                    .or(package.id.short_name.as_ref())
+                    .map(|name| name.value.clone())
+                    .unwrap_or_else(|| "<anonymous>".to_string());
+                let package_id = scope_id
+                    .map(|scope| scope.child(&name))
+                    .unwrap_or_else(|| ElementId::new(&name));
+                materialize_item_shape_templates(file, Some(&package_id), body, graph);
+            }
+            MemberKind::Definition(definition) => {
+                let Some(name) = definition
+                    .id
+                    .name
+                    .as_ref()
+                    .or(definition.id.short_name.as_ref())
+                    .map(|name| name.value.clone())
+                else {
+                    continue;
+                };
+                let definition_id = scope_id
+                    .map(|scope| scope.child(&name))
+                    .unwrap_or_else(|| ElementId::new(&name));
+                if definition.kind == DefKind::Item {
+                    extract_geometry_from_definition(file, &definition_id, definition, graph);
+                }
+                if let Some(body) = &definition.body {
+                    materialize_item_shape_templates(file, Some(&definition_id), body, graph);
+                }
+            }
+            MemberKind::Usage(usage) => {
+                if let Some(body) = &usage.body {
+                    let child_scope = usage_name(usage)
+                        .map(|name| {
+                            scope_id
+                                .map(|scope| scope.child(&name))
+                                .unwrap_or_else(|| ElementId::new(&name))
+                        })
+                        .or_else(|| scope_id.cloned());
+                    materialize_item_shape_templates(file, child_scope.as_ref(), body, graph);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn walk_local_geometry_members(
     file: &str,
     scope_id: Option<&ElementId>,
@@ -177,7 +238,7 @@ fn walk_local_geometry_members(
                                 graph.geometry_items.insert(copied.id.clone(), copied);
                                 direct_shape_usage = Some(cu);
                             }
-                        } else if infer_shape_kind(cu).is_some()
+                        } else if infer_shape_kind_with_graph(cu, graph).is_some()
                             || shape_ctor_from_value(cu).is_some()
                         {
                             let already = graph
@@ -210,7 +271,7 @@ fn walk_local_geometry_members(
                         {
                             if let Some(g) = graph.geometry_items.get_mut(&gid) {
                                 g.apply_parent_transform(pos_um, rot_micro);
-                                if g.shape_kind == ShapeKind::Box {
+                                if g.shape_kind.is_box_like() {
                                     g.box_corner_origin = true;
                                 }
                             }
@@ -284,6 +345,33 @@ pub(crate) fn resolve_spatial_assemblies(
     parsed_units: &BTreeMap<String, SourceUnit>,
     graph: &mut DefinitionGraph,
 ) {
+    for _pass in 0..4 {
+        for (file, unit) in parsed_units {
+            materialize_item_shape_templates(file, None, &unit.members, graph);
+        }
+    }
+    let existing_geometry: Vec<_> = graph.geometry_items.values().cloned().collect();
+    for item in graph.geometry_items.values_mut() {
+        let source_id = ElementId::new(item.source_type.as_str());
+        let exact = existing_geometry.iter().find(|candidate| {
+            candidate.id != item.id
+                && candidate.is_definition_template
+                && candidate.owner_id == source_id
+        });
+        let template = exact.or_else(|| {
+            let mut short_matches = existing_geometry.iter().filter(|candidate| {
+                candidate.id != item.id
+                    && candidate.is_definition_template
+                    && candidate.owner_id.short_name() == source_id.short_name()
+            });
+            let candidate = short_matches.next()?;
+            short_matches.next().is_none().then_some(candidate)
+        });
+        if let Some(template) = template {
+            item.inherit_dimensions_from(template);
+        }
+    }
+
     let mut state = AssemblyPassState {
         placements: Vec::new(),
         referenced_sources: BTreeSet::new(),
@@ -374,6 +462,7 @@ pub(crate) fn resolve_spatial_assemblies(
                     .starts_with(&format!("{}::", def_id.as_str()))
         });
         let is_copied_src = state.referenced_sources.contains(&g.owner_id);
-        g.is_definition_template = is_instantiated_tpl || is_copied_src;
+        let is_shape_type_template = g.source_type == g.owner_id.as_str();
+        g.is_definition_template = is_shape_type_template || is_instantiated_tpl || is_copied_src;
     }
 }

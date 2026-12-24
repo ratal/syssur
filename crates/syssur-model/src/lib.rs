@@ -24,6 +24,128 @@ pub use semantic::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    fn test_part_def(id: &str, name: &str) -> PartDef {
+        PartDef {
+            id: ElementId::new(id),
+            name: name.into(),
+            specializes: vec![],
+            ports: vec![],
+            parts: vec![],
+            attributes: vec![],
+            attribute_usages: vec![],
+            owned_features: vec![],
+            doc: None,
+            span: Span::new("test.sysml", 0, 1),
+        }
+    }
+
+    fn test_alias(id: &str, name: &str, target: &str) -> SysmlElement {
+        SysmlElement {
+            id: ElementId::new(id),
+            name: name.into(),
+            kind: SysmlElementKind::Alias,
+            is_def: false,
+            short_id: None,
+            type_ref: Some(ElementId::new(target)),
+            specializes: vec![],
+            doc: None,
+            is_anonymous: false,
+            annotated_elements: vec![],
+            locale: None,
+            language: None,
+            custom_keyword: None,
+            custom_keywords: vec![],
+            members: vec![],
+            result_expr: None,
+            span: Span::new("test.sysml", 0, 1),
+        }
+    }
+
+    #[test]
+    fn legacy_geometry_items_deserialize_with_new_shape_metadata_defaults() {
+        let item = GeometryItem {
+            id: ElementId::new("shape"),
+            owner_id: ElementId::new("owner"),
+            name: "legacy".to_string(),
+            shape_kind: ShapeKind::Box,
+            source_type: "ShapeItems::Box".to_string(),
+            length_um: Some(1_000_000),
+            width_um: Some(2_000_000),
+            height_um: Some(3_000_000),
+            radius_um: None,
+            position_um: [0, 0, 0],
+            rotation_micro: identity_rotation_micro(),
+            box_corner_origin: true,
+            is_definition_template: false,
+            csg_role: CsgRole::Solid,
+            raw_dimensions: BTreeMap::new(),
+            parameters: GeometryParameters::default(),
+            topology: GeometryTopology::default(),
+            span: Span::new("legacy.sysml", 1, 2),
+        };
+        let mut value = serde_json::to_value(item).expect("serialize current geometry item");
+        let object = value.as_object_mut().expect("geometry JSON object");
+        object.remove("source_type");
+        object.remove("parameters");
+        object.remove("topology");
+
+        let restored: GeometryItem =
+            serde_json::from_value(value).expect("deserialize legacy geometry item");
+        assert_eq!(restored.shape_kind, ShapeKind::Box);
+        assert_eq!(restored.length_um, Some(1_000_000));
+        assert!(restored.source_type.is_empty());
+        assert_eq!(restored.parameters, GeometryParameters::default());
+        assert_eq!(restored.topology, GeometryTopology::default());
+    }
+
+    #[test]
+    fn ambiguous_short_part_names_are_not_resolved() {
+        let mut graph = DefinitionGraph::default();
+        graph.part_defs.insert(
+            ElementId::new("PkgA::Widget"),
+            test_part_def("PkgA::Widget", "Widget"),
+        );
+        graph.part_defs.insert(
+            ElementId::new("PkgB::Widget"),
+            test_part_def("PkgB::Widget", "Widget"),
+        );
+
+        assert!(graph.resolve_part_def(&ElementId::new("Widget")).is_none());
+        assert!(graph
+            .resolve_part_def(&ElementId::new("PkgA::Widget"))
+            .is_some());
+    }
+
+    #[test]
+    fn ambiguous_short_aliases_are_not_resolved() {
+        let mut graph = DefinitionGraph::default();
+        graph.part_defs.insert(
+            ElementId::new("PkgA::Widget"),
+            test_part_def("PkgA::Widget", "Widget"),
+        );
+        graph.part_defs.insert(
+            ElementId::new("PkgB::Widget"),
+            test_part_def("PkgB::Widget", "Widget"),
+        );
+        graph.generic_elements.insert(
+            ElementId::new("PkgA::Alias"),
+            test_alias("PkgA::Alias", "Alias", "PkgA::Widget"),
+        );
+        graph.generic_elements.insert(
+            ElementId::new("PkgB::Alias"),
+            test_alias("PkgB::Alias", "Alias", "PkgB::Widget"),
+        );
+
+        assert!(graph.resolve_part_def(&ElementId::new("Alias")).is_none());
+        assert_eq!(
+            graph
+                .resolve_part_def(&ElementId::new("PkgA::Alias"))
+                .map(|part| part.id.clone()),
+            Some(ElementId::new("PkgA::Widget"))
+        );
+    }
 
     #[test]
     fn conjugated_port_flips_direction() {

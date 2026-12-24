@@ -133,29 +133,79 @@ fn shape_color(it: &GeometryItem) -> Color32 {
         CsgRole::Solid => {}
     }
     match it.shape_kind {
-        ShapeKind::Box => Color32::from_rgb(95, 165, 235),
-        ShapeKind::Cylinder => Color32::from_rgb(100, 210, 165),
-        ShapeKind::Cone => Color32::from_rgb(235, 185, 95),
-        ShapeKind::Sphere => Color32::from_rgb(215, 135, 230),
+        ShapeKind::Box | ShapeKind::RectangularCuboid | ShapeKind::Cuboid => {
+            Color32::from_rgb(95, 165, 235)
+        }
+        kind if kind.is_cylinder_like() => Color32::from_rgb(100, 210, 165),
+        kind if kind.is_cone_like() => Color32::from_rgb(235, 185, 95),
+        ShapeKind::Sphere
+        | ShapeKind::Ellipsoid
+        | ShapeKind::Paraboloid
+        | ShapeKind::Hyperboloid => Color32::from_rgb(215, 135, 230),
+        ShapeKind::Torus | ShapeKind::Toroid | ShapeKind::RectangularToroid => {
+            Color32::from_rgb(110, 190, 225)
+        }
+        ShapeKind::Triangle
+        | ShapeKind::RightTriangle
+        | ShapeKind::TriangularPrism
+        | ShapeKind::RightTriangularPrism
+        | ShapeKind::Wedge
+        | ShapeKind::Pyramid
+        | ShapeKind::Tetrahedron
+        | ShapeKind::RectangularPyramid => Color32::from_rgb(220, 150, 105),
         ShapeKind::SpatialItem => Color32::from_rgb(160, 180, 210),
+        _ => Color32::from_rgb(145, 195, 220),
+    }
+}
+
+fn parameter_m(it: &GeometryItem, name: &str, fallback: f64) -> f64 {
+    it.parameter_um(name)
+        .map(|value| value as f64 / 1_000_000.0)
+        .unwrap_or(fallback)
+}
+
+#[derive(Default)]
+struct ShapeMesh {
+    faces: Vec<Vec<[f64; 3]>>,
+    polylines: Vec<(Vec<[f64; 3]>, bool)>,
+}
+
+impl ShapeMesh {
+    fn points(&self) -> impl Iterator<Item = [f64; 3]> + '_ {
+        self.faces.iter().flatten().copied().chain(
+            self.polylines
+                .iter()
+                .flat_map(|(points, _)| points.iter().copied()),
+        )
+    }
+
+    fn placeholder() -> Self {
+        let p = box_local_faces(1.0, 1.0, 1.0, false);
+        Self {
+            faces: p,
+            polylines: Vec::new(),
+        }
     }
 }
 
 fn shape_world_centroid(it: &GeometryItem) -> [f32; 3] {
-    let local = match it.shape_kind {
-        ShapeKind::Box | ShapeKind::SpatialItem => {
-            if it.box_corner_origin {
-                [
-                    it.length_m().unwrap_or(1.0) * 0.5,
-                    it.width_m().unwrap_or(1.0) * 0.5,
-                    it.height_m().unwrap_or(1.0) * 0.5,
-                ]
-            } else {
-                [0.0, 0.0, 0.0]
-            }
+    let mesh = shape_mesh(it);
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for point in mesh.points() {
+        for axis in 0..3 {
+            min[axis] = min[axis].min(point[axis]);
+            max[axis] = max[axis].max(point[axis]);
         }
-        ShapeKind::Cylinder | ShapeKind::Cone => [0.0, 0.0, it.height_m().unwrap_or(0.5) * 0.5],
-        ShapeKind::Sphere => [0.0, 0.0, 0.0],
+    }
+    let local = if min[0].is_finite() {
+        [
+            (min[0] + max[0]) * 0.5,
+            (min[1] + max[1]) * 0.5,
+            (min[2] + max[2]) * 0.5,
+        ]
+    } else {
+        [0.0, 0.0, 0.0]
     };
     to_f32_3(it.transform_point_m(local))
 }
@@ -174,11 +224,8 @@ fn to_f32_3(p: [f64; 3]) -> [f32; 3] {
     [p[0] as f32, p[1] as f32, p[2] as f32]
 }
 
-fn box_world_corners(it: &GeometryItem) -> [[f32; 3]; 8] {
-    let lx = it.length_m().unwrap_or(1.0);
-    let wy = it.width_m().unwrap_or(1.0);
-    let hz = it.height_m().unwrap_or(1.0);
-    let (x0, x1, y0, y1, z0, z1) = if it.box_corner_origin {
+fn box_local_corners(lx: f64, wy: f64, hz: f64, corner_origin: bool) -> [[f64; 3]; 8] {
+    let (x0, x1, y0, y1, z0, z1) = if corner_origin {
         (0.0, lx, 0.0, wy, 0.0, hz)
     } else {
         (
@@ -190,7 +237,7 @@ fn box_world_corners(it: &GeometryItem) -> [[f32; 3]; 8] {
             hz * 0.5,
         )
     };
-    let local = [
+    [
         [x0, y0, z0],
         [x1, y0, z0],
         [x1, y1, z0],
@@ -199,13 +246,432 @@ fn box_world_corners(it: &GeometryItem) -> [[f32; 3]; 8] {
         [x1, y0, z1],
         [x1, y1, z1],
         [x0, y1, z1],
-    ];
+    ]
+}
+
+fn box_local_faces(lx: f64, wy: f64, hz: f64, corner_origin: bool) -> Vec<Vec<[f64; 3]>> {
+    let p = box_local_corners(lx, wy, hz, corner_origin);
+    [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+        [1, 2, 6, 5],
+        [3, 0, 4, 7],
+    ]
+    .into_iter()
+    .map(|face| face.into_iter().map(|index| p[index]).collect())
+    .collect()
+}
+
+fn box_world_corners(it: &GeometryItem) -> [[f32; 3]; 8] {
+    let lx = it.length_m().unwrap_or(1.0);
+    let wy = it.width_m().unwrap_or(1.0);
+    let hz = it.height_m().unwrap_or(1.0);
+    let local = box_local_corners(lx, wy, hz, it.box_corner_origin);
     local.map(|pt| to_f32_3(it.transform_point_m(pt)))
+}
+
+fn ring_points(
+    radius_x: f64,
+    radius_y: f64,
+    z: f64,
+    center: [f64; 2],
+    segments: usize,
+) -> Vec<[f64; 3]> {
+    (0..segments)
+        .map(|index| {
+            let angle = index as f64 * TAU / segments as f64;
+            [
+                center[0] + radius_x * angle.cos(),
+                center[1] + radius_y * angle.sin(),
+                z,
+            ]
+        })
+        .collect()
+}
+
+fn bridge_rings(bottom: &[[f64; 3]], top: &[[f64; 3]]) -> Vec<Vec<[f64; 3]>> {
+    (0..bottom.len())
+        .map(|index| {
+            let next = (index + 1) % bottom.len();
+            vec![bottom[index], bottom[next], top[next], top[index]]
+        })
+        .collect()
+}
+
+fn polygon_prism(base: Vec<[f64; 3]>, height: f64) -> ShapeMesh {
+    let top: Vec<_> = base
+        .iter()
+        .map(|point| [point[0], point[1], height])
+        .collect();
+    let mut faces = bridge_rings(&base, &top);
+    faces.push(base.clone());
+    faces.push(top);
+    ShapeMesh {
+        faces,
+        polylines: Vec::new(),
+    }
+}
+
+fn polygon_pyramid(mut base: Vec<[f64; 3]>, apex: [f64; 3]) -> ShapeMesh {
+    let mut faces = Vec::with_capacity(base.len() + 1);
+    for index in 0..base.len() {
+        let next = (index + 1) % base.len();
+        faces.push(vec![base[index], base[next], apex]);
+    }
+    faces.push(std::mem::take(&mut base));
+    ShapeMesh {
+        faces,
+        polylines: Vec::new(),
+    }
+}
+
+fn rectangular_base(length: f64, width: f64) -> Vec<[f64; 3]> {
+    let hx = length * 0.5;
+    let hy = width * 0.5;
+    vec![
+        [-hx, -hy, 0.0],
+        [hx, -hy, 0.0],
+        [hx, hy, 0.0],
+        [-hx, hy, 0.0],
+    ]
+}
+
+fn triangular_base(length: f64, width: f64, x_offset: f64) -> Vec<[f64; 3]> {
+    vec![
+        [-length * 0.5, -width * 0.5, 0.0],
+        [length * 0.5, -width * 0.5, 0.0],
+        [x_offset, width * 0.5, 0.0],
+    ]
+}
+
+fn shape_mesh(it: &GeometryItem) -> ShapeMesh {
+    let length = it.length_m().unwrap_or(1.0);
+    let width = it.width_m().unwrap_or(0.6);
+    let height = it.height_m().unwrap_or(1.0);
+    let radius = it.radius_m().unwrap_or(0.3);
+    let semi_major = parameter_m(it, "semiMajorAxis", radius.max(length * 0.5));
+    let semi_minor = parameter_m(it, "semiMinorAxis", radius.max(width * 0.5));
+    let x_offset = parameter_m(it, "xoffset", 0.0);
+    let y_offset = parameter_m(it, "yoffset", 0.0);
+    let base_length = parameter_m(it, "baseLength", length);
+    let base_width = parameter_m(it, "baseWidth", width);
+
+    match it.shape_kind {
+        ShapeKind::Box
+        | ShapeKind::Cuboid
+        | ShapeKind::RectangularCuboid
+        | ShapeKind::SpatialItem => ShapeMesh {
+            faces: box_local_faces(length, width, height, it.box_corner_origin),
+            polylines: Vec::new(),
+        },
+        ShapeKind::Line | ShapeKind::PlanarCurve | ShapeKind::Path => ShapeMesh {
+            faces: Vec::new(),
+            polylines: vec![(
+                vec![[-length * 0.5, 0.0, 0.0], [length * 0.5, 0.0, 0.0]],
+                false,
+            )],
+        },
+        ShapeKind::Ellipse | ShapeKind::Circle | ShapeKind::ConicSection => {
+            let ring = ring_points(semi_major, semi_minor, 0.0, [0.0, 0.0], 48);
+            ShapeMesh {
+                faces: Vec::new(),
+                polylines: vec![(ring, true)],
+            }
+        }
+        ShapeKind::Parabola => {
+            let focal = parameter_m(it, "focalDistance", radius.max(0.2));
+            let span = parameter_m(it, "length", semi_major * 2.0);
+            let points = (-24..=24)
+                .map(|index| {
+                    let x = span * index as f64 / 48.0;
+                    [x, x * x / (4.0 * focal.max(1e-6)), 0.0]
+                })
+                .collect();
+            ShapeMesh {
+                faces: Vec::new(),
+                polylines: vec![(points, false)],
+            }
+        }
+        ShapeKind::Hyperbola => {
+            let a = parameter_m(it, "transverseAxis", semi_major);
+            let b = parameter_m(it, "conjugateAxis", semi_minor);
+            let branches = [-1.0, 1.0].map(|sign| {
+                let points = (-20..=20)
+                    .map(|index| {
+                        let t = index as f64 / 10.0;
+                        [sign * a * (1.0 + t * t).sqrt(), b * t, 0.0]
+                    })
+                    .collect();
+                (points, false)
+            });
+            ShapeMesh {
+                faces: Vec::new(),
+                polylines: branches.into(),
+            }
+        }
+        ShapeKind::Triangle | ShapeKind::RightTriangle => ShapeMesh {
+            faces: vec![triangular_base(length, width, x_offset)],
+            polylines: Vec::new(),
+        },
+        ShapeKind::Polygon
+        | ShapeKind::Quadrilateral
+        | ShapeKind::Rectangle
+        | ShapeKind::PlanarSurface => ShapeMesh {
+            faces: vec![rectangular_base(length, width)],
+            polylines: Vec::new(),
+        },
+        ShapeKind::Disc => ShapeMesh {
+            faces: vec![ring_points(semi_major, semi_minor, 0.0, [0.0, 0.0], 48)],
+            polylines: Vec::new(),
+        },
+        ShapeKind::CircularDisc => ShapeMesh {
+            faces: vec![ring_points(radius, radius, 0.0, [0.0, 0.0], 48)],
+            polylines: Vec::new(),
+        },
+        ShapeKind::Shell | ShapeKind::ConicSurface | ShapeKind::Toroid | ShapeKind::Polyhedron => {
+            if it.shape_kind == ShapeKind::Toroid {
+                let major = parameter_m(it, "revolutionRadius", radius.max(0.5));
+                let minor = major.min(radius).max(0.08);
+                torus_mesh(major, minor, 16, 10)
+            } else {
+                ShapeMesh::placeholder()
+            }
+        }
+        ShapeKind::Ellipsoid => ellipsoid_mesh(
+            parameter_m(it, "semiAxis1", semi_major),
+            parameter_m(it, "semiAxis2", semi_minor),
+            parameter_m(it, "semiAxis3", height * 0.5),
+            18,
+            10,
+        ),
+        ShapeKind::Sphere => ellipsoid_mesh(radius, radius, radius, 18, 10),
+        ShapeKind::Paraboloid => {
+            let focal = parameter_m(it, "focalDistance", radius.max(0.2));
+            let h = height.max(0.2);
+            let extent = (4.0 * focal * h).sqrt();
+            let rings: Vec<_> = (0..=8)
+                .map(|step| {
+                    let z = h * step as f64 / 8.0;
+                    let r = (4.0 * focal * z).sqrt();
+                    ring_points(r, r, z, [0.0, 0.0], 28)
+                })
+                .collect();
+            let mut faces = Vec::new();
+            for pair in rings.windows(2) {
+                faces.extend(bridge_rings(&pair[0], &pair[1]));
+            }
+            if extent > 0.0 {
+                faces.push(rings.last().cloned().unwrap_or_default());
+            }
+            ShapeMesh {
+                faces,
+                polylines: Vec::new(),
+            }
+        }
+        ShapeKind::Hyperboloid => {
+            let a = parameter_m(it, "transverseAxis", semi_major);
+            let b = parameter_m(it, "conjugateAxis", semi_minor);
+            let half_h = height.max(0.2) * 0.5;
+            let rings: Vec<_> = (0..=10)
+                .map(|step| {
+                    let z = -half_h + height * step as f64 / 10.0;
+                    let scale = (1.0 + (z / half_h).powi(2)).sqrt();
+                    ring_points(a * scale, b * scale, z, [0.0, 0.0], 28)
+                })
+                .collect();
+            let mut faces = Vec::new();
+            for pair in rings.windows(2) {
+                faces.extend(bridge_rings(&pair[0], &pair[1]));
+            }
+            ShapeMesh {
+                faces,
+                polylines: Vec::new(),
+            }
+        }
+        ShapeKind::Torus => torus_mesh(
+            parameter_m(
+                it,
+                "majorRadius",
+                parameter_m(it, "revolutionRadius", radius.max(0.5)),
+            ),
+            parameter_m(it, "minorRadius", radius.max(0.15)),
+            24,
+            12,
+        ),
+        ShapeKind::RectangularToroid => rectangular_torus_mesh(
+            parameter_m(it, "revolutionRadius", radius.max(0.5)),
+            parameter_m(it, "rectangleLength", length.max(0.2)),
+            parameter_m(it, "rectangleWidth", width.max(0.15)),
+            24,
+        ),
+        ShapeKind::ConeOrCylinder
+        | ShapeKind::Cylinder
+        | ShapeKind::EccentricCylinder
+        | ShapeKind::CircularCylinder
+        | ShapeKind::RightCircularCylinder => {
+            let bottom = ring_points(semi_major, semi_minor, 0.0, [0.0, 0.0], 32);
+            let top = ring_points(semi_major, semi_minor, height, [x_offset, y_offset], 32);
+            let mut faces = bridge_rings(&bottom, &top);
+            faces.push(bottom);
+            faces.push(top);
+            ShapeMesh {
+                faces,
+                polylines: Vec::new(),
+            }
+        }
+        ShapeKind::Cone
+        | ShapeKind::EccentricCone
+        | ShapeKind::CircularCone
+        | ShapeKind::RightCircularCone => {
+            let base = ring_points(semi_major, semi_minor, 0.0, [0.0, 0.0], 32);
+            let apex = [x_offset, y_offset, height];
+            let mut faces: Vec<_> = (0..base.len())
+                .map(|index| {
+                    let next = (index + 1) % base.len();
+                    vec![base[index], base[next], apex]
+                })
+                .collect();
+            faces.push(base);
+            ShapeMesh {
+                faces,
+                polylines: Vec::new(),
+            }
+        }
+        ShapeKind::TriangularPrism | ShapeKind::RightTriangularPrism | ShapeKind::Wedge => {
+            polygon_prism(triangular_base(length, width, x_offset), height)
+        }
+        ShapeKind::CuboidOrTriangularPrism => ShapeMesh::placeholder(),
+        ShapeKind::Pyramid => polygon_pyramid(
+            rectangular_base(base_length, base_width),
+            [x_offset, y_offset, height],
+        ),
+        ShapeKind::Tetrahedron => polygon_pyramid(
+            triangular_base(base_length, base_width, x_offset),
+            [0.0, 0.0, height],
+        ),
+        ShapeKind::RectangularPyramid => polygon_pyramid(
+            rectangular_base(base_length, base_width),
+            [x_offset, y_offset, height],
+        ),
+    }
+}
+
+fn ellipsoid_mesh(
+    rx: f64,
+    ry: f64,
+    rz: f64,
+    lon_segments: usize,
+    lat_segments: usize,
+) -> ShapeMesh {
+    let mut rings = Vec::with_capacity(lat_segments.saturating_sub(1));
+    for lat in 1..lat_segments {
+        let phi =
+            -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * lat as f64 / lat_segments as f64;
+        let cos_phi = phi.cos();
+        rings.push(ring_points(
+            rx * cos_phi,
+            ry * cos_phi,
+            rz * phi.sin(),
+            [0.0, 0.0],
+            lon_segments,
+        ));
+    }
+    let mut faces = Vec::new();
+    let south = [0.0, 0.0, -rz];
+    let north = [0.0, 0.0, rz];
+    if let Some(first) = rings.first() {
+        for index in 0..lon_segments {
+            faces.push(vec![south, first[index], first[(index + 1) % lon_segments]]);
+        }
+    }
+    for pair in rings.windows(2) {
+        faces.extend(bridge_rings(&pair[0], &pair[1]));
+    }
+    if let Some(last) = rings.last() {
+        for index in 0..lon_segments {
+            faces.push(vec![last[index], north, last[(index + 1) % lon_segments]]);
+        }
+    }
+    ShapeMesh {
+        faces,
+        polylines: Vec::new(),
+    }
+}
+
+fn torus_mesh(major: f64, minor: f64, major_segments: usize, minor_segments: usize) -> ShapeMesh {
+    let mut grid = Vec::with_capacity(major_segments);
+    for major_index in 0..major_segments {
+        let u = major_index as f64 * TAU / major_segments as f64;
+        let mut row = Vec::with_capacity(minor_segments);
+        for minor_index in 0..minor_segments {
+            let v = minor_index as f64 * TAU / minor_segments as f64;
+            row.push([
+                (major + minor * v.cos()) * u.cos(),
+                (major + minor * v.cos()) * u.sin(),
+                minor * v.sin(),
+            ]);
+        }
+        grid.push(row);
+    }
+    let mut faces = Vec::new();
+    for i in 0..major_segments {
+        for j in 0..minor_segments {
+            faces.push(vec![
+                grid[i][j],
+                grid[(i + 1) % major_segments][j],
+                grid[(i + 1) % major_segments][(j + 1) % minor_segments],
+                grid[i][(j + 1) % minor_segments],
+            ]);
+        }
+    }
+    ShapeMesh {
+        faces,
+        polylines: Vec::new(),
+    }
+}
+
+fn rectangular_torus_mesh(major: f64, length: f64, width: f64, segments: usize) -> ShapeMesh {
+    let half_length = length * 0.5;
+    let half_width = width * 0.5;
+    let profile = [
+        [major - half_length, -half_width],
+        [major + half_length, -half_width],
+        [major + half_length, half_width],
+        [major - half_length, half_width],
+    ];
+    let mut rings = Vec::with_capacity(segments);
+    for index in 0..segments {
+        let angle = index as f64 * TAU / segments as f64;
+        rings.push(
+            profile
+                .iter()
+                .map(|p| [p[0] * angle.cos(), p[0] * angle.sin(), p[1]])
+                .collect::<Vec<_>>(),
+        );
+    }
+    let mut faces = Vec::new();
+    for i in 0..segments {
+        let next_ring = (i + 1) % segments;
+        for j in 0..4 {
+            faces.push(vec![
+                rings[i][j],
+                rings[next_ring][j],
+                rings[next_ring][(j + 1) % 4],
+                rings[i][(j + 1) % 4],
+            ]);
+        }
+    }
+    ShapeMesh {
+        faces,
+        polylines: Vec::new(),
+    }
 }
 
 fn sample_world_bounds_points(it: &GeometryItem, out: &mut Vec<[f32; 3]>) {
     match it.shape_kind {
-        ShapeKind::Box | ShapeKind::SpatialItem => {
+        kind if kind.is_box_like() => {
             out.extend_from_slice(&box_world_corners(it));
         }
         ShapeKind::Cylinder => {
@@ -248,6 +714,11 @@ fn sample_world_bounds_points(it: &GeometryItem, out: &mut Vec<[f32; 3]>) {
                 out.push(to_f32_3(it.transform_point_m(local)));
             }
         }
+        _ => {
+            for point in shape_mesh(it).points() {
+                out.push(to_f32_3(it.transform_point_m(point)));
+            }
+        }
     }
 }
 
@@ -261,26 +732,35 @@ fn format_length_short(m: f64) -> String {
 
 fn format_shape_label(it: &GeometryItem) -> String {
     let base = match it.shape_kind {
-        ShapeKind::Box | ShapeKind::SpatialItem => {
-            match (it.length_m(), it.width_m(), it.height_m()) {
-                (Some(l), Some(w), Some(h)) => format!("{} ({l:.2}×{w:.2}×{h:.2} m)", it.name),
-                _ => it.name.clone(),
-            }
-        }
-        ShapeKind::Cylinder | ShapeKind::Cone => match (it.radius_m(), it.height_m()) {
-            (Some(r), Some(h)) => format!(
-                "{} (R={}, H={})",
-                it.name,
-                format_length_short(r),
-                format_length_short(h)
-            ),
-            (Some(r), None) => format!("{} (R={})", it.name, format_length_short(r)),
+        kind if kind.is_box_like() => match (it.length_m(), it.width_m(), it.height_m()) {
+            (Some(l), Some(w), Some(h)) => format!("{} ({l:.2}×{w:.2}×{h:.2} m)", it.name),
             _ => it.name.clone(),
         },
-        ShapeKind::Sphere => match it.radius_m() {
+        kind if kind.is_cylinder_like() || kind.is_cone_like() => {
+            match (it.radius_m(), it.height_m()) {
+                (Some(r), Some(h)) => format!(
+                    "{} (R={}, H={})",
+                    it.name,
+                    format_length_short(r),
+                    format_length_short(h)
+                ),
+                (Some(r), None) => format!("{} (R={})", it.name, format_length_short(r)),
+                _ => {
+                    let a = parameter_m(it, "semiMajorAxis", 0.0);
+                    let b = parameter_m(it, "semiMinorAxis", 0.0);
+                    if a > 0.0 && b > 0.0 {
+                        format!("{} ({:.2}×{:.2} m)", it.name, a, b)
+                    } else {
+                        it.name.clone()
+                    }
+                }
+            }
+        }
+        ShapeKind::Sphere | ShapeKind::Ellipsoid => match it.radius_m() {
             Some(r) => format!("{} (R={})", it.name, format_length_short(r)),
-            None => it.name.clone(),
+            None => format!("{} ({:?})", it.name, it.shape_kind),
         },
+        _ => format!("{} ({:?})", it.name, it.shape_kind),
     };
     match it.csg_role {
         CsgRole::Solid => base,
@@ -629,6 +1109,84 @@ fn push_sphere_primitives(
     Rect::from_center_size(center, Vec2::splat(r_px * 2.0))
 }
 
+fn push_mesh_primitives(
+    it: &GeometryItem,
+    base_col: Color32,
+    wireframe: bool,
+    yaw: f32,
+    pitch: f32,
+    to_screen: &impl Fn([f32; 3]) -> (Pos2, f32),
+    prims: &mut Vec<DrawPrimitive>,
+) -> Rect {
+    let mesh = shape_mesh(it);
+    let mut projected = Vec::new();
+    for face in mesh.faces {
+        let world: Vec<[f64; 3]> = face
+            .iter()
+            .map(|point| it.transform_point_m(*point))
+            .collect();
+        let proj: Vec<(Pos2, f32)> = world
+            .iter()
+            .map(|point| to_screen(to_f32_3(*point)))
+            .collect();
+        projected.extend(proj.iter().copied());
+        let avg_depth =
+            proj.iter().map(|(_, depth)| *depth).sum::<f32>() / proj.len().max(1) as f32;
+        let pts: Vec<_> = proj.iter().map(|(point, _)| *point).collect();
+        if wireframe {
+            prims.push(DrawPrimitive::Polyline {
+                depth: avg_depth,
+                pts,
+                closed: true,
+                stroke: Stroke::new(1.2, base_col),
+            });
+        } else {
+            let normal_world = if world.len() >= 3 {
+                let ab = [
+                    (world[1][0] - world[0][0]) as f32,
+                    (world[1][1] - world[0][1]) as f32,
+                    (world[1][2] - world[0][2]) as f32,
+                ];
+                let ac = [
+                    (world[2][0] - world[0][0]) as f32,
+                    (world[2][1] - world[0][1]) as f32,
+                    (world[2][2] - world[0][2]) as f32,
+                ];
+                [
+                    ab[1] * ac[2] - ab[2] * ac[1],
+                    ab[2] * ac[0] - ab[0] * ac[2],
+                    ab[0] * ac[1] - ab[1] * ac[0],
+                ]
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            let fill = shade_color(base_col, normal_world, yaw, pitch, 150);
+            prims.push(DrawPrimitive::Polygon {
+                depth: avg_depth,
+                pts,
+                fill,
+                stroke: Stroke::new(0.65, base_col.gamma_multiply(0.85)),
+            });
+        }
+    }
+    for (line, closed) in mesh.polylines {
+        let proj: Vec<_> = line
+            .iter()
+            .map(|point| to_screen(to_f32_3(it.transform_point_m(*point))))
+            .collect();
+        projected.extend(proj.iter().copied());
+        let avg_depth =
+            proj.iter().map(|(_, depth)| *depth).sum::<f32>() / proj.len().max(1) as f32;
+        prims.push(DrawPrimitive::Polyline {
+            depth: avg_depth,
+            pts: proj.iter().map(|(point, _)| *point).collect(),
+            closed,
+            stroke: Stroke::new(1.7, base_col),
+        });
+    }
+    bounds_from_projected(&projected)
+}
+
 fn bounds_from_projected(proj: &[(Pos2, f32)]) -> Rect {
     let (min_x, max_x, min_y, max_y) = proj.iter().fold(
         (
@@ -733,6 +1291,7 @@ pub(crate) fn show_geometry_view(
                 owner_id: pu.id.clone(),
                 name: format!("{} (envelope)", pu.name),
                 shape_kind: ShapeKind::Box,
+                source_type: "ShapeItems::Box".to_string(),
                 length_um: Some(1_200_000),
                 width_um: Some(900_000),
                 height_um: Some(800_000),
@@ -743,6 +1302,8 @@ pub(crate) fn show_geometry_view(
                 is_definition_template: false,
                 csg_role: CsgRole::Solid,
                 raw_dimensions: Default::default(),
+                parameters: Default::default(),
+                topology: Default::default(),
                 span: pu.span.clone(),
             });
         }
@@ -824,7 +1385,7 @@ pub(crate) fn show_geometry_view(
     for it in &items {
         let base_col = shape_color(it);
         let hit_rect = match it.shape_kind {
-            ShapeKind::Box | ShapeKind::SpatialItem => push_box_primitives(
+            kind if kind.is_box_like() => push_box_primitives(
                 it,
                 base_col,
                 state.wireframe,
@@ -854,6 +1415,15 @@ pub(crate) fn show_geometry_view(
             ShapeKind::Sphere => {
                 push_sphere_primitives(it, base_col, state.wireframe, scale, &to_screen, &mut prims)
             }
+            _ => push_mesh_primitives(
+                it,
+                base_col,
+                state.wireframe,
+                state.yaw,
+                state.pitch,
+                &to_screen,
+                &mut prims,
+            ),
         };
         let (_, center_depth) = to_screen(shape_world_centroid(it));
         hit_boxes.push(HitBox {
@@ -966,4 +1536,91 @@ pub(crate) fn show_geometry_view(
     );
 
     selected_element
+}
+
+#[cfg(test)]
+mod shape_coverage_tests {
+    use super::*;
+
+    #[test]
+    fn every_shape_kind_has_nonempty_finite_mesh_or_outline() {
+        let kinds = [
+            ShapeKind::PlanarCurve,
+            ShapeKind::PlanarSurface,
+            ShapeKind::Line,
+            ShapeKind::Path,
+            ShapeKind::ConicSection,
+            ShapeKind::Ellipse,
+            ShapeKind::Circle,
+            ShapeKind::Parabola,
+            ShapeKind::Hyperbola,
+            ShapeKind::Polygon,
+            ShapeKind::Triangle,
+            ShapeKind::RightTriangle,
+            ShapeKind::Quadrilateral,
+            ShapeKind::Rectangle,
+            ShapeKind::Shell,
+            ShapeKind::Disc,
+            ShapeKind::CircularDisc,
+            ShapeKind::ConicSurface,
+            ShapeKind::Ellipsoid,
+            ShapeKind::Sphere,
+            ShapeKind::Paraboloid,
+            ShapeKind::Hyperboloid,
+            ShapeKind::Toroid,
+            ShapeKind::Torus,
+            ShapeKind::RectangularToroid,
+            ShapeKind::ConeOrCylinder,
+            ShapeKind::Cone,
+            ShapeKind::EccentricCone,
+            ShapeKind::CircularCone,
+            ShapeKind::RightCircularCone,
+            ShapeKind::Cylinder,
+            ShapeKind::EccentricCylinder,
+            ShapeKind::CircularCylinder,
+            ShapeKind::RightCircularCylinder,
+            ShapeKind::Polyhedron,
+            ShapeKind::CuboidOrTriangularPrism,
+            ShapeKind::TriangularPrism,
+            ShapeKind::RightTriangularPrism,
+            ShapeKind::Wedge,
+            ShapeKind::Cuboid,
+            ShapeKind::RectangularCuboid,
+            ShapeKind::Box,
+            ShapeKind::Pyramid,
+            ShapeKind::Tetrahedron,
+            ShapeKind::RectangularPyramid,
+            ShapeKind::SpatialItem,
+        ];
+        for (index, shape_kind) in kinds.into_iter().enumerate() {
+            let item = GeometryItem {
+                id: ElementId::new(format!("shape{index}")),
+                owner_id: ElementId::new("owner"),
+                name: format!("shape{index}"),
+                shape_kind,
+                source_type: format!("{shape_kind:?}"),
+                length_um: Some(1_000_000),
+                width_um: Some(600_000),
+                height_um: Some(800_000),
+                radius_um: Some(300_000),
+                position_um: [0, 0, 0],
+                rotation_micro: identity_rotation_micro(),
+                box_corner_origin: false,
+                is_definition_template: false,
+                csg_role: CsgRole::Solid,
+                raw_dimensions: Default::default(),
+                parameters: Default::default(),
+                topology: Default::default(),
+                span: syssur_model::Span::new("test.sysml", 0, 1),
+            };
+            let points: Vec<_> = shape_mesh(&item).points().collect();
+            assert!(!points.is_empty(), "empty mesh for {shape_kind:?}");
+            assert!(
+                points
+                    .iter()
+                    .all(|point| point.iter().all(|coordinate| coordinate.is_finite())),
+                "non-finite mesh for {shape_kind:?}"
+            );
+        }
+    }
 }

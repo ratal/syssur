@@ -322,11 +322,58 @@ pub(super) fn render_element_specific_cards(ui: &mut Ui, ctx: &mut DetailsCtx<'_
                             .small()
                             .strong(),
                     );
+                    if !g.source_type.is_empty() {
+                        wrapped_label(
+                            ui,
+                            RichText::new(format!("  type = {}", g.source_type)).small(),
+                        );
+                    }
                     for (dk, dv) in &g.raw_dimensions {
                         let si = parse_quantity_to_si_hint(dv)
                             .map(|s| format!(" ({s})"))
                             .unwrap_or_default();
                         wrapped_label(ui, RichText::new(format!("  {dk} = {dv}{si}")).small());
+                    }
+                    for (name, value_um) in [
+                        ("semiMajorAxis", g.parameters.semi_major_axis_um),
+                        ("semiMinorAxis", g.parameters.semi_minor_axis_um),
+                        ("xoffset", g.parameters.x_offset_um),
+                        ("yoffset", g.parameters.y_offset_um),
+                        ("focalDistance", g.parameters.focal_distance_um),
+                        ("transverseAxis", g.parameters.transverse_axis_um),
+                        ("conjugateAxis", g.parameters.conjugate_axis_um),
+                        ("semiAxis1", g.parameters.semi_axis1_um),
+                        ("semiAxis2", g.parameters.semi_axis2_um),
+                        ("semiAxis3", g.parameters.semi_axis3_um),
+                        ("revolutionRadius", g.parameters.revolution_radius_um),
+                        ("majorRadius", g.parameters.major_radius_um),
+                        ("minorRadius", g.parameters.minor_radius_um),
+                        ("rectangleLength", g.parameters.rectangle_length_um),
+                        ("rectangleWidth", g.parameters.rectangle_width_um),
+                        ("baseLength", g.parameters.base_length_um),
+                        ("baseWidth", g.parameters.base_width_um),
+                    ] {
+                        if let Some(value_um) = value_um {
+                            wrapped_label(
+                                ui,
+                                RichText::new(format!("  {name} = {value_um} um")).small(),
+                            );
+                        }
+                    }
+                    if !g.topology.members.is_empty()
+                        || !g.topology.bindings.is_empty()
+                        || !g.topology.connections.is_empty()
+                    {
+                        wrapped_label(
+                            ui,
+                            RichText::new(format!(
+                                "  topology = {} members, {} bindings, {} connections",
+                                g.topology.members.len(),
+                                g.topology.bindings.len(),
+                                g.topology.connections.len()
+                            ))
+                            .small(),
+                        );
                     }
                 }
             },

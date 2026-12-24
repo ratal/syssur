@@ -2699,6 +2699,7 @@ fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() 
             owner_id: ElementId::new("VehicleGeomTest::vehicle"),
             name: "noseCone".into(),
             shape_kind: ShapeKind::Cone,
+            source_type: "ShapeItems::Cone".into(),
             length_um: None,
             width_um: None,
             height_um: Some(600_000),
@@ -2709,6 +2710,8 @@ fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() 
             is_definition_template: false,
             csg_role: CsgRole::Solid,
             raw_dimensions: Default::default(),
+            parameters: Default::default(),
+            topology: Default::default(),
             span: Span::new("vg.sysml", 0, 10),
         },
     );
@@ -2719,6 +2722,7 @@ fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() 
             owner_id: ElementId::new("VehicleGeomTest::vehicle"),
             name: "lidar".into(),
             shape_kind: ShapeKind::Sphere,
+            source_type: "ShapeItems::Sphere".into(),
             length_um: None,
             width_um: None,
             height_um: None,
@@ -2729,6 +2733,8 @@ fn geometry_view_renders_true_3d_cylinders_cones_spheres_and_vehicle_assembly() 
             is_definition_template: false,
             csg_role: CsgRole::Solid,
             raw_dimensions: Default::default(),
+            parameters: Default::default(),
+            topology: Default::default(),
             span: Span::new("vg.sysml", 0, 10),
         },
     );
