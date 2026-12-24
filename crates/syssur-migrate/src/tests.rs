@@ -1092,7 +1092,7 @@ fn part_2b_subset_preserves_constraints_associations_items_and_relationship_sema
                 .is_some_and(|expr| expr == "mass > 0")
     }));
 
-    fn package_members<'a>(members: &'a [Member]) -> Option<&'a [Member]> {
+    fn package_members(members: &[Member]) -> Option<&[Member]> {
         members.iter().find_map(|member| match &member.kind {
             MemberKind::Package(package) => package.body.as_deref(),
             _ => None,
