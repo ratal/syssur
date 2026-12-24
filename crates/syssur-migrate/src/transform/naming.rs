@@ -298,6 +298,9 @@ pub(super) fn build_naming_table(v1: &V1Model, options: &MigrateOptions) -> Nami
             V1Kind::Model
                 | V1Kind::Package
                 | V1Kind::Class
+                | V1Kind::Association
+                | V1Kind::AssociationClass
+                | V1Kind::InformationItem
                 | V1Kind::DataType
                 | V1Kind::PrimitiveType
                 | V1Kind::Enumeration

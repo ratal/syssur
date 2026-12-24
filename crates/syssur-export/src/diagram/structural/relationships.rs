@@ -22,7 +22,7 @@ pub(super) fn emit(
         .map(|n| (n.label.clone(), n.path.clone()))
         .collect();
 
-    let rendered_conn_def_ids = emit_connection_edges(
+    emit_connection_edges(
         ConnectionEdgeCtx {
             graph,
             scope,
@@ -40,15 +40,7 @@ pub(super) fn emit(
         emit_part_definition_edges(graph, &visible_by_short, expanded_keys, input);
         emit_part_usage_edges(graph, filter, &visible_by_short, expanded_keys, input);
         emit_generic_typing_edges(graph, &visible_by_short, expanded_keys, input);
-        finalize_edges(
-            graph,
-            scope,
-            filter,
-            &rendered_conn_def_ids,
-            expanded_keys,
-            input,
-            meta,
-        );
+        finalize_edges(graph, filter, expanded_keys, input);
     }
 }
 
@@ -58,7 +50,7 @@ fn emit_connection_edges(
     expanded_keys: &mut BTreeSet<String>,
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
-) -> BTreeSet<ElementId> {
+) {
     let ConnectionEdgeCtx {
         graph,
         scope,
@@ -66,7 +58,6 @@ fn emit_connection_edges(
         filter,
     } = ctx;
     let mut rendered_alloc_usage_ids: BTreeSet<ElementId> = BTreeSet::new();
-    let mut rendered_conn_def_ids: BTreeSet<ElementId> = BTreeSet::new();
     let mut external_alloc_notes: Vec<(InstancePath, String)> = Vec::new();
     let ad_hoc_root_id = match scope {
         ViewScope::AdHocRoot(id) => Some(id),
@@ -98,9 +89,6 @@ fn emit_connection_edges(
             (Some((src_node, src_port)), Some((dst_node, dst_port))) => {
                 if conn.kind == RelationshipKind::Allocate {
                     rendered_alloc_usage_ids.insert(conn.id.clone());
-                }
-                if conn.is_definition {
-                    rendered_conn_def_ids.insert(conn.id.clone());
                 }
                 let label = if conn.kind == RelationshipKind::Allocate {
                     match (&conn.name, &conn.interface_def) {
@@ -217,7 +205,6 @@ fn emit_connection_edges(
             meta.remove(&k);
         }
     }
-    rendered_conn_def_ids
 }
 
 fn emit_trace_edges(
@@ -634,26 +621,11 @@ fn emit_generic_typing_edges(
 
 fn finalize_edges(
     graph: &DefinitionGraph,
-    scope: &ViewScope,
     filter: Option<&ViewFilter>,
-    rendered_conn_def_ids: &BTreeSet<ElementId>,
     expanded_keys: &mut BTreeSet<String>,
     input: &mut LayoutInput,
-    meta: &mut BTreeMap<String, NodeMeta>,
 ) {
-    let ad_hoc_root_id = match scope {
-        ViewScope::AdHocRoot(id) => Some(id),
-        ViewScope::SysmlView(_) | ViewScope::Workspace => None,
-    };
     emit_structural_extra_edges(graph, filter, expanded_keys, input);
-    prune_redundant_connection_def_boxes(
-        graph,
-        rendered_conn_def_ids,
-        ad_hoc_root_id,
-        expanded_keys,
-        input,
-        meta,
-    );
 
     // Deduplicate edges preserving deterministic order and upgrading empty labels.
     // For multi-instance connectors/allocations/flows, preserve distinct declarations

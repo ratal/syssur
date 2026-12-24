@@ -287,7 +287,7 @@ pub(super) fn emit_region_contents(
                 if initial_ids.contains(&ch.xmi_id) {
                     ctx.push_entry(
                         ch,
-                        MigrationVerdict::Mapped,
+                        MigrationVerdict::Approximated,
                         Some("entry".to_string()),
                         Some(current_file.to_string()),
                         "Initial pseudostate mapped to `entry;`",
@@ -302,7 +302,9 @@ pub(super) fn emit_region_contents(
                         MigrationVerdict::Mapped,
                         ctx.names.qname.get(&ch.xmi_id).cloned(),
                         Some(current_file.to_string()),
-                        format!("Pseudostate ({pkind}) mapped to state node"),
+                        format!(
+                            "Pseudostate ({pkind}) represented by a generic state node plus documentation"
+                        ),
                     );
                 }
             }
@@ -371,7 +373,7 @@ pub(super) fn emit_region_contents(
             }
         }
         let _ = write!(clause, " then {dst_v2}");
-        if let Some(doc_txt) = trailing_doc {
+        if let Some(ref doc_txt) = trailing_doc {
             let _ = writeln!(out, "{clause} {{");
             let _ = writeln!(out, "{indent}    doc /* {doc_txt} */");
             let _ = writeln!(out, "{indent}}}");
@@ -381,7 +383,11 @@ pub(super) fn emit_region_contents(
 
         ctx.push_entry(
             tr,
-            MigrationVerdict::Mapped,
+            if trailing_doc.is_some() {
+                MigrationVerdict::Approximated
+            } else {
+                MigrationVerdict::Mapped
+            },
             Some(format!("{src_v2} -> {dst_v2}")),
             Some(current_file.to_string()),
             "Transition mapped to SysML v2 `transition`",
@@ -422,6 +428,16 @@ pub(super) fn emit_state_node(
         .collect();
     let has_behaviors =
         st.entry_behavior.is_some() || st.do_behavior.is_some() || st.exit_behavior.is_some();
+    let preserves_behavior_as_text = st
+        .entry_behavior
+        .iter()
+        .chain(st.do_behavior.iter())
+        .chain(st.exit_behavior.iter())
+        .any(|behavior| {
+            sanitize_behavior_action_name(behavior, "fallback")
+                .1
+                .is_some()
+        });
     let has_body = !sub_regions.is_empty() || has_behaviors || ctx.options.trace_ids;
 
     if !has_body {
@@ -469,7 +485,11 @@ pub(super) fn emit_state_node(
 
     ctx.push_entry(
         st,
-        MigrationVerdict::Mapped,
+        if preserves_behavior_as_text {
+            MigrationVerdict::Approximated
+        } else {
+            MigrationVerdict::Mapped
+        },
         ctx.names.qname.get(&st.xmi_id).cloned(),
         Some(current_file.to_string()),
         "State mapped to SysML v2 `state`",

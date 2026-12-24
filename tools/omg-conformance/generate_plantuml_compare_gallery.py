@@ -26,6 +26,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from audit_identity import derive_identity
+from finalize_audit_reports import classify_diagnostics, exact_known_fingerprints
+
 PACKAGE_RE = re.compile(
     r'^\s*package\s+"([^"]+)"(?:\s+as\s+([A-Za-z0-9_]+))?\s*(\{)?\s*$'
 )
@@ -1275,7 +1278,20 @@ def main() -> int:
         return 1
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     out_root = manifest_path.parent
-    src_root = Path(args.release_dir).resolve() / "sysml" / "src"
+    release_dir = Path(args.release_dir).resolve()
+    src_root = release_dir / "sysml" / "src"
+    identity = derive_identity(release_dir)
+    known_path = Path(__file__).resolve().with_name("upstream_known_gaps.json")
+    known = json.loads(known_path.read_text(encoding="utf-8"))
+    known_fingerprints = exact_known_fingerprints(known, identity)
+    for workspace in manifest["workspaces"]:
+        local, upstream = classify_diagnostics(
+            list(workspace.get("parse_errors", []))
+            + list(workspace.get("upstream_parse_errors", [])),
+            known_fingerprints,
+        )
+        workspace["parse_errors"] = local
+        workspace["upstream_parse_errors"] = upstream
 
     html_path = Path(args.output_html).resolve()
     json_path = Path(args.output_json).resolve()
@@ -1401,6 +1417,8 @@ def main() -> int:
     }
 
     report_payload = {
+        "audit_type": "optional structural PlantUML comparison (not a conformance oracle)",
+        "identity": identity,
         "summary": summary,
         "workspaces": [
             {

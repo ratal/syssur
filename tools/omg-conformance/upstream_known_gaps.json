@@ -1,10 +1,138 @@
 {
-  "schema_version": 1,
-  "toolkit_repo": "https://github.com/Open-MBEE/sysml-toolkit.git",
-  "toolkit_rev": "c8d256bdf6638d3f867e61850df332da43a0f9e9",
+  "schema_version": 2,
+  "scope": {
+    "release_repository": "https://github.com/Systems-Modeling/SysML-v2-Release.git",
+    "release_revision": "15e8a465123a86a928d0021febdcaddcd8294679",
+    "toolkit_repository": "https://github.com/Open-MBEE/sysml-toolkit.git",
+    "toolkit_revision": "15baacf60668eb8cb88a494005c5ff7058b35103",
+    "diagnostic_scope": "parse diagnostics emitted by Open-MBEE parser/model code"
+  },
+  "parse_diagnostics": [
+    {
+      "file": "validation/13-Model Containment/13a-Model Containment.sysml",
+      "offset": 509,
+      "message": "ambiguous reference `vehicle1_c1` resolves to multiple memberships",
+      "fingerprint": "sha256:2529fecc34d0b3b0cb5b1c38682c0ec4c434cd964f72a50834434dd0e1fdd812"
+    },
+    {
+      "file": "validation/13-Model Containment/13a-Model Containment.sysml",
+      "offset": 1335,
+      "message": "ambiguous reference `Engine` resolves to multiple memberships",
+      "fingerprint": "sha256:319675bc12590d4f213867eb461c2965c854730e80447625f454c17a485e5b61"
+    },
+    {
+      "file": "validation/13-Model Containment/13a-Model Containment.sysml",
+      "offset": 1360,
+      "message": "ambiguous reference `Transmission` resolves to multiple memberships",
+      "fingerprint": "sha256:18fef56ab645e2cff359a80cc9d222d97aa413cd3b2ae15541d6d935c60059e2"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 51600,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:5da81d92c75657d2555ab9b5aeb3fb29e35960a9e56c71755b5bc0c1e0188a72"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 52164,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:0feb53dc3af7508a69a7f67a13d7ea174000671043192a49070dcf7efc9b98f5"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 52246,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:4f0484399621b6b85911baff004a4c7847168b83af38766e6bd320ffc0e46ee1"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 52256,
+      "message": "ambiguous reference `mass` resolves to multiple memberships",
+      "fingerprint": "sha256:d45d632173f44934d73b71752612fad90d6fde48656747874f9b491190826f76"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 52349,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:02d8e244f2482fdb9db49455f5a77a7f2f7561cdf668ef8cd267d01f3cac3e9e"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 54842,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:737ea231be05ac8fa8b9b4fa8726113df58d92a162fd374aa3777ea06b1ac021"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 54982,
+      "message": "ambiguous reference `engine` resolves to multiple memberships",
+      "fingerprint": "sha256:fab01833406482eb39db0afa9c4fa4992a88e2ba2956e69d783a04d33dcbd2f9"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 55097,
+      "message": "ambiguous reference `mass` resolves to multiple memberships",
+      "fingerprint": "sha256:fa8ac5e3b8f4a920cffad2f9d08828fa68c725ae965d0c88b5b88b278e425fd8"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 55507,
+      "message": "ambiguous reference `engine` resolves to multiple memberships",
+      "fingerprint": "sha256:1d998a7d9835c21b9047ea788f196f86a454b1bac21ee2038b9abdf62002a33b"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 55630,
+      "message": "ambiguous reference `mass` resolves to multiple memberships",
+      "fingerprint": "sha256:ce5930250776b89d773ab062d3d3f6f0c7b2f2f05222c7c57120a318aef6b26f"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 56794,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:7a5afcd627df4a0c8c9a0c759e0083a9549d603781018f3b3e6778c30e26f0c8"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 57508,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:b5c04b5fca8232869d1087a0ecfcc75b9626ecc1548e2988f763921ce9b104a3"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 58728,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:b3364725293aad3549a35887eabb85d4998130e21a95da71f2cc5e3931b5d186"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 69082,
+      "message": "ambiguous reference `vehicle_b` resolves to multiple memberships",
+      "fingerprint": "sha256:4c9cc5b1f0fbdc4ed638b711088ff6b15229e77a3f69678be47d3186517476ac"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 69260,
+      "message": "ambiguous reference `providePower` resolves to multiple memberships",
+      "fingerprint": "sha256:e67ed60ce8a0adfddacd1dbb7a6f1a534172fe1f432b073c661995323e606e8a"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 69391,
+      "message": "ambiguous reference `ignitionCmdPort` resolves to multiple memberships",
+      "fingerprint": "sha256:88008944d694be849c09573f2285ceea6f967b9174ec4eb9da453f977cf168f8"
+    },
+    {
+      "file": "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml",
+      "offset": 69448,
+      "message": "ambiguous reference `vehicleToRoadPort` resolves to multiple memberships",
+      "fingerprint": "sha256:2c71c0785441edc9d0f0d6eb6fb6cff7b041c637034a9fc88e2c7b48b27c52a6"
+    }
+  ],
   "parse_error_files": [
     "validation/13-Model Containment/13a-Model Containment.sysml",
     "examples/Vehicle Example/SysML v2 Spec Annex A SimpleVehicleModel.sysml"
   ],
+  "parse_error_files_compatibility_note": "The Rust audit still consumes this legacy field. Exact-diagnostic finalization reclassifies every diagnostic and prevents unrelated failures in these files from being hidden.",
   "xmi_implied_gaps": []
 }

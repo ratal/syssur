@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize OMG SysML v2.0 Section 8.2.2 textual BNF (.kebnf) coverage vs parse diagnostics."""
+"""Summarize checked-out SysML Section 8.2.2 textual BNF and audit diagnostics."""
 
 import argparse
 import json
@@ -14,8 +14,8 @@ def count_kebnf(path: Path) -> tuple[int, list[str]]:
     if not path.is_file():
         return 0, []
     text = path.read_text(encoding="utf-8", errors="replace")
-    prods = [m.group(1) for m in PROD_RE.finditer(text)]
-    return len(prods), sorted(set(prods))
+    prods = sorted({m.group(1) for m in PROD_RE.finditer(text)})
+    return len(prods), prods
 
 
 def main() -> int:
@@ -39,7 +39,9 @@ def main() -> int:
     kerml_count, _ = count_kebnf(rel / "bnf" / "KerML-textual-bnf.kebnf")
 
     lines = [
-        "# OMG SysML v2.0 Section 8.2.2 Textual BNF Coverage",
+        "# OMG SysML Section 8.2.2 Textual BNF Inventory and Parse Diagnostics",
+        "",
+        "> Production counts are derived from the checked-out release; this report is not a production-coverage proof.",
         "",
         f"- `SysML-textual-bnf.kebnf` productions: **{sysml_count}**",
         f"- `KerML-textual-bnf.kebnf` productions: **{kerml_count}**",
@@ -49,6 +51,17 @@ def main() -> int:
     report_path = Path(args.report)
     if report_path.is_file():
         data = json.loads(report_path.read_text(encoding="utf-8"))
+        identity = data.get("identity", {})
+        if identity:
+            lines.extend(
+                [
+                    "## Revision Scope",
+                    "",
+                    f"- Release: `{identity.get('release', {}).get('revision', 'unknown')}`",
+                    f"- Toolkit: `{identity.get('toolkit', {}).get('revision', 'unknown')}`",
+                    "",
+                ]
+            )
         lines.append("## Parse Error Summary by Suite")
         lines.append("")
         lines.append("| Suite | Workspaces | Parse Errors (Syssur) | Parse Errors (Upstream) |")

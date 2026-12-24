@@ -290,7 +290,7 @@ pub(crate) fn emit_activity(
                 }
                 ctx.push_entry(
                     ch,
-                    MigrationVerdict::Mapped,
+                    MigrationVerdict::Approximated,
                     Some(format!("partition:{pname}")),
                     Some(current_file.to_string()),
                     "ActivityPartition swimlane preserved as structured documentation",
@@ -314,10 +314,12 @@ pub(crate) fn emit_activity(
                 }) else {
                     continue;
                 };
+                let mut approximated = false;
                 if let Some(ref g) = ch.guard_expr {
                     if let Some(clean_g) = sanitize_guard_expr(g) {
                         let _ = writeln!(out, "{next_indent}first {src} if {clean_g} then {dst};");
                     } else {
+                        approximated = true;
                         let _ = writeln!(
                             out,
                             "{next_indent}first {src} then {dst}; // guard: {}",
@@ -329,7 +331,11 @@ pub(crate) fn emit_activity(
                 }
                 ctx.push_entry(
                     ch,
-                    MigrationVerdict::Mapped,
+                    if approximated {
+                        MigrationVerdict::Approximated
+                    } else {
+                        MigrationVerdict::Mapped
+                    },
                     Some(format!("{src} -> {dst}")),
                     Some(current_file.to_string()),
                     "ControlFlow mapped to SysML v2 `first ... then ...;`",
@@ -478,7 +484,16 @@ pub(super) fn emit_activity_action_node(
 
     ctx.push_entry(
         ch,
-        MigrationVerdict::Mapped,
+        if ch.body_text.is_some()
+            || matches!(
+                ch.kind,
+                V1Kind::CallOperationAction | V1Kind::AcceptEventAction | V1Kind::SendSignalAction
+            )
+        {
+            MigrationVerdict::Approximated
+        } else {
+            MigrationVerdict::Mapped
+        },
         ctx.names
             .qname
             .get(&ch.xmi_id)

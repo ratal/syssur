@@ -31,7 +31,7 @@ use syssur_model::{
     SysmlElementKind, ViewFilter, ViewKind,
 };
 
-use edges::{emit_structural_extra_edges, prune_redundant_connection_def_boxes};
+use edges::emit_structural_extra_edges;
 use filtered::{
     nest_occurrence_children, populate_filtered_structural_nodes, FilteredStructuralOpts,
 };

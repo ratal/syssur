@@ -150,23 +150,42 @@ pub(super) fn emit_owned_constraint(
     } else {
         format!(" {local_v2}")
     };
-    let expr = el
+    if let Some(expr) = el
         .constraint_expr
         .as_deref()
-        .unwrap_or("true")
-        .trim()
-        .to_string();
+        .and_then(crate::behavior_emit::sanitize_guard_expr)
+    {
+        let _ = writeln!(out, "{indent}assert constraint{name_part} {{ {expr} }}");
+        ctx.push_entry_rule(
+            el,
+            "uml:Constraint.expression",
+            MigrationVerdict::Mapped,
+            qn,
+            Some(current_file.to_string()),
+            "Owned UML Constraint expression mapped to an assert-constraint result expression",
+        );
+        return;
+    }
+
+    let fallback = el
+        .constraint_expr
+        .as_deref()
+        .filter(|expr| !expr.trim().is_empty())
+        .unwrap_or("source constraint has no specification");
+    let _ = writeln!(out, "{indent}assert constraint{name_part} {{");
     let _ = writeln!(
         out,
-        "{indent}assert constraint{name_part} {{ doc /* {} */ true }}",
-        escape_block_comment(&expr)
+        "{indent}    rep language \"OCL\" /* {} */",
+        escape_block_comment(fallback)
     );
-    ctx.push_entry(
+    let _ = writeln!(out, "{indent}}}");
+    ctx.push_entry_rule(
         el,
+        "uml:Constraint.textual",
         MigrationVerdict::Approximated,
         qn,
         Some(current_file.to_string()),
-        "Owned v1 Constraint preserved in `assert constraint` doc (raw OCL/body preserved safely)",
+        "Constraint expression outside the accepted SysML v2 subset preserved as a TextualRepresentation",
     );
 }
 
@@ -300,8 +319,9 @@ pub(super) fn emit_relationship(
     out: &mut String,
 ) {
     if ctx.embedded_verify_ids.contains(&el.xmi_id) {
-        ctx.push_entry(
+        ctx.push_entry_rule(
             el,
+            "sysml:Verify.embedded",
             MigrationVerdict::Mapped,
             qn,
             Some(current_file.to_string()),
@@ -356,21 +376,128 @@ pub(super) fn emit_relationship(
 
     if el.has_stereotype("satisfy") {
         let _ = writeln!(out, "{indent}satisfy {supp_qn} by {client_qn};");
-        ctx.push_entry(
+        ctx.push_entry_rule(
             el,
+            "sysml:Satisfy",
             MigrationVerdict::Mapped,
             Some(format!("satisfy {supp_qn} by {client_qn}")),
             Some(current_file.to_string()),
             "«Satisfy» mapped to `satisfy ... by ...`",
         );
     } else if el.has_stereotype("allocate") {
-        let _ = writeln!(out, "{indent}allocate {client_qn} to {supp_qn};");
-        ctx.push_entry(
+        let relation_name = if el.name.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", format_v2_name(&el.name))
+        };
+        let client_is_feature = ctx.v1.get(client_id).is_some_and(v1_endpoint_is_feature);
+        let supplier_is_feature = ctx.v1.get(supp_id).is_some_and(v1_endpoint_is_feature);
+        if client_is_feature && supplier_is_feature {
+            let _ = writeln!(
+                out,
+                "{indent}allocation{relation_name} allocate {client_qn} to {supp_qn};"
+            );
+            ctx.push_entry_rule(
+                el,
+                "sysml:Allocate",
+                MigrationVerdict::Mapped,
+                Some(format!("allocate {client_qn} to {supp_qn}")),
+                Some(current_file.to_string()),
+                "«Allocate» mapped to a native allocation usage between feature usages",
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "{indent}#v1allocate dependency{relation_name} from {client_qn} to {supp_qn};"
+            );
+            ctx.push_entry_rule(
+                el,
+                "sysml:Allocate.dependency",
+                MigrationVerdict::Approximated,
+                Some(format!("dependency from {client_qn} to {supp_qn}")),
+                Some(current_file.to_string()),
+                "«Allocate» with non-feature endpoints retained as a SysMLv1Library-annotated dependency",
+            );
+        }
+    } else if el.has_stereotype("derivereqt") {
+        let relation_name = if el.name.is_empty() {
+            format!(
+                "derive_{}",
+                el.xmi_id.replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+            )
+        } else {
+            el.name.clone()
+        };
+        let relation_name = format_v2_name(&relation_name);
+        ctx.used_imports_per_file
+            .entry(current_file.to_string())
+            .or_default()
+            .insert("RequirementDerivation".to_string());
+        let _ = writeln!(out, "{indent}#derivation connection {relation_name} {{");
+        let _ = writeln!(out, "{indent}    end #original ::> {supp_qn};");
+        let _ = writeln!(out, "{indent}    end #derive ::> {client_qn};");
+        let _ = writeln!(out, "{indent}}}");
+        ctx.push_entry_rule(
             el,
+            "sysml:DeriveReqt",
             MigrationVerdict::Mapped,
-            Some(format!("allocate {client_qn} to {supp_qn}")),
+            Some(format!("{relation_name}: {supp_qn} -> {client_qn}")),
             Some(current_file.to_string()),
-            "«Allocate» mapped to `allocate ... to ...`",
+            "«DeriveReqt» mapped to a typed derivation connection with original and derived requirement ends",
+        );
+    } else if el.has_stereotype("trace") {
+        let name_part = if el.name.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", format_v2_name(&el.name))
+        };
+        let _ = writeln!(
+            out,
+            "{indent}#trace dependency{name_part} from {client_qn} to {supp_qn};"
+        );
+        ctx.push_entry_rule(
+            el,
+            "sysml:Trace",
+            MigrationVerdict::Approximated,
+            Some(format!("dependency from {client_qn} to {supp_qn}")),
+            Some(current_file.to_string()),
+            "«Trace» preserved as endpoint-faithful #trace dependency; trace metadata is nonnormative",
+        );
+    } else if el.has_stereotype("refine") {
+        let name_part = if el.name.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", format_v2_name(&el.name))
+        };
+        let _ = writeln!(
+            out,
+            "{indent}#refinement dependency{name_part} from {client_qn} to {supp_qn};"
+        );
+        ctx.push_entry_rule(
+            el,
+            "sysml:Refine",
+            MigrationVerdict::Mapped,
+            Some(format!("dependency from {client_qn} to {supp_qn}")),
+            Some(current_file.to_string()),
+            "«Refine» mapped to #refinement dependency",
+        );
+    } else if el.has_stereotype("verify") {
+        let name_part = if el.name.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", format_v2_name(&el.name))
+        };
+        let _ = writeln!(
+            out,
+            "{indent}#v1verify dependency{name_part} from {client_qn} to {supp_qn};"
+        );
+        ctx.push_entry_rule(
+            el,
+            "sysml:Verify.dependency",
+            MigrationVerdict::Approximated,
+            Some(format!("dependency from {client_qn} to {supp_qn}")),
+            Some(current_file.to_string()),
+            "«Verify» with a non-TestCase client retained as annotated dependency; native verify requires a verification owner",
         );
     } else {
         let name_part = if el.name.is_empty() {
@@ -382,23 +509,20 @@ pub(super) fn emit_relationship(
             out,
             "{indent}dependency{name_part} from {client_qn} to {supp_qn};"
         );
-        let note = if el.has_stereotype("verify") {
-            "«Verify» from non-TestCase mapped to `dependency`"
-        } else if el.has_stereotype("derivereqt") {
-            "«DeriveReqt» mapped to `dependency`"
-        } else if el.has_stereotype("refine") {
-            "«Refine» mapped to `dependency`"
-        } else if el.has_stereotype("trace") {
-            "«Trace» mapped to `dependency`"
-        } else {
-            "Dependency/Abstraction mapped to `dependency`"
-        };
-        ctx.push_entry(
+        ctx.push_entry_rule(
             el,
+            "uml:Dependency",
             MigrationVerdict::Mapped,
             Some(format!("dependency from {client_qn} to {supp_qn}")),
             Some(current_file.to_string()),
-            note,
+            "Dependency/Abstraction mapped to `dependency`",
         );
     }
+}
+
+fn v1_endpoint_is_feature(el: &V1Element) -> bool {
+    matches!(
+        el.kind,
+        V1Kind::Property | V1Kind::Port | V1Kind::InstanceSpecification | V1Kind::Lifeline
+    )
 }

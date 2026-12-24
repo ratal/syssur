@@ -1,131 +1,60 @@
 #!/usr/bin/env python3
-"""
-Check OMG SysML v2 (docs/ptc-25-02-15.xmi) Section 8.3 metaclass coverage against
-crates/syssur-export/src/diagram/metaclass_spec.rs and report residual wildcard
-match arms inside crates/syssur-lang/src/extract/.
-"""
+"""Check Syssur mappings against live inventories from the checked-out release."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import sys
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_XMI_PATH = REPO_ROOT / "docs" / "ptc-25-02-15.xmi"
 SPEC_RS = REPO_ROOT / "crates" / "syssur-export" / "src" / "diagram" / "metaclass_spec.rs"
 EXTRACT_DIR = REPO_ROOT / "crates" / "syssur-lang" / "src" / "extract"
 KGBNF_JSON = REPO_ROOT / "target" / "omg-conformance" / "kgbnf_rules.json"
-XMI_TYPE = "{http://www.omg.org/spec/XMI/20161101}type"
-
-# Snapshot of the 89 concrete uml:Class metaclasses from OMG docs/ptc-25-02-15.xmi
-# (used on CI where gitignored docs/*.xmi is absent, and cross-checked when present).
-OMG_8_3_CONCRETE_METACLASSES: list[str] = [
-    "AcceptActionUsage",
-    "ActionDefinition",
-    "ActionUsage",
-    "ActorMembership",
-    "AllocationDefinition",
-    "AllocationUsage",
-    "AnalysisCaseDefinition",
-    "AnalysisCaseUsage",
-    "AssertConstraintUsage",
-    "AssignmentActionUsage",
-    "AttributeDefinition",
-    "AttributeUsage",
-    "BindingConnectorAsUsage",
-    "CalculationDefinition",
-    "CalculationUsage",
-    "CaseDefinition",
-    "CaseUsage",
-    "ConcernDefinition",
-    "ConcernUsage",
-    "ConjugatedPortDefinition",
-    "ConjugatedPortTyping",
-    "ConnectionDefinition",
-    "ConnectionUsage",
-    "ConstraintDefinition",
-    "ConstraintUsage",
-    "DecisionNode",
-    "Definition",
-    "EnumerationDefinition",
-    "EnumerationUsage",
-    "EventOccurrenceUsage",
-    "ExhibitStateUsage",
-    "FlowDefinition",
-    "FlowUsage",
-    "ForLoopActionUsage",
-    "ForkNode",
-    "FramedConcernMembership",
-    "IfActionUsage",
-    "IncludeUseCaseUsage",
-    "InterfaceDefinition",
-    "InterfaceUsage",
-    "ItemDefinition",
-    "ItemUsage",
-    "JoinNode",
-    "MembershipExpose",
-    "MergeNode",
-    "MetadataDefinition",
-    "MetadataUsage",
-    "NamespaceExpose",
-    "ObjectiveMembership",
-    "OccurrenceDefinition",
-    "OccurrenceUsage",
-    "PartDefinition",
-    "PartUsage",
-    "PerformActionUsage",
-    "PortConjugation",
-    "PortDefinition",
-    "PortUsage",
-    "ReferenceUsage",
-    "RenderingDefinition",
-    "RenderingUsage",
-    "RequirementConstraintMembership",
-    "RequirementDefinition",
-    "RequirementUsage",
-    "RequirementVerificationMembership",
-    "SatisfyRequirementUsage",
-    "SendActionUsage",
-    "StakeholderMembership",
-    "StateDefinition",
-    "StateSubactionMembership",
-    "StateUsage",
-    "SubjectMembership",
-    "SuccessionAsUsage",
-    "SuccessionFlowUsage",
-    "TerminateActionUsage",
-    "TransitionFeatureMembership",
-    "TransitionUsage",
-    "TriggerInvocationExpression",
-    "Usage",
-    "UseCaseDefinition",
-    "UseCaseUsage",
-    "VariantMembership",
-    "VerificationCaseDefinition",
-    "VerificationCaseUsage",
-    "ViewDefinition",
-    "ViewRenderingMembership",
-    "ViewUsage",
-    "ViewpointDefinition",
-    "ViewpointUsage",
-    "WhileLoopActionUsage",
-]
+XSI_TYPE_END = "}type"
 
 
-def load_xmi_concrete_metaclasses(xmi_path: Path) -> list[str]:
+def load_explicit_concrete_metaclasses(xmi_path: Path) -> list[str]:
     tree = ET.parse(xmi_path)
-    root = tree.getroot()
     classes: set[str] = set()
-    for el in root.iter("packagedElement"):
-        if el.attrib.get(XMI_TYPE) == "uml:Class" and el.attrib.get("isAbstract", "false") != "true":
-            name = el.attrib.get("name", "").strip()
-            if name:
-                classes.add(name)
+    for element in tree.iter():
+        local_attributes = {name.rsplit("}", 1)[-1]: value for name, value in element.attrib.items()}
+        if (
+            element.tag.rsplit("}", 1)[-1] == "packagedElement"
+            and local_attributes.get("type") == "uml:Class"
+            and local_attributes.get("isAbstract", "false") != "true"
+            and local_attributes.get("name")
+        ):
+            classes.add(local_attributes["name"])
     return sorted(classes)
+
+
+def load_release_metaclass_inventory(release_dir: Path) -> tuple[Counter[str], list[str]]:
+    root = release_dir / "sysml.library.xmi.implied"
+    files = sorted(
+        path
+        for path in root.rglob("*")
+        if path.is_file() and path.suffix in {".sysmlx", ".kermlx"}
+    )
+    metaclasses: Counter[str] = Counter()
+    errors: list[str] = []
+    for path in files:
+        try:
+            tree = ET.parse(path)
+        except ET.ParseError as exc:
+            errors.append(f"{path.relative_to(release_dir)}: {exc}")
+            continue
+        for element in tree.iter():
+            for name, value in element.attrib.items():
+                if name.endswith(XSI_TYPE_END):
+                    metaclasses[value.rsplit(":", 1)[-1]] += 1
+                    break
+    return metaclasses, errors
 
 
 def load_mapped_metaclasses(spec_path: Path) -> set[str]:
@@ -140,71 +69,115 @@ def load_mapped_metaclasses(spec_path: Path) -> set[str]:
 
 def count_extract_wildcards(extract_dir: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for p in sorted(extract_dir.glob("*.rs")):
-        hits = 0
-        for line in p.read_text(encoding="utf-8").splitlines():
-            if re.search(r"^\s*_\s*=>\s*\{\s*\}\s*,?\s*$", line):
-                hits += 1
-        counts[p.name] = hits
+    for path in sorted(extract_dir.glob("*.rs")):
+        counts[path.name] = sum(
+            bool(re.search(r"^\s*_\s*=>\s*\{\s*\}\s*,?\s*$", line))
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
     return counts
 
 
 def main() -> int:
-    xmi_env = os.environ.get("SYSSUR_OMG_XMI_PATH")
-    xmi_path = Path(xmi_env) if xmi_env else DEFAULT_XMI_PATH
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--release-dir",
+        default=os.environ.get("SYSSUR_OMG_RELEASE_DIR", "SysML-v2-Release"),
+    )
+    parser.add_argument(
+        "--metamodel-xmi",
+        default=os.environ.get("SYSSUR_OMG_XMI_PATH"),
+        help="optional normative metamodel XMI; no repository-embedded fallback is used",
+    )
+    parser.add_argument(
+        "--require-metamodel",
+        action="store_true",
+        help="fail when a normative metamodel XMI inventory is not supplied",
+    )
+    args = parser.parse_args()
+
     if not SPEC_RS.is_file():
         print(f"ERROR: metaclass_spec.rs not found: {SPEC_RS}", file=sys.stderr)
         return 2
-
-    if xmi_path.is_file():
-        concrete = load_xmi_concrete_metaclasses(xmi_path)
-        if concrete != OMG_8_3_CONCRETE_METACLASSES:
-            only_xmi = sorted(set(concrete) - set(OMG_8_3_CONCRETE_METACLASSES))
-            only_snap = sorted(set(OMG_8_3_CONCRETE_METACLASSES) - set(concrete))
-            print(
-                f"ERROR: Embedded OMG_8_3_CONCRETE_METACLASSES snapshot drifted from {xmi_path}: "
-                f"only_in_xmi={only_xmi}, only_in_snapshot={only_snap}",
-                file=sys.stderr,
-            )
-            return 1
-    else:
-        print(
-            f"Note: XMI file not found at {xmi_path}; "
-            f"using embedded {len(OMG_8_3_CONCRETE_METACLASSES)} OMG 8.3 concrete metaclasses snapshot."
-        )
-        concrete = OMG_8_3_CONCRETE_METACLASSES
-
     mapped = load_mapped_metaclasses(SPEC_RS)
-    missing = [m for m in concrete if m not in mapped]
-    extras = sorted(mapped - set(concrete))
+    release_dir = Path(args.release_dir)
+    if not (release_dir / "sysml.library.xmi.implied").is_dir():
+        print(
+            "ERROR: live XMI inventory not found at "
+            f"{release_dir / 'sysml.library.xmi.implied'}",
+            file=sys.stderr,
+        )
+        return 2
+    inventory, inventory_errors = load_release_metaclass_inventory(release_dir)
+    missing_live = sorted(set(inventory) - mapped)
 
-    print(f"OMG 8.3 XMI concrete metaclasses : {len(concrete)}")
-    print(f"Mapped in metaclass_spec.rs      : {len(concrete) - len(missing)}/{len(concrete)}")
-    if extras:
-        print(f"Additional support entries       : {len(extras)} ({', '.join(extras)})")
-    if missing:
-        print(f"MISSING concrete metaclasses ({len(missing)}): {', '.join(missing)}")
+    print(
+        "Live release XMI inventory          : "
+        f"{sum(inventory.values())} occurrences / {len(inventory)} metaclasses"
+    )
+    print(
+        "Mapped among live metaclasses       : "
+        f"{len(inventory) - len(missing_live)}/{len(inventory)}"
+    )
+    if missing_live:
+        print(
+            "Unmapped live-inventory metaclasses : "
+            f"{len(missing_live)} ({', '.join(missing_live)})"
+        )
+        print(
+            "Note: the library inventory includes KerML/support metaclasses outside "
+            "the SysML 8.3 graphical registry, so this is not treated as a "
+            "completeness failure."
+        )
+    if inventory_errors:
+        print(f"XMI inventory parse errors         : {len(inventory_errors)}")
 
-    wc = count_extract_wildcards(EXTRACT_DIR)
-    total_wc = sum(wc.values())
-    print(f"\nSilent `_ => {{}}` arms in syssur-lang/src/extract/: {total_wc}")
-    for name, cnt in wc.items():
-        if cnt:
-            print(f"  {name:24s}: {cnt}")
+    errors = len(inventory_errors)
+    if args.metamodel_xmi:
+        metamodel_path = Path(args.metamodel_xmi)
+        if not metamodel_path.is_file():
+            print(f"ERROR: metamodel XMI not found: {metamodel_path}", file=sys.stderr)
+            return 2
+        concrete = load_explicit_concrete_metaclasses(metamodel_path)
+        missing = sorted(set(concrete) - mapped)
+        print(
+            "Explicit concrete metamodel classes : "
+            f"{len(concrete)} ({len(concrete) - len(missing)} mapped)"
+        )
+        if missing:
+            print(f"MISSING concrete metaclasses       : {', '.join(missing)}")
+            errors += len(missing)
+    else:
+        message = (
+            "Note: no normative metamodel XMI was supplied; the live library XMI "
+            "inventory is structural evidence only and cannot prove 8.3 completeness."
+        )
+        print(message)
+        if args.require_metamodel:
+            errors += 1
 
-    clause_errors = 0
+    wildcards = count_extract_wildcards(EXTRACT_DIR)
+    print(f"\nSilent `_ => {{}}` arms in extract/: {sum(wildcards.values())}")
+    for name, count in wildcards.items():
+        if count:
+            print(f"  {name:24s}: {count}")
+
     if KGBNF_JSON.is_file():
         rules = json.loads(KGBNF_JSON.read_text(encoding="utf-8"))
-        valid_clauses = set(rules.get("clauses", {}).keys())
-        rs_clauses = set(re.findall(r'"(8\.2\.3\.\d+)"', SPEC_RS.read_text(encoding="utf-8")))
-        bad_clauses = sorted(rs_clauses - valid_clauses)
-        print(f"\n8.2.3 clauses referenced         : {len(rs_clauses)} (valid={len(rs_clauses) - len(bad_clauses)})")
-        if bad_clauses:
-            print(f"INVALID clauses: {', '.join(bad_clauses)}")
-            clause_errors = len(bad_clauses)
+        valid_clauses = set(rules.get("clauses", {}))
+        referenced = set(
+            re.findall(r'"(8\.2\.3\.\d+)"', SPEC_RS.read_text(encoding="utf-8"))
+        )
+        invalid = sorted(referenced - valid_clauses)
+        print(
+            f"\n8.2.3 clauses referenced           : {len(referenced)} "
+            f"(valid={len(referenced) - len(invalid)})"
+        )
+        if invalid:
+            print(f"INVALID clauses                     : {', '.join(invalid)}")
+            errors += len(invalid)
 
-    return 0 if (not missing and clause_errors == 0) else 1
+    return 0 if errors == 0 else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

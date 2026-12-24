@@ -1,4 +1,4 @@
-name: OMG SysML v2.0 Normative Conformance
+name: OMG Language Corpus and Rendering Audit
 
 on:
   pull_request:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch or ref of Systems-Modeling/SysML-v2-Release"
+        description: "Pinned commit or explicit ref of Systems-Modeling/SysML-v2-Release"
         required: false
-        default: "master"
+        default: "15e8a465123a86a928d0021febdcaddcd8294679"
         type: string
       filter:
         description: "Optional case-insensitive workspace substring filter"
@@ -25,44 +25,59 @@ env:
 
 jobs:
   pr-conformance:
-    name: PR Gate — Validation (56/56) & 8.2.3 Snapshots
+    name: PR Gate — validation corpus and 8.2.3 snapshots
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Syssur
         uses: actions/checkout@v4
 
-      - name: Sparse shallow clone of SysML-v2-Release (bnf + validation)
+      - name: Fetch pinned SysML-v2-Release inputs
         env:
-          TARGET_REF: ${{ inputs.ref || 'master' }}
+          TARGET_REF: ${{ inputs.ref || '15e8a465123a86a928d0021febdcaddcd8294679' }}
         run: |
-          git clone \
-            --depth 1 \
-            --filter=blob:none \
-            --sparse \
-            --branch "${TARGET_REF}" \
-            https://github.com/Systems-Modeling/SysML-v2-Release.git \
-            SysML-v2-Release
-          git -C SysML-v2-Release sparse-checkout set bnf sysml/src/validation
+          git init SysML-v2-Release
+          git -C SysML-v2-Release remote add origin \
+            https://github.com/Systems-Modeling/SysML-v2-Release.git
+          git -C SysML-v2-Release sparse-checkout init --cone
+          git -C SysML-v2-Release sparse-checkout set \
+            bnf doc sysml/src/validation sysml.library sysml.library.xmi.implied
+          git -C SysML-v2-Release -c protocol.version=2 fetch \
+            --depth 1 --filter=blob:none origin "${TARGET_REF}"
+          git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Compile kgbnf rules & check 8.3/8.2.3 spec coverage
+      - name: Derive corpus inventory and check structural BNF coverage
         run: |
           python3 tools/omg-conformance/parse_kgbnf.py
+          python3 tools/omg-conformance/audit_identity.py
+          python3 tools/omg-conformance/generate_production_coverage.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
+          python3 -m unittest discover -s tools/omg-conformance/tests -v
 
-      - name: Run Level 2 normative 8.2.3 snapshot tests
-        run: RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
+      - name: Run 8.2.3 rendering snapshot tests
+        run: |
+          RUSTFLAGS="-D warnings" cargo test \
+            -p syssur-lang --test omg_production_fixtures
+          RUSTFLAGS="-D warnings" cargo test \
+            -p syssur-export --test omg_diagram_snapshots
 
-      - name: Run Level 1 strict conformance audit on validation suite (56 files)
+      - name: Run strict validation corpus audit
         env:
           SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
           SYSSUR_OMG_SUITE: validation
           SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
-        run: cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+        run: |
+          set +e
+          RUSTFLAGS="-D warnings" cargo test \
+            -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+          raw_status=$?
+          set -e
+          python3 tools/omg-conformance/finalize_audit_reports.py \
+            --raw-status "${raw_status}" --strict
 
       - name: Upload validation report artifacts
         if: always()
@@ -73,49 +88,65 @@ jobs:
             target/omg-conformance/report.md
             target/omg-conformance/report.json
             target/omg-conformance/kgbnf_rules.json
+            target/omg-conformance/audit_identity.json
+            target/omg-conformance/production_inventory.json
+            target/omg-conformance/production_coverage.json
+            target/omg-conformance/production_coverage.md
 
   full-corpus-conformance:
-    name: Full Corpus (252 .sysml + 94 XMI implied + Visual Gallery)
+    name: Full corpus diagnostic report and visual gallery
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Syssur
         uses: actions/checkout@v4
 
-      - name: Sparse shallow clone of full SysML-v2-Release normative corpus
+      - name: Fetch pinned full SysML-v2-Release corpus
         env:
-          TARGET_REF: ${{ inputs.ref || 'master' }}
+          TARGET_REF: ${{ inputs.ref || '15e8a465123a86a928d0021febdcaddcd8294679' }}
         run: |
-          git clone \
-            --depth 1 \
-            --filter=blob:none \
-            --sparse \
-            --branch "${TARGET_REF}" \
-            https://github.com/Systems-Modeling/SysML-v2-Release.git \
-            SysML-v2-Release
-          git -C SysML-v2-Release sparse-checkout set bnf sysml/src sysml.library sysml.library.xmi.implied
+          git init SysML-v2-Release
+          git -C SysML-v2-Release remote add origin \
+            https://github.com/Systems-Modeling/SysML-v2-Release.git
+          git -C SysML-v2-Release sparse-checkout init --cone
+          git -C SysML-v2-Release sparse-checkout set \
+            bnf doc sysml/src sysml.library sysml.library.xmi.implied
+          git -C SysML-v2-Release -c protocol.version=2 fetch \
+            --depth 1 --filter=blob:none origin "${TARGET_REF}"
+          git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Parse kgbnf rules & check spec coverage
+      - name: Derive corpus inventory and check structural BNF coverage
         run: |
           python3 tools/omg-conformance/parse_kgbnf.py
+          python3 tools/omg-conformance/audit_identity.py
+          python3 tools/omg-conformance/generate_production_coverage.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
 
-      - name: Run 8.4 golden XMI implied oracle check (94 files)
+      - name: Run normalized official XMI implied differential
         env:
           SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
-        run: cargo test -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
+        run: |
+          cargo test -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
+          cargo test -p syssur-lang --test kpar_conformance imports_official_omg_sysml_and_kerml_archives -- --ignored --nocapture
 
-      - name: Run full 252-file normative conformance audit
+      - name: Run full-corpus audit (diagnostic, non-gating)
         env:
           SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
           SYSSUR_OMG_SUITE: all
           SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
-        run: cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+        run: |
+          set +e
+          RUSTFLAGS="-D warnings" cargo test \
+            -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+          raw_status=$?
+          set -e
+          python3 tools/omg-conformance/finalize_audit_reports.py \
+            --raw-status "${raw_status}" --write-xmi-inventory
 
       - name: Generate 8.2.2 kebnf report & visual SVG gallery
         if: always()
@@ -133,5 +164,10 @@ jobs:
             target/omg-conformance/report.json
             target/omg-conformance/kebnf_gaps.md
             target/omg-conformance/xmi_implied_diff.md
+            target/omg-conformance/xmi_implied_diff.json
             target/omg-conformance/gallery.html
             target/omg-conformance/kgbnf_rules.json
+            target/omg-conformance/audit_identity.json
+            target/omg-conformance/production_inventory.json
+            target/omg-conformance/production_coverage.json
+            target/omg-conformance/production_coverage.md

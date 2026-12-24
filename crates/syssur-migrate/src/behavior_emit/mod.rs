@@ -26,7 +26,7 @@ use self::state_machine::resolve_trigger_signal;
 
 /// Checks whether a UML guard expression is safe to emit directly in SysML v2 `if <guard>`
 /// syntax (simple boolean/comparison expression with valid tokens, no unparsed prose).
-pub(super) fn sanitize_guard_expr(raw: &str) -> Option<String> {
+pub(crate) fn sanitize_guard_expr(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim()
         .trim_start_matches('[')
@@ -39,6 +39,8 @@ pub(super) fn sanitize_guard_expr(raw: &str) -> Option<String> {
         || trimmed.contains('{')
         || trimmed.contains('}')
         || trimmed.contains('\n')
+        || trimmed.contains("->")
+        || trimmed.contains('|')
     {
         return None;
     }
@@ -63,6 +65,14 @@ pub(super) fn sanitize_guard_expr(raw: &str) -> Option<String> {
     let chars: Vec<char> = trimmed.chars().collect();
     for i in 0..chars.len() {
         let c = chars[i];
+        if c == '<' && chars.get(i + 1) == Some(&'>') {
+            normalized.push('!');
+            continue;
+        }
+        if c == '>' && i.checked_sub(1).and_then(|p| chars.get(p)) == Some(&'<') {
+            normalized.push('=');
+            continue;
+        }
         if c == '=' {
             let prev = i.checked_sub(1).and_then(|p| chars.get(p).copied());
             let next = chars.get(i + 1).copied();

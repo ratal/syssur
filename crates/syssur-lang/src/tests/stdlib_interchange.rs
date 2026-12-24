@@ -257,27 +257,26 @@ part def Robot {
 }
 
 #[test]
-fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
+fn kpar_schema_checksums_and_omg_archives_round_trip() {
     let mut files = BTreeMap::new();
     files.insert(
         "model.sysml".into(),
         "package SysPkg { part def Wheel; }".into(),
     );
-    files.insert(
-        "types.kerml".into(),
-        "standard library package KerPkg { datatype Scalar; }".into(),
-    );
-    let archive_bytes = interchange::export_kpar("kerml-demo", &files, &BTreeMap::new())
-        .expect("export kpar with sysml and kerml");
+    let archive_bytes = interchange::export_kpar("sysml-demo", &files, &BTreeMap::new())
+        .expect("export SysML kpar");
 
     let entries = interchange::read_zip(&archive_bytes).expect("read zip");
+    assert!(entries.iter().all(|(name, _)| {
+        name == ".project.json" || name == ".meta.json" || name.ends_with(".sysml")
+    }));
     let proj_raw = entries
         .iter()
         .find(|(n, _)| n == ".project.json")
         .map(|(_, b)| b.clone())
         .expect(".project.json");
     let proj_json: serde_json::Value = serde_json::from_slice(&proj_raw).expect("project json");
-    assert_eq!(proj_json["name"], "kerml-demo");
+    assert_eq!(proj_json["name"], "sysml-demo");
     assert!(
         proj_json.get("metamodel").is_none(),
         "KerML §10.3 puts metamodel in .meta.json, not .project.json"
@@ -291,12 +290,11 @@ fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
         .expect(".meta.json");
     let meta_json: serde_json::Value = serde_json::from_slice(&meta_raw).expect("meta json");
     assert_eq!(meta_json["index"]["SysPkg"], "model.sysml");
-    assert_eq!(meta_json["index"]["KerPkg"], "types.kerml");
-    assert!(meta_json["metamodel"]
-        .as_str()
-        .is_some_and(|s| s.contains("omg.org/spec/")));
+    assert_eq!(
+        meta_json["metamodel"],
+        "https://www.omg.org/spec/SysML/20250201"
+    );
     assert_eq!(meta_json["checksum"]["model.sysml"]["algorithm"], "SHA256");
-    assert_eq!(meta_json["checksum"]["types.kerml"]["algorithm"], "SHA256");
     assert_eq!(
         meta_json["checksum"]["model.sysml"]["value"]
             .as_str()
@@ -309,7 +307,7 @@ fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
     );
 
     let parsed_kpar = interchange::import_kpar(&archive_bytes).expect("import valid kpar");
-    assert_eq!(parsed_kpar.checksums.len(), 2);
+    assert_eq!(parsed_kpar.checksums.len(), 1);
 
     // Corrupt model.sysml while keeping valid ZIP CRCs to test SHA-256 verification.
     let mut tampered_entries: Vec<(String, Vec<u8>)> = entries
@@ -331,6 +329,35 @@ fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
     let err = interchange::import_kpar(&tampered_zip).expect_err("must reject SHA-256 mismatch");
     assert!(err.contains("SHA-256 checksum mismatch"), "got: {err}");
 
+    // The KPAR container is shared by SysML and KerML, but one archive cannot mix them.
+    let kerml_files = BTreeMap::from([(
+        "types.kerml".to_string(),
+        "standard library package KerPkg { datatype Scalar; }".to_string(),
+    )]);
+    let kerml_bytes = interchange::export_kpar("kerml-demo", &kerml_files, &BTreeMap::new())
+        .expect("export KerML kpar");
+    let imported_kerml = interchange::import_kpar(&kerml_bytes).expect("import KerML kpar");
+    assert_eq!(
+        imported_kerml.metamodel.as_deref(),
+        Some("https://www.omg.org/spec/KerML/20250201")
+    );
+    files.insert(
+        "types.kerml".into(),
+        "standard library package KerPkg { datatype Scalar; }".into(),
+    );
+    let mixed_err = interchange::export_kpar("mixed", &files, &BTreeMap::new())
+        .expect_err("mixed SysML and KerML export must fail");
+    assert!(
+        mixed_err.contains("mix .sysml and .kerml"),
+        "got: {mixed_err}"
+    );
+    files.clear();
+    files.insert("notes.txt".into(), "not a model".into());
+    assert!(
+        interchange::export_kpar("invalid", &files, &BTreeMap::new()).is_err(),
+        "unsupported extensions must fail export"
+    );
+
     // Verify all official OMG .kpar archives when SysML-v2-Release is present.
     let omg_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../SysML-v2-Release/sysml.library.kpar");
@@ -348,11 +375,103 @@ fn kpar_kerml_10_3_schema_checksums_and_omg_archives_round_trip() {
                 count += 1;
             }
         }
+
         assert!(
             count >= 10,
             "expected >= 10 official .kpar archives, got {count}"
         );
     }
+}
+
+#[test]
+fn kpar_import_rejects_incomplete_and_nonconformant_archives() {
+    let source = b"package Valid { part def Item; }";
+    let checksum = interchange::sha256_hex(source);
+    let mut entries = vec![
+        (
+            ".project.json".to_string(),
+            br#"{"name":"valid","description":"test","version":"1.0","usage":[]}"#.to_vec(),
+        ),
+        (
+            ".meta.json".to_string(),
+            serde_json::to_vec(&serde_json::json!({
+                "index": {"Valid": "model.sysml"},
+                "created": "2025-01-01T00:00:00Z",
+                "metamodel": "https://www.omg.org/spec/SysML/20250201",
+                "checksum": {
+                    "model.sysml": {"algorithm": "SHA256", "value": checksum}
+                }
+            }))
+            .expect("serialize meta"),
+        ),
+        ("model.sysml".to_string(), source.to_vec()),
+    ];
+    let archive = |entries: &[(String, Vec<u8>)]| {
+        let refs: Vec<_> = entries
+            .iter()
+            .map(|(name, body)| (name.as_str(), body.as_slice()))
+            .collect();
+        interchange::write_zip(&refs).expect("write archive")
+    };
+    assert!(interchange::import_kpar(&archive(&entries)).is_ok());
+
+    for (description, remove_name) in [
+        ("missing project metadata", ".project.json"),
+        ("missing meta metadata", ".meta.json"),
+        ("missing model", "model.sysml"),
+    ] {
+        let incomplete: Vec<_> = entries
+            .iter()
+            .filter(|(name, _)| name != remove_name)
+            .cloned()
+            .collect();
+        let err = interchange::import_kpar(&archive(&incomplete))
+            .expect_err(&format!("{description} should fail"));
+        assert!(!err.is_empty(), "{description}");
+    }
+
+    let original_meta = entries[1].1.clone();
+    let mut missing_checksum: serde_json::Value =
+        serde_json::from_slice(&original_meta).expect("parse meta");
+    missing_checksum
+        .as_object_mut()
+        .expect("meta object")
+        .remove("checksum");
+    entries[1].1 = serde_json::to_vec(&missing_checksum).expect("serialize meta");
+    assert!(interchange::import_kpar(&archive(&entries))
+        .expect_err("missing checksum must fail")
+        .contains("checksum"));
+    let mut missing_schema: serde_json::Value =
+        serde_json::from_slice(&original_meta).expect("parse meta");
+    missing_schema
+        .as_object_mut()
+        .expect("meta object")
+        .remove("metamodel");
+    entries[1].1 = serde_json::to_vec(&missing_schema).expect("serialize meta");
+    assert!(interchange::import_kpar(&archive(&entries))
+        .expect_err("missing metamodel schema must fail")
+        .contains("metamodel"));
+    entries[1].1 = original_meta.clone();
+
+    let mut unsupported_schema: serde_json::Value =
+        serde_json::from_slice(&original_meta).expect("parse meta");
+    unsupported_schema["metamodel"] = "https://example.invalid/metamodel".into();
+    entries[1].1 = serde_json::to_vec(&unsupported_schema).expect("serialize meta");
+    assert!(interchange::import_kpar(&archive(&entries))
+        .expect_err("non-SysML/KerML metamodel must fail")
+        .contains("metamodel"));
+    entries[1].1 = original_meta;
+
+    entries[0].1 = b"{not-json".to_vec();
+    assert!(interchange::import_kpar(&archive(&entries))
+        .expect_err("malformed metadata must fail")
+        .contains("Malformed .project.json"));
+    entries[0].1 = br#"{"name":"valid","description":"test","version":"1.0","usage":[]}"#.to_vec();
+
+    entries.push(("types.kerml".into(), b"package KerPkg {}".to_vec()));
+    assert!(interchange::import_kpar(&archive(&entries))
+        .expect_err("mixed model extensions must fail")
+        .contains("mixed"));
 }
 
 #[test]

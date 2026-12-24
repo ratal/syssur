@@ -8,7 +8,7 @@ use crate::prepared_standard_library;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use sysmlv2_model::full::model_to_full_json;
@@ -618,13 +618,85 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-/// Exports the workspace as a KerML 10.3 `.kpar` archive containing
-/// `.project.json`, `.meta.json`, and all `.sysml`/`.kerml` source files.
+const SYSML_KPAR_METAMODEL: &str = "https://www.omg.org/spec/SysML/20250201";
+const KERML_KPAR_METAMODEL: &str = "https://www.omg.org/spec/KerML/20250201";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KparModelKind {
+    Sysml,
+    Kerml,
+}
+
+impl KparModelKind {
+    fn metamodel(self) -> &'static str {
+        match self {
+            Self::Sysml => SYSML_KPAR_METAMODEL,
+            Self::Kerml => KERML_KPAR_METAMODEL,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Sysml => "sysml",
+            Self::Kerml => "kerml",
+        }
+    }
+
+    fn from_metamodel(metamodel: &str) -> Option<Self> {
+        match metamodel {
+            SYSML_KPAR_METAMODEL => Some(Self::Sysml),
+            KERML_KPAR_METAMODEL => Some(Self::Kerml),
+            _ => None,
+        }
+    }
+}
+
+fn kpar_model_path_kind(path: &str) -> Result<KparModelKind, String> {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path
+            .split('/')
+            .any(|component| component.is_empty() || component == "." || component == "..")
+    {
+        return Err(format!("Invalid model path `{path}` in .kpar archive"));
+    }
+    if path.ends_with(".sysml") {
+        Ok(KparModelKind::Sysml)
+    } else if path.ends_with(".kerml") {
+        Ok(KparModelKind::Kerml)
+    } else {
+        Err(format!(
+            "Unsupported model file `{path}` in .kpar archive (expected .sysml or .kerml)"
+        ))
+    }
+}
+
+fn required_nonempty_string<'a>(
+    object: &'a Map<String, Value>,
+    field: &str,
+    manifest: &str,
+) -> Result<&'a str, String> {
+    object
+        .get(field)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("Missing or invalid `{field}` in {manifest}"))
+}
+
+/// Exports a conformant KerML 10.3 / SysML KPAR project archive.
+///
+/// A single archive must be homogeneous: `.sysml` files produce a normative
+/// SysML archive, while `.kerml` files produce a normative KerML archive.
+/// Mixing model languages or adding unsupported file types is rejected.
 pub fn export_kpar(
     project_name: &str,
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, String> {
+    if project_name.trim().is_empty() {
+        return Err("Cannot export .kpar archive with an empty project name".to_string());
+    }
     let mut index: BTreeMap<String, String> = BTreeMap::new();
     let mut all_sources: BTreeMap<String, String> = BTreeMap::new();
     for (name, content) in files {
@@ -636,9 +708,20 @@ pub fn export_kpar(
             .or_insert_with(|| content.clone());
     }
 
+    let mut model_kind: Option<KparModelKind> = None;
+    for path in all_sources.keys() {
+        let path_kind = kpar_model_path_kind(path)?;
+        if model_kind.is_some_and(|kind| kind != path_kind) {
+            return Err("A .kpar archive cannot mix .sysml and .kerml model files".to_string());
+        }
+        model_kind = Some(path_kind);
+    }
+    let model_kind =
+        model_kind.ok_or_else(|| "Cannot export an empty .kpar archive".to_string())?;
+
     let mut checksum: BTreeMap<String, Value> = BTreeMap::new();
     for (path, content) in &all_sources {
-        let parsed = if path.ends_with(".kerml") {
+        let parsed = if model_kind == KparModelKind::Kerml {
             parse_kerml_source(content)
         } else {
             parse_source(content)
@@ -661,7 +744,10 @@ pub fn export_kpar(
 
     let project_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": project_name,
-        "description": "OMG SysML v2.0 project interchange archive exported by Syssur",
+        "description": format!(
+            "OMG {} project interchange archive exported by Syssur",
+            if model_kind == KparModelKind::Sysml { "SysML v2.0" } else { "KerML v1.0" }
+        ),
         "version": "1.0.0",
         "usage": [],
     }))
@@ -670,7 +756,7 @@ pub fn export_kpar(
     let meta_json = serde_json::to_string_pretty(&serde_json::json!({
         "index": index,
         "created": current_utc_iso8601(),
-        "metamodel": "https://www.omg.org/spec/SysML/20250201",
+        "metamodel": model_kind.metamodel(),
         "checksum": checksum,
     }))
     .map_err(|e| format!("Serialize .meta.json failed: {e}"))?;
@@ -689,84 +775,142 @@ pub fn export_kpar(
     write_zip(&refs)
 }
 
-/// Imports a KerML 10.3 `.kpar` archive, returning `.project.json`, `.meta.json` index,
-/// and extracted `.sysml`/`.kerml` source files.
+/// Imports a conformant SysML or KerML `.kpar` archive.
+///
+/// Metadata and SHA-256 checksums are mandatory. SysML archives may contain
+/// only `.sysml` model files and KerML archives only `.kerml` model files.
 pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
     let entries = read_zip(bytes)?;
-    let mut project_name = "kpar-project".to_string();
-    let mut metamodel: Option<String> = None;
-    let mut metadata_index = BTreeMap::new();
-    let mut checksums = BTreeMap::new();
+    let mut project_raw: Option<Vec<u8>> = None;
+    let mut meta_raw: Option<Vec<u8>> = None;
     let mut raw_files: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut files = Vec::new();
+    let mut seen = BTreeMap::new();
 
     for (name, raw) in entries {
-        let base = name.rsplit('/').next().unwrap_or(&name);
-        if base == ".project.json" {
-            if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
-                if let Some(n) = v.get("name").and_then(Value::as_str) {
-                    if !n.is_empty() {
-                        project_name = n.to_string();
-                    }
-                }
-            }
-        } else if base == ".meta.json" {
-            if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
-                if let Some(mm) = v.get("metamodel").and_then(Value::as_str) {
-                    if !mm.is_empty() {
-                        metamodel = Some(mm.to_string());
-                    }
-                }
-                if let Some(idx) = v.get("index").and_then(Value::as_object) {
-                    for (k, val) in idx {
-                        if let Some(s) = val.as_str() {
-                            metadata_index.insert(k.clone(), s.to_string());
-                        }
-                    }
-                }
-                if let Some(cs_obj) = v.get("checksum").and_then(Value::as_object) {
-                    for (file_path, entry) in cs_obj {
-                        let alg = entry.get("algorithm").and_then(Value::as_str).unwrap_or("");
-                        let val = entry.get("value").and_then(Value::as_str).unwrap_or("");
-                        if (alg.eq_ignore_ascii_case("SHA256")
-                            || alg.eq_ignore_ascii_case("SHA-256"))
-                            && !val.is_empty()
-                        {
-                            checksums.insert(file_path.clone(), val.to_ascii_lowercase());
-                        }
-                    }
-                }
-            }
-        } else if name.ends_with(".sysml") || name.ends_with(".kerml") {
+        if seen.insert(name.clone(), ()).is_some() {
+            return Err(format!("Duplicate ZIP entry `{name}` in .kpar archive"));
+        }
+        if name == ".project.json" {
+            project_raw = Some(raw);
+        } else if name == ".meta.json" {
+            meta_raw = Some(raw);
+        } else if name == ".project.json/" || name == ".meta.json/" {
+            return Err(format!("Invalid metadata entry `{name}` in .kpar archive"));
+        } else {
+            kpar_model_path_kind(&name)?;
             raw_files.push((name, raw));
         }
     }
 
+    let project_raw =
+        project_raw.ok_or_else(|| "Missing required .project.json in .kpar archive".to_string())?;
+    let meta_raw =
+        meta_raw.ok_or_else(|| "Missing required .meta.json in .kpar archive".to_string())?;
+    let project: Value = serde_json::from_slice(&project_raw)
+        .map_err(|e| format!("Malformed .project.json in .kpar archive: {e}"))?;
+    let project = project
+        .as_object()
+        .ok_or_else(|| ".project.json in .kpar archive must be a JSON object".to_string())?;
+    let project_name = required_nonempty_string(project, "name", ".project.json")?.to_string();
+    required_nonempty_string(project, "description", ".project.json")?;
+    required_nonempty_string(project, "version", ".project.json")?;
+    if !project.get("usage").is_some_and(Value::is_array) {
+        return Err("Missing or invalid `usage` in .project.json".to_string());
+    }
+
+    let meta: Value = serde_json::from_slice(&meta_raw)
+        .map_err(|e| format!("Malformed .meta.json in .kpar archive: {e}"))?;
+    let meta = meta
+        .as_object()
+        .ok_or_else(|| ".meta.json in .kpar archive must be a JSON object".to_string())?;
+    let metamodel = required_nonempty_string(meta, "metamodel", ".meta.json")?.to_string();
+    let model_kind = KparModelKind::from_metamodel(&metamodel)
+        .ok_or_else(|| format!("Unsupported or non-normative KPAR metamodel `{metamodel}`"))?;
+    required_nonempty_string(meta, "created", ".meta.json")?;
+
+    if raw_files.is_empty() {
+        return Err(format!(
+            "No .{} model files found inside .kpar archive",
+            model_kind.extension()
+        ));
+    }
+    let mut raw_file_names = BTreeMap::new();
     for (name, raw) in raw_files {
-        let lookup = checksums.get(&name).or_else(|| {
-            let stripped = name.strip_prefix("./").unwrap_or(&name);
-            checksums.get(stripped)
-        });
-        if let Some(expected_hex) = lookup {
-            let actual_hex = sha256_hex(&raw);
-            if actual_hex != *expected_hex {
-                return Err(format!(
-                    "SHA-256 checksum mismatch for `{name}` in .kpar archive (expected {expected_hex}, got {actual_hex})"
-                ));
-            }
+        let actual_kind = kpar_model_path_kind(&name)?;
+        if actual_kind != model_kind {
+            return Err(format!(
+                "Metamodel `{metamodel}` cannot be used with mixed or .{} model files",
+                actual_kind.extension()
+            ));
+        }
+        raw_file_names.insert(name, raw);
+    }
+
+    let metadata_index_object = meta
+        .get("index")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "Missing or invalid `index` in .meta.json".to_string())?;
+    let mut metadata_index = BTreeMap::new();
+    for (name, path_value) in metadata_index_object {
+        let path = path_value
+            .as_str()
+            .ok_or_else(|| format!("Invalid path for index entry `{name}` in .meta.json"))?;
+        if !raw_file_names.contains_key(path) {
+            return Err(format!(
+                "Index entry `{name}` references missing model file `{path}`"
+            ));
+        }
+        metadata_index.insert(name.clone(), path.to_string());
+    }
+
+    let checksum_object = meta
+        .get("checksum")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "Missing or invalid `checksum` in .meta.json".to_string())?;
+    let mut checksums = BTreeMap::new();
+    for (file_path, entry) in checksum_object {
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| format!("Invalid checksum entry for `{file_path}` in .meta.json"))?;
+        let algorithm = required_nonempty_string(entry, "algorithm", ".meta.json checksum entry")?;
+        if !algorithm.eq_ignore_ascii_case("SHA256") && !algorithm.eq_ignore_ascii_case("SHA-256") {
+            return Err(format!(
+                "Unsupported checksum algorithm `{algorithm}` for `{file_path}` in .kpar archive"
+            ));
+        }
+        let value = required_nonempty_string(entry, "value", ".meta.json checksum entry")?;
+        if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(format!(
+                "Invalid SHA-256 checksum for `{file_path}` in .meta.json"
+            ));
+        }
+        if !raw_file_names.contains_key(file_path) {
+            return Err(format!(
+                "Checksum references missing model file `{file_path}` in .kpar archive"
+            ));
+        }
+        checksums.insert(file_path.clone(), value.to_ascii_lowercase());
+    }
+
+    let mut files = Vec::with_capacity(raw_file_names.len());
+    for (name, raw) in raw_file_names {
+        let expected_hex = checksums
+            .get(&name)
+            .ok_or_else(|| format!("Missing SHA-256 checksum for `{name}` in .meta.json"))?;
+        let actual_hex = sha256_hex(&raw);
+        if actual_hex != *expected_hex {
+            return Err(format!(
+                "SHA-256 checksum mismatch for `{name}` in .kpar archive (expected {expected_hex}, got {actual_hex})"
+            ));
         }
         let text = String::from_utf8(raw)
             .map_err(|e| format!("Non-UTF8 model file `{name}` in .kpar: {e}"))?;
         files.push((name, text));
     }
 
-    if files.is_empty() {
-        return Err("No .sysml or .kerml model files found inside .kpar archive".to_string());
-    }
-
     Ok(KparArchive {
         project_name,
-        metamodel,
+        metamodel: Some(metamodel),
         metadata_index,
         checksums,
         files,

@@ -255,10 +255,10 @@ pub(super) fn emit_member(
                 }
                 ctx.push_entry(
                     &el,
-                    MigrationVerdict::Mapped,
+                    MigrationVerdict::Approximated,
                     qn,
                     Some(current_file.to_string()),
-                    "UML Comment mapped to SysML v2 `doc` / `comment`",
+                    "UML Comment preserved as SysML v2 documentation/commentary",
                 );
             } else {
                 ctx.push_entry(
@@ -272,13 +272,13 @@ pub(super) fn emit_member(
         }
 
         V1Kind::Actor => {
-            let _ = writeln!(out, "{indent}part {local_v2};");
+            let _ = writeln!(out, "{indent}part def {local_v2};");
             ctx.push_entry(
                 &el,
                 MigrationVerdict::Mapped,
                 qn,
                 Some(current_file.to_string()),
-                "Actor mapped to `part` usage",
+                "Actor mapped to `part def` so actor associations can type valid reference ends",
             );
         }
 
@@ -326,14 +326,12 @@ pub(super) fn emit_member(
             );
         }
 
-        V1Kind::Association | V1Kind::AssociationClass | V1Kind::InformationItem => {
-            ctx.push_entry(
-                &el,
-                MigrationVerdict::Skipped,
-                None,
-                Some(current_file.to_string()),
-                "Association/InformationItem metadata realized via member properties & flows",
-            );
+        V1Kind::Association | V1Kind::AssociationClass => {
+            emit_association(ctx, &el, &local_v2, qn, indent, current_file, out);
+        }
+
+        V1Kind::InformationItem => {
+            emit_information_item(ctx, &el, &local_v2, qn, indent, current_file, out);
         }
 
         V1Kind::CallEvent | V1Kind::SignalEvent | V1Kind::TimeEvent | V1Kind::ChangeEvent => {
@@ -396,6 +394,138 @@ pub(super) fn emit_member(
             );
         }
     }
+}
+
+fn emit_association(
+    ctx: &mut EmitCtx<'_>,
+    el: &V1Element,
+    local_v2: &str,
+    qn: Option<String>,
+    indent: &str,
+    current_file: &str,
+    out: &mut String,
+) {
+    let mut end_ids: Vec<String> = el.member_end_ids.clone();
+    for child_id in &el.children_ids {
+        if ctx
+            .v1
+            .get(child_id)
+            .is_some_and(|child| child.is_association_end)
+            && !end_ids.contains(child_id)
+        {
+            end_ids.push(child_id.clone());
+        }
+    }
+    let end_id_set: BTreeSet<&str> = end_ids.iter().map(String::as_str).collect();
+    let mut emitted_ends = 0usize;
+    let spec = specializations_suffix(ctx, el, current_file);
+    let has_body = !end_ids.is_empty() || !el.children_ids.is_empty() || ctx.options.trace_ids;
+    if has_body {
+        let _ = writeln!(out, "{indent}connection def {local_v2}{spec} {{");
+        let next_indent = format!("{indent}    ");
+        ctx.emit_migration_source(out, &next_indent, el);
+        for end_id in &end_ids {
+            let Some(end) = ctx.v1.get(end_id) else {
+                continue;
+            };
+            let end_name = format_v2_name(
+                ctx.names
+                    .local_raw
+                    .get(end_id)
+                    .map(String::as_str)
+                    .unwrap_or(&end.name),
+            );
+            let type_suffix = ctx
+                .type_expr(end, current_file)
+                .map(|ty| format!(" : {ty}"))
+                .unwrap_or_else(|| " : Base::Anything".to_string());
+            let mult = format_multiplicity(end.lower.as_deref(), end.upper.as_deref());
+            let _ = writeln!(out, "{next_indent}end {end_name}{mult}{type_suffix};");
+            emitted_ends += 1;
+            if end.owner_id.as_deref() == Some(el.xmi_id.as_str()) {
+                ctx.push_entry_rule(
+                    end,
+                    "uml:AssociationEnd",
+                    MigrationVerdict::Mapped,
+                    Some(format!("{local_v2}::{end_name}")),
+                    Some(current_file.to_string()),
+                    "Association member end represented as a connection definition end",
+                );
+            }
+        }
+        for child_id in &el.children_ids {
+            if end_id_set.contains(child_id.as_str()) {
+                continue;
+            }
+            emit_member(ctx, child_id, &next_indent, current_file, out);
+        }
+        let _ = writeln!(out, "{indent}}}");
+    } else {
+        let _ = writeln!(out, "{indent}connection def {local_v2}{spec};");
+    }
+
+    let verdict = if emitted_ends >= 2 {
+        MigrationVerdict::Mapped
+    } else {
+        MigrationVerdict::Approximated
+    };
+    ctx.push_entry(
+        el,
+        verdict,
+        qn,
+        Some(current_file.to_string()),
+        if emitted_ends >= 2 {
+            "UML Association/AssociationClass represented by a connection definition and typed ends"
+        } else {
+            "UML Association/AssociationClass represented as a connection definition; member-end metadata was incomplete"
+        },
+    );
+}
+
+fn emit_information_item(
+    ctx: &mut EmitCtx<'_>,
+    el: &V1Element,
+    local_v2: &str,
+    qn: Option<String>,
+    indent: &str,
+    current_file: &str,
+    out: &mut String,
+) {
+    let mut represented = Vec::new();
+    for id in &el.represented_ids {
+        ctx.record_cross_pkg_import(id, current_file);
+        if let Some(target) = ctx.names.qname.get(id) {
+            represented.push(target.clone());
+        }
+    }
+    let spec = if represented.is_empty() {
+        String::new()
+    } else {
+        format!(" :> {}", represented.join(", "))
+    };
+    let has_body = !el.children_ids.is_empty() || ctx.options.trace_ids;
+    if has_body {
+        let _ = writeln!(out, "{indent}item def {local_v2}{spec} {{");
+        let next_indent = format!("{indent}    ");
+        ctx.emit_migration_source(out, &next_indent, el);
+        for child_id in &el.children_ids {
+            emit_member(ctx, child_id, &next_indent, current_file, out);
+        }
+        let _ = writeln!(out, "{indent}}}");
+    } else {
+        let _ = writeln!(out, "{indent}item def {local_v2}{spec};");
+    }
+    ctx.push_entry(
+        el,
+        if represented.len() == el.represented_ids.len() {
+            MigrationVerdict::Mapped
+        } else {
+            MigrationVerdict::Approximated
+        },
+        qn,
+        Some(current_file.to_string()),
+        "UML InformationItem represented by an item definition and represented classifiers",
+    );
 }
 
 pub(super) struct ClassifierEmitSpec<'a> {

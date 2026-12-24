@@ -104,6 +104,7 @@ pub(crate) fn emit_migrated_views_package(
         } else {
             None
         };
+        let emitted_absolute_layout = layout_dsl.is_some();
 
         let _ = writeln!(body, "    view {view_v2} : {std_view} {{");
         for ex in &exposes {
@@ -120,13 +121,21 @@ pub(crate) fn emit_migrated_views_package(
             source_name: diag.name.clone(),
             source_kind: format!("Diagram ({})", diag.kind.label()),
             stereotypes: Vec::new(),
-            verdict: MigrationVerdict::Mapped,
+            verdict: if emitted_absolute_layout && diag.kind != V1DiagramKind::Other {
+                MigrationVerdict::Mapped
+            } else {
+                MigrationVerdict::Approximated
+            },
+            mapping_rule: "tool:Diagram".to_string(),
+            support_level: crate::mapping::rule("tool:Diagram").support_level,
+            target_kind: crate::mapping::rule("tool:Diagram").target_kind.clone(),
+            limitations: crate::mapping::rule("tool:Diagram").limitations.clone(),
             v2_target: Some(format!("{views_pkg_v2}::{view_v2}")),
             target_file: Some(views_filename.to_string()),
-            note: if ctx.options.include_layouts {
+            note: if emitted_absolute_layout {
                 format!("Diagram migrated to `{std_view}` with absolute `@DiagramLayout` v2")
             } else {
-                format!("Diagram migrated to `{std_view}` (auto-layout)")
+                format!("Diagram migrated to `{std_view}` without absolute layout metadata")
             },
         });
     }

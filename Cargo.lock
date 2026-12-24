@@ -5903,6 +5903,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sysmlv2-syntax",
  "syssur-lang",
  "syssur-layout",
  "syssur-model",

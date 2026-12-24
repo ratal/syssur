@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "scope": "Explicit production alternatives with implementation and test or oracle evidence. Unlisted alternatives are unsupported by this audit.",
+  "evidence": [
+    {
+      "id": "generated-sysml-parser-extractor-fixture",
+      "scope": "Parser acceptance and focused DefinitionGraph extraction for Package, PartDefinition, and ConnectionUsage alternatives. It does not prove every nested EBNF branch or semantic conformance.",
+      "alternatives": [
+        "sysml-textual:ConnectionUsage:1",
+        "sysml-textual:Package:1",
+        "sysml-textual:PartDefinition:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-lang/src/lib.rs",
+          "marker": "pub fn parse_workspace"
+        },
+        {
+          "path": "crates/syssur-lang/src/extract/structure.rs",
+          "marker": "extract"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
+          "marker": "fn generated_sysml_production_fixture_parses_and_extracts()"
+        },
+        {
+          "path": "crates/syssur-lang/tests/fixtures/production_coverage/coverage.sysml",
+          "marker": "package ProductionCoverage"
+        }
+      ],
+      "oracles": []
+    },
+    {
+      "id": "generated-kerml-parser-fixture",
+      "scope": "Upstream syntax parser acceptance for concrete Package, Class, and Feature forms; Syssur extraction is not claimed.",
+      "alternatives": [
+        "kerml-textual:Class:1",
+        "kerml-textual:Feature:1",
+        "kerml-textual:Package:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
+          "marker": "parse_kerml_source"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
+          "marker": "fn generated_kerml_production_fixture_parses()"
+        },
+        {
+          "path": "crates/syssur-lang/tests/fixtures/production_coverage/coverage.kerml",
+          "marker": "package ProductionCoverage"
+        }
+      ],
+      "oracles": []
+    },
+    {
+      "id": "graphical-dependencies",
+      "scope": "Focused scene/SVG regression evidence for a binary dependency; not visual equivalence to the normative glyph.",
+      "alternatives": ["sysml-graphical:binary-dependency:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Dependency"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_03_table_01_dependencies()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_03_table_01_dependencies.scene.json"}]
+    },
+    {
+      "id": "graphical-packages",
+      "scope": "Package-folder scene/SVG regression evidence.",
+      "alternatives": ["sysml-graphical:package-node:1","sysml-graphical:package-with-name-inside:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Package"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_05_table_03_packages()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_05_table_03_packages.scene.json"}]
+    },
+    {
+      "id": "graphical-def-usage",
+      "scope": "Part definition, usage and subclassification snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:7","sysml-graphical:usage-node:9","sysml-graphical:part-def:1","sysml-graphical:part:1","sysml-graphical:subclassification:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"PartDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_06_table_04_def_usage()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_06_table_04_def_usage.scene.json"}]
+    },
+    {
+      "id": "graphical-attributes",
+      "scope": "Attribute definition and usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:2","sysml-graphical:usage-node:2","sysml-graphical:attribute-def:1","sysml-graphical:attribute:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AttributeDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_07_table_05_attributes()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_07_table_05_attributes.scene.json"}]
+    },
+    {
+      "id": "graphical-enumerations",
+      "scope": "Enumeration definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:3","sysml-graphical:enumeration-def:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"EnumerationDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_08_table_06_enumerations()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_08_table_06_enumerations.scene.json"}]
+    },
+    {
+      "id": "graphical-occurrences",
+      "scope": "Occurrence definition and event-occurrence snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:4","sysml-graphical:usage-node:7","sysml-graphical:occurrence-def:1","sysml-graphical:event-occurrence:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"EventOccurrenceUsage"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_09_table_07_occurrences()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_09_table_07_occurrences.scene.json"}]
+    },
+    {
+      "id": "graphical-items",
+      "scope": "Item definition and usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:6","sysml-graphical:usage-node:8","sysml-graphical:item-def:1","sysml-graphical:item:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ItemDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_10_table_08_items()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_10_table_08_items.scene.json"}]
+    },
+    {
+      "id": "graphical-ports",
+      "scope": "Port definition and port-boundary snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:8","sysml-graphical:usage-node:10","sysml-graphical:port-def:1","sysml-graphical:port-usage:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"PortDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_12_table_10_ports()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_12_table_10_ports.scene.json"}]
+    },
+    {
+      "id": "graphical-connections",
+      "scope": "Binding-connection and connection-usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:usage-node:11","sysml-graphical:connection:1","sysml-graphical:binding-connection:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"BindingConnector"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_13_table_11_connections()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_13_table_11_connections.scene.json"}]
+    },
+    {
+      "id": "graphical-interfaces",
+      "scope": "Interface definition/usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:11","sysml-graphical:usage-node:13","sysml-graphical:interface-def:1","sysml-graphical:interface:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"InterfaceDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_14_table_12_interfaces()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_14_table_12_interfaces.scene.json"}]
+    },
+    {
+      "id": "graphical-allocations",
+      "scope": "Allocation edge snapshot evidence.",
+      "alternatives": ["sysml-graphical:usage-node:14","sysml-graphical:allocation:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AllocationUsage"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_15_table_13_allocations()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_15_table_13_allocations.scene.json"}]
+    },
+    {
+      "id": "graphical-flows-messages",
+      "scope": "Sequence-view message snapshot evidence.",
+      "alternatives": ["sysml-graphical:message:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Message"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_16_table_14_flows_messages()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_16_table_14_flows_messages.scene.json"}]
+    },
+    {
+      "id": "graphical-actions",
+      "scope": "Action definition/usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:14","sysml-graphical:usage-node:16","sysml-graphical:action-def:1","sysml-graphical:action:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ActionDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_17_table_15_actions()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_15_actions.scene.json"}]
+    },
+    {
+      "id": "graphical-control-nodes",
+      "scope": "Start, done, fork, join, decision and merge-node snapshot evidence.",
+      "alternatives": ["sysml-graphical:fork-node:1","sysml-graphical:join-node:1","sysml-graphical:decision-node:1","sysml-graphical:merge-node:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"DecisionNode"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_17_table_16_control_nodes()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_16_control_nodes.scene.json"}]
+    },
+    {
+      "id": "graphical-states",
+      "scope": "State definition/usage and transition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:15","sysml-graphical:usage-node:18","sysml-graphical:state-def:1","sysml-graphical:state:1","sysml-graphical:transition:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"StateDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_18_table_17_states()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_18_table_17_states.scene.json"}]
+    },
+    {
+      "id": "graphical-calculations",
+      "scope": "Calculation definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:16","sysml-graphical:calc-def:1","sysml-graphical:calc:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"CalculationDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_19_table_18_calculations()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_19_table_18_calculations.scene.json"}]
+    },
+    {
+      "id": "graphical-constraints",
+      "scope": "Constraint definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:17","sysml-graphical:constraint-def:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ConstraintDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_20_table_19_constraints()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_20_table_19_constraints.scene.json"}]
+    },
+    {
+      "id": "graphical-requirements",
+      "scope": "Requirement definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:18","sysml-graphical:requirement-def:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"RequirementDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_21_table_20_requirements()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_21_table_20_requirements.scene.json"}]
+    },
+    {
+      "id": "graphical-analysis",
+      "scope": "Analysis definition and usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:20","sysml-graphical:usage-node:30","sysml-graphical:analysis-def:1","sysml-graphical:analysis:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AnalysisCaseDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_22_23_table_21_cases_analysis()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_22_23_table_21_cases_analysis.scene.json"}]
+    },
+    {
+      "id": "graphical-verification",
+      "scope": "Verification definition and usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:21","sysml-graphical:usage-node:31","sysml-graphical:verification-def:1","sysml-graphical:verification:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"VerificationCaseDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_24_table_22_verification()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_24_table_22_verification.scene.json"}]
+    },
+    {
+      "id": "graphical-use-cases",
+      "scope": "Use-case definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:22","sysml-graphical:use-case-def:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"UseCaseDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_25_table_23_use_cases()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_25_table_23_use_cases.scene.json"}]
+    },
+    {
+      "id": "graphical-views",
+      "scope": "View definition and usage snapshot evidence.",
+      "alternatives": ["sysml-graphical:definition-node:24","sysml-graphical:usage-node:36","sysml-graphical:view-def:1","sysml-graphical:view:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ViewDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_26_table_24_views()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_26_table_24_views.scene.json"}]
+    },
+    {
+      "id": "graphical-metadata",
+      "scope": "Metadata definition snapshot evidence.",
+      "alternatives": ["sysml-graphical:metadata-def:1"],
+      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"MetadataDefinition"}],
+      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_27_table_26_metadata()"}],
+      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_27_table_26_metadata.scene.json"}]
+    }
+  ]
+}

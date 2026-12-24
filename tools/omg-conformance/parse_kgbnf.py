@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Parse OMG SysML v2.0 graphical BNF (SysML-graphical-bnf.kgbnf) into structured JSON rules."""
+"""Parse the checked-out OMG SysML graphical BNF into structured JSON rules."""
 
 import argparse
 import json
 import os
 import re
 from pathlib import Path
+
+from audit_identity import derive_toolkit, git, sha256
 
 CLAUSE_RE = re.compile(r"^//\s*Clause\s+(8\.2\.3\.\d+)\s+(.*)$")
 PROD_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*=\|?\s*(.*)$")
@@ -99,6 +101,10 @@ def parse_kgbnf(release_dir: Path) -> dict:
     return {
         "schema_version": 1,
         "source": str(kgbnf_path),
+        "release_revision": git(release_dir.resolve(), "rev-parse", "HEAD"),
+        "toolkit_revision": derive_toolkit()["revision"],
+        "source_sha256": sha256(kgbnf_path),
+        "scope_note": "Graphical BNF inventory; not a conformance verdict",
         "clause_count": len(sorted_clauses),
         "production_count": len(productions),
         "compartment_count": len(compartments),

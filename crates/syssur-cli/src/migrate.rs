@@ -104,7 +104,7 @@ pub struct MigrateCommandArgs {
     #[arg(long)]
     pub trace_ids: bool,
 
-    /// Exit non-zero if any elements are unmapped or validation errors occur
+    /// Require complete migration with only mapped/skipped normative or structural rules
     #[arg(long)]
     pub strict: bool,
 
@@ -198,7 +198,7 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
         dialect: args.dialect.into(),
         single_file: args.single_file,
         trace_ids: args.trace_ids,
-        strict: false, // check strictness after writing/printing report
+        strict: false, // retain the preview report; gate all persistence below
         skip_tool_profiles: !args.include_tool_profiles,
         validate: !args.no_validate,
         include_diagrams: !args.no_diagrams,
@@ -209,10 +209,17 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
     let result = migrate_bytes_with_notation(filename, &bytes, notation_xml.as_deref(), &opts)
         .map_err(|e| e.to_string())?;
 
+    let strict_accepted = result.report.is_strict_acceptable();
     let mut files_to_write = result.files.clone();
     let mut merge_plan = None;
 
-    if let Some(ref out_dir) = args.out {
+    // Preview and report the completed migration first. Strict rejection must not
+    // create an output directory or persist generated files or a report.
+    if let Some(out_dir) = args
+        .out
+        .as_ref()
+        .filter(|_| !args.strict || strict_accepted)
+    {
         std::fs::create_dir_all(out_dir).map_err(|e| {
             format!(
                 "Failed to create output directory {}: {e}",
@@ -232,7 +239,11 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
         }
     }
 
-    if let Some(ref rep_path) = args.report {
+    if let Some(rep_path) = args
+        .report
+        .as_ref()
+        .filter(|_| !args.strict || strict_accepted)
+    {
         let as_md = rep_path
             .extension()
             .and_then(|e| e.to_str())
@@ -264,14 +275,23 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
                 "files": files_to_write,
                 "merge_plan": merge_plan,
                 "report": result.report,
+                "strict": {
+                    "requested": args.strict,
+                    "accepted": strict_accepted,
+                },
             }))
             .map_err(|e| format!("Failed to serialize migration output: {e}"))?;
             println!("{output}");
         }
         CliMigrateFormat::Human => {
             let s = &result.report.summary;
+            let status = if args.strict && !strict_accepted {
+                "Strict migration rejected"
+            } else {
+                "Migrated"
+            };
             println!(
-                "Migrated `{filename}` (dialect={}, files={}): {} mapped, {} approximated, {} unmapped, {} skipped; validation: {} error(s), {} warning(s)",
+                "{status} `{filename}` (dialect={}, files={}): {} mapped, {} approximated, {} unmapped, {} skipped; validation: {} error(s), {} warning(s)",
                 result.detected_dialect.as_str(),
                 files_to_write.len(),
                 s.mapped,
@@ -281,7 +301,11 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
                 s.validation_errors,
                 s.validation_warnings
             );
-            if let Some(ref out_dir) = args.out {
+            if let Some(out_dir) = args
+                .out
+                .as_ref()
+                .filter(|_| !args.strict || strict_accepted)
+            {
                 for fname in files_to_write.keys() {
                     println!("  wrote {}", out_dir.join(fname).display());
                 }
@@ -296,15 +320,17 @@ pub fn run_migrate_command(args: &MigrateCommandArgs) -> Result<ExitCode, String
                     );
                 }
             }
-            if let Some(ref rep_path) = args.report {
+            if let Some(rep_path) = args
+                .report
+                .as_ref()
+                .filter(|_| !args.strict || strict_accepted)
+            {
                 println!("  report {}", rep_path.display());
             }
         }
     }
 
-    if args.strict
-        && (result.report.summary.unmapped > 0 || result.report.summary.validation_errors > 0)
-    {
+    if args.strict && !strict_accepted {
         Ok(ExitCode::from(1))
     } else {
         Ok(ExitCode::SUCCESS)

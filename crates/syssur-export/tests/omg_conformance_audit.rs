@@ -770,7 +770,7 @@ fn audit_workspace(
 
 fn render_markdown(report: &ConformanceReport) -> String {
     let mut md = String::new();
-    let _ = writeln!(md, "# OMG SysML v2.0 Normative Conformance Report\n");
+    let _ = writeln!(md, "# OMG Language Corpus and Rendering Audit\n");
     let _ = writeln!(md, "## Summary by Suite\n");
     let _ = writeln!(
         md,

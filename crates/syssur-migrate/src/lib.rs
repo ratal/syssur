@@ -6,6 +6,7 @@
 mod behavior_emit;
 pub mod diagrams;
 pub mod loader;
+pub mod mapping;
 pub mod report;
 pub mod transform;
 pub mod v1_ir;
@@ -15,6 +16,9 @@ pub mod workspace;
 #[cfg(test)]
 mod tests;
 
+pub use mapping::{
+    mapping_subset_manifest, MappingRule, MappingSubsetManifest, MappingSupportLevel,
+};
 pub use report::{
     MigrationEntry, MigrationReport, MigrationSummary, MigrationVerdict, ReportDiagnostic,
 };
@@ -40,7 +44,9 @@ pub enum MigrateError {
     NotationError { message: String },
     #[error("No UML/SysML model elements found in `{0}`")]
     NoModelFound(String),
-    #[error("Strict migration failed with {unmapped} unmapped element(s) and {errors} validation error(s)")]
+    #[error(
+        "Strict migration failed with {unmapped} unmapped element(s) and {errors} validation error(s); approximated, partial, and nonnormative mappings are also rejected"
+    )]
     StrictFailure { unmapped: usize, errors: usize },
 }
 
@@ -120,7 +126,7 @@ pub struct MigrateOptions {
     pub single_file: bool,
     /// Emit ambient `@MigrationSource { xmiId = "..."; ... }` annotations inside migrated elements.
     pub trace_ids: bool,
-    /// Fail if unmapped elements remain or post-migration validation reports errors.
+    /// Fail on unmapped, approximated, partial/nonnormative, or validation-error outcomes.
     pub strict: bool,
     /// Skip standard UML/SysML libraries and tool customization profiles cleanly.
     pub skip_tool_profiles: bool,
@@ -212,9 +218,7 @@ fn finalize_migration(
     options: &MigrateOptions,
 ) -> Result<MigrationResult, MigrateError> {
     let result = transform::transform_model(&v1, options);
-    if options.strict
-        && (result.report.summary.unmapped > 0 || result.report.summary.validation_errors > 0)
-    {
+    if options.strict && !result.report.is_strict_acceptable() {
         return Err(MigrateError::StrictFailure {
             unmapped: result.report.summary.unmapped,
             errors: result.report.summary.validation_errors,

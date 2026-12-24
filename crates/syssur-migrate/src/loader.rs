@@ -537,6 +537,7 @@ fn walk_uml_element(
     let is_service = attr_any(node, &["isService"])
         .map(|v| !v.eq_ignore_ascii_case("false"))
         .unwrap_or(true);
+    let is_association_end = tag == "ownedEnd";
     let visibility = attr_any(node, &["visibility"])
         .unwrap_or("public")
         .to_string();
@@ -586,7 +587,9 @@ fn walk_uml_element(
     let redefined_ids = collect_refs_for_child_tag(node, "redefinedProperty");
     let client_ids = collect_refs_for_child_tag(node, "client");
     let supplier_ids = collect_refs_for_child_tag(node, "supplier");
+    let member_end_ids = collect_refs_for_child_tag(node, "memberEnd");
     let conveyed_ids = collect_refs_for_child_tag(node, "conveyed");
+    let represented_ids = collect_refs_for_child_tag(node, "represented");
     let info_source_ids = collect_refs_for_child_tag(node, "informationSource");
     let info_target_ids = collect_refs_for_child_tag(node, "informationTarget");
     let annotated_ids = collect_refs_for_child_tag(node, "annotatedElement");
@@ -797,6 +800,7 @@ fn walk_uml_element(
             is_abstract,
             is_conjugated,
             is_service,
+            is_association_end,
             visibility,
             aggregation,
             direction,
@@ -810,8 +814,10 @@ fn walk_uml_element(
             redefined_ids,
             client_ids,
             supplier_ids,
+            member_end_ids,
             connector_ends,
             conveyed_ids,
+            represented_ids,
             info_source_ids,
             info_target_ids,
             annotated_ids,

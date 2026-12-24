@@ -457,6 +457,7 @@ pub(crate) fn show_migrate_modal(
             // 3. Preview & Interactive Migration Report
             if let Some(ref prev) = state.preview {
                 let s = &prev.report.summary;
+                let apply_accepted = prev.report.is_apply_acceptable();
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut state.preview_tab, MigratePreviewTab::Report, "Migration Report");
                     ui.selectable_value(
@@ -482,6 +483,13 @@ pub(crate) fn show_migrate_modal(
                         .small()
                         .color(err_col),
                     );
+                    if !apply_accepted {
+                        ui.label(
+                            RichText::new("Apply blocked: migration is incomplete or has validation errors")
+                                .small()
+                                .color(Color32::from_rgb(235, 95, 95)),
+                        );
+                    }
                 });
 
                 match state.preview_tab {
@@ -665,7 +673,7 @@ pub(crate) fn show_migrate_modal(
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let apply_enabled = !prev.files.is_empty();
+                        let apply_enabled = !prev.files.is_empty() && prev.report.is_apply_acceptable();
                         if ui
                             .add_enabled(apply_enabled, egui::Button::new(tr(locale, TextKey::MigrateApply)))
                             .clicked()

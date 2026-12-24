@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "specification": "OMG SysML v2 Part 2b migration subset",
+  "scope": "Implemented by syssur-migrate; this is intentionally not a conformance claim for the complete Part 2b specification.",
+  "rules": {
+    "uml:Association": {
+      "source_kind": "uml:Association",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Connections"],
+      "target_kind": "connection def",
+      "limitations": [
+        "Association navigation and compositional semantics are represented only when member-end type and multiplicity information is present.",
+        "UML n-ary association ordering is retained, but SysML v2 semantic-graph extraction only materializes binary definition edges."
+      ]
+    },
+    "uml:AssociationClass": {
+      "source_kind": "uml:AssociationClass",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Connections"],
+      "target_kind": "connection def with owned features",
+      "limitations": [
+        "The classifier and relationship aspects share a connection definition.",
+        "Association navigation is limited by available member-end metadata."
+      ]
+    },
+    "uml:AssociationEnd": {
+      "source_kind": "uml:Property",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Connections"],
+      "target_kind": "connection definition end",
+      "limitations": [
+        "Association-end ownership, derivation, and navigability are represented only where valid in the target connection definition."
+      ]
+    },
+    "uml:InformationItem": {
+      "source_kind": "uml:InformationItem",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "item def",
+      "limitations": [
+        "represented classifiers become specializations when resolvable; UML information-item conveying semantics require a separate InformationFlow."
+      ]
+    },
+    "uml:Constraint.expression": {
+      "source_kind": "uml:Constraint",
+      "support_level": "normative",
+      "dependencies": [],
+      "target_kind": "assert constraint with result expression",
+      "limitations": [
+        "Only expressions in the common UML/OCL and SysML v2 Boolean expression subset are emitted directly."
+      ]
+    },
+    "uml:Constraint.textual": {
+      "source_kind": "uml:Constraint",
+      "support_level": "nonnormative",
+      "dependencies": [],
+      "target_kind": "assert constraint with textual representation",
+      "limitations": [
+        "An expression outside the accepted target-language subset is preserved as a TextualRepresentation and is not executable in SysML v2.",
+        "The source expression is never replaced with a true constraint."
+      ]
+    },
+    "sysml:DeriveReqt": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "normative",
+      "dependencies": ["RequirementDerivation::Derivation"],
+      "target_kind": "#derivation connection",
+      "limitations": [
+        "Requires one resolvable derived client requirement and one resolvable original supplier requirement."
+      ]
+    },
+    "sysml:Trace": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "nonnormative",
+      "dependencies": ["SysMLv1Library::SysMLv1Trace"],
+      "target_kind": "#trace dependency",
+      "limitations": [
+        "SysML v2 has no native Trace relationship kind; the migration preserves endpoints and applies Syssur's SysMLv1Library trace metadata."
+      ]
+    },
+    "sysml:Verify.embedded": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "normative",
+      "dependencies": ["SysMLv2::Verification"],
+      "target_kind": "objective verify",
+      "limitations": [
+        "Used when the source client is a TestCase mapped to a verification definition."
+      ]
+    },
+    "sysml:Verify.dependency": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "nonnormative",
+      "dependencies": ["SysMLv1Library::SysMLv1Verify"],
+      "target_kind": "#verify dependency",
+      "limitations": [
+        "A Verify whose client is not a TestCase cannot be emitted as a RequirementVerificationMembership; it is retained as an annotated dependency."
+      ]
+    },
+    "sysml:Allocate": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "normative",
+      "dependencies": ["SysMLv2::Allocation"],
+      "target_kind": "allocation usage",
+      "limitations": [
+        "Requires resolvable source and target references. Allocation direction is client to supplier."
+      ]
+    },
+    "sysml:Allocate.dependency": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "nonnormative",
+      "dependencies": ["SysMLv1Library::SysMLv1Allocate"],
+      "target_kind": "#v1allocate dependency",
+      "limitations": [
+        "Native allocation requires feature usages as endpoints; classifier-to-classifier or otherwise non-feature allocations are retained only as annotated dependencies."
+      ]
+    },
+    "sysml:Refine": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Dependency"],
+      "target_kind": "#refinement dependency",
+      "limitations": []
+    },
+    "sysml:Satisfy": {
+      "source_kind": "uml:Abstraction",
+      "support_level": "normative",
+      "dependencies": ["SysMLv2::Requirement"],
+      "target_kind": "satisfy usage",
+      "limitations": []
+    },
+    "uml:Dependency": {
+      "source_kind": "uml:Dependency",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "dependency",
+      "limitations": [
+        "UML stereotype semantics not represented by a dedicated native SysML v2 relationship remain dependency annotations."
+      ]
+    },
+    "uml:Model": {
+      "source_kind": "uml:Model",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "package",
+      "limitations": ["The UML model is represented by a namespace package."]
+    },
+    "uml:Package": {
+      "source_kind": "uml:Package",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "package",
+      "limitations": []
+    },
+    "uml:Comment": {
+      "source_kind": "uml:Comment",
+      "support_level": "partial",
+      "dependencies": [],
+      "target_kind": "doc or comment",
+      "limitations": ["UML comment ownership and presentation order are normalized."]
+    },
+    "uml:Class": {
+      "source_kind": "uml:Class",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "part def, port def, requirement, verification def, constraint def, or occurrence def",
+      "limitations": ["The target definition is selected from applied SysML v1 stereotypes."]
+    },
+    "uml:DataType": {
+      "source_kind": "uml:DataType",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Attributes"],
+      "target_kind": "attribute def",
+      "limitations": ["UML properties are mapped as owned attributes; unsupported datatype constraints remain report limitations."]
+    },
+    "uml:PrimitiveType": {
+      "source_kind": "uml:PrimitiveType",
+      "support_level": "structural",
+      "dependencies": ["ScalarValues"],
+      "target_kind": "attribute def or ScalarValues specialization",
+      "limitations": ["Primitive names are resolved against the embedded standard library when available."]
+    },
+    "uml:Enumeration": {
+      "source_kind": "uml:Enumeration",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Enumerations"],
+      "target_kind": "enum def",
+      "limitations": []
+    },
+    "uml:EnumerationLiteral": {
+      "source_kind": "uml:EnumerationLiteral",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Enumerations"],
+      "target_kind": "enum usage",
+      "limitations": ["Literal ordering follows the source ownership order."]
+    },
+    "uml:Signal": {
+      "source_kind": "uml:Signal",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Items"],
+      "target_kind": "item def",
+      "limitations": ["Signal attributes are mapped as item attributes; UML event reception semantics are not claimed."]
+    },
+    "uml:Property": {
+      "source_kind": "uml:Property",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Parts"],
+      "target_kind": "part, attribute, item, or reference usage",
+      "limitations": ["Target usage kind is selected from aggregation, typing, direction, and applied stereotype metadata."]
+    },
+    "uml:Port": {
+      "source_kind": "uml:Port",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Ports"],
+      "target_kind": "port usage",
+      "limitations": ["FullPort and FlowPort-specific legacy semantics are retained only when representable or annotated."]
+    },
+    "uml:Connector": {
+      "source_kind": "uml:Connector",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Connections"],
+      "target_kind": "connection or binding connector usage",
+      "limitations": ["N-ary connectors and unsupported end metadata are outside the current structural subset."]
+    },
+    "uml:InformationFlow": {
+      "source_kind": "uml:InformationFlow",
+      "support_level": "structural",
+      "dependencies": ["SysMLv2::Flows"],
+      "target_kind": "flow usage",
+      "limitations": ["Requires resolvable source and target ends; conveyed item selection uses the first resolvable conveyed classifier."]
+    },
+    "uml:InstanceSpecification": {
+      "source_kind": "uml:InstanceSpecification",
+      "support_level": "structural",
+      "dependencies": [],
+      "target_kind": "individual usage",
+      "limitations": ["Slot values are retained only when a supported scalar or reference representation is available."]
+    },
+    "uml:Behavior": {
+      "source_kind": "uml:Behavior",
+      "support_level": "partial",
+      "dependencies": [],
+      "target_kind": "behavioral definition or parent-owned element",
+      "limitations": ["Body semantics, execution scripts, and unsupported pseudostates may be retained only as structured documentation."]
+    },
+    "uml:Element.unclassified": {
+      "source_kind": "uml:Element",
+      "support_level": "unavailable",
+      "dependencies": [],
+      "target_kind": null,
+      "limitations": ["No implemented Part 2b mapping rule applies to this element in the current subset."]
+    },
+    "tool:Profile.skip": {
+      "source_kind": "tool profile or standard library",
+      "support_level": "unavailable",
+      "dependencies": [],
+      "target_kind": null,
+      "limitations": ["Intentionally skipped ambient/tooling content; this disposition is not a source-model semantic transformation."]
+    },
+    "tool:Diagram": {
+      "source_kind": "tool diagram",
+      "support_level": "partial",
+      "dependencies": ["syssur-layout annotations"],
+      "target_kind": "view and diagram-layout metadata",
+      "limitations": ["Diagram migration is tool-specific and outside normative Part 2b model transformation."]
+    }
+  }
+}

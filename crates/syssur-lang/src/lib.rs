@@ -93,7 +93,7 @@ pub fn is_stdlib_prepared() -> bool {
     PREPARED_STDLIB.get().is_some()
 }
 
-const SYSSUR_AMBIENT_NAME: &str = "syssur-ambient/DiagramLayout.sysml";
+const SYSSUR_AMBIENT_NAME: &str = "syssur-ambient/SysMLv1Library.sysml";
 const SYSSUR_AMBIENT_METADATA: &str = "metadata def DiagramLayout {
     attribute data : ScalarValues::String;
 }
@@ -116,6 +116,15 @@ metadata def MigrationSource {
     attribute xmiId : ScalarValues::String;
     attribute sourceKind : ScalarValues::String;
     attribute dialect : ScalarValues::String;
+}
+metadata def <trace> SysMLv1Trace {
+    attribute mappingRule : ScalarValues::String;
+}
+metadata def <v1verify> SysMLv1Verify {
+    attribute mappingRule : ScalarValues::String;
+}
+metadata def <v1allocate> SysMLv1Allocate {
+    attribute mappingRule : ScalarValues::String;
 }
 ";
 

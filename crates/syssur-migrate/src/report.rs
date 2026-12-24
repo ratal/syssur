@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
+use crate::mapping::MappingSupportLevel;
+
 // Formatting into String is infallible; ignored fmt results below are intentional.
 
 /// Classification of how a single SysML v1 source element was handled during migration.
@@ -37,9 +39,25 @@ pub struct MigrationEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stereotypes: Vec<String>,
     pub verdict: MigrationVerdict,
+    #[serde(default = "default_mapping_rule")]
+    pub mapping_rule: String,
+    #[serde(default = "default_support_level")]
+    pub support_level: MappingSupportLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limitations: Vec<String>,
     pub v2_target: Option<String>,
     pub target_file: Option<String>,
     pub note: String,
+}
+
+fn default_mapping_rule() -> String {
+    "uml:Element.unclassified".to_string()
+}
+
+fn default_support_level() -> MappingSupportLevel {
+    MappingSupportLevel::Unavailable
 }
 
 /// Aggregate counts for a migration run.
@@ -78,8 +96,20 @@ pub struct MigrationReport {
 
 impl MigrationReport {
     pub fn recompute_summary(&mut self, files_generated: usize) {
+        self.recompute_summary_for_inventory(files_generated, self.entries.len());
+    }
+
+    /// Recomputes aggregate counts using the source inventory established by the loader.
+    ///
+    /// Diagram and other derived report rows are still classified, but the source
+    /// element total is deliberately not inferred from report rows.
+    pub fn recompute_summary_for_inventory(
+        &mut self,
+        files_generated: usize,
+        total_source_elements: usize,
+    ) {
         let mut s = MigrationSummary {
-            total_source_elements: self.entries.len(),
+            total_source_elements,
             files_generated,
             validation_errors: self
                 .diagnostics
@@ -102,6 +132,37 @@ impl MigrationReport {
             }
         }
         self.summary = s;
+    }
+
+    /// Returns `true` when the report is internally complete and passes strict migration rules.
+    pub fn is_strict_acceptable(&self) -> bool {
+        let classified = self.summary.mapped
+            + self.summary.approximated
+            + self.summary.unmapped
+            + self.summary.skipped;
+        classified == self.summary.total_source_elements
+            && self.summary.unmapped == 0
+            && self.summary.validation_errors == 0
+            && self.entries.iter().all(|entry| {
+                entry.verdict == MigrationVerdict::Skipped
+                    || (entry.verdict == MigrationVerdict::Mapped
+                        && matches!(
+                            entry.support_level,
+                            MappingSupportLevel::Normative | MappingSupportLevel::Structural
+                        ))
+            })
+    }
+
+    /// Accepts a complete, validated migration while retaining explicit warnings for
+    /// approximated or nonnormative mappings.
+    pub fn is_apply_acceptable(&self) -> bool {
+        let classified = self.summary.mapped
+            + self.summary.approximated
+            + self.summary.unmapped
+            + self.summary.skipped;
+        classified == self.summary.total_source_elements
+            && self.summary.unmapped == 0
+            && self.summary.validation_errors == 0
     }
 
     pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
@@ -136,9 +197,12 @@ impl MigrationReport {
         let _ = writeln!(out, "## Element Mappings\n");
         let _ = writeln!(
             out,
-            "| Verdict | Source Element | Kind / Stereotypes | `xmi:id` | SysML v2 Target | Notes |"
+            "| Verdict | Support | Rule | Source Element | Kind / Stereotypes | `xmi:id` | Target Kind | SysML v2 Target | Limitations / Notes |"
         );
-        let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- | :--- |");
+        let _ = writeln!(
+            out,
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+        );
         for e in &self.entries {
             let stereo = if e.stereotypes.is_empty() {
                 e.source_kind.clone()
@@ -150,16 +214,25 @@ impl MigrationReport {
                 .as_deref()
                 .map(|t| format!("`{t}`"))
                 .unwrap_or_else(|| "—".to_string());
-            let note = e.note.replace('|', "\\|").replace('\n', " ");
+            let limitations = e
+                .limitations
+                .iter()
+                .chain(std::iter::once(&e.note))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
             let _ = writeln!(
                 out,
-                "| `{}` | `{}` | {} | `{}` | {} | {} |",
+                "| `{}` | `{:?}` | `{}` | `{}` | {} | `{}` | {} | {} | {} |",
                 e.verdict.as_str(),
+                e.support_level,
+                e.mapping_rule,
                 e.source_name.replace('|', "\\|"),
                 stereo.replace('|', "\\|"),
                 e.xmi_id.replace('|', "\\|"),
+                e.target_kind.as_deref().unwrap_or("—").replace('|', "\\|"),
                 target,
-                note
+                limitations.replace('|', "\\|")
             );
         }
 

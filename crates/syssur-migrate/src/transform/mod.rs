@@ -1,3 +1,4 @@
+use crate::mapping::{rule, rule_id_for_element};
 use crate::report::{MigrationEntry, MigrationReport, MigrationVerdict, ReportDiagnostic};
 use crate::v1_ir::{AggregationKind, V1ConnectorEnd, V1Element, V1Kind, V1Model, V1SlotValue};
 use crate::{MigrateOptions, MigrationResult};
@@ -86,7 +87,27 @@ impl<'a> EmitCtx<'a> {
         target_file: Option<String>,
         note: impl Into<String>,
     ) {
-        self.entries.push(MigrationEntry {
+        self.push_entry_rule(
+            el,
+            rule_id_for_element(el),
+            verdict,
+            v2_target,
+            target_file,
+            note,
+        );
+    }
+
+    pub(crate) fn push_entry_rule(
+        &mut self,
+        el: &V1Element,
+        mapping_rule: &str,
+        verdict: MigrationVerdict,
+        v2_target: Option<String>,
+        target_file: Option<String>,
+        note: impl Into<String>,
+    ) {
+        let mapping = rule(mapping_rule);
+        let entry = MigrationEntry {
             xmi_id: el.xmi_id.clone(),
             source_name: if el.name.is_empty() {
                 el.raw_type.clone()
@@ -96,10 +117,95 @@ impl<'a> EmitCtx<'a> {
             source_kind: el.kind.label().to_string(),
             stereotypes: el.stereotype_names(),
             verdict,
+            mapping_rule: mapping_rule.to_string(),
+            support_level: mapping.support_level,
+            target_kind: mapping.target_kind.clone(),
+            limitations: mapping.limitations.clone(),
             v2_target,
             target_file,
             note: note.into(),
-        });
+        };
+        if self.v1.elements.contains_key(&el.xmi_id) {
+            if let Some(previous) = self
+                .entries
+                .iter_mut()
+                .find(|candidate| candidate.xmi_id == entry.xmi_id)
+            {
+                *previous = entry;
+                return;
+            }
+        }
+        self.entries.push(entry);
+    }
+
+    fn reconcile_source_elements(&mut self) {
+        for el in self.v1.elements.values() {
+            if self.entries.iter().any(|entry| entry.xmi_id == el.xmi_id) {
+                continue;
+            }
+            let (verdict, note) = match el.kind {
+                V1Kind::Property
+                    if el
+                        .owner_id
+                        .as_deref()
+                        .and_then(|id| self.v1.get(id))
+                        .is_some_and(|owner| {
+                            matches!(owner.kind, V1Kind::Association | V1Kind::AssociationClass)
+                        }) =>
+                {
+                    (
+                        MigrationVerdict::Skipped,
+                        "Association end represented by the relationship's member usages",
+                    )
+                }
+                V1Kind::Parameter => (
+                    MigrationVerdict::Mapped,
+                    "Parameter represented by its owning operation or behavior",
+                ),
+                V1Kind::Slot => (
+                    MigrationVerdict::Mapped,
+                    "Slot represented by nested instance usage values",
+                ),
+                V1Kind::ActivityParameterNode
+                | V1Kind::InputPin
+                | V1Kind::OutputPin
+                | V1Kind::MessageOccurrenceSpecification => (
+                    MigrationVerdict::Mapped,
+                    "Element represented as part of its owning behavior mapping",
+                ),
+                V1Kind::Region => (
+                    MigrationVerdict::Approximated,
+                    "Region container represented by its containing state structure",
+                ),
+                V1Kind::CombinedFragment | V1Kind::InteractionOperand => (
+                    MigrationVerdict::Approximated,
+                    "Interaction grouping/operator preserved as structured documentation",
+                ),
+                V1Kind::Trigger
+                | V1Kind::CallEvent
+                | V1Kind::SignalEvent
+                | V1Kind::TimeEvent
+                | V1Kind::ChangeEvent
+                | V1Kind::OpaqueBehavior
+                | V1Kind::BehaviorExecutionSpecification
+                | V1Kind::Profile => (
+                    MigrationVerdict::Skipped,
+                    "Auxiliary UML element consumed by, or omitted from, its owning mapping",
+                ),
+                _ => (
+                    MigrationVerdict::Unmapped,
+                    "Loaded source element was not handled by the migration emitter",
+                ),
+            };
+            let target_file = self.names.target_file.get(&el.xmi_id).cloned();
+            self.push_entry(
+                el,
+                verdict,
+                self.names.qname.get(&el.xmi_id).cloned(),
+                target_file,
+                note,
+            );
+        }
     }
 }
 
@@ -147,6 +253,14 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
             source_kind: sk.kind.clone(),
             stereotypes: Vec::new(),
             verdict: MigrationVerdict::Skipped,
+            mapping_rule: "tool:Profile.skip".to_string(),
+            support_level: crate::mapping::rule("tool:Profile.skip").support_level,
+            target_kind: crate::mapping::rule("tool:Profile.skip")
+                .target_kind
+                .clone(),
+            limitations: crate::mapping::rule("tool:Profile.skip")
+                .limitations
+                .clone(),
             v2_target: None,
             target_file: None,
             note: sk.reason.clone(),
@@ -341,6 +455,26 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
             files.insert(target_views_file, views_src);
         }
     }
+    if !options.include_diagrams {
+        for diagram in &v1.diagrams {
+            ctx.entries.push(MigrationEntry {
+                xmi_id: diagram.id.clone(),
+                source_name: diagram.name.clone(),
+                source_kind: format!("Diagram ({})", diagram.kind.label()),
+                stereotypes: Vec::new(),
+                verdict: MigrationVerdict::Skipped,
+                mapping_rule: "tool:Diagram".to_string(),
+                support_level: crate::mapping::rule("tool:Diagram").support_level,
+                target_kind: crate::mapping::rule("tool:Diagram").target_kind.clone(),
+                limitations: crate::mapping::rule("tool:Diagram").limitations.clone(),
+                v2_target: None,
+                target_file: None,
+                note: "Diagram migration disabled by migration options".to_string(),
+            });
+        }
+    }
+
+    ctx.reconcile_source_elements();
 
     // Post-migration validation against bundled OMG 2026-10 stdlib via `syssur-lang`.
     let mut validation_diagnostics = Vec::new();
@@ -376,7 +510,8 @@ pub fn transform_model(v1: &V1Model, options: &MigrateOptions) -> MigrationResul
         entries: ctx.entries,
         diagnostics: report_diagnostics,
     };
-    report.recompute_summary(files.len());
+    let source_inventory = v1.elements.len() + v1.skipped.len() + v1.diagrams.len();
+    report.recompute_summary_for_inventory(files.len(), source_inventory);
 
     MigrationResult {
         detected_dialect: v1.detected_dialect,

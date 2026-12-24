@@ -15,7 +15,7 @@ fn parse_scene(file: &str, src: &str, root: &str, kind: ViewKind) -> DiagramScen
 }
 
 #[test]
-fn table_11_connection_def_renders_end_roles_and_multiplicities_without_redundant_box() {
+fn table_11_connection_def_renders_node_and_end_roles_and_multiplicities() {
     let scene = parse_scene(
         "table11_def.sysml",
         r#"
@@ -33,12 +33,31 @@ package Table11Def {
     );
 
     assert!(
-        !scene
+        scene
             .layout
             .nodes
             .values()
             .any(|n| n.label == "ConnectionDef1"),
-        "pure binary connection def should render as Table 11 edge, not floating box"
+        "connection def should remain a graphical node"
+    );
+    let (connection_key, _) = scene
+        .layout
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label == "ConnectionDef1")
+        .expect("ConnectionDef1 node");
+    let connection_meta = scene
+        .meta
+        .get(connection_key)
+        .expect("ConnectionDef1 metadata");
+    assert_eq!(connection_meta.stereotype, "«connection def»");
+    assert!(
+        connection_meta
+            .attributes
+            .iter()
+            .any(|attr| attr.contains("end1") && attr.contains("Part1")),
+        "connection node missing end1: {:?}",
+        connection_meta.attributes
     );
     let edge = scene
         .layout

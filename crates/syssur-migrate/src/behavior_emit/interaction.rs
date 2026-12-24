@@ -140,7 +140,11 @@ pub(crate) fn emit_interaction(
         );
         ctx.push_entry(
             ch,
-            MigrationVerdict::Mapped,
+            if sort_comment.is_empty() {
+                MigrationVerdict::Mapped
+            } else {
+                MigrationVerdict::Approximated
+            },
             qn.as_ref().map(|p| format!("{p}::{msg_v2}")),
             Some(current_file.to_string()),
             "Message mapped to SysML v2 `message`",
@@ -435,10 +439,10 @@ pub(crate) fn emit_use_case(
                 );
                 ctx.push_entry(
                     ext,
-                    MigrationVerdict::Mapped,
+                    MigrationVerdict::Approximated,
                     Some(format!("extend {target_qn}")),
                     Some(current_file.to_string()),
-                    "UseCase Extend preserved in `use case def`",
+                    "UseCase Extend preserved as documentation in `use case def`",
                 );
             }
         }

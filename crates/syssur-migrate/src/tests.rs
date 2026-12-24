@@ -71,6 +71,40 @@ const OMG_XMI_FIXTURE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </xmi:XMI>"#;
 
 #[test]
+fn mapping_subset_manifest_is_machine_readable_and_bounded() {
+    let manifest = crate::mapping_subset_manifest();
+    assert_eq!(manifest.schema_version, 1);
+    for required in [
+        "uml:Association",
+        "uml:AssociationClass",
+        "uml:InformationItem",
+        "uml:Constraint.expression",
+        "uml:Constraint.textual",
+        "sysml:DeriveReqt",
+        "sysml:Trace",
+        "sysml:Verify.embedded",
+        "sysml:Verify.dependency",
+        "sysml:Allocate",
+        "sysml:Allocate.dependency",
+    ] {
+        let rule = manifest
+            .rules
+            .get(required)
+            .unwrap_or_else(|| panic!("missing required mapping rule {required}"));
+        assert!(!rule.source_kind.is_empty());
+        assert!(rule.target_kind.is_some() || !rule.dependencies.is_empty());
+    }
+    assert_eq!(
+        manifest.rules["uml:Constraint.textual"].support_level,
+        crate::MappingSupportLevel::Nonnormative
+    );
+    assert_eq!(
+        manifest.rules["uml:Element.unclassified"].support_level,
+        crate::MappingSupportLevel::Unavailable
+    );
+}
+
+#[test]
 fn malformed_input_is_reported_as_typed_failure() {
     let err = migrate_bytes("broken.xmi", b"\xff\xfe", &MigrateOptions::default())
         .expect_err("invalid UTF-8 must fail");
@@ -84,6 +118,64 @@ fn malformed_input_is_reported_as_typed_failure() {
     )
     .expect_err("malformed notation must fail");
     assert!(matches!(err, MigrateError::NotationError { .. }));
+}
+
+#[test]
+fn report_exhaustively_accounts_for_loaded_elements_and_strict_failure() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+         xmlns:uml="http://www.omg.org/spec/UML/20131001">
+  <uml:Model xmi:id="model" name="AuditModel">
+    <ownedComment xmi:type="uml:Comment" xmi:id="comment" body="Migration note"/>
+    <packagedElement xmi:type="uml:Artifact" xmi:id="unsupported" name="ExternalArtifact"/>
+  </uml:Model>
+</xmi:XMI>"#;
+
+    let preview = migrate_xml("audit.xmi", xml, &MigrateOptions::default())
+        .expect("non-strict migration is a preview");
+    assert_eq!(preview.report.summary.total_source_elements, 3);
+    assert_eq!(
+        preview.report.summary.mapped
+            + preview.report.summary.approximated
+            + preview.report.summary.unmapped
+            + preview.report.summary.skipped,
+        3
+    );
+    for id in ["model", "comment", "unsupported"] {
+        assert_eq!(
+            preview
+                .report
+                .entries
+                .iter()
+                .filter(|entry| entry.xmi_id == id)
+                .count(),
+            1,
+            "source id {id} must have exactly one disposition"
+        );
+    }
+    assert_eq!(
+        preview
+            .report
+            .entries
+            .iter()
+            .find(|entry| entry.xmi_id == "comment")
+            .expect("comment entry")
+            .verdict,
+        MigrationVerdict::Approximated
+    );
+    assert!(!preview.report.is_strict_acceptable());
+
+    let strict = MigrateOptions {
+        strict: true,
+        ..Default::default()
+    };
+    assert!(matches!(
+        migrate_xml("audit.xmi", xml, &strict),
+        Err(MigrateError::StrictFailure {
+            unmapped: 1,
+            errors: 0
+        })
+    ));
 }
 
 const PAPYRUS_UML_FIXTURE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -613,6 +705,9 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
             </mdElement>
           </mdOwnedViews>
         </ownedDiagram>
+        <ownedDiagram xmi:id="diag_empty" name="EmptyDiagram" type="SysML Block Definition Diagram" ownerOfDiagram="cm_root">
+          <mdOwnedViews/>
+        </ownedDiagram>
       </modelExtension>
     </xmi:Extension>
   </uml:Model>
@@ -660,6 +755,16 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
         syssur_layout::Point2 { x: 320.0, y: 60.0 }
     );
     assert_eq!(ov.node_sizes["CameoSys::Battery"], (220.0, 90.0));
+    let empty_layout = res_cameo
+        .report
+        .entries
+        .iter()
+        .find(|entry| entry.xmi_id == "diag_empty")
+        .expect("empty diagram report entry");
+    assert_eq!(empty_layout.verdict, MigrationVerdict::Approximated);
+    assert!(empty_layout
+        .note
+        .contains("without absolute layout metadata"));
 
     // Toggle tests: include_layouts=false keeps views.sysml without @DiagramLayout; include_diagrams=false omits views.sysml
     let no_layouts = migrate_bytes(
@@ -673,6 +778,14 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
     .expect("no_layouts");
     assert!(no_layouts.files.contains_key("views.sysml"));
     assert!(!no_layouts.files["views.sysml"].contains("@DiagramLayout"));
+    assert!(
+        no_layouts
+            .report
+            .entries
+            .iter()
+            .any(|entry| entry.xmi_id == "diag_bdd"
+                && entry.verdict == MigrationVerdict::Approximated)
+    );
 
     let no_diagrams = migrate_bytes(
         "power.mdzip",
@@ -684,6 +797,23 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
     )
     .expect("no_diagrams");
     assert!(!no_diagrams.files.contains_key("views.sysml"));
+    assert_eq!(
+        no_diagrams
+            .report
+            .entries
+            .iter()
+            .filter(|entry| entry.xmi_id == "diag_bdd")
+            .map(|entry| entry.verdict)
+            .collect::<Vec<_>>(),
+        vec![MigrationVerdict::Skipped]
+    );
+    assert_eq!(
+        no_diagrams.report.summary.total_source_elements,
+        no_diagrams.report.summary.mapped
+            + no_diagrams.report.summary.approximated
+            + no_diagrams.report.summary.unmapped
+            + no_diagrams.report.summary.skipped
+    );
 
     // 2. Papyrus .zip bundle (.uml + .notation)
     let papyrus_uml = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -801,4 +931,272 @@ fn cameo_papyrus_and_ea_diagrams_emit_views_sysml_with_v2_layout_and_toggles() {
         ea_src.contains("n:EaModel::Fusion@240,100[180x90]"),
         "got:\n{ea_src}"
     );
+}
+
+#[test]
+fn part_2b_subset_preserves_constraints_associations_items_and_relationship_semantics() {
+    use sysmlv2_syntax::ast::{DefKind, Member, MemberKind, UsageKind};
+    use syssur_model::RelationshipKind;
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+         xmlns:uml="http://www.omg.org/spec/UML/20131001"
+         xmlns:sysml="http://www.omg.org/spec/SysML/20181001/SysML">
+  <uml:Model xmi:id="model" name="SubsetModel">
+    <packagedElement xmi:type="uml:Class" xmi:id="a" name="Logical">
+      <ownedAttribute xmi:type="uml:Property" xmi:id="logical_item" name="logicalItem"/>
+    </packagedElement>
+    <packagedElement xmi:type="uml:Class" xmi:id="b" name="Physical">
+      <ownedAttribute xmi:type="uml:Property" xmi:id="physical_item" name="physicalItem"/>
+    </packagedElement>
+    <ownedAttribute xmi:type="uml:Property" xmi:id="mass" name="mass">
+      <type href="http://www.omg.org/spec/UML/20161101/PrimitiveTypes.xmi#Real"/>
+    </ownedAttribute>
+    <packagedElement xmi:type="uml:Class" xmi:id="original" name="OriginalRequirement"/>
+    <packagedElement xmi:type="uml:Class" xmi:id="derived" name="DerivedRequirement"/>
+    <packagedElement xmi:type="uml:Association" xmi:id="assoc" name="LogicalPhysicalLink">
+      <ownedEnd xmi:type="uml:Property" xmi:id="assoc_a" name="logical" type="a">
+        <lowerValue xmi:type="uml:LiteralInteger" value="1"/>
+        <upperValue xmi:type="uml:LiteralUnlimitedNatural" value="1"/>
+      </ownedEnd>
+      <ownedEnd xmi:type="uml:Property" xmi:id="assoc_b" name="physical" type="b">
+        <lowerValue xmi:type="uml:LiteralInteger" value="0"/>
+        <upperValue xmi:type="uml:LiteralUnlimitedNatural" value="-1"/>
+      </ownedEnd>
+    </packagedElement>
+    <packagedElement xmi:type="uml:AssociationClass" xmi:id="assoc_class" name="TrackedLink">
+      <ownedEnd xmi:type="uml:Property" xmi:id="tracked_a" name="source" type="a"/>
+      <ownedEnd xmi:type="uml:Property" xmi:id="tracked_b" name="target" type="b"/>
+      <ownedAttribute xmi:type="uml:Property" xmi:id="tracking_label" name="trackingLabel">
+        <type href="http://www.omg.org/spec/UML/20161101/PrimitiveTypes.xmi#String"/>
+      </ownedAttribute>
+    </packagedElement>
+    <packagedElement xmi:type="uml:InformationItem" xmi:id="packet" name="TelemetryPacket" represented="a"/>
+    <ownedRule xmi:type="uml:Constraint" xmi:id="valid_constraint" name="PositiveMass">
+      <specification xmi:type="uml:OpaqueExpression" xmi:id="valid_expr">
+        <body>mass &gt; 0</body>
+      </specification>
+    </ownedRule>
+    <ownedRule xmi:type="uml:Constraint" xmi:id="text_constraint" name="LegacyExpression">
+      <specification xmi:type="uml:OpaqueExpression" xmi:id="text_expr">
+        <body>items-&gt;forAll(x | x.ready)</body>
+      </specification>
+    </ownedRule>
+    <packagedElement xmi:type="uml:Abstraction" xmi:id="derive" name="DerivePayload" client="derived" supplier="original"/>
+    <packagedElement xmi:type="uml:Abstraction" xmi:id="trace" name="TracePayload" client="a" supplier="original"/>
+    <packagedElement xmi:type="uml:Abstraction" xmi:id="verify" name="VerifyPayload" client="a" supplier="original"/>
+    <packagedElement xmi:type="uml:Abstraction" xmi:id="allocate" name="AllocateLogical" client="logical_item" supplier="physical_item"/>
+  </uml:Model>
+  <sysml:Block xmi:id="st_a" base_Class="a"/>
+  <sysml:Block xmi:id="st_b" base_Class="b"/>
+  <sysml:Requirement xmi:id="st_original" base_Class="original" text="Original"/>
+  <sysml:Requirement xmi:id="st_derived" base_Class="derived" text="Derived"/>
+  <sysml:DeriveReqt xmi:id="st_derive" base_Abstraction="derive"/>
+  <sysml:Trace xmi:id="st_trace" base_Abstraction="trace"/>
+  <sysml:Verify xmi:id="st_verify" base_Abstraction="verify"/>
+  <sysml:Allocate xmi:id="st_allocate" base_Abstraction="allocate"/>
+</xmi:XMI>"#;
+
+    let result = migrate_xml("subset.xmi", xml, &MigrateOptions::default())
+        .expect("Part 2b subset should migrate");
+    assert_eq!(
+        result.report.summary.validation_errors, 0,
+        "{:?}",
+        result.report.diagnostics
+    );
+
+    for (xmi_id, rule) in [
+        ("assoc", "uml:Association"),
+        ("assoc_class", "uml:AssociationClass"),
+        ("packet", "uml:InformationItem"),
+        ("valid_constraint", "uml:Constraint.expression"),
+        ("text_constraint", "uml:Constraint.textual"),
+        ("derive", "sysml:DeriveReqt"),
+        ("trace", "sysml:Trace"),
+        ("verify", "sysml:Verify.dependency"),
+        ("allocate", "sysml:Allocate"),
+    ] {
+        let entry = result
+            .report
+            .entries
+            .iter()
+            .find(|entry| entry.xmi_id == xmi_id)
+            .unwrap_or_else(|| panic!("missing report entry for {xmi_id}"));
+        assert_eq!(entry.mapping_rule, rule);
+    }
+
+    let strict = migrate_xml(
+        "subset.xmi",
+        xml,
+        &MigrateOptions {
+            strict: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        matches!(
+            strict,
+            Err(MigrateError::StrictFailure {
+                unmapped: 0,
+                errors: 0
+            })
+        ),
+        "strict mode must reject explicitly nonnormative entries"
+    );
+    assert!(
+        result.report.is_apply_acceptable(),
+        "validated non-strict migration should remain applyable with explicit limitations"
+    );
+
+    let parsed = syssur_lang::SysmlEngine::parse_workspace(&result.files);
+    assert!(parsed.graph.connections.iter().any(|edge| {
+        edge.is_definition
+            && edge.name.as_deref() == Some("LogicalPhysicalLink")
+            && edge.source_path == "Logical"
+            && edge.target_path == "Physical"
+            && edge.end_labels.as_ref().is_some_and(|labels| {
+                labels.source_role.as_deref() == Some("logical")
+                    && labels.source_multiplicity.as_deref() == Some("1")
+                    && labels.target_role.as_deref() == Some("physical")
+                    && labels.target_multiplicity.as_deref() == Some("0..*")
+            })
+    }));
+    assert!(parsed.graph.connections.iter().any(|edge| {
+        edge.kind == RelationshipKind::Derivation
+            && edge.source_path.ends_with("OriginalRequirement")
+            && edge.target_path.ends_with("DerivedRequirement")
+    }));
+    assert!(parsed
+        .graph
+        .connections
+        .iter()
+        .any(|edge| edge.kind == RelationshipKind::Allocate));
+    assert!(parsed.graph.connections.iter().any(|edge| {
+        edge.kind == RelationshipKind::Dependency
+            && edge
+                .name
+                .as_deref()
+                .is_some_and(|name| name == "TracePayload")
+    }));
+    assert!(parsed
+        .graph
+        .generic_elements
+        .values()
+        .any(|element| element.name == "TelemetryPacket"
+            && element.kind == syssur_model::SysmlElementKind::Item));
+    assert!(parsed.graph.generic_elements.values().any(|element| {
+        element.name == "PositiveMass"
+            && element
+                .result_expr
+                .as_deref()
+                .is_some_and(|expr| expr == "mass > 0")
+    }));
+
+    fn package_members<'a>(members: &'a [Member]) -> Option<&'a [Member]> {
+        members.iter().find_map(|member| match &member.kind {
+            MemberKind::Package(package) => package.body.as_deref(),
+            _ => None,
+        })
+    }
+
+    let ast = parsed
+        .parsed_units
+        .values()
+        .find(|unit| {
+            package_members(&unit.members).is_some_and(|members| {
+                members.iter().any(|member| {
+                    matches!(&member.kind, MemberKind::Definition(def)
+                        if def.kind == DefKind::Connection
+                            && def.id.name.as_ref().is_some_and(|name| name.value == "LogicalPhysicalLink"))
+                })
+            })
+        })
+        .expect("generated AST with association definition");
+    let members = package_members(&ast.members).expect("package body");
+    let association = members
+        .iter()
+        .find_map(|member| match &member.kind {
+            MemberKind::Definition(def)
+                if def
+                    .id
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.value == "LogicalPhysicalLink") =>
+            {
+                Some(def)
+            }
+            _ => None,
+        })
+        .expect("association AST");
+    let end_count = association
+        .body
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|member| matches!(&member.kind, MemberKind::Usage(usage) if usage.prefix.is_end))
+        .count();
+    assert_eq!(end_count, 2, "association must retain both typed ends");
+    let association_class = members
+        .iter()
+        .find_map(|member| match &member.kind {
+            MemberKind::Definition(def)
+                if def
+                    .id
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.value == "TrackedLink") =>
+            {
+                Some(def)
+            }
+            _ => None,
+        })
+        .expect("association-class AST");
+    let association_class_body = association_class.body.as_deref().unwrap_or_default();
+    assert_eq!(
+        association_class_body
+            .iter()
+            .filter(|member| {
+                matches!(&member.kind, MemberKind::Usage(usage) if usage.prefix.is_end)
+            })
+            .count(),
+        2,
+        "AssociationClass owned attributes must not be promoted to association ends"
+    );
+    assert!(association_class_body.iter().any(|member| {
+        matches!(&member.kind, MemberKind::Usage(usage)
+            if usage.kind == UsageKind::Attribute
+                && usage.declaration.id.name.as_ref().is_some_and(|name| name.value == "trackingLabel"))
+    }));
+    assert!(members.iter().any(|member| {
+        matches!(&member.kind, MemberKind::Usage(usage)
+            if usage.kind == UsageKind::Connection
+                && usage.prefix.metadata.iter().any(|meta| meta.to_display_string().ends_with("derivation")))
+    }));
+    let textual_constraint = members
+        .iter()
+        .find_map(|member| match &member.kind {
+            MemberKind::Usage(usage)
+                if usage.kind == UsageKind::AssertConstraint
+                    && usage
+                        .declaration
+                        .id
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| name.value == "LegacyExpression") =>
+            {
+                usage.body.as_deref()
+            }
+            _ => None,
+        })
+        .expect("textual constraint AST");
+    assert!(
+        textual_constraint
+            .iter()
+            .any(|member| matches!(member.kind, MemberKind::TextualRep(_))),
+        "unsupported OCL-like expression must be preserved as a textual AST member"
+    );
+    assert!(!result.files.values().any(|source| {
+        source.contains("assert constraint LegacyExpression { doc /* items->forAll")
+            && source.contains("true")
+    }));
 }

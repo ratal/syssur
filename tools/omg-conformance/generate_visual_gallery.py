@@ -149,7 +149,7 @@ def main() -> int:
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>OMG SysML v2.0 (8.2.3) vs Syssur Visual Gallery</title>
+  <title>OMG SysML 8.2.3 vs Syssur Visual Gallery</title>
   <style>
     body {{ font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }}
     h1 {{ margin-bottom: 8px; }}
@@ -169,7 +169,9 @@ def main() -> int:
   </style>
 </head>
 <body>
-  <h1>OMG SysML v2.0 — Visual Gallery (<code>8.2.3.1–8.2.3.27</code>)</h1>
+  <h1>OMG SysML — Visual Gallery (<code>8.2.3.1–8.2.3.27</code>)</h1>
+  <p class="muted">Live BNF inventory for the pinned release; visual presence is not a normative conformance verdict.</p>
+  <p class="muted">Release <code>{html.escape(rules.get('release_revision') or 'unknown')}</code> · toolkit <code>{html.escape(rules.get('toolkit_revision') or 'unknown')}</code> · BNF SHA-256 <code>{html.escape(rules.get('source_sha256') or 'unknown')}</code></p>
   <p class="muted">{rendered_omg_glyphs} OMG reference glyphs rendered, {rendered_snaps} Syssur snapshots rendered (base64 isolated SVGs, zero clipPath collisions).</p>
   {''.join(sections)}
 </body>

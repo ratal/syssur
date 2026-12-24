@@ -5,6 +5,8 @@
 *.sqlite3
 *.db-shm
 *.db-wal
+__pycache__/
+*.py[cod]
 dist/
 .DS_Store
 docs/*.pdf

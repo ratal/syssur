@@ -1,40 +1,104 @@
-# OMG SysML v2.0 Normative Conformance Harness
+# OMG Language Corpus and Rendering Audit
 
-Automated conformance suite anchored directly on the official OMG
-`Systems-Modeling/SysML-v2-Release` repository (cloned locally at
-`SysML-v2-Release/`, ignored by git) and `docs/ptc-25-02-15.xmi`.
+This directory contains a **language-corpus, rendering, and inventory audit**.
+It does not establish unqualified OMG conformance. The workflow checks the
+official `Systems-Modeling/SysML-v2-Release` inputs available in the pinned
+checkout and reports structural assertions with the exact release, toolkit,
+BNF, PDF, and Syssur revisions used.
 
-## Scripts
+The default release ref in the workflow is the audited commit
+`15e8a465123a86a928d0021febdcaddcd8294679`. Production counts, source-file
+counts, and audit workspace counts are always derived from that checkout. The
+workflow's explicit ref input is an override and causes a fresh, revision-scoped
+report.
 
-- `parse_kgbnf.py` — compiles `bnf/SysML-graphical-bnf.kgbnf` into `target/omg-conformance/kgbnf_rules.json` (27 clauses `8.2.3.1–8.2.3.27`, 639 productions, 130 compartments, 272 unique SVG glyphs).
-- `check_spec_coverage.py` — verifies **89/89** concrete `8.3` XMI metaclasses in `metaclass_spec.rs`, plus `8.2.3` clause and SVG glyph validity against `kgbnf_rules.json`.
-- `check_kebnf_coverage.py` — summarizes `8.2.2` textual BNF (`SysML-textual-bnf.kebnf` + `KerML-textual-bnf.kebnf`) parse coverage across all 252 `.sysml` files (`validation/`, `training/`, `examples/`).
-- `generate_visual_gallery.py` — emits `target/omg-conformance/gallery.html` comparing official OMG `bnf/images/*.svg` glyphs side by side with Syssur's 27 normative snapshot SVGs.
-- `upstream_known_gaps.json` — explicit traced registry of confirmed upstream `Open-MBEE/sysml-toolkit` parse/semantic gaps.
+## Claim scope
+
+| Dimension | Harness evidence | Normative claim |
+| --- | --- | --- |
+| Abstract syntax / metamodel | live release XMI inventory plus representative normalized semantic differential | partially evidenced |
+| Textual syntax | corpus parse diagnostics | broad parser usability evidence |
+| Graphical syntax | scene/SVG assertions, snapshots, visual gallery | partial implementation evidence |
+| Semantics | representative standard-library XMI facts and resolved-library comparison | partial normalized evidence |
+| Model interchange | normalized implied-XMI library differential (not arbitrary payload round-trip) | representative evidence |
+| Domain libraries | representative domain package in the XMI semantic differential | representative evidence |
+| REST/OSLC | outside scope | not evaluated |
+| Part 2b transformation | outside scope | not evaluated |
+
+## Reports and scripts
+
+- `audit_identity.py` derives revision identity, BNF hashes and counts, source
+  file/workspace counts, metamodel URIs, PDF identities, and a live official XMI
+  library inventory.
+- `parse_kgbnf.py` compiles the checked-out graphical BNF and includes the BNF
+  file hash/release revision in its JSON output.
+- `check_spec_coverage.py` compares Syssur mappings with the live
+  `sysml.library.xmi.implied` metaclass inventory. It never substitutes an
+  embedded snapshot for a missing normative metamodel XMI. An explicit XMI can
+  be supplied with `--metamodel-xmi` (or `SYSSUR_OMG_XMI_PATH`).
+- `check_kebnf_coverage.py` summarizes textual BNF inventory counts and exact
+  parse diagnostic classifications.
+- `generate_production_coverage.py` inventories every named production and
+  top-level alternative in all three pinned BNF files. Its manifest links
+  explicitly registered parser, extractor, renderer, test, and snapshot
+  evidence to stable production/alternative IDs. Every unlinked entry is marked
+  `unsupported`; partial coverage is not presented as full compliance.
+- `finalize_audit_reports.py` reclassifies every diagnostic by exact
+  revision-scoped fingerprint, recomputes summaries, and renders reports that
+  explicitly avoid an OMG conformance claim. It includes the production
+  coverage summary when the manifest is present.
+- `generate_visual_gallery.py` emits a visual inventory; visual presence is not
+  a normative conformance verdict.
+- `upstream_known_gaps.json` contains exact diagnostic fingerprints. It also
+  retains a legacy file list for the Rust audit, but finalization never treats
+  that list as proof that an unrelated diagnostic is upstream.
 
 ## Commands
 
 ```bash
 python3 tools/omg-conformance/parse_kgbnf.py
+python3 tools/omg-conformance/audit_identity.py
+python3 tools/omg-conformance/generate_production_coverage.py --check
 python3 tools/omg-conformance/check_spec_coverage.py
-cargo test -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
-SYSSUR_OMG_SUITE=validation cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
-SYSSUR_OMG_SUITE=all cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
 python3 tools/omg-conformance/check_kebnf_coverage.py
 python3 tools/omg-conformance/generate_visual_gallery.py
 RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
+RUSTFLAGS="-D warnings" cargo test -p syssur-lang --test omg_production_fixtures
 ```
 
-## Visual & Structural Comparison (PlantUML ↔ Syssur & CATIA Magic CE)
-
-Compares all 58 example workspaces in `SysML-v2-Release/sysml/src/examples/diagrams/` side by side with Syssur's exported SVG views, computes a structural diff (`puml_only_nodes`, `syssur_only_nodes`, edge counts, element count vs CATIA Magic CE's 500-element cap), and emits `target/omg-compare/compare_gallery.html` + `diff_report.{md,json}`.
+For the raw Rust audit/report pipeline:
 
 ```bash
-cargo test -p syssur-export --test omg_examples_compare -- --ignored --nocapture
-python3 tools/omg-conformance/generate_plantuml_compare_gallery.py
+set +e
+SYSSUR_OMG_SUITE=validation \
+  cargo test -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+raw_status=$?
+set -e
+python3 tools/omg-conformance/finalize_audit_reports.py \
+  --raw-status "$raw_status" --strict
 ```
 
-Optional filters & Phase 3 CATIA Magic CE integration:
-- `SYSSUR_OMG_FILTER=ActionTest` to export a single workspace quickly.
-- `--catia-dir target/omg-compare/catia_magic` (and optional `--catia-notes target/omg-compare/catia_notes.json`) to add a 3rd column for CATIA Magic CE captures (`<slug>.{svg,png}` or `<slug>__<view>.{svg,png}`).
-- `--embed` to inline SVGs as data URIs instead of relative links.
+The full-corpus workflow records local gaps but is diagnostic/non-gating;
+the PR validation workflow is strict. Exact upstream classifications are active
+only when both the release and toolkit revisions in the registry match the
+derived identity.
+
+## XMI scope
+
+The ignored `omg_stdlib_xmi_conformance` test emits a normalized fact differential
+between the official `sysml.library.xmi.implied` representation and the toolkit
+full JSON resolved from Syssur's embedded library bundle. The representative
+corpus covers `ScalarValues` (kernel), `Parts` (systems), and `ISQ` (domain).
+It compares named qualified identity, metaclass, owner, direct typing, exposed
+important scalar properties, and explicit plus implied binary relationship
+type/source/target. The generated Markdown and JSON list matched, missing,
+unexpected, and mismatched facts, exact release/toolkit revisions, and features
+that cannot be normalized. It is not a complete OMG Clause 8.4 oracle.
+
+## PlantUML comparison
+
+The optional `generate_plantuml_compare_gallery.py` consumes
+`target/omg-compare/syssur_manifest.json`. The pinned release currently does not
+contain the `sysml/src/examples/diagrams` assumptions used by the older
+`omg_examples_compare` test, so this is not part of the workflow. Re-enable it
+only with matching reference assets for an explicitly identified release.

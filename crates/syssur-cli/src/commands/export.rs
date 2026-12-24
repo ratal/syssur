@@ -175,9 +175,16 @@ fn export_interchange(
 ) -> Result<(), String> {
     match format {
         ExportFormat::Kpar => {
-            let bytes = export_kpar(name, files, external_libraries)?;
             let destination =
                 out.ok_or_else(|| "--out <PATH> is required for --format kpar".to_string())?;
+            if destination
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_none_or(|extension| !extension.eq_ignore_ascii_case("kpar"))
+            {
+                return Err("KPAR output path must end in .kpar".to_string());
+            }
+            let bytes = export_kpar(name, files, external_libraries)?;
             std::fs::write(destination, bytes).map_err(|error| format!("Write error: {error}"))?;
             println!("Exported {}", destination.display());
             Ok(())
@@ -286,5 +293,25 @@ fn export_document(
         Ok(())
     } else {
         Err("--out <FILE> is required for binary docx/pdf export".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kpar_export_requires_kpar_output_suffix() {
+        let files = BTreeMap::from([("model.sysml".to_string(), "package Demo {}".to_string())]);
+        let destination = PathBuf::from("model.zip");
+        let error = export_interchange(
+            ExportFormat::Kpar,
+            &files,
+            &BTreeMap::new(),
+            Some(&destination),
+            "demo",
+        )
+        .expect_err("non-KPAR output suffix must fail");
+        assert!(error.contains(".kpar"), "got: {error}");
     }
 }
