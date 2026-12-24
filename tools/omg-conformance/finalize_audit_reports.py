@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 DIAGNOSTIC_RE = re.compile(r"^(.*):(\d+): (.*)$")
@@ -17,6 +18,7 @@ DEFAULT_MARKDOWN = "target/omg-conformance/report.md"
 DEFAULT_XMI_MARKDOWN = "target/omg-conformance/xmi_implied_diff.md"
 DEFAULT_KNOWN_GAPS = "tools/omg-conformance/upstream_known_gaps.json"
 DEFAULT_PRODUCTION_COVERAGE = "target/omg-conformance/production_coverage.json"
+DEFAULT_PART2A_REQUIREMENTS = "tools/omg-conformance/part2a_requirements.json"
 
 
 def diagnostic_fingerprint(file: str, offset: int, message: str) -> str:
@@ -257,6 +259,39 @@ def render_markdown(report: dict) -> str:
                 "",
             ]
         )
+    part2a = report.get("part2a_requirements")
+    if part2a:
+        summary = part2a["crosschecks"]
+        lines.extend(
+            [
+                "## Part 2a Phase 0 Requirements Contract",
+                "",
+                "- Revision-pinned requirements: "
+                f"**{len(part2a['requirements'])}**",
+                f"- Drift cross-checks: **{'PASS' if summary['valid'] else 'FAIL'}**",
+                "- Statuses: "
+                + ", ".join(
+                    f"**{status}={count}**"
+                    for status, count in sorted(
+                        Counter(
+                            requirement["status"]
+                            for requirement in part2a["requirements"]
+                        ).items()
+                    )
+                ),
+                "- This Phase 0 inventory is not an OMG conformance verdict.",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "## Part 2a Phase 0 Requirements Contract",
+                "",
+                "_The checked Part 2a requirements inventory was not attached._",
+                "",
+            ]
+        )
     lines.extend(
         [
             "## Audited Suites",
@@ -359,6 +394,7 @@ def main() -> int:
     parser.add_argument("--known-gaps", default=DEFAULT_KNOWN_GAPS)
     parser.add_argument("--xmi-markdown", default=DEFAULT_XMI_MARKDOWN)
     parser.add_argument("--production-coverage", default=DEFAULT_PRODUCTION_COVERAGE)
+    parser.add_argument("--part2a-requirements", default=DEFAULT_PART2A_REQUIREMENTS)
     parser.add_argument("--raw-status", type=int)
     parser.add_argument("--strict", action="store_true")
     parser.add_argument(
@@ -378,6 +414,21 @@ def main() -> int:
             report["production_coverage"] = json.loads(
                 coverage_path.read_text(encoding="utf-8")
             )
+        requirements_path = Path(args.part2a_requirements)
+        if requirements_path.is_file():
+            requirements = json.loads(requirements_path.read_text(encoding="utf-8"))
+            expected_release = identity["release"]["revision"]
+            expected_toolkit = identity["toolkit"]["revision"]
+            if (
+                requirements.get("revision", {}).get("release") != expected_release
+                or requirements.get("revision", {}).get("toolkit") != expected_toolkit
+            ):
+                raise ValueError(
+                    "Part 2a requirements inventory revision does not match audit identity"
+                )
+            if not requirements.get("crosschecks", {}).get("valid"):
+                raise ValueError("Part 2a requirements inventory has drift errors")
+            report["part2a_requirements"] = requirements
         Path(args.report).write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf-8"
         )

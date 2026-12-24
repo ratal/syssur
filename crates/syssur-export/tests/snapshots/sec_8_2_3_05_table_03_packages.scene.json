@@ -90,10 +90,38 @@
   ],
   "edges": [
     {
+      "source": "OuterPkg",
+      "target": "OuterPkg::InnerDefs",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OuterPkg",
+      "target": "OuterPkg::InnerUsages",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OuterPkg::InnerDefs",
+      "target": "OuterPkg::InnerDefs::Wheel",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
       "source": "OuterPkg::InnerUsages",
       "target": "OuterPkg::InnerDefs",
       "kind": "Import",
       "label": "«import» *",
+      "guard": null
+    },
+    {
+      "source": "OuterPkg::InnerUsages",
+      "target": "OuterPkg::InnerUsages::frontWheel",
+      "kind": "Membership",
+      "label": null,
       "guard": null
     },
     {

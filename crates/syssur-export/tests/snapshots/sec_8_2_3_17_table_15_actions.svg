@@ -2,30 +2,48 @@
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
   <rect x="-28.0" y="-28.0" width="535.6" height="514.0" fill="#ffffff" />
   <g id="containers">
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission" data-metaclass="ActionDefinition" data-production="action-def" data-shape="ActionBox">
     <rect x="32.0" y="32.0" width="415.6" height="394.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action def» RunMission</text>
+    </g>
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::execute" data-metaclass="" data-production="" data-shape="ActionBox">
     <rect x="76.0" y="200.0" width="327.6" height="120.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="86.0" y="216.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action» execute</text>
+    </g>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="ActionSpec::RunMission.cmd-&gt;ActionSpec::RunMission/ActionSpec::RunMission::validate.s" data-kind="Binding" data-line="solid" data-arrow="None">
     <polyline points="239.8,32.0 239.8,76.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ActionSpec::RunMission/ActionSpec::RunMission::validate-&gt;ActionSpec::RunMission/ActionSpec::RunMission::execute" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="180.3,142.0 180.3,160.0 239.8,160.0 239.8,200.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="235.3,191.0 239.8,200.0 244.3,191.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ActionSpec::RunMission/ActionSpec::RunMission::validate-&gt;ActionSpec::RunMission/ActionSpec::RunMission::execute/ActionSpec::RunMission::execute::send status via this to validate.receiver" data-kind="Binding" data-line="solid" data-arrow="None">
     <polyline points="299.3,142.0 299.3,226.0 239.8,226.0 239.8,244.0" fill="none" stroke="#0d9488" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ActionSpec::RunMission/ActionSpec::RunMission::execute-&gt;ActionSpec::RunMission/ActionSpec::RunMission::Terminate_2" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="239.8,320.0 239.8,378.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="235.3,369.0 239.8,378.0 244.3,369.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::Terminate_2" data-metaclass="" data-production="" data-shape="TerminateCross">
     <line x1="229.8" y1="382.0" x2="249.8" y2="402.0" stroke="#1e293b" stroke-width="2.2" />
     <line x1="249.8" y1="382.0" x2="229.8" y2="402.0" stroke="#1e293b" stroke-width="2.2" />
+    </g>
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::execute/ActionSpec::RunMission::execute::send status via this to validate" data-metaclass="" data-production="" data-shape="ActionBox">
     <polygon points="98.0,244.0 365.6,244.0 381.6,272.0 365.6,300.0 98.0,300.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="235.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
     <text x="235.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
+    </g>
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::validate" data-metaclass="" data-production="" data-shape="ActionBox">
     <rect x="154.8" y="76.0" width="170.0" height="66.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="239.8" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="239.8" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">validate</text>
+    </g>
   </g>
   <g id="ports">
     <rect x="235.3" y="27.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />

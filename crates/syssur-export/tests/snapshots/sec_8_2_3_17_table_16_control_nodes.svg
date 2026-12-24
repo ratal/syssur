@@ -2,49 +2,85 @@
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
   <rect x="-28.0" y="-28.0" width="460.0" height="730.0" fill="#ffffff" />
   <g id="containers">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline" data-metaclass="ActionDefinition" data-production="action-def" data-shape="ActionBox">
     <rect x="32.0" y="32.0" width="340.0" height="610.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action def» Pipeline</text>
+    </g>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::start-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="202.0,102.0 202.0,160.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="197.5,151.0 202.0,160.0 206.5,151.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="251.0,174.0 251.0,214.0 245.2,214.0 245.2,232.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="240.8,223.0 245.2,232.0 249.8,223.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="153.0,174.0 153.0,192.0 158.8,192.0 158.8,232.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="154.2,223.0 158.8,232.0 163.2,223.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="245.2,280.0 245.2,320.0 251.0,320.0 251.0,338.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="246.5,329.0 251.0,338.0 255.5,329.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="158.8,280.0 158.8,320.0 153.0,320.0 153.0,338.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="148.5,329.0 153.0,338.0 157.5,329.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="202.0,352.0 202.0,410.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="197.5,401.0 202.0,410.0 206.5,401.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="190.1,444.0 190.1,484.0 191.0,484.0 191.0,502.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="186.5,493.0 191.0,502.0 195.5,493.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="213.9,444.0 213.9,576.0 211.8,576.0 211.8,594.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="207.3,585.0 211.8,594.0 216.3,585.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1-&gt;ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done" data-kind="Succession" data-line="dashed" data-arrow="OpenV">
     <polyline points="197.0,519.0 215.0,519.0 215.0,576.0 192.2,576.0 192.2,594.0" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="6 4" />
     <polyline points="187.7,585.0 192.2,594.0 196.7,585.0" fill="none" stroke="#0284c7" stroke-width="1.6" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1" data-metaclass="" data-production="" data-shape="DecideDiamond">
     <polygon points="202.0,410.0 219.0,427.0 202.0,444.0 185.0,427.0" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
     <text x="202.0" y="430.5" font-size="11.0" fill="#0f172a" text-anchor="middle" font-weight="bold">◇</text>
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done" data-metaclass="" data-production="" data-shape="DoneBullseye">
     <circle cx="202.0" cy="608.0" r="12.3" fill="none" stroke="#1e293b" stroke-width="2" />
     <circle cx="202.0" cy="608.0" r="6.9" fill="#1e293b" />
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1" data-metaclass="" data-production="" data-shape="ForkJoinBar">
     <rect x="132.0" y="163.5" width="140.0" height="7.0" rx="2" fill="#1e293b" />
     <text x="278.0" y="170.5" font-size="10.5" fill="#64748b" text-anchor="start">f1</text>
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1" data-metaclass="" data-production="" data-shape="ForkJoinBar">
     <rect x="132.0" y="341.5" width="140.0" height="7.0" rx="2" fill="#1e293b" />
     <text x="278.0" y="348.5" font-size="10.5" fill="#64748b" text-anchor="start">j1</text>
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1" data-metaclass="" data-production="" data-shape="MergeDiamond">
     <polygon points="180.0,502.0 197.0,519.0 180.0,536.0 163.0,519.0" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
     <text x="180.0" y="522.5" font-size="11.0" fill="#0f172a" text-anchor="middle" font-weight="bold">M</text>
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::start" data-metaclass="" data-production="" data-shape="StartCircle">
     <circle cx="202.0" cy="89.0" r="10.9" fill="#1e293b" />
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA" data-metaclass="" data-production="" data-shape="ActionBox">
     <rect x="220.0" y="232.0" width="130.0" height="48.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="285.0" y="245.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="285.0" y="261.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">stepA</text>
+    </g>
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB" data-metaclass="" data-production="" data-shape="ActionBox">
     <rect x="54.0" y="232.0" width="130.0" height="48.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="119.0" y="245.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="119.0" y="261.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">stepB</text>
+    </g>
   </g>
   <g id="ports">
   </g>

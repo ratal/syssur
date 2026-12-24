@@ -2,6 +2,7 @@
 //! from the dynamic Contextual Instance Tree (`InstancePath`), view filters,
 //! and cross-model traceability graph.
 
+pub mod canonical;
 pub mod diagnostics;
 mod elements;
 mod filter;
@@ -12,6 +13,7 @@ pub mod policy;
 mod semantic;
 pub mod version;
 
+pub use canonical::*;
 pub use elements::*;
 pub use filter::*;
 pub use graph::*;

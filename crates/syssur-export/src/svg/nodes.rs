@@ -199,6 +199,7 @@ pub(super) fn render_compartments(
     let row_h = 14.5;
     let sec_h = 12.5;
     let cx = rect.x + rect.w * 0.5;
+    let mut active_compartment = "attributes-compartment";
     for (idx, item) in attrs.iter().take(max_show).enumerate() {
         if let Some(sec_name) = item.strip_prefix("## ") {
             if idx > 0 {
@@ -224,6 +225,23 @@ pub(super) fn render_compartments(
                 SvgTextStyle::normal(9.5, pal.attr_hdr, "middle"),
                 sec_name,
             );
+            active_compartment = if sec_name.ends_with("-compartment") {
+                sec_name
+            } else {
+                match sec_name.to_ascii_lowercase().as_str() {
+                    "documentation" | "doc" => "documentation-compartment",
+                    "parts" => "parts-compartment",
+                    "ports" => "ports-compartment",
+                    "actions" => "actions-compartment",
+                    "states" => "states-compartment",
+                    "constraints" => "constraints-compartment",
+                    "enums" => "enums-compartment",
+                    "attributes" => "attributes-compartment",
+                    "exposes" => "exposes-compartment",
+                    "filters" => "filters-compartment",
+                    _ => "attributes-compartment",
+                }
+            };
             y += sec_h;
             continue;
         }
@@ -232,6 +250,10 @@ pub(super) fn render_compartments(
         }
         let max_chars = ((rect.w - 16.0) / 6.3).floor().max(12.0) as usize;
         let txt = truncate_chars(item, max_chars);
+        let _ = writeln!(
+            out,
+            r#"    <g class="graphical-compartment-entry" data-compartment="{active_compartment}">"#
+        );
         svg_text(
             out,
             rect.x + 8.0,
@@ -239,6 +261,7 @@ pub(super) fn render_compartments(
             SvgTextStyle::normal(10.5, pal.attr_txt, "start"),
             &txt,
         );
+        out.push_str("    </g>\n");
         y += row_h;
     }
 }

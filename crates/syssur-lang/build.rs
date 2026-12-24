@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn collect_library_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -24,6 +25,16 @@ fn collect_library_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
             }
         }
     }
+}
+
+fn fingerprint(path: &Path) -> u64 {
+    let Ok(bytes) = fs::read(path) else {
+        return 0;
+    };
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |mut hash, byte| {
+        hash ^= *byte as u64;
+        hash.wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 fn main() {
@@ -61,4 +72,39 @@ fn main() {
 
     let code = "pub(crate) const STDLIB_BUNDLE_GZ: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/stdlib_bundle.bin.gz\"));\n";
     fs::write(out_dir.join("stdlib_sources.rs"), code).expect("write stdlib_sources.rs");
+
+    let release_dir = manifest_dir.join("../../SysML-v2-Release");
+    let release_revision = Command::new("git")
+        .arg("-C")
+        .arg(&release_dir)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_else(|| "unavailable".to_string());
+    let specification_path = release_dir.join("doc/2a-OMG_Systems_Modeling_Language.pdf");
+    let specification_fingerprint = fingerprint(&specification_path);
+    println!(
+        "cargo:rerun-if-changed={}",
+        release_dir.join(".git/HEAD").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        release_dir.join(".git/packed-refs").display()
+    );
+    println!("cargo:rerun-if-changed={}", specification_path.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("../../Cargo.lock").display()
+    );
+    fs::write(
+        out_dir.join("stdlib_revision.rs"),
+        format!(
+            "pub(crate) const STDLIB_RELEASE_REVISION: &str = {:?};\n\
+             pub(crate) const STDLIB_SPECIFICATION_FINGERPRINT: u64 = {specification_fingerprint};\n",
+            release_revision,
+        ),
+    )
+    .expect("write stdlib release revision");
 }

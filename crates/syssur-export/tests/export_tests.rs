@@ -671,6 +671,7 @@ fn clause_7_6_1_table_4_typing_subsetting_redefinition_reference_glyphs() {
                 }],
             },
             meta: std::collections::BTreeMap::new(),
+            notation: Default::default(),
         };
         let svg = export_svg(&scene, &SvgOptions::default());
         syssur_export::parse_svg_tree(&svg, None).expect("SVG must parse cleanly via usvg");
@@ -767,6 +768,7 @@ fn allocate_is_solid_ref_membership_is_hollow_diamond_and_crossings_emit_svg_arc
             ],
         },
         meta: std::collections::BTreeMap::new(),
+        notation: Default::default(),
     };
     let svg = export_svg(&scene, &SvgOptions::default());
     syssur_export::parse_svg_tree(&svg, None).expect("SVG must parse cleanly via usvg");

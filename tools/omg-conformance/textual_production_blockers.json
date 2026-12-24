@@ -1,0 +1,843 @@
+{
+  "schema_version": 1,
+  "scope": "Exact generated-production blockers observed by the Phase 2 executable harness.",
+  "blockers": [
+    {
+      "id": "P2C-737BFC1105A1C7B5DF37",
+      "grammar": "sysml-textual",
+      "production": "AnnotatingElement",
+      "alternative": 4,
+      "expression": "MetadataFeature",
+      "diagnostic": "missing `;` at end of declaration",
+      "source": "Generated\n"
+    },
+    {
+      "id": "P2C-A20EABA8EAF2356027CE",
+      "grammar": "sysml-textual",
+      "production": "CalculationBodyItem",
+      "alternative": 2,
+      "expression": "ownedRelationship += ReturnParameterMember",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": "calc def { return ; }\n"
+    },
+    {
+      "id": "P2C-51EE9A9DD725B96C3B2E",
+      "grammar": "sysml-textual",
+      "production": "DefaultReferenceUsage",
+      "alternative": 1,
+      "expression": "RefPrefix Usage",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": ";\n"
+    },
+    {
+      "id": "P2C-8427AA70F202171EA282",
+      "grammar": "sysml-textual",
+      "production": "DefinitionBodyItem",
+      "alternative": 2,
+      "expression": "ownedRelationship += VariantUsageMember",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "attribute def { variant Generated Generated }\n"
+    },
+    {
+      "id": "P2C-356DF04234371423C097",
+      "grammar": "sysml-textual",
+      "production": "DefinitionElement",
+      "alternative": 3,
+      "expression": "AnnotatingElement",
+      "diagnostic": "missing `;` at end of declaration",
+      "source": "Generated\n"
+    },
+    {
+      "id": "P2C-6B52EE321F4C7A079BE0",
+      "grammar": "sysml-textual",
+      "production": "FeatureDirection",
+      "alternative": 1,
+      "expression": "'in'",
+      "diagnostic": "expected a definition or usage after prefix, found `;`",
+      "source": "in ;\n"
+    },
+    {
+      "id": "P2C-D35452B781D15B511F35",
+      "grammar": "sysml-textual",
+      "production": "FeatureDirection",
+      "alternative": 2,
+      "expression": "'out'",
+      "diagnostic": "expected a definition or usage after prefix, found `;`",
+      "source": "out ;\n"
+    },
+    {
+      "id": "P2C-390B56D1AED4CE7DD7A0",
+      "grammar": "sysml-textual",
+      "production": "FeatureDirection",
+      "alternative": 3,
+      "expression": "'inout'",
+      "diagnostic": "expected a definition or usage after prefix, found `;`",
+      "source": "inout ;\n"
+    },
+    {
+      "id": "P2C-2B5EC437D98E1EB4D176",
+      "grammar": "sysml-textual",
+      "production": "FeatureSpecializationPart",
+      "alternative": 2,
+      "expression": "MultiplicityPart FeatureSpecialization*",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "assert Generated ordered ;\n"
+    },
+    {
+      "id": "P2C-64C6F24A3723808927F1",
+      "grammar": "sysml-textual",
+      "production": "FlowEndSubsetting",
+      "alternative": 1,
+      "expression": "referencedFeature = [QualifiedName]",
+      "diagnostic": "expected `to`, found `Generated` | expected `;` or `{`, found `to`",
+      "source": "flow from Generated Generated to Generated Generated ;\n"
+    },
+    {
+      "id": "P2C-7C010D1979DD823788DC",
+      "grammar": "sysml-textual",
+      "production": "FramedConcernMember",
+      "alternative": 1,
+      "expression": "MemberPrefix? 'frame' ownedRelatedElement += FramedConcernUsage",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { frame Generated Generated }\n"
+    },
+    {
+      "id": "P2C-5DC4F03672B188A96627",
+      "grammar": "sysml-textual",
+      "production": "FramedConcernUsage",
+      "alternative": 1,
+      "expression": "ownedRelationship += OwnedReferenceSubsetting FeatureSpecializationPart? RequirementBody",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { frame Generated Generated }\n"
+    },
+    {
+      "id": "P2C-5F6F9401CFD2FEE97DDC",
+      "grammar": "sysml-textual",
+      "production": "FramedConcernUsage",
+      "alternative": 2,
+      "expression": "( UsageExtensionKeyword* 'concern' | UsageExtensionKeyword+ ) ConstraintUsageDeclaration RequirementBody",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "concern def { frame concern Generated }\n"
+    },
+    {
+      "id": "P2C-975F1EB0F3D0AD9B2270",
+      "grammar": "sysml-textual",
+      "production": "IfNodeParameterMember",
+      "alternative": 1,
+      "expression": "ownedRelatedElement += IfNode",
+      "diagnostic": "expected `?` in conditional expression, found `{`",
+      "source": "action def { if Generated { Generated } else Generated }\n"
+    },
+    {
+      "id": "P2C-BC64EB0C590F326E3A1C",
+      "grammar": "sysml-textual",
+      "production": "MultiplicityPart",
+      "alternative": 2,
+      "expression": "( ownedRelationship += OwnedMultiplicity )? ( isOrdered ?= 'ordered' ( { isUnique = false } 'nonunique' )? | { isUnique = false } 'nonunique' ( isOrdered ?= 'ordered' )? )",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "assert Generated => Generated ordered ;\n"
+    },
+    {
+      "id": "P2C-A35F04BE4DCAA9BDB038",
+      "grammar": "sysml-textual",
+      "production": "NonBehaviorBodyItem",
+      "alternative": 5,
+      "expression": "ownedRelationship += NonOccurrenceUsageMember",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": "action def { ; }\n"
+    },
+    {
+      "id": "P2C-AC14349FEC1EF7F47CEA",
+      "grammar": "sysml-textual",
+      "production": "NonOccurrenceUsageElement",
+      "alternative": 1,
+      "expression": "DefaultReferenceUsage",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": ";\n"
+    },
+    {
+      "id": "P2C-5E8EC97807533D3C3F1D",
+      "grammar": "sysml-textual",
+      "production": "OwnedFeatureChain",
+      "alternative": 1,
+      "expression": "ownedRelationship += OwnedFeatureChaining ( '.' ownedRelationship += OwnedFeatureChaining )+",
+      "diagnostic": "expected a definition or usage after prefix, found `.`",
+      "source": "# Generated . Generated dependency Generated to Generated ;\n"
+    },
+    {
+      "id": "P2C-9D46C195465C9887CCF7",
+      "grammar": "sysml-textual",
+      "production": "OwnedFeatureChaining",
+      "alternative": 1,
+      "expression": "chainingFeature = [QualifiedName]",
+      "diagnostic": "expected a definition or usage after prefix, found `.`",
+      "source": "# Generated . Generated dependency Generated to Generated ;\n"
+    },
+    {
+      "id": "P2C-485E2706A9EDA2CEF845",
+      "grammar": "sysml-textual",
+      "production": "OwnedFeatureTyping",
+      "alternative": 2,
+      "expression": "type = OwnedFeatureChain { ownedRelatedElement += type }",
+      "diagnostic": "expected a definition or usage after prefix, found `.`",
+      "source": "# Generated . Generated dependency Generated to Generated ;\n"
+    },
+    {
+      "id": "P2C-56C468A08151CFF14613",
+      "grammar": "sysml-textual",
+      "production": "PackageBodyElement",
+      "alternative": 1,
+      "expression": "ownedRelationship += PackageMember",
+      "diagnostic": "missing `;` at end of declaration",
+      "source": "Generated\n"
+    },
+    {
+      "id": "P2C-6E608B90E738A69CA62F",
+      "grammar": "sysml-textual",
+      "production": "PackageMember",
+      "alternative": 1,
+      "expression": "MemberPrefix ( ownedRelatedElement += DefinitionElement | ownedRelatedElement = UsageElement )",
+      "diagnostic": "missing `;` at end of declaration",
+      "source": "Generated\n"
+    },
+    {
+      "id": "P2C-639F618915AF8FD31AB6",
+      "grammar": "sysml-textual",
+      "production": "PayloadFeature",
+      "alternative": 1,
+      "expression": "Identification? PayloadFeatureSpecializationPart ValuePart?",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow of => Generated ;\n"
+    },
+    {
+      "id": "P2C-7ADBDB9482056C19BFB3",
+      "grammar": "sysml-textual",
+      "production": "PayloadFeatureSpecializationPart",
+      "alternative": 1,
+      "expression": "FeatureSpecialization+ MultiplicityPart? FeatureSpecialization*",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow of => Generated ;\n"
+    },
+    {
+      "id": "P2C-C7509CA58B5A6E250355",
+      "grammar": "sysml-textual",
+      "production": "PayloadFeatureSpecializationPart",
+      "alternative": 2,
+      "expression": "MultiplicityPart FeatureSpecialization+",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow of ordered => Generated ;\n"
+    },
+    {
+      "id": "P2C-96C02C60610ED100BD1E",
+      "grammar": "sysml-textual",
+      "production": "RefPrefix",
+      "alternative": 1,
+      "expression": "( direction = FeatureDirection )? ( isDerived ?= 'derived' )? ( isAbstract ?= 'abstract' | isVariation ?= 'variation' )? ( isConstant ?= 'constant' )?",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": ";\n"
+    },
+    {
+      "id": "P2C-6BCDE30BBEC5A0C885FB",
+      "grammar": "sysml-textual",
+      "production": "RequirementBodyItem",
+      "alternative": 3,
+      "expression": "ownedRelationship += RequirementConstraintMember",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { assume Generated Generated }\n"
+    },
+    {
+      "id": "P2C-3519004DC51390124E80",
+      "grammar": "sysml-textual",
+      "production": "RequirementBodyItem",
+      "alternative": 4,
+      "expression": "ownedRelationship += FramedConcernMember",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { frame Generated Generated }\n"
+    },
+    {
+      "id": "P2C-62FB5AAA324B43E258B4",
+      "grammar": "sysml-textual",
+      "production": "RequirementBodyItem",
+      "alternative": 5,
+      "expression": "ownedRelationship += RequirementVerificationMember",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { verify Generated Generated }\n"
+    },
+    {
+      "id": "P2C-DAACB39D0033581BDC64",
+      "grammar": "sysml-textual",
+      "production": "RequirementConstraintMember",
+      "alternative": 1,
+      "expression": "MemberPrefix? RequirementKind ownedRelatedElement += RequirementConstraintUsage",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { assume Generated Generated }\n"
+    },
+    {
+      "id": "P2C-3A118970D3D0712B1235",
+      "grammar": "sysml-textual",
+      "production": "RequirementConstraintUsage",
+      "alternative": 1,
+      "expression": "ownedRelationship += OwnedReferenceSubsetting FeatureSpecializationPart? RequirementBody",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { assume Generated Generated }\n"
+    },
+    {
+      "id": "P2C-0D1DBD093721707F26DA",
+      "grammar": "sysml-textual",
+      "production": "RequirementKind",
+      "alternative": 1,
+      "expression": "'assume' { kind = 'assumption' }",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { assume Generated Generated }\n"
+    },
+    {
+      "id": "P2C-68E9632F5F3983CD95A7",
+      "grammar": "sysml-textual",
+      "production": "RequirementKind",
+      "alternative": 2,
+      "expression": "'require' { kind = 'requirement' }",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { require Generated Generated }\n"
+    },
+    {
+      "id": "P2C-362A631EB28BE6EFB742",
+      "grammar": "sysml-textual",
+      "production": "RequirementVerificationMember",
+      "alternative": 1,
+      "expression": "MemberPrefix 'verify' { kind = 'requirement' } ownedRelatedElement += RequirementVerificationUsage",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { verify Generated Generated }\n"
+    },
+    {
+      "id": "P2C-DF29DB6A7B5AB847AC25",
+      "grammar": "sysml-textual",
+      "production": "RequirementVerificationUsage",
+      "alternative": 1,
+      "expression": "ownedRelationship += OwnedReferenceSubsetting FeatureSpecialization* RequirementBody",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "concern def { verify Generated Generated }\n"
+    },
+    {
+      "id": "P2C-342D971F7CF10C16E4B8",
+      "grammar": "sysml-textual",
+      "production": "RequirementVerificationUsage",
+      "alternative": 2,
+      "expression": "( UsageExtensionKeyword* 'requirement' | UsageExtensionKeyword+ ) ConstraintUsageDeclaration RequirementBody",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "concern def { verify requirement Generated }\n"
+    },
+    {
+      "id": "P2C-6DA78B736BA9FD692855",
+      "grammar": "sysml-textual",
+      "production": "ReturnParameterMember",
+      "alternative": 1,
+      "expression": "MemberPrefix? 'return' ownedRelatedElement += UsageElement",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": "calc def { return ; }\n"
+    },
+    {
+      "id": "P2C-5D0100386FA52A46A886",
+      "grammar": "sysml-textual",
+      "production": "UsageElement",
+      "alternative": 1,
+      "expression": "NonOccurrenceUsageElement",
+      "diagnostic": "unsupported or unexpected construct at `;`",
+      "source": ";\n"
+    },
+    {
+      "id": "P2C-F2DEF040A442C10B23CF",
+      "grammar": "sysml-textual",
+      "production": "VariantUsageElement",
+      "alternative": 16,
+      "expression": "InterfaceUsage",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "interface def { variant interface Generated }\n"
+    },
+    {
+      "id": "P2C-68277FF68932FD75D2FD",
+      "grammar": "kerml-textual",
+      "production": "Argument",
+      "alternative": 1,
+      "expression": "ownedRelationship += ArgumentValue",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-C85B66E2CA9CE3B4B7EC",
+      "grammar": "kerml-textual",
+      "production": "ArgumentMember",
+      "alternative": 1,
+      "expression": "ownedMemberParameter = Argument",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-B252A27D69162BD99B47",
+      "grammar": "kerml-textual",
+      "production": "ArgumentValue",
+      "alternative": 1,
+      "expression": "value = OwnedExpression",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-CA3079A238E927B4DE0D",
+      "grammar": "kerml-textual",
+      "production": "BASIC_NAME_CHARACTER",
+      "alternative": 1,
+      "expression": "BASIC_INITIAL_CHARACTER",
+      "diagnostic": "expected `>` closing short name, found `N` | expected `for`, found `>` | expected a name, found `>`",
+      "source": "alias < N N > N N for Generated ;\n"
+    },
+    {
+      "id": "P2C-1BBEA28CBD3502B8BEF4",
+      "grammar": "kerml-textual",
+      "production": "BASIC_NAME_CHARACTER",
+      "alternative": 2,
+      "expression": "DECIMAL_DIGIT",
+      "diagnostic": "expected `>` closing short name, found `1` | expected `for`, found `1` | expected a name, found `1`",
+      "source": "alias < N 1 > N 1 for Generated ;\n"
+    },
+    {
+      "id": "P2C-14A8C17FDBC960521F3A",
+      "grammar": "kerml-textual",
+      "production": "BinaryOperator",
+      "alternative": 1,
+      "expression": "'|'",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-8511153A76EAA42A826A",
+      "grammar": "kerml-textual",
+      "production": "BinaryOperatorExpression",
+      "alternative": 1,
+      "expression": "ownedRelationship += ArgumentMember operator = BinaryOperator ownedRelationship += ArgumentMember ownedRelationship += EmptyResultMember",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-B6E7E332BD68D5CE97E8",
+      "grammar": "kerml-textual",
+      "production": "BindingConnector",
+      "alternative": 1,
+      "expression": "FeaturePrefix 'binding' BindingConnectorDeclaration TypeBody",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-439F15E82912E6011203",
+      "grammar": "kerml-textual",
+      "production": "BindingConnectorDeclaration",
+      "alternative": 1,
+      "expression": "FeatureDeclaration ( 'of' ownedRelationship += ConnectorEndMember '=' ownedRelationship += ConnectorEndMember )?",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ordered ;\n"
+    },
+    {
+      "id": "P2C-5764FBAC87245337229D",
+      "grammar": "kerml-textual",
+      "production": "BindingConnectorDeclaration",
+      "alternative": 2,
+      "expression": "( isSufficient ?= 'all' )? ( 'of'? ownedRelationship += ConnectorEndMember '=' ownedRelationship += ConnectorEndMember )?",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-CFB7D08760332C0A31D7",
+      "grammar": "kerml-textual",
+      "production": "COMMENT_LINE_TEXT",
+      "alternative": 1,
+      "expression": "'.*(?=(\\r|\\n|\\*/))'",
+      "diagnostic": "unsupported or unexpected construct at `)` | unsupported or unexpected construct at `)` | unsupported or unexpected construct at `*`",
+      "source": "/* .*(?=(\\r|\\n|\\*/)) */\n"
+    },
+    {
+      "id": "P2C-09C4B085F0E57BAF8B3E",
+      "grammar": "kerml-textual",
+      "production": "ConditionalExpression",
+      "alternative": 1,
+      "expression": "operator = 'if' ownedRelationship += ArgumentMember '?' ownedRelationship += ArgumentExpressionMember 'else' ownedRelationship += ArgumentExpressionMember ownedRelationship += EmptyResultMember",
+      "diagnostic": "expected `?` in conditional expression, found `else` | expected an expression, found `else` | expected `]` closing import filter, found `else` | expected `;` after import, found `else` | unsupported or unexpected construct at `else` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ if Generated else Generated ] ;\n"
+    },
+    {
+      "id": "P2C-E4F52A13A1F7C47BAC75",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 1,
+      "expression": "'0'",
+      "diagnostic": "expected `>` closing short name, found `0` | expected `for`, found `0` | expected a name, found `0`",
+      "source": "alias < N 0 > N 0 for Generated ;\n"
+    },
+    {
+      "id": "P2C-D95721B04D3C62DB22B1",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 2,
+      "expression": "'1'",
+      "diagnostic": "expected `>` closing short name, found `1` | expected `for`, found `1` | expected a name, found `1`",
+      "source": "alias < N 1 > N 1 for Generated ;\n"
+    },
+    {
+      "id": "P2C-E0020C91ED6826AF3A4F",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 3,
+      "expression": "'2'",
+      "diagnostic": "expected `>` closing short name, found `2` | expected `for`, found `2` | expected a name, found `2`",
+      "source": "alias < N 2 > N 2 for Generated ;\n"
+    },
+    {
+      "id": "P2C-BC4CFA1781718152EAAF",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 4,
+      "expression": "'3'",
+      "diagnostic": "expected `>` closing short name, found `3` | expected `for`, found `3` | expected a name, found `3`",
+      "source": "alias < N 3 > N 3 for Generated ;\n"
+    },
+    {
+      "id": "P2C-A5C710C916D7D02239D9",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 5,
+      "expression": "'4'",
+      "diagnostic": "expected `>` closing short name, found `4` | expected `for`, found `4` | expected a name, found `4`",
+      "source": "alias < N 4 > N 4 for Generated ;\n"
+    },
+    {
+      "id": "P2C-57C69461D55AA5AFCB89",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 6,
+      "expression": "'5'",
+      "diagnostic": "expected `>` closing short name, found `5` | expected `for`, found `5` | expected a name, found `5`",
+      "source": "alias < N 5 > N 5 for Generated ;\n"
+    },
+    {
+      "id": "P2C-BF966E96505BA77B3792",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 7,
+      "expression": "'6'",
+      "diagnostic": "expected `>` closing short name, found `6` | expected `for`, found `6` | expected a name, found `6`",
+      "source": "alias < N 6 > N 6 for Generated ;\n"
+    },
+    {
+      "id": "P2C-B1B8D0C88F952709AA85",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 8,
+      "expression": "'7'",
+      "diagnostic": "expected `>` closing short name, found `7` | expected `for`, found `7` | expected a name, found `7`",
+      "source": "alias < N 7 > N 7 for Generated ;\n"
+    },
+    {
+      "id": "P2C-13ACAF5ADF1D947B4867",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 9,
+      "expression": "'8'",
+      "diagnostic": "expected `>` closing short name, found `8` | expected `for`, found `8` | expected a name, found `8`",
+      "source": "alias < N 8 > N 8 for Generated ;\n"
+    },
+    {
+      "id": "P2C-991D9F538A6F5B720DEB",
+      "grammar": "kerml-textual",
+      "production": "DECIMAL_DIGIT",
+      "alternative": 10,
+      "expression": "'9'",
+      "diagnostic": "expected `>` closing short name, found `9` | expected `for`, found `9` | expected a name, found `9`",
+      "source": "alias < N 9 > N 9 for Generated ;\n"
+    },
+    {
+      "id": "P2C-75719417FA8151951019",
+      "grammar": "kerml-textual",
+      "production": "ESCAPE_SEQUENCE",
+      "alternative": 5,
+      "expression": "'\\v'",
+      "diagnostic": "invalid escape sequence `\\v` | invalid escape sequence `\\v`",
+      "source": "alias < ' \\v ' > ' \\v ' for Generated ;\n"
+    },
+    {
+      "id": "P2C-2DCCE34AAB275E5CC690",
+      "grammar": "kerml-textual",
+      "production": "EXPONENTIAL_VALUE",
+      "alternative": 1,
+      "expression": "DECIMAL_VALUE ('e' | 'E') ('+' | '-')? DECIMAL_VALUE",
+      "diagnostic": "expected `]` closing multiplicity, found `e` | expected `;` or `{`, found `e` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "multiplicity [ . 1 e 1 .. . 1 e 1 ] ;\n"
+    },
+    {
+      "id": "P2C-E635139E9ABAFB0AE8D3",
+      "grammar": "kerml-textual",
+      "production": "EmptyFeature",
+      "alternative": 1,
+      "expression": "{ }",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-6A3BF8EFA6089239ACD8",
+      "grammar": "kerml-textual",
+      "production": "EmptyResultMember",
+      "alternative": 1,
+      "expression": "ownedRelatedElement += EmptyFeature",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-C064AD939C354A8A5F6A",
+      "grammar": "kerml-textual",
+      "production": "FeatureElement",
+      "alternative": 7,
+      "expression": "BindingConnector",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-35E1781DB8238A471DB4",
+      "grammar": "kerml-textual",
+      "production": "FeatureMember",
+      "alternative": 1,
+      "expression": "TypeFeatureMember",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "binding { member Generated }\n"
+    },
+    {
+      "id": "P2C-A7C7E2147B13789CDB8C",
+      "grammar": "kerml-textual",
+      "production": "FeatureMember",
+      "alternative": 2,
+      "expression": "OwnedFeatureMember",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { Generated }\n"
+    },
+    {
+      "id": "P2C-0863E2F32795BC6F1CFB",
+      "grammar": "kerml-textual",
+      "production": "FeaturePrefix",
+      "alternative": 1,
+      "expression": "( EndFeaturePrefix ( ownedRelationship += OwnedCrossFeatureMember )? | BasicFeaturePrefix ) ( ownedRelationship += PrefixMetadataMember )*",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-3E6C64C59A934C738FF1",
+      "grammar": "kerml-textual",
+      "production": "MetadataBodyElement",
+      "alternative": 2,
+      "expression": "MetadataBodyFeatureMember",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "@ Generated { Generated Generated }\n"
+    },
+    {
+      "id": "P2C-1B40082D86E2AA1E5DA0",
+      "grammar": "kerml-textual",
+      "production": "MetadataBodyFeature",
+      "alternative": 1,
+      "expression": "'feature'? ( ':>>' | 'redefines')? ownedRelationship += OwnedRedefinition FeatureSpecializationPart? ValuePart? MetadataBody",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "@ Generated { Generated Generated }\n"
+    },
+    {
+      "id": "P2C-6031771BEC5510375DF4",
+      "grammar": "kerml-textual",
+      "production": "MetadataBodyFeatureMember",
+      "alternative": 1,
+      "expression": "ownedMemberFeature = MetadataBodyFeature",
+      "diagnostic": "expected `;` or `{`, found `Generated`",
+      "source": "@ Generated { Generated Generated }\n"
+    },
+    {
+      "id": "P2C-8F1194E3F61AE9FD2AAE",
+      "grammar": "kerml-textual",
+      "production": "NamespaceFeatureMember",
+      "alternative": 1,
+      "expression": "MemberPrefix ownedRelatedElement += FeatureElement",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-9FF7DF1BD5C15686F57B",
+      "grammar": "kerml-textual",
+      "production": "NamespaceMember",
+      "alternative": 2,
+      "expression": "NamespaceFeatureMember",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-6543CB97E88B0D3FEBE7",
+      "grammar": "kerml-textual",
+      "production": "OwnedCrossFeature",
+      "alternative": 1,
+      "expression": "BasicFeaturePrefix FeatureDeclaration",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "end ordered binding ;\n"
+    },
+    {
+      "id": "P2C-C3E3D8B0E4B08D093F96",
+      "grammar": "kerml-textual",
+      "production": "OwnedCrossFeatureMember",
+      "alternative": 1,
+      "expression": "ownedRelatedElement += OwnedCrossFeature",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "end ordered binding ;\n"
+    },
+    {
+      "id": "P2C-C26E2E9E1A832A120EA0",
+      "grammar": "kerml-textual",
+      "production": "OwnedExpression",
+      "alternative": 1,
+      "expression": "ConditionalExpression",
+      "diagnostic": "expected `?` in conditional expression, found `else` | expected an expression, found `else` | expected `]` closing import filter, found `else` | expected `;` after import, found `else` | unsupported or unexpected construct at `else` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ if Generated else Generated ] ;\n"
+    },
+    {
+      "id": "P2C-497B09530B0EF7611FB4",
+      "grammar": "kerml-textual",
+      "production": "OwnedExpression",
+      "alternative": 3,
+      "expression": "BinaryOperatorExpression",
+      "diagnostic": "expected `]` closing import filter, found `Generated` | expected `;` after import, found `Generated` | expected `;` or `{`, found `]` | unsupported or unexpected construct at `]` | unsupported or unexpected construct at `;`",
+      "source": "public import Generated [ Generated Generated ] ;\n"
+    },
+    {
+      "id": "P2C-C28E6AAA55C43C101655",
+      "grammar": "kerml-textual",
+      "production": "OwnedFeatureMember",
+      "alternative": 1,
+      "expression": "MemberPrefix ownedRelatedElement += FeatureElement",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { Generated }\n"
+    },
+    {
+      "id": "P2C-5FC1EAFDAF5D44918DE1",
+      "grammar": "kerml-textual",
+      "production": "PayloadFeature",
+      "alternative": 1,
+      "expression": "Identification PayloadFeatureSpecializationPart ValuePart?",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow ordered of => Generated ;\n"
+    },
+    {
+      "id": "P2C-FCBB4210EA5C71249891",
+      "grammar": "kerml-textual",
+      "production": "PayloadFeature",
+      "alternative": 2,
+      "expression": "Identification ValuePart",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow ordered of = ( ) ;\n"
+    },
+    {
+      "id": "P2C-F9A11198361E367F33D8",
+      "grammar": "kerml-textual",
+      "production": "PayloadFeatureSpecializationPart",
+      "alternative": 1,
+      "expression": "FeatureSpecialization+ MultiplicityPart? FeatureSpecialization*",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow ordered of => Generated ;\n"
+    },
+    {
+      "id": "P2C-BA3C9B0121480E91EE51",
+      "grammar": "kerml-textual",
+      "production": "PayloadFeatureSpecializationPart",
+      "alternative": 2,
+      "expression": "MultiplicityPart FeatureSpecialization+",
+      "diagnostic": "a flow payload requires a type",
+      "source": "flow ordered of ordered => Generated ;\n"
+    },
+    {
+      "id": "P2C-675150A036C8A316FB49",
+      "grammar": "kerml-textual",
+      "production": "ReturnFeatureMember",
+      "alternative": 1,
+      "expression": "MemberPrefix 'return' ownedRelatedElement += FeatureElement",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "bool ordered { return Generated }\n"
+    },
+    {
+      "id": "P2C-BB91C4EAA5251972336D",
+      "grammar": "kerml-textual",
+      "production": "SINGLE_QUOTE",
+      "alternative": 1,
+      "expression": "'#x27'",
+      "diagnostic": "expected a name, found `#` | expected `>` closing short name, found `#` | expected `for`, found `#` | expected a name, found `#`",
+      "source": "alias < #x27 #x27 > #x27 #x27 for Generated ;\n"
+    },
+    {
+      "id": "P2C-0C5D8C39297FA5F4FADE",
+      "grammar": "kerml-textual",
+      "production": "STRING_CHARACTER",
+      "alternative": 1,
+      "expression": "'any printable character other than backslash or \"'",
+      "diagnostic": "unterminated string literal",
+      "source": "locale \" any printable character other than backslash or \" \" /* note */\n"
+    },
+    {
+      "id": "P2C-93768DB37F75D6DA8799",
+      "grammar": "kerml-textual",
+      "production": "TypeBody",
+      "alternative": 1,
+      "expression": "';'",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding ;\n"
+    },
+    {
+      "id": "P2C-2F12D0B8C45EEC19D77D",
+      "grammar": "kerml-textual",
+      "production": "TypeBody",
+      "alternative": 2,
+      "expression": "'{' TypeBodyElement* '}'",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { }\n"
+    },
+    {
+      "id": "P2C-0F4AEECDF10738B8B60A",
+      "grammar": "kerml-textual",
+      "production": "TypeBodyElement",
+      "alternative": 1,
+      "expression": "ownedRelationship += NonFeatureMember",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { /* note */ }\n"
+    },
+    {
+      "id": "P2C-74AC5F2B119383A55BD9",
+      "grammar": "kerml-textual",
+      "production": "TypeBodyElement",
+      "alternative": 2,
+      "expression": "ownedRelationship += FeatureMember",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { Generated }\n"
+    },
+    {
+      "id": "P2C-BE17D874E47480ADB560",
+      "grammar": "kerml-textual",
+      "production": "TypeBodyElement",
+      "alternative": 3,
+      "expression": "ownedRelationship += AliasMember",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { alias for Generated ; }\n"
+    },
+    {
+      "id": "P2C-F0A7C1D5A0616730C92D",
+      "grammar": "kerml-textual",
+      "production": "TypeBodyElement",
+      "alternative": 4,
+      "expression": "ownedRelationship += Import",
+      "diagnostic": "formatter changed the AST modulo source spans",
+      "source": "binding { public import Generated ; }\n"
+    },
+    {
+      "id": "P2C-6F8CFF716B9AB7278795",
+      "grammar": "kerml-textual",
+      "production": "TypeFeatureMember",
+      "alternative": 1,
+      "expression": "MemberPrefix 'member' ownedRelatedElement += FeatureElement",
+      "diagnostic": "expected `;` or `{`, found `}`",
+      "source": "binding { member Generated }\n"
+    }
+  ]
+}

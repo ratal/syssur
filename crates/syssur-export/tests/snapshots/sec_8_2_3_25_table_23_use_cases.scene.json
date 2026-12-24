@@ -95,6 +95,13 @@
   "edges": [
     {
       "source": "UseCaseSpec::DriveVehicle",
+      "target": "UseCaseSpec::DriveVehicle::driver",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle",
       "target": "UseCaseSpec::DriveVehicle::startEngine",
       "kind": "Include",
       "label": "«include»",
@@ -102,8 +109,22 @@
     },
     {
       "source": "UseCaseSpec::DriveVehicle",
+      "target": "UseCaseSpec::DriveVehicle::startEngine",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle",
       "target": "UseCaseSpec::DriveVehicle::vehicle",
       "kind": "Connection",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "UseCaseSpec::DriveVehicle",
+      "target": "UseCaseSpec::DriveVehicle::vehicle",
+      "kind": "Membership",
       "label": null,
       "guard": null
     },

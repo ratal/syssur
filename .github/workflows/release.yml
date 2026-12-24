@@ -61,6 +61,92 @@ jobs:
           echo "deb_version=$DEB_VER" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
 
+  part2a-conformance-gate:
+    name: Release Part 2a Claim Certificate
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned SysML-v2-Release evidence
+        run: |
+          git init SysML-v2-Release
+          git -C SysML-v2-Release remote add origin \
+            https://github.com/Systems-Modeling/SysML-v2-Release.git
+          git -C SysML-v2-Release sparse-checkout init --cone
+          git -C SysML-v2-Release sparse-checkout set \
+            bnf doc sysml/src sysml.library sysml.library.xmi.implied \
+            sysml.library.xmi sysml.library.kpar
+          git -C SysML-v2-Release -c protocol.version=2 fetch \
+            --depth 1 --filter=blob:none origin \
+            15e8a465123a86a928d0021febdcaddcd8294679
+          git -C SysML-v2-Release checkout --detach FETCH_HEAD
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install PDF extraction dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Generate pinned conformance evidence
+        env:
+          SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
+          SYSSUR_OMG_SUITE: all
+        run: |
+          cargo fetch --locked
+          python3 tools/omg-conformance/parse_kgbnf.py
+          python3 tools/omg-conformance/audit_identity.py
+          python3 tools/omg-conformance/generate_production_coverage.py --check
+          python3 tools/omg-conformance/generate_textual_cases.py --check
+          python3 tools/omg-conformance/generate_graphical_oracles.py
+          python3 tools/omg-conformance/generate_part2a_requirements.py --check
+          python3 tools/omg-conformance/check_spec_coverage.py
+          python3 -m unittest discover -s tools/omg-conformance/tests -v
+          cargo test -p syssur-model canonical
+          cargo test -p syssur-lang --test textual_production_conformance
+          cargo test -p syssur-export --test graphical_notation_conformance
+          cargo test -p syssur-lang --test semantic_phase4
+          cargo test -p syssur-lang --test interchange_phase5
+          set +e
+          cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
+          library_status=$?
+          RUSTFLAGS="-D warnings" cargo test \
+            -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
+          graphical_status=$?
+          cargo test \
+            -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
+          semantic_status=$?
+          set -e
+          python3 tools/omg-conformance/finalize_audit_reports.py \
+            --raw-status "$graphical_status" --write-xmi-inventory
+
+          printf '{"library_exit":%s,"graphical_strict_audit_exit":%s,"semantic_xmi_exit":%s}\n' \
+            "$library_status" "$graphical_status" "$semantic_status" \
+            > target/omg-conformance/full_suite_statuses.json
+
+      - name: Require a clean full Part 2a claim
+        run: |
+          python3 tools/omg-conformance/generate_part2a_claim_certificate.py \
+            --suite-statuses target/omg-conformance/full_suite_statuses.json \
+            --require-full
+
+      - name: Upload Part 2a release certificate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part2a-release-certificate
+          path: |
+            target/omg-conformance/part2a_claim_certificate.json
+            target/omg-conformance/part2a_claim_certificate.md
+            target/omg-conformance/report.json
+            target/omg-conformance/report.md
+            target/omg-conformance/xmi_implied_diff.json
+            target/omg-conformance/library_phase6.json
+            target/omg-conformance/full_suite_statuses.json
+
   build:
     name: Build (${{ matrix.target }})
     needs: verify-version
@@ -275,8 +361,8 @@ jobs:
   publish:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [verify-version, build, build-macos, vscode-extension]
-    if: ${{ always() && needs.verify-version.result == 'success' && needs.build.result == 'success' && needs.vscode-extension.result == 'success' && (needs.build-macos.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
+    needs: [verify-version, part2a-conformance-gate, build, build-macos, vscode-extension]
+    if: ${{ always() && needs.verify-version.result == 'success' && needs.build.result == 'success' && needs.vscode-extension.result == 'success' && (needs.build-macos.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) && (needs.part2a-conformance-gate.result == 'success' || !startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - uses: actions/checkout@v4
 

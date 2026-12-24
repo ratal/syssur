@@ -5,7 +5,10 @@ pub mod png;
 pub mod svg;
 pub mod tabular;
 
-pub use diagram::{build_layout_input_for_view, default_direction_for_view, NodeMeta, ViewScope};
+pub use diagram::{
+    build_layout_input_for_view, default_direction_for_view, production_for_metaclass,
+    standard_view_allows_metaclass, standard_view_allows_relationship, NodeMeta, ViewScope,
+};
 pub use mermaid::export_mermaid;
 pub use plantuml::export_plantuml;
 pub use png::{export_png, parse_svg_tree, rasterize_svg_to_png_with_size, PngOptions};
@@ -37,6 +40,7 @@ pub struct DiagramScene {
     pub input: LayoutInput,
     pub layout: LayoutOutput,
     pub meta: BTreeMap<String, NodeMeta>,
+    pub notation: diagram::GraphicalScene,
 }
 
 pub fn saved_layout_for_scope(
@@ -63,6 +67,7 @@ pub fn build_scene_for_scope(
     let overrides = saved_layout_for_scope(graph, scope).unwrap_or_default();
     let (input, meta) = build_layout_input_for_view(graph, scope, view_kind, direction);
     let layout = compute_layout_with_full_overrides(&input, &overrides);
+    let notation = diagram::build_graphical_scene(graph, &input, &meta);
     DiagramScene {
         title: title.into(),
         view_kind,
@@ -70,6 +75,7 @@ pub fn build_scene_for_scope(
         input,
         layout,
         meta,
+        notation,
     }
 }
 
@@ -86,6 +92,7 @@ pub fn build_scene_for_scope_with_direction(
         .unwrap_or_else(|| default_direction_for_view(view_kind));
     let (input, meta) = build_layout_input_for_view(graph, scope, view_kind, direction);
     let layout = compute_layout_with_full_overrides(&input, &overrides);
+    let notation = diagram::build_graphical_scene(graph, &input, &meta);
     DiagramScene {
         title: title.into(),
         view_kind,
@@ -93,6 +100,7 @@ pub fn build_scene_for_scope_with_direction(
         input,
         layout,
         meta,
+        notation,
     }
 }
 

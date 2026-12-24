@@ -167,7 +167,9 @@ pub fn show_io_modal(
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         if ui
-                            .button("Choose .sysml / .kerml / .json / .kpar File(s)...")
+                            .button(
+                                "Choose .sysml / .kerml / .json / .xmi / .kpar File(s)...",
+                            )
                             .clicked()
                         {
                             let (picked, save_target) = pick_model_files_with_target_native();
@@ -206,7 +208,9 @@ pub fn show_io_modal(
                             let name = state.paste_filename.trim();
                             let body = state.paste_content.trim();
                             if !name.is_empty() && !body.is_empty() {
-                                let imported = if body.starts_with('[') || body.starts_with('{') {
+                                let imported = if body.starts_with('<') {
+                                    import_interchange_xmi(body)
+                                } else if body.starts_with('[') || body.starts_with('{') {
                                     import_interchange_json(body)
                                 } else {
                                     let final_name =

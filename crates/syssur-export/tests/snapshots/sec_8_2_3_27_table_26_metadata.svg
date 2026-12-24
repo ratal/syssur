@@ -6,25 +6,37 @@
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="MetadataSpec::SafetyTag_138-&gt;MetadataSpec::BrakeController" data-kind="Annotation" data-line="dashed" data-arrow="None">
     <polyline points="260.5,89.0 260.5,159.2" fill="none" stroke="#a16207" stroke-width="1.6" stroke-dasharray="6 4" />
+    </g>
+    <g class="graphical-edge" data-edge-id="MetadataSpec::SafetyTag_138-&gt;MetadataSpec::SafetyTag" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
     <polyline points="142.1,60.5 97.0,60.5 97.0,147.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="97.0,147.0 91.5,136.0 102.5,136.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="100.8" cy="131.5" r="1.8" fill="#b45309" />
     <circle cx="93.2" cy="131.5" r="1.8" fill="#b45309" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="MetadataSpec::BrakeController" data-metaclass="PartDefinition" data-production="part-def" data-shape="PartBlock">
     <rect x="198.0" y="159.2" width="298.6" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
     <text x="347.3" y="172.9" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
     <text x="347.3" y="189.0" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">BrakeController : BrakeController</text>
+    </g>
+    <g class="graphical-node" data-element-id="MetadataSpec::SafetyTag" data-metaclass="MetadataDefinition" data-production="metadata-def" data-shape="GenericElement">
     <rect x="32.0" y="147.0" width="130.0" height="70.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="97.0" y="160.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«metadata def»</text>
     <text x="97.0" y="176.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">SafetyTag</text>
     <line x1="33.0" y1="186.0" x2="161.0" y2="186.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="40.0" y="200.0" font-size="10.5" fill="#1e293b" text-anchor="start">level : String</text>
+    </g>
+    </g>
+    <g class="graphical-node" data-element-id="MetadataSpec::SafetyTag_138" data-metaclass="" data-production="" data-shape="CommentNote">
     <polygon points="142.1,32.0 290.1,32.0 302.1,44.0 302.1,89.0 142.1,89.0" fill="#fefce8" stroke="#475569" stroke-width="1.2" />
     <polyline points="290.1,32.0 290.1,44.0 302.1,44.0" fill="none" stroke="#475569" stroke-width="1.1" />
     <text x="150.1" y="46.2" font-size="9.5" fill="#1d4ed8" text-anchor="start">«metadata»</text>
     <text x="150.1" y="62.0" font-size="10.5" fill="#1e293b" text-anchor="start">: SafetyTag</text>
+    </g>
   </g>
   <g id="ports">
   </g>

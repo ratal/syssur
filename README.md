@@ -7,6 +7,12 @@
 
 **Syssur** is a multi-platform (Native Desktop + Browser/WASM) **Model-Based Systems Engineering (MBSE)** platform written in **Rust**, using **SysML v2** as a human- and LLM-readable *Everything-as-Code* foundation.
 
+> **Part 2a conformance status:** Syssur is **not fully conformant** with the
+> pinned OMG Systems Modeling Language Part 2a specification. The CI-generated
+> [claim certificate workflow](tools/omg-conformance/README.md) preserves
+> verified, partial, unsupported, and blocked evidence; feature availability and
+> broad corpus usability are not a full Part 2a conformance claim.
+
 ### Downloads & Try Online
 
 | Platform | Package | Download | Install / Launch |

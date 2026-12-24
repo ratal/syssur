@@ -1,5 +1,6 @@
 import sys
 import unittest
+import json
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
@@ -13,6 +14,7 @@ from generate_production_coverage import (  # noqa: E402
     parse_source,
     split_top_level_alternatives,
 )
+from generate_textual_cases import generate  # noqa: E402
 
 
 class ProductionCoverageTests(unittest.TestCase):
@@ -75,6 +77,22 @@ class ProductionCoverageTests(unittest.TestCase):
                 else:
                     self.assertFalse(alternative["evidence_ids"])
                     self.assertTrue(alternative["unsupported_reason"])
+
+    def test_phase2_textual_cases_are_complete_and_blockers_are_exact(self):
+        generated = generate(self.release)
+        checked = json.loads(
+            (TOOLS_DIR / "textual_production_cases.json").read_text(encoding="utf-8")
+        )
+        blockers = json.loads(
+            (TOOLS_DIR / "textual_production_blockers.json").read_text(encoding="utf-8")
+        )["blockers"]
+        self.assertEqual(checked, generated)
+        case_ids = {case["id"] for case in checked["cases"]}
+        blocker_ids = {blocker["id"] for blocker in blockers}
+        self.assertTrue(blocker_ids)
+        self.assertTrue(blocker_ids < case_ids)
+        self.assertEqual(len(blocker_ids), len(blockers))
+        self.assertTrue(all(blocker["diagnostic"] for blocker in blockers))
 
 
 if __name__ == "__main__":

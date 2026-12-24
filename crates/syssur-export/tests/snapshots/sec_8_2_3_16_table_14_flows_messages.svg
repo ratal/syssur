@@ -2,28 +2,40 @@
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
   <rect x="-28.0" y="-28.0" width="848.0" height="410.0" fill="#ffffff" />
   <g id="containers">
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence" data-metaclass="PartDefinition" data-production="part-def" data-shape="GenericElement">
     <rect x="32.0" y="32.0" width="728.0" height="290.0" rx="0.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.3" />
     <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«part def» PubSubSequence</text>
+    </g>
   </g>
   <g id="lifelines">
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer" data-metaclass="" data-production="" data-shape="Lifeline">
     <rect x="612.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="672.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="672.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">consumer</text>
     <line x1="672.0" y1="124.0" x2="672.0" y2="298.0" stroke="#475569" stroke-width="1.3" stroke-dasharray="6 4" />
+    </g>
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer" data-metaclass="" data-production="" data-shape="Lifeline">
     <rect x="60.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="120.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="120.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">producer</text>
     <line x1="120.0" y1="124.0" x2="120.0" y2="298.0" stroke="#475569" stroke-width="1.3" stroke-dasharray="6 4" />
+    </g>
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server" data-metaclass="" data-production="" data-shape="Lifeline">
     <rect x="336.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="396.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="396.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">server</text>
     <line x1="396.0" y1="124.0" x2="396.0" y2="298.0" stroke="#475569" stroke-width="1.3" stroke-dasharray="6 4" />
+    </g>
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer.publish_source_event-&gt;FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server.publish_target_event" data-kind="Message" data-line="solid" data-arrow="FilledTriangle">
     <polyline points="120.0,162.0 396.0,162.0" fill="none" stroke="#0369a1" stroke-width="1.6" />
     <polygon points="396.0,162.0 386.0,166.8 386.0,157.2" fill="#0369a1" />
+    </g>
+    <g class="graphical-edge" data-edge-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server.deliver_source_event-&gt;FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer.deliver_target_event" data-kind="Message" data-line="solid" data-arrow="FilledTriangle">
     <polyline points="396.0,216.0 672.0,216.0" fill="none" stroke="#0369a1" stroke-width="1.6" />
     <polygon points="672.0,216.0 662.0,220.8 662.0,211.2" fill="#0369a1" />
+    </g>
   </g>
   <g id="nodes">
   </g>

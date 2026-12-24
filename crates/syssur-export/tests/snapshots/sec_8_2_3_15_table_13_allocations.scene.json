@@ -163,9 +163,65 @@
   ],
   "edges": [
     {
+      "source": "AllocationSpec::Logical",
+      "target": "AllocationSpec::Logical/AllocationSpec::Logical::component",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::Logical",
+      "target": "AllocationSpec::l",
+      "kind": "ReferenceSubsetting",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical",
+      "target": "AllocationSpec::Logical",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical",
+      "target": "AllocationSpec::Physical",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::Physical",
+      "target": "AllocationSpec::Physical/AllocationSpec::Physical::assembly",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::Physical",
+      "target": "AllocationSpec::p",
+      "kind": "ReferenceSubsetting",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::Physical/AllocationSpec::Physical::assembly",
+      "target": "AllocationSpec::Physical/AllocationSpec::Physical::assembly/AllocationSpec::Physical::assembly::element",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
       "source": "AllocationSpec::l",
       "target": "AllocationSpec::Logical",
       "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::l",
+      "target": "AllocationSpec::l/AllocationSpec::l::component",
+      "kind": "Membership",
       "label": null,
       "guard": null
     },
@@ -187,6 +243,20 @@
       "source": "AllocationSpec::p",
       "target": "AllocationSpec::Physical",
       "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::p",
+      "target": "AllocationSpec::p/AllocationSpec::p::assembly",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::p/AllocationSpec::p::assembly",
+      "target": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
+      "kind": "Membership",
       "label": null,
       "guard": null
     }

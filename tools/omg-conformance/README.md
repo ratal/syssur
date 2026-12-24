@@ -43,10 +43,37 @@ report.
   explicitly registered parser, extractor, renderer, test, and snapshot
   evidence to stable production/alternative IDs. Every unlinked entry is marked
   `unsupported`; partial coverage is not presented as full compliance.
+- `generate_part2a_requirements.py` generates the versioned Phase 0
+  `part2a_requirements.json` contract. It extracts all pinned BNF alternatives
+  and graphical features, Part 2a PDF metaclass/property/constraint identities,
+  observable semantic clauses, standard views, and the official text/XMI/KPAR
+  library representations. `--check` regenerates this input set and fails if
+  any pinned hash, census, identity, registry name, or checked-in artifact has
+  drifted. Phase statuses are changed only by their explicitly registered
+  executable evidence. Phase 6 records all 94 text/XMI pairs, the 10 official
+  KPAR packages, source/diagnostic/UUID/root evidence, and exact revision-scoped
+  external XMI blockers in `library_phase6_blockers.json`.
+- `generate_textual_cases.py` deterministically expands every textual BNF
+  alternative that is reachable from `RootNamespace`. The executable Phase 2
+  harness verifies exact parser AST/formatter round trips, canonical model
+  stability and CRUD where applicable. Lexical-only alternatives have separate
+  recognition/negative tests. Exact parser/formatter blockers are retained in
+  `textual_production_blockers.json`; these are not counted as passing.
+- `generate_graphical_oracles.py` independently inventories all 525 KGBNF
+  productions, 902 alternatives, 130 `*-compartment` productions, and 272
+  checked-in reference SVG glyphs. It records reference-SVG tag, geometry,
+  style, text, and hash structure plus the five graphical standard views. The
+  oracle reads only pinned OMG inputs; it does not inspect renderer code.
 - `finalize_audit_reports.py` reclassifies every diagnostic by exact
   revision-scoped fingerprint, recomputes summaries, and renders reports that
   explicitly avoid an OMG conformance claim. It includes the production
   coverage summary when the manifest is present.
+- `generate_part2a_claim_certificate.py` combines the independently generated
+  requirements, strict graphical audit, semantic XMI differential,
+  interchange/library blocker evidence, and exact revision identities into a
+  machine-readable certificate plus a public Markdown summary. It derives the
+  result from reviewed requirement statuses and never promotes a blocker to a
+  pass. `--require-full` is the release gate.
 - `generate_visual_gallery.py` emits a visual inventory; visual presence is not
   a normative conformance verdict.
 - `upstream_known_gaps.json` contains exact diagnostic fingerprints. It also
@@ -59,12 +86,47 @@ report.
 python3 tools/omg-conformance/parse_kgbnf.py
 python3 tools/omg-conformance/audit_identity.py
 python3 tools/omg-conformance/generate_production_coverage.py --check
+python3 tools/omg-conformance/generate_textual_cases.py --check
+python3 tools/omg-conformance/generate_graphical_oracles.py
+python3 tools/omg-conformance/generate_part2a_requirements.py --check
 python3 tools/omg-conformance/check_spec_coverage.py
 python3 tools/omg-conformance/check_kebnf_coverage.py
 python3 tools/omg-conformance/generate_visual_gallery.py
 RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
 RUSTFLAGS="-D warnings" cargo test -p syssur-lang --test omg_production_fixtures
+cargo test -p syssur-lang --test textual_production_conformance
+cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
+cargo test -p syssur-lang --test kpar_conformance
+cargo test -p syssur-export --test graphical_notation_conformance
+python3 tools/omg-conformance/generate_part2a_claim_certificate.py
 ```
+
+The Phase 2 pinned revision currently verifies 1,247 of 1,352 textual BNF
+alternatives; 104 remain unsupported and one is blocked upstream. The exact
+parser/formatter blocker inventory has 93 generated cases. The 20
+official-corpus ambiguous-reference sites remain exact revision/file/offset
+scoped blockers in `upstream_known_gaps.json`; form-feed whitespace is
+separately blocked by the upstream lexer.
+
+Phase 3 currently verifies 130 exact compartment requirements and the five
+graphical standard views. The 902 graphical BNF alternatives, 271 distinct
+glyph-style requirements, stereotypes, cardinalities, and labels remain
+explicitly unsupported unless exact renderer evidence is registered. The
+independent inventory is complete, but inventory coverage is not a renderer
+conformance claim.
+
+The strict 118-workspace graphical audit currently passes 14 workspaces and has
+104 local-gap workspaces: 2,217 missing elements, 10 shape mismatches, and one
+missing edge. The full 94-file semantic differential also retains missing,
+unexpected, and mismatched element/relationship facts. These are exact release
+blockers, not exceptions that may be counted as passing.
+
+Phase 6 proves exact bundled source identity, zero official-library diagnostics,
+all Clause 9 domain coverage, normative roots, KPAR aggregate semantics, cache
+invalidation inputs, and Syssur ambient/domain non-shadowing. It deliberately
+keeps the 94 base and 94 implied XMI requirements partial because the pinned
+release/toolkit differs on UUID and canonical semantic facts; every file's
+exact blocker, missing-ID count, and deterministic ID digest are checked.
 
 For the raw Rust audit/report pipeline:
 
@@ -78,10 +140,13 @@ python3 tools/omg-conformance/finalize_audit_reports.py \
   --raw-status "$raw_status" --strict
 ```
 
-The full-corpus workflow records local gaps but is diagnostic/non-gating;
-the PR validation workflow is strict. Exact upstream classifications are active
-only when both the release and toolkit revisions in the registry match the
-derived identity.
+The full-corpus workflow records local gaps but is diagnostic/non-gating. PR
+suites run independently for abstract syntax/CRUD, textual, graphical,
+semantic, interchange, and libraries. The full workflow generates the report
+and claim certificate, while the tagged-release workflow applies
+`--require-full` and cannot publish while the certificate fails. Exact upstream
+classifications are active only when both the release and toolkit revisions in
+the registry match the derived identity.
 
 ## XMI scope
 

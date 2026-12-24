@@ -6,28 +6,40 @@
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="VerifySpec::ThermalTest-&gt;VerifySpec::ThermalReq" data-kind="Verify" data-line="solid" data-arrow="OpenV">
     <polyline points="139.0,206.5 139.0,264.5" fill="none" stroke="#15803d" stroke-width="1.6" />
     <polyline points="134.5,255.5 139.0,264.5 143.5,255.5" fill="none" stroke="#15803d" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="VerifySpec::runThermal-&gt;VerifySpec::ThermalTest" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
     <polyline points="139.0,78.0 139.0,136.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="139.0,136.0 133.5,125.0 144.5,125.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="142.8" cy="120.5" r="1.8" fill="#b45309" />
     <circle cx="135.2" cy="120.5" r="1.8" fill="#b45309" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="VerifySpec::ThermalReq" data-metaclass="RequirementDefinition" data-production="requirement-def" data-shape="RequirementCard">
     <rect x="34.0" y="264.5" width="210.0" height="78.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="139.0" y="278.1" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«requirement def»</text>
     <text x="139.0" y="294.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">&lt;REQ-02&gt; ThermalReq</text>
     <line x1="35.0" y1="301.5" x2="243.0" y2="301.5" stroke="#cbd5e1" stroke-width="1" />
     <text x="139.0" y="312.7" font-size="9.5" fill="#334155" text-anchor="middle">doc</text>
     <text x="42.0" y="326.6" font-size="10.0" fill="#1e293b" text-anchor="start">Temperature stays below 60 C.</text>
+    </g>
+    <g class="graphical-node" data-element-id="VerifySpec::ThermalTest" data-metaclass="VerificationCaseDefinition" data-production="verification-def" data-shape="GenericElement">
     <rect x="59.0" y="136.0" width="160.0" height="70.5" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="139.0" y="149.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«verification def»</text>
     <text x="139.0" y="165.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">ThermalTest</text>
     <line x1="60.0" y1="175.0" x2="218.0" y2="175.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="67.0" y="189.0" font-size="10.5" fill="#1e293b" text-anchor="start">objective thermalObj</text>
+    </g>
+    </g>
+    <g class="graphical-node" data-element-id="VerifySpec::runThermal" data-metaclass="VerificationCaseUsage" data-production="verification" data-shape="GenericElement">
     <rect x="32.0" y="32.0" width="214.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="139.0" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«verification»</text>
     <text x="139.0" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">runThermal : ThermalTest</text>
+    </g>
   </g>
   <g id="ports">
   </g>

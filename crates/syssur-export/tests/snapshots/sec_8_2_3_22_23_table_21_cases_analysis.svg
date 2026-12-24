@@ -6,34 +6,62 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <polyline points="193.6,250.0 193.6,308.0" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    <g class="graphical-edge" data-edge-id="AnalysisSpec::RangeAnalysis-&gt;AnalysisSpec::RangeAnalysis::vehicle#1" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="80.5,250.0 80.5,268.0 138.3,268.0 138.3,308.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="80.5" cy="256.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="77.5" y1="256.0" x2="83.5" y2="256.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="80.5" y1="253.0" x2="80.5" y2="259.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="AnalysisSpec::RangeAnalysis-&gt;AnalysisSpec::RangeAnalysis::vehicle#2" data-kind="Connection" data-line="solid" data-arrow="None">
+    <polyline points="306.7,250.0 306.7,290.0 248.9,290.0 248.9,308.0" fill="none" stroke="#2563eb" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="AnalysisSpec::RangeAnalysis::vehicle-&gt;AnalysisSpec::Vehicle" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
     <polyline points="193.6,354.0 193.6,412.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="193.6,412.0 188.1,401.0 199.1,401.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="197.4" cy="396.5" r="1.8" fill="#b45309" />
     <circle cx="189.8" cy="396.5" r="1.8" fill="#b45309" />
+    </g>
+    <g class="graphical-edge" data-edge-id="AnalysisSpec::evRange-&gt;AnalysisSpec::RangeAnalysis" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
     <polyline points="193.6,78.0 193.6,136.0" fill="none" stroke="#b45309" stroke-width="1.6" />
     <polygon points="193.6,136.0 188.1,125.0 199.1,125.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
     <circle cx="197.4" cy="120.5" r="1.8" fill="#b45309" />
     <circle cx="189.8" cy="120.5" r="1.8" fill="#b45309" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="AnalysisSpec::RangeAnalysis" data-metaclass="AnalysisCaseDefinition" data-production="analysis-def" data-shape="GenericElement">
     <rect x="32.0" y="136.0" width="323.2" height="114.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="193.6" y="149.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«analysis def»</text>
     <text x="193.6" y="165.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">RangeAnalysis</text>
     <line x1="33.0" y1="175.0" x2="354.2" y2="175.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="40.0" y="189.0" font-size="10.5" fill="#1e293b" text-anchor="start">subject vehicle : Vehicle</text>
+    </g>
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="40.0" y="203.5" font-size="10.5" fill="#1e293b" text-anchor="start">objective rangeObjective</text>
+    </g>
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="40.0" y="218.0" font-size="10.5" fill="#1e293b" text-anchor="start">  Maximize vehicle range on a single charge.</text>
+    </g>
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="40.0" y="232.5" font-size="10.5" fill="#1e293b" text-anchor="start">return rangeKm : Real</text>
+    </g>
+    </g>
+    <g class="graphical-node" data-element-id="AnalysisSpec::RangeAnalysis::vehicle" data-metaclass="ReferenceUsage" data-production="" data-shape="GenericElement">
     <rect x="114.6" y="308.0" width="158.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="193.6" y="321.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«subject»</text>
     <text x="193.6" y="337.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">vehicle : Vehicle</text>
+    </g>
+    <g class="graphical-node" data-element-id="AnalysisSpec::Vehicle" data-metaclass="PartDefinition" data-production="part-def" data-shape="PartBlock">
     <rect x="109.9" y="412.0" width="167.4" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
     <text x="193.6" y="425.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
     <text x="193.6" y="441.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Vehicle : Vehicle</text>
+    </g>
+    <g class="graphical-node" data-element-id="AnalysisSpec::evRange" data-metaclass="AnalysisCaseUsage" data-production="analysis" data-shape="GenericElement">
     <rect x="90.6" y="32.0" width="206.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
     <text x="193.6" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«analysis»</text>
     <text x="193.6" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">evRange : RangeAnalysis</text>
+    </g>
   </g>
   <g id="ports">
   </g>

@@ -1,4 +1,4 @@
-name: OMG Language Corpus and Rendering Audit
+name: OMG Part 2a Conformance Evidence
 
 on:
   pull_request:
@@ -24,12 +24,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  pr-conformance:
-    name: PR Gate — validation corpus and 8.2.3 snapshots
+  pr-independent-suites:
+    name: PR Part 2a — ${{ matrix.suite }}
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - abstract-syntax-crud
+          - textual
+          - graphical
+          - semantic
+          - interchange
+          - libraries
     steps:
-      - name: Checkout Syssur
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Fetch pinned SysML-v2-Release inputs
         env:
@@ -40,66 +50,69 @@ jobs:
             https://github.com/Systems-Modeling/SysML-v2-Release.git
           git -C SysML-v2-Release sparse-checkout init --cone
           git -C SysML-v2-Release sparse-checkout set \
-            bnf doc sysml/src/validation sysml.library sysml.library.xmi.implied
+            bnf doc sysml/src sysml.library sysml.library.xmi.implied \
+            sysml.library.xmi sysml.library.kpar
           git -C SysML-v2-Release -c protocol.version=2 fetch \
             --depth 1 --filter=blob:none origin "${TARGET_REF}"
           git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Derive corpus inventory and check structural BNF coverage
+      - name: Install PDF extraction dependency
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Check revision inventories
+        run: |
+          cargo fetch --locked
           python3 tools/omg-conformance/parse_kgbnf.py
           python3 tools/omg-conformance/audit_identity.py
           python3 tools/omg-conformance/generate_production_coverage.py --check
-          python3 tools/omg-conformance/check_spec_coverage.py
+          python3 tools/omg-conformance/generate_textual_cases.py --check
+          python3 tools/omg-conformance/generate_graphical_oracles.py
+          python3 tools/omg-conformance/generate_part2a_requirements.py --check
           python3 -m unittest discover -s tools/omg-conformance/tests -v
 
-      - name: Run 8.2.3 rendering snapshot tests
-        run: |
-          RUSTFLAGS="-D warnings" cargo test \
-            -p syssur-lang --test omg_production_fixtures
-          RUSTFLAGS="-D warnings" cargo test \
-            -p syssur-export --test omg_diagram_snapshots
-
-      - name: Run strict validation corpus audit
+      - name: Run independent ${{ matrix.suite }} suite
         env:
           SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
-          SYSSUR_OMG_SUITE: validation
-          SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
         run: |
-          set +e
-          RUSTFLAGS="-D warnings" cargo test \
-            -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
-          raw_status=$?
-          set -e
-          python3 tools/omg-conformance/finalize_audit_reports.py \
-            --raw-status "${raw_status}" --strict
+          case "${{ matrix.suite }}" in
+            abstract-syntax-crud)
+              cargo test -p syssur-model canonical
+              cargo test -p syssur-lang --lib canonical
+              ;;
+            textual)
+              cargo test -p syssur-lang --test textual_production_conformance
+              cargo test -p syssur-lang --test shape_items_coverage
+              ;;
+            graphical)
+              cargo test -p syssur-export --test graphical_notation_conformance
+              RUSTFLAGS="-D warnings" cargo test -p syssur-export --test omg_diagram_snapshots
+              ;;
+            semantic)
+              cargo test -p syssur-lang --test semantic_phase4
+              ;;
+            interchange)
+              cargo test -p syssur-lang --test interchange_phase5
+              cargo test -p syssur-lang --test kpar_conformance -- --test-threads=1
+              ;;
+            libraries)
+              cargo test -p syssur-lang --test library_phase6 \
+                official_library_sources_metadata_and_diagnostics_are_exact \
+                -- --test-threads=1
+              ;;
+          esac
+          cargo build --workspace
 
-      - name: Upload validation report artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: omg-validation-conformance-report
-          path: |
-            target/omg-conformance/report.md
-            target/omg-conformance/report.json
-            target/omg-conformance/kgbnf_rules.json
-            target/omg-conformance/audit_identity.json
-            target/omg-conformance/production_inventory.json
-            target/omg-conformance/production_coverage.json
-            target/omg-conformance/production_coverage.md
-
-  full-corpus-conformance:
-    name: Full corpus diagnostic report and visual gallery
+  full-integration:
+    name: Full Part 2a integration — diagnostic evidence
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Syssur
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Fetch pinned full SysML-v2-Release corpus
         env:
@@ -110,64 +123,85 @@ jobs:
             https://github.com/Systems-Modeling/SysML-v2-Release.git
           git -C SysML-v2-Release sparse-checkout init --cone
           git -C SysML-v2-Release sparse-checkout set \
-            bnf doc sysml/src sysml.library sysml.library.xmi.implied
+            bnf doc sysml/src sysml.library sysml.library.xmi.implied \
+            sysml.library.xmi sysml.library.kpar
           git -C SysML-v2-Release -c protocol.version=2 fetch \
             --depth 1 --filter=blob:none origin "${TARGET_REF}"
           git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Derive corpus inventory and check structural BNF coverage
+      - name: Install PDF extraction dependency
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Derive and validate all normative inventories
+        run: |
+          cargo fetch --locked
           python3 tools/omg-conformance/parse_kgbnf.py
           python3 tools/omg-conformance/audit_identity.py
           python3 tools/omg-conformance/generate_production_coverage.py --check
+          python3 tools/omg-conformance/generate_textual_cases.py --check
+          python3 tools/omg-conformance/generate_graphical_oracles.py
+          python3 tools/omg-conformance/generate_part2a_requirements.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
+          python3 -m unittest discover -s tools/omg-conformance/tests -v
 
-      - name: Run normalized official XMI implied differential
-        env:
-          SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
-        run: |
-          cargo test -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
-          cargo test -p syssur-lang --test kpar_conformance imports_official_omg_sysml_and_kerml_archives -- --ignored --nocapture
-
-      - name: Run full-corpus audit (diagnostic, non-gating)
+      - name: Run full suites and preserve exact failure statuses
         env:
           SYSSUR_OMG_RELEASE_DIR: SysML-v2-Release
           SYSSUR_OMG_SUITE: all
           SYSSUR_OMG_FILTER: ${{ inputs.filter || '' }}
         run: |
+          cargo test -p syssur-model canonical
+          cargo test -p syssur-lang --test textual_production_conformance
+          cargo test -p syssur-export --test graphical_notation_conformance
+          cargo test -p syssur-lang --test semantic_phase4
+          cargo test -p syssur-lang --test interchange_phase5
           set +e
+          cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
+          library_status=$?
           RUSTFLAGS="-D warnings" cargo test \
             -p syssur-export --test omg_conformance_audit -- --ignored --nocapture
-          raw_status=$?
+          graphical_status=$?
+          cargo test \
+            -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
+          semantic_status=$?
           set -e
-          python3 tools/omg-conformance/finalize_audit_reports.py \
-            --raw-status "${raw_status}" --write-xmi-inventory
 
-      - name: Generate 8.2.2 kebnf report & visual SVG gallery
-        if: always()
+          printf '{"library_exit":%s,"graphical_strict_audit_exit":%s,"semantic_xmi_exit":%s}\n' \
+            "$library_status" "$graphical_status" "$semantic_status" \
+            > target/omg-conformance/full_suite_statuses.json
+          python3 tools/omg-conformance/finalize_audit_reports.py \
+            --raw-status "$graphical_status" --write-xmi-inventory
+
+      - name: Generate claim report and certificate
         run: |
           python3 tools/omg-conformance/check_kebnf_coverage.py
           python3 tools/omg-conformance/generate_visual_gallery.py
+          python3 tools/omg-conformance/generate_part2a_claim_certificate.py
 
-      - name: Upload full conformance report & gallery artifacts
+      - name: Verify full claim remains blocked
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          certificate = json.loads(Path("target/omg-conformance/part2a_claim_certificate.json").read_text())
+          assert certificate["claim"]["result"] == "FAIL"
+          assert not certificate["claim"]["fully_conformant"]
+          assert certificate["aggregate"]["blocking_requirements"] > 0
+          print("Current full-conformance claim correctly failed; blocker counts were preserved.")
+          PY
+
+      - name: Upload full Part 2a evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: omg-full-conformance-report
+          name: part2a-full-evidence
           path: |
-            target/omg-conformance/report.md
-            target/omg-conformance/report.json
-            target/omg-conformance/kebnf_gaps.md
-            target/omg-conformance/xmi_implied_diff.md
-            target/omg-conformance/xmi_implied_diff.json
-            target/omg-conformance/gallery.html
-            target/omg-conformance/kgbnf_rules.json
-            target/omg-conformance/audit_identity.json
-            target/omg-conformance/production_inventory.json
-            target/omg-conformance/production_coverage.json
-            target/omg-conformance/production_coverage.md
+            target/omg-conformance/*
+            tools/omg-conformance/part2a_requirements.json
+            tools/omg-conformance/textual_production_blockers.json
+            tools/omg-conformance/library_phase6_blockers.json

@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn exposes_metamodel_faithful_canonical_model_and_diagnostic_identity() {
+    let files = BTreeMap::from([(
+        "canonical.sysml".to_string(),
+        "package P { part def A; part p : A; }".to_string(),
+    )]);
+    let parsed = SysmlEngine::parse_workspace(&files);
+
+    let part = parsed
+        .canonical
+        .elements
+        .values()
+        .find(|element| element.qualified_name.as_deref() == Some("P::p"));
+    assert!(
+        part.is_some(),
+        "canonical model omitted the user part usage"
+    );
+    assert_eq!(part.unwrap().metaclass, "PartUsage");
+    assert!(
+        parsed
+            .canonical
+            .elements
+            .values()
+            .any(|element| element.metaclass == "FeatureTyping"),
+        "canonical model omitted a relationship DefinitionGraph cannot represent"
+    );
+    assert_eq!(
+        parsed.graph.connections.len(),
+        0,
+        "the compatibility graph must derive only diagram relationships"
+    );
+    let violations = parsed.canonical.validate();
+    assert!(
+        violations.is_empty(),
+        "canonical parse has invariant violations: {:?}",
+        &violations[..violations.len().min(10)]
+    );
+
+    let invalid = BTreeMap::from([(
+        "invalid.sysml".to_string(),
+        "package Invalid { port def P { part x; } }".to_string(),
+    )]);
+    let invalid = SysmlEngine::parse_workspace(&invalid);
+    let normative = invalid
+        .graph
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.rule.is_some())
+        .expect("normative diagnostic must retain its rule identity");
+    let canonical = invalid
+        .canonical
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.rule_id == normative.rule)
+        .expect("canonical diagnostic projection must retain rule identity");
+    assert!(canonical.source_span.is_some());
+}
+
+#[test]
 fn parses_rover_system_example_cleanly() {
     let mut files = BTreeMap::new();
     files.insert(

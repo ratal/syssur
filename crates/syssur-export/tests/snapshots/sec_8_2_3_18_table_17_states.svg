@@ -2,32 +2,52 @@
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
   <rect x="-28.0" y="-28.0" width="368.0" height="477.5" fill="#ffffff" />
   <g id="containers">
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode" data-metaclass="StateDefinition" data-production="state-def" data-shape="StateBox">
     <rect x="32.0" y="32.0" width="248.0" height="357.5" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="44.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«state def» OperatingMode</text>
+    </g>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::start-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-kind="Transition" data-line="solid" data-arrow="OpenV">
     <polyline points="156.0,102.0 156.0,160.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
     <polyline points="151.5,151.0 156.0,160.0 160.5,151.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-kind="Transition" data-line="solid" data-arrow="OpenV">
     <polyline points="110.5,243.0 110.5,283.0 84.6,283.0 84.6,301.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
     <polyline points="80.1,292.0 84.6,301.0 89.1,292.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-kind="Transition" data-line="solid" data-arrow="OpenV">
     <polyline points="227.4,301.0 227.4,261.0 201.5,261.0 201.5,243.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
     <polyline points="206.0,252.0 201.5,243.0 197.0,252.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    </g>
   </g>
   <g id="nodes">
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-metaclass="" data-production="" data-shape="StateBox">
     <rect x="54.0" y="301.0" width="204.0" height="68.5" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="156.0" y="314.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«parallel state»</text>
     <text x="156.0" y="330.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">active</text>
     <line x1="55.0" y1="339.0" x2="257.0" y2="339.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="62.0" y="353.0" font-size="10.5" fill="#1e293b" text-anchor="start">do / monitor</text>
+    </g>
+    </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-metaclass="" data-production="" data-shape="StateBox">
     <rect x="91.0" y="160.0" width="130.0" height="83.0" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="156.0" y="173.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«state»</text>
     <text x="156.0" y="189.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">idle</text>
     <line x1="92.0" y1="198.0" x2="220.0" y2="198.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="99.0" y="212.0" font-size="10.5" fill="#1e293b" text-anchor="start">entry / initIdle</text>
+    </g>
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
     <text x="99.0" y="226.5" font-size="10.5" fill="#1e293b" text-anchor="start">exit / leaveIdle</text>
+    </g>
+    </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::start" data-metaclass="" data-production="" data-shape="StartCircle">
     <circle cx="156.0" cy="89.0" r="10.9" fill="#1e293b" />
+    </g>
   </g>
   <g id="ports">
   </g>

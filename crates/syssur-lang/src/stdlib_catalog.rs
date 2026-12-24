@@ -64,35 +64,32 @@ fn category_for_path(rel_path: &str) -> LibraryCategory {
 }
 
 fn infer_package_header(rel_path: &str, src: &str) -> (String, bool) {
+    fn package_name(rest: &str) -> String {
+        let mut tokens = rest
+            .split_whitespace()
+            .map(|token| token.trim_end_matches(['{', ';']));
+        let first = tokens.next().unwrap_or("");
+        let name = if first.starts_with('<') {
+            tokens.next().unwrap_or("")
+        } else {
+            first
+        };
+        name.trim_matches('\'').to_string()
+    }
     for line in src.lines().take(12) {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("standard library package ") {
-            let name = rest
-                .split(|c: char| c.is_whitespace() || c == '{' || c == ';')
-                .next()
-                .unwrap_or("")
-                .trim_matches('\'')
-                .to_string();
+            let name = package_name(rest);
             if !name.is_empty() {
                 return (name, true);
             }
         } else if let Some(rest) = trimmed.strip_prefix("library package ") {
-            let name = rest
-                .split(|c: char| c.is_whitespace() || c == '{' || c == ';')
-                .next()
-                .unwrap_or("")
-                .trim_matches('\'')
-                .to_string();
+            let name = package_name(rest);
             if !name.is_empty() {
                 return (name, false);
             }
         } else if let Some(rest) = trimmed.strip_prefix("package ") {
-            let name = rest
-                .split(|c: char| c.is_whitespace() || c == '{' || c == ';')
-                .next()
-                .unwrap_or("")
-                .trim_matches('\'')
-                .to_string();
+            let name = package_name(rest);
             if !name.is_empty() {
                 return (name, false);
             }

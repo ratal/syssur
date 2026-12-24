@@ -111,6 +111,21 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
     out.push_str("  <g id=\"containers\">\n");
     for node in &containers {
         let key = node.path.canonical_key();
+        let notation = scene.notation.nodes.get(&key);
+        let metaclass = notation
+            .and_then(|n| n.metaclass.as_deref())
+            .unwrap_or_default();
+        let production = notation
+            .and_then(|n| n.production.as_deref())
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            r#"    <g class="graphical-node" data-element-id="{}" data-metaclass="{}" data-production="{}" data-shape="{:?}">"#,
+            xml_escape(&key),
+            xml_escape(metaclass),
+            xml_escape(production),
+            node.shape
+        );
         render_node(
             &mut out,
             node,
@@ -119,10 +134,33 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
             scene.direction,
             &pal,
         );
+        out.push_str("    </g>\n");
     }
     out.push_str("  </g>\n  <g id=\"lifelines\">\n");
     for node in &lifelines {
         let key = node.path.canonical_key();
+        let _ = writeln!(
+            out,
+            r#"    <g class="graphical-node" data-element-id="{}" data-metaclass="{}" data-production="{}" data-shape="{:?}">"#,
+            xml_escape(&key),
+            xml_escape(
+                scene
+                    .notation
+                    .nodes
+                    .get(&key)
+                    .and_then(|n| n.metaclass.as_deref())
+                    .unwrap_or_default()
+            ),
+            xml_escape(
+                scene
+                    .notation
+                    .nodes
+                    .get(&key)
+                    .and_then(|n| n.production.as_deref())
+                    .unwrap_or_default()
+            ),
+            node.shape
+        );
         render_node(
             &mut out,
             node,
@@ -131,14 +169,50 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
             scene.direction,
             &pal,
         );
+        out.push_str("    </g>\n");
     }
     out.push_str("  </g>\n  <g id=\"edges\">\n");
     for (edge_idx, edge) in scene.layout.edges.iter().enumerate() {
+        let visual = crate::diagram::metaclass_spec::edge_style_for(edge.kind);
+        let line = match visual.line {
+            crate::diagram::metaclass_spec::LineStyle::Solid => "solid",
+            crate::diagram::metaclass_spec::LineStyle::Dashed => "dashed",
+        };
+        let arrow = format!("{:?}", visual.arrow);
+        let _ = writeln!(
+            out,
+            r#"    <g class="graphical-edge" data-edge-id="{}" data-kind="{:?}" data-line="{line}" data-arrow="{arrow}">"#,
+            xml_escape(&edge.canonical_key),
+            edge.kind
+        );
         render_edge_geom(&mut out, edge_idx, edge, &scene.layout.edges, &pal);
+        out.push_str("    </g>\n");
     }
     out.push_str("  </g>\n  <g id=\"nodes\">\n");
     for node in &leaves {
         let key = node.path.canonical_key();
+        let _ = writeln!(
+            out,
+            r#"    <g class="graphical-node" data-element-id="{}" data-metaclass="{}" data-production="{}" data-shape="{:?}">"#,
+            xml_escape(&key),
+            xml_escape(
+                scene
+                    .notation
+                    .nodes
+                    .get(&key)
+                    .and_then(|n| n.metaclass.as_deref())
+                    .unwrap_or_default()
+            ),
+            xml_escape(
+                scene
+                    .notation
+                    .nodes
+                    .get(&key)
+                    .and_then(|n| n.production.as_deref())
+                    .unwrap_or_default()
+            ),
+            node.shape
+        );
         render_node(
             &mut out,
             node,
@@ -147,6 +221,7 @@ pub fn export_svg(scene: &DiagramScene, opts: &SvgOptions) -> String {
             scene.direction,
             &pal,
         );
+        out.push_str("    </g>\n");
     }
     out.push_str("  </g>\n  <g id=\"ports\">\n");
     for node in containers.iter().chain(leaves.iter()) {

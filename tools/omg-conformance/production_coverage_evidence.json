@@ -3,244 +3,1879 @@
   "scope": "Explicit production alternatives with implementation and test or oracle evidence. Unlisted alternatives are unsupported by this audit.",
   "evidence": [
     {
-      "id": "generated-sysml-parser-extractor-fixture",
-      "scope": "Parser acceptance and focused DefinitionGraph extraction for Package, PartDefinition, and ConnectionUsage alternatives. It does not prove every nested EBNF branch or semantic conformance.",
+      "id": "phase2-generated-textual-production-harness",
+      "scope": "Exact SysML and required KerML BNF alternatives with generated parser, AST, formatter, canonical CRUD, lexical, negative, cross-file and diagnostic evidence. Pinned blockers remain unclaimed.",
       "alternatives": [
-        "sysml-textual:ConnectionUsage:1",
-        "sysml-textual:Package:1",
-        "sysml-textual:PartDefinition:1"
-      ],
-      "implementation": [
-        {
-          "path": "crates/syssur-lang/src/lib.rs",
-          "marker": "pub fn parse_workspace"
-        },
-        {
-          "path": "crates/syssur-lang/src/extract/structure.rs",
-          "marker": "extract"
-        }
-      ],
-      "tests": [
-        {
-          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
-          "marker": "fn generated_sysml_production_fixture_parses_and_extracts()"
-        },
-        {
-          "path": "crates/syssur-lang/tests/fixtures/production_coverage/coverage.sysml",
-          "marker": "package ProductionCoverage"
-        }
-      ],
-      "oracles": []
-    },
-    {
-      "id": "generated-kerml-parser-fixture",
-      "scope": "Upstream syntax parser acceptance for concrete Package, Class, and Feature forms; Syssur extraction is not claimed.",
-      "alternatives": [
+        "kerml-textual:ALPHABETIC_CHARACTER:1",
+        "kerml-textual:ALPHABETIC_CHARACTER:10",
+        "kerml-textual:ALPHABETIC_CHARACTER:11",
+        "kerml-textual:ALPHABETIC_CHARACTER:12",
+        "kerml-textual:ALPHABETIC_CHARACTER:13",
+        "kerml-textual:ALPHABETIC_CHARACTER:14",
+        "kerml-textual:ALPHABETIC_CHARACTER:15",
+        "kerml-textual:ALPHABETIC_CHARACTER:16",
+        "kerml-textual:ALPHABETIC_CHARACTER:17",
+        "kerml-textual:ALPHABETIC_CHARACTER:18",
+        "kerml-textual:ALPHABETIC_CHARACTER:19",
+        "kerml-textual:ALPHABETIC_CHARACTER:2",
+        "kerml-textual:ALPHABETIC_CHARACTER:20",
+        "kerml-textual:ALPHABETIC_CHARACTER:21",
+        "kerml-textual:ALPHABETIC_CHARACTER:22",
+        "kerml-textual:ALPHABETIC_CHARACTER:23",
+        "kerml-textual:ALPHABETIC_CHARACTER:24",
+        "kerml-textual:ALPHABETIC_CHARACTER:25",
+        "kerml-textual:ALPHABETIC_CHARACTER:26",
+        "kerml-textual:ALPHABETIC_CHARACTER:27",
+        "kerml-textual:ALPHABETIC_CHARACTER:28",
+        "kerml-textual:ALPHABETIC_CHARACTER:29",
+        "kerml-textual:ALPHABETIC_CHARACTER:3",
+        "kerml-textual:ALPHABETIC_CHARACTER:30",
+        "kerml-textual:ALPHABETIC_CHARACTER:31",
+        "kerml-textual:ALPHABETIC_CHARACTER:32",
+        "kerml-textual:ALPHABETIC_CHARACTER:33",
+        "kerml-textual:ALPHABETIC_CHARACTER:34",
+        "kerml-textual:ALPHABETIC_CHARACTER:35",
+        "kerml-textual:ALPHABETIC_CHARACTER:36",
+        "kerml-textual:ALPHABETIC_CHARACTER:37",
+        "kerml-textual:ALPHABETIC_CHARACTER:38",
+        "kerml-textual:ALPHABETIC_CHARACTER:39",
+        "kerml-textual:ALPHABETIC_CHARACTER:4",
+        "kerml-textual:ALPHABETIC_CHARACTER:40",
+        "kerml-textual:ALPHABETIC_CHARACTER:41",
+        "kerml-textual:ALPHABETIC_CHARACTER:42",
+        "kerml-textual:ALPHABETIC_CHARACTER:43",
+        "kerml-textual:ALPHABETIC_CHARACTER:44",
+        "kerml-textual:ALPHABETIC_CHARACTER:45",
+        "kerml-textual:ALPHABETIC_CHARACTER:46",
+        "kerml-textual:ALPHABETIC_CHARACTER:47",
+        "kerml-textual:ALPHABETIC_CHARACTER:48",
+        "kerml-textual:ALPHABETIC_CHARACTER:49",
+        "kerml-textual:ALPHABETIC_CHARACTER:5",
+        "kerml-textual:ALPHABETIC_CHARACTER:50",
+        "kerml-textual:ALPHABETIC_CHARACTER:51",
+        "kerml-textual:ALPHABETIC_CHARACTER:52",
+        "kerml-textual:ALPHABETIC_CHARACTER:6",
+        "kerml-textual:ALPHABETIC_CHARACTER:7",
+        "kerml-textual:ALPHABETIC_CHARACTER:8",
+        "kerml-textual:ALPHABETIC_CHARACTER:9",
+        "kerml-textual:AliasMember:1",
+        "kerml-textual:AnnotatingElement:1",
+        "kerml-textual:AnnotatingElement:2",
+        "kerml-textual:AnnotatingElement:3",
+        "kerml-textual:AnnotatingElement:4",
+        "kerml-textual:Annotation:1",
+        "kerml-textual:ArgumentExpression:1",
+        "kerml-textual:ArgumentExpressionMember:1",
+        "kerml-textual:ArgumentExpressionValue:1",
+        "kerml-textual:ArgumentList:1",
+        "kerml-textual:Association:1",
+        "kerml-textual:AssociationStructure:1",
+        "kerml-textual:BASIC_INITIAL_CHARACTER:1",
+        "kerml-textual:BASIC_INITIAL_CHARACTER:2",
+        "kerml-textual:BASIC_NAME:1",
+        "kerml-textual:BaseExpression:1",
+        "kerml-textual:BaseExpression:2",
+        "kerml-textual:BaseExpression:3",
+        "kerml-textual:BaseExpression:4",
+        "kerml-textual:BaseExpression:5",
+        "kerml-textual:BaseExpression:6",
+        "kerml-textual:BaseExpression:7",
+        "kerml-textual:BasicFeaturePrefix:1",
+        "kerml-textual:Behavior:1",
+        "kerml-textual:BinaryConnectorDeclaration:1",
+        "kerml-textual:BinaryOperator:10",
+        "kerml-textual:BinaryOperator:11",
+        "kerml-textual:BinaryOperator:12",
+        "kerml-textual:BinaryOperator:13",
+        "kerml-textual:BinaryOperator:14",
+        "kerml-textual:BinaryOperator:15",
+        "kerml-textual:BinaryOperator:16",
+        "kerml-textual:BinaryOperator:17",
+        "kerml-textual:BinaryOperator:18",
+        "kerml-textual:BinaryOperator:19",
+        "kerml-textual:BinaryOperator:2",
+        "kerml-textual:BinaryOperator:3",
+        "kerml-textual:BinaryOperator:4",
+        "kerml-textual:BinaryOperator:5",
+        "kerml-textual:BinaryOperator:6",
+        "kerml-textual:BinaryOperator:7",
+        "kerml-textual:BinaryOperator:8",
+        "kerml-textual:BinaryOperator:9",
+        "kerml-textual:BodyArgument:1",
+        "kerml-textual:BodyArgumentMember:1",
+        "kerml-textual:BodyArgumentValue:1",
+        "kerml-textual:BodyExpression:1",
+        "kerml-textual:BooleanExpression:1",
+        "kerml-textual:BooleanValue:1",
+        "kerml-textual:BooleanValue:2",
+        "kerml-textual:BracketExpression:1",
+        "kerml-textual:COMMENT_TEXT:1",
+        "kerml-textual:CONJUGATES:1",
+        "kerml-textual:CONJUGATES:2",
+        "kerml-textual:CROSSES:1",
+        "kerml-textual:CROSSES:2",
+        "kerml-textual:CastOperator:1",
+        "kerml-textual:ChainingPart:1",
         "kerml-textual:Class:1",
+        "kerml-textual:ClassificationExpression:1",
+        "kerml-textual:ClassificationTestOperator:1",
+        "kerml-textual:ClassificationTestOperator:2",
+        "kerml-textual:ClassificationTestOperator:3",
+        "kerml-textual:Classifier:1",
+        "kerml-textual:ClassifierDeclaration:1",
+        "kerml-textual:CollectExpression:1",
+        "kerml-textual:Comment:1",
+        "kerml-textual:ConditionalBinaryOperator:1",
+        "kerml-textual:ConditionalBinaryOperator:2",
+        "kerml-textual:ConditionalBinaryOperator:3",
+        "kerml-textual:ConditionalBinaryOperator:4",
+        "kerml-textual:ConditionalBinaryOperatorExpression:1",
+        "kerml-textual:Conjugation:1",
+        "kerml-textual:ConjugationPart:1",
+        "kerml-textual:Connector:1",
+        "kerml-textual:ConnectorDeclaration:1",
+        "kerml-textual:ConnectorDeclaration:2",
+        "kerml-textual:ConnectorEnd:1",
+        "kerml-textual:ConnectorEndMember:1",
+        "kerml-textual:ConstructorExpression:1",
+        "kerml-textual:ConstructorResult:1",
+        "kerml-textual:ConstructorResultMember:1",
+        "kerml-textual:Crosses:1",
+        "kerml-textual:DECIMAL_VALUE:1",
+        "kerml-textual:DataType:1",
+        "kerml-textual:Dependency:1",
+        "kerml-textual:Differencing:1",
+        "kerml-textual:Differencing:2",
+        "kerml-textual:DifferencingPart:1",
+        "kerml-textual:Disjoining:1",
+        "kerml-textual:DisjoiningPart:1",
+        "kerml-textual:Documentation:1",
+        "kerml-textual:ESCAPE_SEQUENCE:1",
+        "kerml-textual:ESCAPE_SEQUENCE:2",
+        "kerml-textual:ESCAPE_SEQUENCE:3",
+        "kerml-textual:ESCAPE_SEQUENCE:4",
+        "kerml-textual:ElementFilterMember:1",
+        "kerml-textual:ElementReferenceMember:1",
+        "kerml-textual:EndFeaturePrefix:1",
+        "kerml-textual:Expression:1",
+        "kerml-textual:ExpressionBody:1",
+        "kerml-textual:ExpressionBodyMember:1",
+        "kerml-textual:ExtentExpression:1",
         "kerml-textual:Feature:1",
-        "kerml-textual:Package:1"
+        "kerml-textual:FeatureChain:1",
+        "kerml-textual:FeatureChainExpression:1",
+        "kerml-textual:FeatureChainMember:1",
+        "kerml-textual:FeatureChainMember:2",
+        "kerml-textual:FeatureDeclaration:1",
+        "kerml-textual:FeatureDirection:1",
+        "kerml-textual:FeatureDirection:2",
+        "kerml-textual:FeatureDirection:3",
+        "kerml-textual:FeatureElement:1",
+        "kerml-textual:FeatureElement:10",
+        "kerml-textual:FeatureElement:2",
+        "kerml-textual:FeatureElement:3",
+        "kerml-textual:FeatureElement:4",
+        "kerml-textual:FeatureElement:5",
+        "kerml-textual:FeatureElement:6",
+        "kerml-textual:FeatureElement:8",
+        "kerml-textual:FeatureElement:9",
+        "kerml-textual:FeatureIdentification:1",
+        "kerml-textual:FeatureIdentification:2",
+        "kerml-textual:FeatureInverting:1",
+        "kerml-textual:FeatureReference:1",
+        "kerml-textual:FeatureReferenceExpression:1",
+        "kerml-textual:FeatureReferenceMember:1",
+        "kerml-textual:FeatureRelationshipPart:1",
+        "kerml-textual:FeatureRelationshipPart:2",
+        "kerml-textual:FeatureRelationshipPart:3",
+        "kerml-textual:FeatureRelationshipPart:4",
+        "kerml-textual:FeatureSpecialization:1",
+        "kerml-textual:FeatureSpecialization:2",
+        "kerml-textual:FeatureSpecialization:3",
+        "kerml-textual:FeatureSpecialization:4",
+        "kerml-textual:FeatureSpecialization:5",
+        "kerml-textual:FeatureSpecializationPart:1",
+        "kerml-textual:FeatureSpecializationPart:2",
+        "kerml-textual:FeatureTyping:1",
+        "kerml-textual:FeatureValue:1",
+        "kerml-textual:FilterPackage:1",
+        "kerml-textual:FilterPackageMember:1",
+        "kerml-textual:Flow:1",
+        "kerml-textual:FlowDeclaration:1",
+        "kerml-textual:FlowDeclaration:2",
+        "kerml-textual:FlowEnd:1",
+        "kerml-textual:FlowEndMember:1",
+        "kerml-textual:FlowFeature:1",
+        "kerml-textual:FlowFeatureMember:1",
+        "kerml-textual:FlowFeatureRedefinition:1",
+        "kerml-textual:Function:1",
+        "kerml-textual:FunctionBody:1",
+        "kerml-textual:FunctionBody:2",
+        "kerml-textual:FunctionBodyPart:1",
+        "kerml-textual:FunctionOperationExpression:1",
+        "kerml-textual:FunctionReference:1",
+        "kerml-textual:FunctionReferenceArgument:1",
+        "kerml-textual:FunctionReferenceArgumentMember:1",
+        "kerml-textual:FunctionReferenceArgumentValue:1",
+        "kerml-textual:FunctionReferenceExpression:1",
+        "kerml-textual:FunctionReferenceMember:1",
+        "kerml-textual:GeneralType:1",
+        "kerml-textual:GeneralType:2",
+        "kerml-textual:Identification:1",
+        "kerml-textual:Import:1",
+        "kerml-textual:ImportDeclaration:1",
+        "kerml-textual:ImportDeclaration:2",
+        "kerml-textual:IndexExpression:1",
+        "kerml-textual:InstantiatedTypeMember:1",
+        "kerml-textual:InstantiatedTypeMember:2",
+        "kerml-textual:InstantiatedTypeReference:1",
+        "kerml-textual:Interaction:1",
+        "kerml-textual:Intersecting:1",
+        "kerml-textual:Intersecting:2",
+        "kerml-textual:IntersectingPart:1",
+        "kerml-textual:Invariant:1",
+        "kerml-textual:InvertingPart:1",
+        "kerml-textual:InvocationExpression:1",
+        "kerml-textual:LINE_TERMINATOR:1",
+        "kerml-textual:LINE_TERMINATOR:2",
+        "kerml-textual:LINE_TERMINATOR:3",
+        "kerml-textual:LINE_TEXT:1",
+        "kerml-textual:LibraryPackage:1",
+        "kerml-textual:LiteralBoolean:1",
+        "kerml-textual:LiteralExpression:1",
+        "kerml-textual:LiteralExpression:2",
+        "kerml-textual:LiteralExpression:3",
+        "kerml-textual:LiteralExpression:4",
+        "kerml-textual:LiteralExpression:5",
+        "kerml-textual:LiteralInfinity:1",
+        "kerml-textual:LiteralInteger:1",
+        "kerml-textual:LiteralReal:1",
+        "kerml-textual:LiteralString:1",
+        "kerml-textual:MULTILINE_NOTE:1",
+        "kerml-textual:MemberElement:1",
+        "kerml-textual:MemberElement:2",
+        "kerml-textual:MemberPrefix:1",
+        "kerml-textual:MembershipImport:1",
+        "kerml-textual:MetaCastOperator:1",
+        "kerml-textual:Metaclass:1",
+        "kerml-textual:MetaclassificationExpression:1",
+        "kerml-textual:MetaclassificationTestOperator:1",
+        "kerml-textual:MetadataAccessExpression:1",
+        "kerml-textual:MetadataArgument:1",
+        "kerml-textual:MetadataArgumentMember:1",
+        "kerml-textual:MetadataBody:1",
+        "kerml-textual:MetadataBody:2",
+        "kerml-textual:MetadataBodyElement:1",
+        "kerml-textual:MetadataBodyElement:3",
+        "kerml-textual:MetadataBodyElement:4",
+        "kerml-textual:MetadataFeature:1",
+        "kerml-textual:MetadataFeatureDeclaration:1",
+        "kerml-textual:MetadataReference:1",
+        "kerml-textual:MetadataValue:1",
+        "kerml-textual:Multiplicity:1",
+        "kerml-textual:Multiplicity:2",
+        "kerml-textual:MultiplicityBounds:1",
+        "kerml-textual:MultiplicityExpressionMember:1",
+        "kerml-textual:MultiplicityPart:1",
+        "kerml-textual:MultiplicityPart:2",
+        "kerml-textual:MultiplicityRange:1",
+        "kerml-textual:MultiplicitySubset:1",
+        "kerml-textual:NAME:1",
+        "kerml-textual:NAME:2",
+        "kerml-textual:NAME_CHARACTER:1",
+        "kerml-textual:NamedArgument:1",
+        "kerml-textual:NamedArgumentList:1",
+        "kerml-textual:NamedArgumentMember:1",
+        "kerml-textual:Namespace:1",
+        "kerml-textual:NamespaceBody:1",
+        "kerml-textual:NamespaceBody:2",
+        "kerml-textual:NamespaceBodyElement:1",
+        "kerml-textual:NamespaceBodyElement:2",
+        "kerml-textual:NamespaceBodyElement:3",
+        "kerml-textual:NamespaceDeclaration:1",
+        "kerml-textual:NamespaceImport:1",
+        "kerml-textual:NamespaceImport:2",
+        "kerml-textual:NamespaceMember:1",
+        "kerml-textual:NaryConnectorDeclaration:1",
+        "kerml-textual:NonFeatureChainPrimaryArgumentMember:1",
+        "kerml-textual:NonFeatureChainPrimaryExpression:1",
+        "kerml-textual:NonFeatureChainPrimaryExpression:2",
+        "kerml-textual:NonFeatureChainPrimaryExpression:3",
+        "kerml-textual:NonFeatureChainPrimaryExpression:4",
+        "kerml-textual:NonFeatureChainPrimaryExpression:5",
+        "kerml-textual:NonFeatureChainPrimaryExpression:6",
+        "kerml-textual:NonFeatureChainPrimaryExpression:7",
+        "kerml-textual:NonFeatureElement:1",
+        "kerml-textual:NonFeatureElement:10",
+        "kerml-textual:NonFeatureElement:11",
+        "kerml-textual:NonFeatureElement:12",
+        "kerml-textual:NonFeatureElement:13",
+        "kerml-textual:NonFeatureElement:14",
+        "kerml-textual:NonFeatureElement:15",
+        "kerml-textual:NonFeatureElement:16",
+        "kerml-textual:NonFeatureElement:17",
+        "kerml-textual:NonFeatureElement:18",
+        "kerml-textual:NonFeatureElement:19",
+        "kerml-textual:NonFeatureElement:2",
+        "kerml-textual:NonFeatureElement:20",
+        "kerml-textual:NonFeatureElement:21",
+        "kerml-textual:NonFeatureElement:22",
+        "kerml-textual:NonFeatureElement:23",
+        "kerml-textual:NonFeatureElement:24",
+        "kerml-textual:NonFeatureElement:25",
+        "kerml-textual:NonFeatureElement:26",
+        "kerml-textual:NonFeatureElement:3",
+        "kerml-textual:NonFeatureElement:4",
+        "kerml-textual:NonFeatureElement:5",
+        "kerml-textual:NonFeatureElement:6",
+        "kerml-textual:NonFeatureElement:7",
+        "kerml-textual:NonFeatureElement:8",
+        "kerml-textual:NonFeatureElement:9",
+        "kerml-textual:NonFeatureMember:1",
+        "kerml-textual:NullExpression:1",
+        "kerml-textual:NullExpression:2",
+        "kerml-textual:OwnedAnnotation:1",
+        "kerml-textual:OwnedConjugation:1",
+        "kerml-textual:OwnedConjugation:2",
+        "kerml-textual:OwnedCrossMultiplicity:1",
+        "kerml-textual:OwnedCrossMultiplicityMember:1",
+        "kerml-textual:OwnedCrossSubsetting:1",
+        "kerml-textual:OwnedDisjoining:1",
+        "kerml-textual:OwnedDisjoining:2",
+        "kerml-textual:OwnedExpression:2",
+        "kerml-textual:OwnedExpression:4",
+        "kerml-textual:OwnedExpression:5",
+        "kerml-textual:OwnedExpression:6",
+        "kerml-textual:OwnedExpression:7",
+        "kerml-textual:OwnedExpression:8",
+        "kerml-textual:OwnedExpressionMember:1",
+        "kerml-textual:OwnedExpressionReference:1",
+        "kerml-textual:OwnedFeatureChain:1",
+        "kerml-textual:OwnedFeatureChainMember:1",
+        "kerml-textual:OwnedFeatureChaining:1",
+        "kerml-textual:OwnedFeatureInverting:1",
+        "kerml-textual:OwnedFeatureInverting:2",
+        "kerml-textual:OwnedFeatureTyping:1",
+        "kerml-textual:OwnedMultiplicity:1",
+        "kerml-textual:OwnedMultiplicityRange:1",
+        "kerml-textual:OwnedRedefinition:1",
+        "kerml-textual:OwnedReferenceSubsetting:1",
+        "kerml-textual:OwnedRelatedElement:1",
+        "kerml-textual:OwnedRelatedElement:2",
+        "kerml-textual:OwnedSpecialization:1",
+        "kerml-textual:OwnedSubclassification:1",
+        "kerml-textual:OwnedSubsetting:1",
+        "kerml-textual:OwnedTypeFeaturing:1",
+        "kerml-textual:Package:1",
+        "kerml-textual:PackageBody:1",
+        "kerml-textual:PackageBody:2",
+        "kerml-textual:PackageDeclaration:1",
+        "kerml-textual:ParameterRedefinition:1",
+        "kerml-textual:PayloadFeature:3",
+        "kerml-textual:PayloadFeature:4",
+        "kerml-textual:PayloadFeatureMember:1",
+        "kerml-textual:PositionalArgumentList:1",
+        "kerml-textual:Predicate:1",
+        "kerml-textual:PrefixMetadataAnnotation:1",
+        "kerml-textual:PrefixMetadataFeature:1",
+        "kerml-textual:PrefixMetadataMember:1",
+        "kerml-textual:PrimaryArgument:1",
+        "kerml-textual:PrimaryArgumentMember:1",
+        "kerml-textual:PrimaryArgumentValue:1",
+        "kerml-textual:PrimaryExpression:1",
+        "kerml-textual:PrimaryExpression:2",
+        "kerml-textual:QualifiedName:1",
+        "kerml-textual:REDEFINES:1",
+        "kerml-textual:REDEFINES:2",
+        "kerml-textual:REFERENCES:1",
+        "kerml-textual:REFERENCES:2",
+        "kerml-textual:REGULAR_COMMENT:1",
+        "kerml-textual:RESERVED_KEYWORD:1",
+        "kerml-textual:RESERVED_KEYWORD:10",
+        "kerml-textual:RESERVED_KEYWORD:100",
+        "kerml-textual:RESERVED_KEYWORD:101",
+        "kerml-textual:RESERVED_KEYWORD:11",
+        "kerml-textual:RESERVED_KEYWORD:12",
+        "kerml-textual:RESERVED_KEYWORD:13",
+        "kerml-textual:RESERVED_KEYWORD:14",
+        "kerml-textual:RESERVED_KEYWORD:15",
+        "kerml-textual:RESERVED_KEYWORD:16",
+        "kerml-textual:RESERVED_KEYWORD:17",
+        "kerml-textual:RESERVED_KEYWORD:18",
+        "kerml-textual:RESERVED_KEYWORD:19",
+        "kerml-textual:RESERVED_KEYWORD:2",
+        "kerml-textual:RESERVED_KEYWORD:20",
+        "kerml-textual:RESERVED_KEYWORD:21",
+        "kerml-textual:RESERVED_KEYWORD:22",
+        "kerml-textual:RESERVED_KEYWORD:23",
+        "kerml-textual:RESERVED_KEYWORD:24",
+        "kerml-textual:RESERVED_KEYWORD:25",
+        "kerml-textual:RESERVED_KEYWORD:26",
+        "kerml-textual:RESERVED_KEYWORD:27",
+        "kerml-textual:RESERVED_KEYWORD:28",
+        "kerml-textual:RESERVED_KEYWORD:29",
+        "kerml-textual:RESERVED_KEYWORD:3",
+        "kerml-textual:RESERVED_KEYWORD:30",
+        "kerml-textual:RESERVED_KEYWORD:31",
+        "kerml-textual:RESERVED_KEYWORD:32",
+        "kerml-textual:RESERVED_KEYWORD:33",
+        "kerml-textual:RESERVED_KEYWORD:34",
+        "kerml-textual:RESERVED_KEYWORD:35",
+        "kerml-textual:RESERVED_KEYWORD:36",
+        "kerml-textual:RESERVED_KEYWORD:37",
+        "kerml-textual:RESERVED_KEYWORD:38",
+        "kerml-textual:RESERVED_KEYWORD:39",
+        "kerml-textual:RESERVED_KEYWORD:4",
+        "kerml-textual:RESERVED_KEYWORD:40",
+        "kerml-textual:RESERVED_KEYWORD:41",
+        "kerml-textual:RESERVED_KEYWORD:42",
+        "kerml-textual:RESERVED_KEYWORD:43",
+        "kerml-textual:RESERVED_KEYWORD:44",
+        "kerml-textual:RESERVED_KEYWORD:45",
+        "kerml-textual:RESERVED_KEYWORD:46",
+        "kerml-textual:RESERVED_KEYWORD:47",
+        "kerml-textual:RESERVED_KEYWORD:48",
+        "kerml-textual:RESERVED_KEYWORD:49",
+        "kerml-textual:RESERVED_KEYWORD:5",
+        "kerml-textual:RESERVED_KEYWORD:50",
+        "kerml-textual:RESERVED_KEYWORD:51",
+        "kerml-textual:RESERVED_KEYWORD:52",
+        "kerml-textual:RESERVED_KEYWORD:53",
+        "kerml-textual:RESERVED_KEYWORD:54",
+        "kerml-textual:RESERVED_KEYWORD:55",
+        "kerml-textual:RESERVED_KEYWORD:56",
+        "kerml-textual:RESERVED_KEYWORD:57",
+        "kerml-textual:RESERVED_KEYWORD:58",
+        "kerml-textual:RESERVED_KEYWORD:59",
+        "kerml-textual:RESERVED_KEYWORD:6",
+        "kerml-textual:RESERVED_KEYWORD:60",
+        "kerml-textual:RESERVED_KEYWORD:61",
+        "kerml-textual:RESERVED_KEYWORD:62",
+        "kerml-textual:RESERVED_KEYWORD:63",
+        "kerml-textual:RESERVED_KEYWORD:64",
+        "kerml-textual:RESERVED_KEYWORD:65",
+        "kerml-textual:RESERVED_KEYWORD:66",
+        "kerml-textual:RESERVED_KEYWORD:67",
+        "kerml-textual:RESERVED_KEYWORD:68",
+        "kerml-textual:RESERVED_KEYWORD:69",
+        "kerml-textual:RESERVED_KEYWORD:7",
+        "kerml-textual:RESERVED_KEYWORD:70",
+        "kerml-textual:RESERVED_KEYWORD:71",
+        "kerml-textual:RESERVED_KEYWORD:72",
+        "kerml-textual:RESERVED_KEYWORD:73",
+        "kerml-textual:RESERVED_KEYWORD:74",
+        "kerml-textual:RESERVED_KEYWORD:75",
+        "kerml-textual:RESERVED_KEYWORD:76",
+        "kerml-textual:RESERVED_KEYWORD:77",
+        "kerml-textual:RESERVED_KEYWORD:78",
+        "kerml-textual:RESERVED_KEYWORD:79",
+        "kerml-textual:RESERVED_KEYWORD:8",
+        "kerml-textual:RESERVED_KEYWORD:80",
+        "kerml-textual:RESERVED_KEYWORD:81",
+        "kerml-textual:RESERVED_KEYWORD:82",
+        "kerml-textual:RESERVED_KEYWORD:83",
+        "kerml-textual:RESERVED_KEYWORD:84",
+        "kerml-textual:RESERVED_KEYWORD:85",
+        "kerml-textual:RESERVED_KEYWORD:86",
+        "kerml-textual:RESERVED_KEYWORD:87",
+        "kerml-textual:RESERVED_KEYWORD:88",
+        "kerml-textual:RESERVED_KEYWORD:89",
+        "kerml-textual:RESERVED_KEYWORD:9",
+        "kerml-textual:RESERVED_KEYWORD:90",
+        "kerml-textual:RESERVED_KEYWORD:91",
+        "kerml-textual:RESERVED_KEYWORD:92",
+        "kerml-textual:RESERVED_KEYWORD:93",
+        "kerml-textual:RESERVED_KEYWORD:94",
+        "kerml-textual:RESERVED_KEYWORD:95",
+        "kerml-textual:RESERVED_KEYWORD:96",
+        "kerml-textual:RESERVED_KEYWORD:97",
+        "kerml-textual:RESERVED_KEYWORD:98",
+        "kerml-textual:RESERVED_KEYWORD:99",
+        "kerml-textual:RESERVED_SYMBOL:1",
+        "kerml-textual:RESERVED_SYMBOL:10",
+        "kerml-textual:RESERVED_SYMBOL:11",
+        "kerml-textual:RESERVED_SYMBOL:12",
+        "kerml-textual:RESERVED_SYMBOL:13",
+        "kerml-textual:RESERVED_SYMBOL:14",
+        "kerml-textual:RESERVED_SYMBOL:15",
+        "kerml-textual:RESERVED_SYMBOL:16",
+        "kerml-textual:RESERVED_SYMBOL:17",
+        "kerml-textual:RESERVED_SYMBOL:18",
+        "kerml-textual:RESERVED_SYMBOL:19",
+        "kerml-textual:RESERVED_SYMBOL:2",
+        "kerml-textual:RESERVED_SYMBOL:20",
+        "kerml-textual:RESERVED_SYMBOL:21",
+        "kerml-textual:RESERVED_SYMBOL:22",
+        "kerml-textual:RESERVED_SYMBOL:23",
+        "kerml-textual:RESERVED_SYMBOL:24",
+        "kerml-textual:RESERVED_SYMBOL:25",
+        "kerml-textual:RESERVED_SYMBOL:26",
+        "kerml-textual:RESERVED_SYMBOL:27",
+        "kerml-textual:RESERVED_SYMBOL:28",
+        "kerml-textual:RESERVED_SYMBOL:29",
+        "kerml-textual:RESERVED_SYMBOL:3",
+        "kerml-textual:RESERVED_SYMBOL:30",
+        "kerml-textual:RESERVED_SYMBOL:31",
+        "kerml-textual:RESERVED_SYMBOL:32",
+        "kerml-textual:RESERVED_SYMBOL:33",
+        "kerml-textual:RESERVED_SYMBOL:34",
+        "kerml-textual:RESERVED_SYMBOL:35",
+        "kerml-textual:RESERVED_SYMBOL:36",
+        "kerml-textual:RESERVED_SYMBOL:37",
+        "kerml-textual:RESERVED_SYMBOL:38",
+        "kerml-textual:RESERVED_SYMBOL:39",
+        "kerml-textual:RESERVED_SYMBOL:4",
+        "kerml-textual:RESERVED_SYMBOL:40",
+        "kerml-textual:RESERVED_SYMBOL:41",
+        "kerml-textual:RESERVED_SYMBOL:42",
+        "kerml-textual:RESERVED_SYMBOL:43",
+        "kerml-textual:RESERVED_SYMBOL:5",
+        "kerml-textual:RESERVED_SYMBOL:6",
+        "kerml-textual:RESERVED_SYMBOL:7",
+        "kerml-textual:RESERVED_SYMBOL:8",
+        "kerml-textual:RESERVED_SYMBOL:9",
+        "kerml-textual:RealValue:1",
+        "kerml-textual:RealValue:2",
+        "kerml-textual:Redefines:1",
+        "kerml-textual:Redefinition:1",
+        "kerml-textual:Redefinitions:1",
+        "kerml-textual:ReferenceTyping:1",
+        "kerml-textual:References:1",
+        "kerml-textual:RelationshipBody:1",
+        "kerml-textual:RelationshipBody:2",
+        "kerml-textual:RelationshipOwnedElement:1",
+        "kerml-textual:RelationshipOwnedElement:2",
+        "kerml-textual:ResultExpressionMember:1",
+        "kerml-textual:RootNamespace:1",
+        "kerml-textual:SINGLE_LINE_NOTE:1",
+        "kerml-textual:SPECIALIZES:1",
+        "kerml-textual:SPECIALIZES:2",
+        "kerml-textual:STRING_VALUE:1",
+        "kerml-textual:SUBSETS:1",
+        "kerml-textual:SUBSETS:2",
+        "kerml-textual:SelectExpression:1",
+        "kerml-textual:SequenceExpression:1",
+        "kerml-textual:SequenceExpressionList:1",
+        "kerml-textual:SequenceExpressionList:2",
+        "kerml-textual:SequenceExpressionListMember:1",
+        "kerml-textual:SequenceOperatorExpression:1",
+        "kerml-textual:Specialization:1",
+        "kerml-textual:SpecializationPart:1",
+        "kerml-textual:SpecificType:1",
+        "kerml-textual:SpecificType:2",
+        "kerml-textual:Step:1",
+        "kerml-textual:Structure:1",
+        "kerml-textual:Subclassification:1",
+        "kerml-textual:Subsets:1",
+        "kerml-textual:Subsetting:1",
+        "kerml-textual:Subsettings:1",
+        "kerml-textual:Succession:1",
+        "kerml-textual:SuccessionDeclaration:1",
+        "kerml-textual:SuccessionDeclaration:2",
+        "kerml-textual:SuccessionFlow:1",
+        "kerml-textual:SuperclassingPart:1",
+        "kerml-textual:TYPED_BY:1",
+        "kerml-textual:TYPED_BY:2",
+        "kerml-textual:TextualRepresentation:1",
+        "kerml-textual:Type:1",
+        "kerml-textual:TypeDeclaration:1",
+        "kerml-textual:TypeFeaturing:1",
+        "kerml-textual:TypeFeaturingPart:1",
+        "kerml-textual:TypePrefix:1",
+        "kerml-textual:TypeReference:1",
+        "kerml-textual:TypeReferenceMember:1",
+        "kerml-textual:TypeRelationshipPart:1",
+        "kerml-textual:TypeRelationshipPart:2",
+        "kerml-textual:TypeRelationshipPart:3",
+        "kerml-textual:TypeRelationshipPart:4",
+        "kerml-textual:TypeResultMember:1",
+        "kerml-textual:TypedBy:1",
+        "kerml-textual:Typings:1",
+        "kerml-textual:UNRESTRICTED_NAME:1",
+        "kerml-textual:UnaryOperator:1",
+        "kerml-textual:UnaryOperator:2",
+        "kerml-textual:UnaryOperator:3",
+        "kerml-textual:UnaryOperator:4",
+        "kerml-textual:UnaryOperatorExpression:1",
+        "kerml-textual:Unioning:1",
+        "kerml-textual:Unioning:2",
+        "kerml-textual:UnioningPart:1",
+        "kerml-textual:ValuePart:1",
+        "kerml-textual:VisibilityIndicator:1",
+        "kerml-textual:VisibilityIndicator:2",
+        "kerml-textual:VisibilityIndicator:3",
+        "kerml-textual:WHITE_SPACE:1",
+        "kerml-textual:WHITE_SPACE:2",
+        "kerml-textual:WHITE_SPACE:4",
+        "sysml-textual:AcceptNode:1",
+        "sysml-textual:AcceptNodeDeclaration:1",
+        "sysml-textual:AcceptParameterPart:1",
+        "sysml-textual:ActionBehaviorMember:1",
+        "sysml-textual:ActionBehaviorMember:2",
+        "sysml-textual:ActionBody:1",
+        "sysml-textual:ActionBody:2",
+        "sysml-textual:ActionBodyItem:1",
+        "sysml-textual:ActionBodyItem:2",
+        "sysml-textual:ActionBodyItem:3",
+        "sysml-textual:ActionBodyItem:4",
+        "sysml-textual:ActionBodyParameter:1",
+        "sysml-textual:ActionBodyParameterMember:1",
+        "sysml-textual:ActionDefinition:1",
+        "sysml-textual:ActionNode:1",
+        "sysml-textual:ActionNode:2",
+        "sysml-textual:ActionNode:3",
+        "sysml-textual:ActionNode:4",
+        "sysml-textual:ActionNode:5",
+        "sysml-textual:ActionNode:6",
+        "sysml-textual:ActionNode:7",
+        "sysml-textual:ActionNode:8",
+        "sysml-textual:ActionNodeMember:1",
+        "sysml-textual:ActionNodePrefix:1",
+        "sysml-textual:ActionNodeUsageDeclaration:1",
+        "sysml-textual:ActionTargetSuccession:1",
+        "sysml-textual:ActionTargetSuccessionMember:1",
+        "sysml-textual:ActionUsage:1",
+        "sysml-textual:ActionUsageDeclaration:1",
+        "sysml-textual:ActorMember:1",
+        "sysml-textual:ActorUsage:1",
+        "sysml-textual:AliasMember:1",
+        "sysml-textual:AllocationUsage:1",
+        "sysml-textual:AllocationUsageDeclaration:1",
+        "sysml-textual:AllocationUsageDeclaration:2",
+        "sysml-textual:AnalysisCaseDefinition:1",
+        "sysml-textual:AnalysisCaseUsage:1",
+        "sysml-textual:AnnotatingElement:1",
+        "sysml-textual:AnnotatingElement:2",
+        "sysml-textual:AnnotatingElement:3",
+        "sysml-textual:AnnotatingMember:1",
+        "sysml-textual:Annotation:1",
+        "sysml-textual:Argument:1",
+        "sysml-textual:ArgumentExpression:1",
+        "sysml-textual:ArgumentExpressionMember:1",
+        "sysml-textual:ArgumentExpressionValue:1",
+        "sysml-textual:ArgumentMember:1",
+        "sysml-textual:ArgumentValue:1",
+        "sysml-textual:AssertConstraintUsage:1",
+        "sysml-textual:AssignmentNode:1",
+        "sysml-textual:AssignmentNodeDeclaration:1",
+        "sysml-textual:AssignmentTargetBinding:1",
+        "sysml-textual:AssignmentTargetMember:1",
+        "sysml-textual:AssignmentTargetParameter:1",
+        "sysml-textual:AttributeDefinition:1",
+        "sysml-textual:AttributeUsage:1",
+        "sysml-textual:BasicDefinitionPrefix:1",
+        "sysml-textual:BasicDefinitionPrefix:2",
+        "sysml-textual:BasicUsagePrefix:1",
+        "sysml-textual:BehaviorUsageElement:1",
+        "sysml-textual:BehaviorUsageElement:10",
+        "sysml-textual:BehaviorUsageElement:11",
+        "sysml-textual:BehaviorUsageElement:12",
+        "sysml-textual:BehaviorUsageElement:13",
+        "sysml-textual:BehaviorUsageElement:14",
+        "sysml-textual:BehaviorUsageElement:15",
+        "sysml-textual:BehaviorUsageElement:16",
+        "sysml-textual:BehaviorUsageElement:2",
+        "sysml-textual:BehaviorUsageElement:3",
+        "sysml-textual:BehaviorUsageElement:4",
+        "sysml-textual:BehaviorUsageElement:5",
+        "sysml-textual:BehaviorUsageElement:6",
+        "sysml-textual:BehaviorUsageElement:7",
+        "sysml-textual:BehaviorUsageElement:8",
+        "sysml-textual:BehaviorUsageElement:9",
+        "sysml-textual:BehaviorUsageMember:1",
+        "sysml-textual:BinaryConnectorPart:1",
+        "sysml-textual:BinaryInterfacePart:1",
+        "sysml-textual:BindingConnectorAsUsage:1",
+        "sysml-textual:CROSSES:1",
+        "sysml-textual:CROSSES:2",
+        "sysml-textual:CalculationBody:1",
+        "sysml-textual:CalculationBody:2",
+        "sysml-textual:CalculationBodyItem:1",
+        "sysml-textual:CalculationBodyPart:1",
+        "sysml-textual:CalculationDefinition:1",
+        "sysml-textual:CalculationUsage:1",
+        "sysml-textual:CaseBody:1",
+        "sysml-textual:CaseBody:2",
+        "sysml-textual:CaseBodyItem:1",
+        "sysml-textual:CaseBodyItem:2",
+        "sysml-textual:CaseBodyItem:3",
+        "sysml-textual:CaseBodyItem:4",
+        "sysml-textual:CaseDefinition:1",
+        "sysml-textual:CaseUsage:1",
+        "sysml-textual:Comment:1",
+        "sysml-textual:ConcernDefinition:1",
+        "sysml-textual:ConcernUsage:1",
+        "sysml-textual:ConjugatedPortDefinition:1",
+        "sysml-textual:ConjugatedPortDefinitionMember:1",
+        "sysml-textual:ConjugatedPortTyping:1",
+        "sysml-textual:ConnectionDefinition:1",
+        "sysml-textual:ConnectionUsage:1",
+        "sysml-textual:ConnectorEnd:1",
+        "sysml-textual:ConnectorEndMember:1",
+        "sysml-textual:ConnectorPart:1",
+        "sysml-textual:ConnectorPart:2",
+        "sysml-textual:ConstraintDefinition:1",
+        "sysml-textual:ConstraintUsage:1",
+        "sysml-textual:ConstraintUsageDeclaration:1",
+        "sysml-textual:ControlNode:1",
+        "sysml-textual:ControlNode:2",
+        "sysml-textual:ControlNode:3",
+        "sysml-textual:ControlNode:4",
+        "sysml-textual:ControlNodePrefix:1",
+        "sysml-textual:Crosses:1",
+        "sysml-textual:DEFINED_BY:1",
+        "sysml-textual:DEFINED_BY:2",
+        "sysml-textual:DecisionNode:1",
+        "sysml-textual:DefaultInterfaceEnd:1",
+        "sysml-textual:DefaultTargetSuccession:1",
+        "sysml-textual:Definition:1",
+        "sysml-textual:DefinitionBody:1",
+        "sysml-textual:DefinitionBody:2",
+        "sysml-textual:DefinitionBodyItem:1",
+        "sysml-textual:DefinitionBodyItem:3",
+        "sysml-textual:DefinitionBodyItem:4",
+        "sysml-textual:DefinitionBodyItem:5",
+        "sysml-textual:DefinitionBodyItem:6",
+        "sysml-textual:DefinitionDeclaration:1",
+        "sysml-textual:DefinitionElement:1",
+        "sysml-textual:DefinitionElement:10",
+        "sysml-textual:DefinitionElement:11",
+        "sysml-textual:DefinitionElement:12",
+        "sysml-textual:DefinitionElement:13",
+        "sysml-textual:DefinitionElement:14",
+        "sysml-textual:DefinitionElement:15",
+        "sysml-textual:DefinitionElement:16",
+        "sysml-textual:DefinitionElement:17",
+        "sysml-textual:DefinitionElement:18",
+        "sysml-textual:DefinitionElement:19",
+        "sysml-textual:DefinitionElement:2",
+        "sysml-textual:DefinitionElement:20",
+        "sysml-textual:DefinitionElement:21",
+        "sysml-textual:DefinitionElement:22",
+        "sysml-textual:DefinitionElement:23",
+        "sysml-textual:DefinitionElement:24",
+        "sysml-textual:DefinitionElement:25",
+        "sysml-textual:DefinitionElement:26",
+        "sysml-textual:DefinitionElement:27",
+        "sysml-textual:DefinitionElement:28",
+        "sysml-textual:DefinitionElement:29",
+        "sysml-textual:DefinitionElement:4",
+        "sysml-textual:DefinitionElement:5",
+        "sysml-textual:DefinitionElement:6",
+        "sysml-textual:DefinitionElement:7",
+        "sysml-textual:DefinitionElement:8",
+        "sysml-textual:DefinitionElement:9",
+        "sysml-textual:DefinitionExtensionKeyword:1",
+        "sysml-textual:DefinitionMember:1",
+        "sysml-textual:DefinitionPrefix:1",
+        "sysml-textual:Dependency:1",
+        "sysml-textual:DependencyDeclaration:1",
+        "sysml-textual:DoActionMember:1",
+        "sysml-textual:Documentation:1",
+        "sysml-textual:EffectBehaviorMember:1",
+        "sysml-textual:EffectBehaviorUsage:1",
+        "sysml-textual:EffectBehaviorUsage:2",
+        "sysml-textual:EffectBehaviorUsage:3",
+        "sysml-textual:EffectBehaviorUsage:4",
+        "sysml-textual:EffectBehaviorUsage:5",
+        "sysml-textual:ElementFilterMember:1",
+        "sysml-textual:EmptyActionUsage:1",
+        "sysml-textual:EmptyEndMember:1",
+        "sysml-textual:EmptyFeature:1",
+        "sysml-textual:EmptyMultiplicity:1",
+        "sysml-textual:EmptyMultiplicityMember:1",
+        "sysml-textual:EmptyParameterMember:1",
+        "sysml-textual:EmptyUsage:1",
+        "sysml-textual:EndUsagePrefix:1",
+        "sysml-textual:EntryActionMember:1",
+        "sysml-textual:EntryTransitionMember:1",
+        "sysml-textual:EnumeratedValue:1",
+        "sysml-textual:EnumerationBody:1",
+        "sysml-textual:EnumerationBody:2",
+        "sysml-textual:EnumerationDefinition:1",
+        "sysml-textual:EnumerationUsage:1",
+        "sysml-textual:EnumerationUsageMember:1",
+        "sysml-textual:EventOccurrenceUsage:1",
+        "sysml-textual:ExhibitStateUsage:1",
+        "sysml-textual:ExitActionMember:1",
+        "sysml-textual:Expose:1",
+        "sysml-textual:ExpressionParameterMember:1",
+        "sysml-textual:ExtendedDefinition:1",
+        "sysml-textual:ExtendedUsage:1",
+        "sysml-textual:FeatureBinding:1",
+        "sysml-textual:FeatureChainMember:1",
+        "sysml-textual:FeatureChainMember:2",
+        "sysml-textual:FeatureChainPrefix:1",
+        "sysml-textual:FeatureSpecialization:1",
+        "sysml-textual:FeatureSpecialization:2",
+        "sysml-textual:FeatureSpecialization:3",
+        "sysml-textual:FeatureSpecialization:4",
+        "sysml-textual:FeatureSpecialization:5",
+        "sysml-textual:FeatureSpecializationPart:1",
+        "sysml-textual:FeatureTyping:1",
+        "sysml-textual:FeatureTyping:2",
+        "sysml-textual:FeatureValue:1",
+        "sysml-textual:FilterPackage:1",
+        "sysml-textual:FilterPackageImport:1",
+        "sysml-textual:FilterPackageMember:1",
+        "sysml-textual:FlowDeclaration:1",
+        "sysml-textual:FlowDeclaration:2",
+        "sysml-textual:FlowDefinition:1",
+        "sysml-textual:FlowEnd:1",
+        "sysml-textual:FlowEndMember:1",
+        "sysml-textual:FlowEndSubsetting:2",
+        "sysml-textual:FlowFeature:1",
+        "sysml-textual:FlowFeatureMember:1",
+        "sysml-textual:FlowFeatureRedefinition:1",
+        "sysml-textual:FlowPayloadFeature:1",
+        "sysml-textual:FlowPayloadFeatureMember:1",
+        "sysml-textual:FlowUsage:1",
+        "sysml-textual:ForLoopNode:1",
+        "sysml-textual:ForVariableDeclarationMember:1",
+        "sysml-textual:ForkNode:1",
+        "sysml-textual:GuardExpressionMember:1",
+        "sysml-textual:GuardedSuccession:1",
+        "sysml-textual:GuardedSuccessionMember:1",
+        "sysml-textual:GuardedTargetSuccession:1",
+        "sysml-textual:Identification:1",
+        "sysml-textual:IfNode:1",
+        "sysml-textual:Import:1",
+        "sysml-textual:ImportDeclaration:1",
+        "sysml-textual:ImportDeclaration:2",
+        "sysml-textual:IncludeUseCaseUsage:1",
+        "sysml-textual:IndividualDefinition:1",
+        "sysml-textual:IndividualUsage:1",
+        "sysml-textual:InitialNodeMember:1",
+        "sysml-textual:InterfaceBody:1",
+        "sysml-textual:InterfaceBody:2",
+        "sysml-textual:InterfaceBodyItem:1",
+        "sysml-textual:InterfaceBodyItem:2",
+        "sysml-textual:InterfaceBodyItem:3",
+        "sysml-textual:InterfaceBodyItem:4",
+        "sysml-textual:InterfaceBodyItem:5",
+        "sysml-textual:InterfaceBodyItem:6",
+        "sysml-textual:InterfaceDefinition:1",
+        "sysml-textual:InterfaceEnd:1",
+        "sysml-textual:InterfaceEndMember:1",
+        "sysml-textual:InterfaceNonOccurrenceUsageElement:1",
+        "sysml-textual:InterfaceNonOccurrenceUsageElement:2",
+        "sysml-textual:InterfaceNonOccurrenceUsageElement:3",
+        "sysml-textual:InterfaceNonOccurrenceUsageElement:4",
+        "sysml-textual:InterfaceNonOccurrenceUsageElement:5",
+        "sysml-textual:InterfaceNonOccurrenceUsageMember:1",
+        "sysml-textual:InterfaceOccurrenceUsageElement:1",
+        "sysml-textual:InterfaceOccurrenceUsageElement:2",
+        "sysml-textual:InterfaceOccurrenceUsageElement:3",
+        "sysml-textual:InterfaceOccurrenceUsageMember:1",
+        "sysml-textual:InterfacePart:1",
+        "sysml-textual:InterfacePart:2",
+        "sysml-textual:InterfaceUsage:1",
+        "sysml-textual:InterfaceUsageDeclaration:1",
+        "sysml-textual:InterfaceUsageDeclaration:2",
+        "sysml-textual:ItemDefinition:1",
+        "sysml-textual:ItemUsage:1",
+        "sysml-textual:JoinNode:1",
+        "sysml-textual:LibraryPackage:1",
+        "sysml-textual:MemberPrefix:1",
+        "sysml-textual:MembershipExpose:1",
+        "sysml-textual:MembershipImport:1",
+        "sysml-textual:MergeNode:1",
+        "sysml-textual:Message:1",
+        "sysml-textual:MessageDeclaration:1",
+        "sysml-textual:MessageDeclaration:2",
+        "sysml-textual:MessageEvent:1",
+        "sysml-textual:MessageEventMember:1",
+        "sysml-textual:MetadataDefinition:1",
+        "sysml-textual:MultiplicityExpressionMember:1",
+        "sysml-textual:MultiplicityPart:1",
+        "sysml-textual:MultiplicityRange:1",
+        "sysml-textual:NamespaceExpose:1",
+        "sysml-textual:NamespaceImport:1",
+        "sysml-textual:NamespaceImport:2",
+        "sysml-textual:NaryConnectorPart:1",
+        "sysml-textual:NaryInterfacePart:1",
+        "sysml-textual:NodeParameter:1",
+        "sysml-textual:NodeParameterMember:1",
+        "sysml-textual:NonBehaviorBodyItem:1",
+        "sysml-textual:NonBehaviorBodyItem:2",
+        "sysml-textual:NonBehaviorBodyItem:3",
+        "sysml-textual:NonBehaviorBodyItem:4",
+        "sysml-textual:NonBehaviorBodyItem:6",
+        "sysml-textual:NonOccurrenceUsageElement:2",
+        "sysml-textual:NonOccurrenceUsageElement:3",
+        "sysml-textual:NonOccurrenceUsageElement:4",
+        "sysml-textual:NonOccurrenceUsageElement:5",
+        "sysml-textual:NonOccurrenceUsageElement:6",
+        "sysml-textual:NonOccurrenceUsageElement:7",
+        "sysml-textual:NonOccurrenceUsageMember:1",
+        "sysml-textual:ObjectiveMember:1",
+        "sysml-textual:ObjectiveRequirementUsage:1",
+        "sysml-textual:OccurrenceDefinition:1",
+        "sysml-textual:OccurrenceDefinitionPrefix:1",
+        "sysml-textual:OccurrenceUsage:1",
+        "sysml-textual:OccurrenceUsageElement:1",
+        "sysml-textual:OccurrenceUsageElement:2",
+        "sysml-textual:OccurrenceUsageMember:1",
+        "sysml-textual:OccurrenceUsagePrefix:1",
+        "sysml-textual:OwnedAnnotation:1",
+        "sysml-textual:OwnedCrossFeature:1",
+        "sysml-textual:OwnedCrossFeatureMember:1",
+        "sysml-textual:OwnedCrossMultiplicity:1",
+        "sysml-textual:OwnedCrossMultiplicityMember:1",
+        "sysml-textual:OwnedCrossSubsetting:1",
+        "sysml-textual:OwnedCrossSubsetting:2",
+        "sysml-textual:OwnedFeatureChainMember:1",
+        "sysml-textual:OwnedFeatureTyping:1",
+        "sysml-textual:OwnedMultiplicity:1",
+        "sysml-textual:OwnedRedefinition:1",
+        "sysml-textual:OwnedRedefinition:2",
+        "sysml-textual:OwnedReferenceSubsetting:1",
+        "sysml-textual:OwnedReferenceSubsetting:2",
+        "sysml-textual:OwnedSubclassification:1",
+        "sysml-textual:OwnedSubsetting:1",
+        "sysml-textual:OwnedSubsetting:2",
+        "sysml-textual:Package:1",
+        "sysml-textual:PackageBody:1",
+        "sysml-textual:PackageBody:2",
+        "sysml-textual:PackageBodyElement:2",
+        "sysml-textual:PackageBodyElement:3",
+        "sysml-textual:PackageBodyElement:4",
+        "sysml-textual:PackageDeclaration:1",
+        "sysml-textual:PartDefinition:1",
+        "sysml-textual:PartUsage:1",
+        "sysml-textual:PayloadFeature:2",
+        "sysml-textual:PayloadFeature:3",
+        "sysml-textual:PayloadParameter:1",
+        "sysml-textual:PayloadParameter:2",
+        "sysml-textual:PayloadParameterMember:1",
+        "sysml-textual:PerformActionUsage:1",
+        "sysml-textual:PerformActionUsageDeclaration:1",
+        "sysml-textual:PortConjugation:1",
+        "sysml-textual:PortDefinition:1",
+        "sysml-textual:PortUsage:1",
+        "sysml-textual:PortionKind:1",
+        "sysml-textual:PortionKind:2",
+        "sysml-textual:PortionUsage:1",
+        "sysml-textual:PrefixMetadataAnnotation:1",
+        "sysml-textual:PrefixMetadataMember:1",
+        "sysml-textual:PrefixMetadataUsage:1",
+        "sysml-textual:REDEFINES:1",
+        "sysml-textual:REDEFINES:2",
+        "sysml-textual:REFERENCES:1",
+        "sysml-textual:REFERENCES:2",
+        "sysml-textual:RESERVED_KEYWORD:1",
+        "sysml-textual:RESERVED_KEYWORD:10",
+        "sysml-textual:RESERVED_KEYWORD:100",
+        "sysml-textual:RESERVED_KEYWORD:101",
+        "sysml-textual:RESERVED_KEYWORD:102",
+        "sysml-textual:RESERVED_KEYWORD:103",
+        "sysml-textual:RESERVED_KEYWORD:104",
+        "sysml-textual:RESERVED_KEYWORD:105",
+        "sysml-textual:RESERVED_KEYWORD:106",
+        "sysml-textual:RESERVED_KEYWORD:107",
+        "sysml-textual:RESERVED_KEYWORD:108",
+        "sysml-textual:RESERVED_KEYWORD:109",
+        "sysml-textual:RESERVED_KEYWORD:11",
+        "sysml-textual:RESERVED_KEYWORD:110",
+        "sysml-textual:RESERVED_KEYWORD:111",
+        "sysml-textual:RESERVED_KEYWORD:112",
+        "sysml-textual:RESERVED_KEYWORD:113",
+        "sysml-textual:RESERVED_KEYWORD:114",
+        "sysml-textual:RESERVED_KEYWORD:115",
+        "sysml-textual:RESERVED_KEYWORD:116",
+        "sysml-textual:RESERVED_KEYWORD:117",
+        "sysml-textual:RESERVED_KEYWORD:118",
+        "sysml-textual:RESERVED_KEYWORD:119",
+        "sysml-textual:RESERVED_KEYWORD:12",
+        "sysml-textual:RESERVED_KEYWORD:120",
+        "sysml-textual:RESERVED_KEYWORD:121",
+        "sysml-textual:RESERVED_KEYWORD:122",
+        "sysml-textual:RESERVED_KEYWORD:123",
+        "sysml-textual:RESERVED_KEYWORD:124",
+        "sysml-textual:RESERVED_KEYWORD:125",
+        "sysml-textual:RESERVED_KEYWORD:126",
+        "sysml-textual:RESERVED_KEYWORD:127",
+        "sysml-textual:RESERVED_KEYWORD:128",
+        "sysml-textual:RESERVED_KEYWORD:129",
+        "sysml-textual:RESERVED_KEYWORD:13",
+        "sysml-textual:RESERVED_KEYWORD:14",
+        "sysml-textual:RESERVED_KEYWORD:15",
+        "sysml-textual:RESERVED_KEYWORD:16",
+        "sysml-textual:RESERVED_KEYWORD:17",
+        "sysml-textual:RESERVED_KEYWORD:18",
+        "sysml-textual:RESERVED_KEYWORD:19",
+        "sysml-textual:RESERVED_KEYWORD:2",
+        "sysml-textual:RESERVED_KEYWORD:20",
+        "sysml-textual:RESERVED_KEYWORD:21",
+        "sysml-textual:RESERVED_KEYWORD:22",
+        "sysml-textual:RESERVED_KEYWORD:23",
+        "sysml-textual:RESERVED_KEYWORD:24",
+        "sysml-textual:RESERVED_KEYWORD:25",
+        "sysml-textual:RESERVED_KEYWORD:26",
+        "sysml-textual:RESERVED_KEYWORD:27",
+        "sysml-textual:RESERVED_KEYWORD:28",
+        "sysml-textual:RESERVED_KEYWORD:29",
+        "sysml-textual:RESERVED_KEYWORD:3",
+        "sysml-textual:RESERVED_KEYWORD:30",
+        "sysml-textual:RESERVED_KEYWORD:31",
+        "sysml-textual:RESERVED_KEYWORD:32",
+        "sysml-textual:RESERVED_KEYWORD:33",
+        "sysml-textual:RESERVED_KEYWORD:34",
+        "sysml-textual:RESERVED_KEYWORD:35",
+        "sysml-textual:RESERVED_KEYWORD:36",
+        "sysml-textual:RESERVED_KEYWORD:37",
+        "sysml-textual:RESERVED_KEYWORD:38",
+        "sysml-textual:RESERVED_KEYWORD:39",
+        "sysml-textual:RESERVED_KEYWORD:4",
+        "sysml-textual:RESERVED_KEYWORD:40",
+        "sysml-textual:RESERVED_KEYWORD:41",
+        "sysml-textual:RESERVED_KEYWORD:42",
+        "sysml-textual:RESERVED_KEYWORD:43",
+        "sysml-textual:RESERVED_KEYWORD:44",
+        "sysml-textual:RESERVED_KEYWORD:45",
+        "sysml-textual:RESERVED_KEYWORD:46",
+        "sysml-textual:RESERVED_KEYWORD:47",
+        "sysml-textual:RESERVED_KEYWORD:48",
+        "sysml-textual:RESERVED_KEYWORD:49",
+        "sysml-textual:RESERVED_KEYWORD:5",
+        "sysml-textual:RESERVED_KEYWORD:50",
+        "sysml-textual:RESERVED_KEYWORD:51",
+        "sysml-textual:RESERVED_KEYWORD:52",
+        "sysml-textual:RESERVED_KEYWORD:53",
+        "sysml-textual:RESERVED_KEYWORD:54",
+        "sysml-textual:RESERVED_KEYWORD:55",
+        "sysml-textual:RESERVED_KEYWORD:56",
+        "sysml-textual:RESERVED_KEYWORD:57",
+        "sysml-textual:RESERVED_KEYWORD:58",
+        "sysml-textual:RESERVED_KEYWORD:59",
+        "sysml-textual:RESERVED_KEYWORD:6",
+        "sysml-textual:RESERVED_KEYWORD:60",
+        "sysml-textual:RESERVED_KEYWORD:61",
+        "sysml-textual:RESERVED_KEYWORD:62",
+        "sysml-textual:RESERVED_KEYWORD:63",
+        "sysml-textual:RESERVED_KEYWORD:64",
+        "sysml-textual:RESERVED_KEYWORD:65",
+        "sysml-textual:RESERVED_KEYWORD:66",
+        "sysml-textual:RESERVED_KEYWORD:67",
+        "sysml-textual:RESERVED_KEYWORD:68",
+        "sysml-textual:RESERVED_KEYWORD:69",
+        "sysml-textual:RESERVED_KEYWORD:7",
+        "sysml-textual:RESERVED_KEYWORD:70",
+        "sysml-textual:RESERVED_KEYWORD:71",
+        "sysml-textual:RESERVED_KEYWORD:72",
+        "sysml-textual:RESERVED_KEYWORD:73",
+        "sysml-textual:RESERVED_KEYWORD:74",
+        "sysml-textual:RESERVED_KEYWORD:75",
+        "sysml-textual:RESERVED_KEYWORD:76",
+        "sysml-textual:RESERVED_KEYWORD:77",
+        "sysml-textual:RESERVED_KEYWORD:78",
+        "sysml-textual:RESERVED_KEYWORD:79",
+        "sysml-textual:RESERVED_KEYWORD:8",
+        "sysml-textual:RESERVED_KEYWORD:80",
+        "sysml-textual:RESERVED_KEYWORD:81",
+        "sysml-textual:RESERVED_KEYWORD:82",
+        "sysml-textual:RESERVED_KEYWORD:83",
+        "sysml-textual:RESERVED_KEYWORD:84",
+        "sysml-textual:RESERVED_KEYWORD:85",
+        "sysml-textual:RESERVED_KEYWORD:86",
+        "sysml-textual:RESERVED_KEYWORD:87",
+        "sysml-textual:RESERVED_KEYWORD:88",
+        "sysml-textual:RESERVED_KEYWORD:89",
+        "sysml-textual:RESERVED_KEYWORD:9",
+        "sysml-textual:RESERVED_KEYWORD:90",
+        "sysml-textual:RESERVED_KEYWORD:91",
+        "sysml-textual:RESERVED_KEYWORD:92",
+        "sysml-textual:RESERVED_KEYWORD:93",
+        "sysml-textual:RESERVED_KEYWORD:94",
+        "sysml-textual:RESERVED_KEYWORD:95",
+        "sysml-textual:RESERVED_KEYWORD:96",
+        "sysml-textual:RESERVED_KEYWORD:97",
+        "sysml-textual:RESERVED_KEYWORD:98",
+        "sysml-textual:RESERVED_KEYWORD:99",
+        "sysml-textual:Redefines:1",
+        "sysml-textual:Redefinitions:1",
+        "sysml-textual:ReferenceUsage:1",
+        "sysml-textual:References:1",
+        "sysml-textual:RelationshipBody:1",
+        "sysml-textual:RelationshipBody:2",
+        "sysml-textual:RenderingDefinition:1",
+        "sysml-textual:RenderingUsage:1",
+        "sysml-textual:RequirementBody:1",
+        "sysml-textual:RequirementBody:2",
+        "sysml-textual:RequirementBodyItem:1",
+        "sysml-textual:RequirementBodyItem:2",
+        "sysml-textual:RequirementBodyItem:6",
+        "sysml-textual:RequirementBodyItem:7",
+        "sysml-textual:RequirementConstraintUsage:2",
+        "sysml-textual:RequirementDefinition:1",
+        "sysml-textual:RequirementUsage:1",
+        "sysml-textual:ResultExpressionMember:1",
+        "sysml-textual:RootNamespace:1",
+        "sysml-textual:SPECIALIZES:1",
+        "sysml-textual:SPECIALIZES:2",
+        "sysml-textual:SUBSETS:1",
+        "sysml-textual:SUBSETS:2",
+        "sysml-textual:SatisfactionFeatureValue:1",
+        "sysml-textual:SatisfactionParameter:1",
+        "sysml-textual:SatisfactionReferenceExpression:1",
+        "sysml-textual:SatisfactionSubjectMember:1",
+        "sysml-textual:SatisfyRequirementUsage:1",
+        "sysml-textual:SendNode:1",
+        "sysml-textual:SendNodeDeclaration:1",
+        "sysml-textual:SenderReceiverPart:1",
+        "sysml-textual:SenderReceiverPart:2",
+        "sysml-textual:SourceEnd:1",
+        "sysml-textual:SourceEndMember:1",
+        "sysml-textual:SourceSuccession:1",
+        "sysml-textual:SourceSuccessionMember:1",
+        "sysml-textual:StakeholderMember:1",
+        "sysml-textual:StakeholderUsage:1",
+        "sysml-textual:StateAcceptActionUsage:1",
+        "sysml-textual:StateActionUsage:1",
+        "sysml-textual:StateActionUsage:2",
+        "sysml-textual:StateActionUsage:3",
+        "sysml-textual:StateActionUsage:4",
+        "sysml-textual:StateActionUsage:5",
+        "sysml-textual:StateAssignmentActionUsage:1",
+        "sysml-textual:StateBodyItem:1",
+        "sysml-textual:StateBodyItem:2",
+        "sysml-textual:StateBodyItem:3",
+        "sysml-textual:StateBodyItem:4",
+        "sysml-textual:StateBodyItem:5",
+        "sysml-textual:StateBodyItem:6",
+        "sysml-textual:StateDefBody:1",
+        "sysml-textual:StateDefBody:2",
+        "sysml-textual:StateDefinition:1",
+        "sysml-textual:StatePerformActionUsage:1",
+        "sysml-textual:StateSendActionUsage:1",
+        "sysml-textual:StateUsage:1",
+        "sysml-textual:StateUsageBody:1",
+        "sysml-textual:StateUsageBody:2",
+        "sysml-textual:StructureUsageElement:1",
+        "sysml-textual:StructureUsageElement:10",
+        "sysml-textual:StructureUsageElement:11",
+        "sysml-textual:StructureUsageElement:12",
+        "sysml-textual:StructureUsageElement:13",
+        "sysml-textual:StructureUsageElement:14",
+        "sysml-textual:StructureUsageElement:15",
+        "sysml-textual:StructureUsageElement:2",
+        "sysml-textual:StructureUsageElement:3",
+        "sysml-textual:StructureUsageElement:4",
+        "sysml-textual:StructureUsageElement:5",
+        "sysml-textual:StructureUsageElement:6",
+        "sysml-textual:StructureUsageElement:7",
+        "sysml-textual:StructureUsageElement:8",
+        "sysml-textual:StructureUsageElement:9",
+        "sysml-textual:StructureUsageMember:1",
+        "sysml-textual:SubclassificationPart:1",
+        "sysml-textual:SubjectMember:1",
+        "sysml-textual:SubjectUsage:1",
+        "sysml-textual:Subsets:1",
+        "sysml-textual:Subsettings:1",
+        "sysml-textual:SuccessionAsUsage:1",
+        "sysml-textual:SuccessionFlowUsage:1",
+        "sysml-textual:TargetSuccession:1",
+        "sysml-textual:TargetTransitionUsage:1",
+        "sysml-textual:TargetTransitionUsageMember:1",
+        "sysml-textual:TerminateNode:1",
+        "sysml-textual:TextualRepresentation:1",
+        "sysml-textual:TransitionAcceptActionUsage:1",
+        "sysml-textual:TransitionAssignmentActionUsage:1",
+        "sysml-textual:TransitionPerformActionUsage:1",
+        "sysml-textual:TransitionSendActionUsage:1",
+        "sysml-textual:TransitionSuccession:1",
+        "sysml-textual:TransitionSuccessionMember:1",
+        "sysml-textual:TransitionUsage:1",
+        "sysml-textual:TransitionUsageMember:1",
+        "sysml-textual:TriggerAction:1",
+        "sysml-textual:TriggerActionMember:1",
+        "sysml-textual:TriggerExpression:1",
+        "sysml-textual:TriggerExpression:2",
+        "sysml-textual:TriggerFeatureValue:1",
+        "sysml-textual:TriggerValuePart:1",
+        "sysml-textual:TypedBy:1",
+        "sysml-textual:Typings:1",
+        "sysml-textual:UnextendedUsagePrefix:1",
+        "sysml-textual:UnextendedUsagePrefix:2",
+        "sysml-textual:Usage:1",
+        "sysml-textual:UsageBody:1",
+        "sysml-textual:UsageCompletion:1",
+        "sysml-textual:UsageDeclaration:1",
+        "sysml-textual:UsageElement:2",
+        "sysml-textual:UsageExtensionKeyword:1",
+        "sysml-textual:UsagePrefix:1",
+        "sysml-textual:UseCaseDefinition:1",
+        "sysml-textual:UseCaseUsage:1",
+        "sysml-textual:ValuePart:1",
+        "sysml-textual:VariantReference:1",
+        "sysml-textual:VariantUsageElement:1",
+        "sysml-textual:VariantUsageElement:10",
+        "sysml-textual:VariantUsageElement:11",
+        "sysml-textual:VariantUsageElement:12",
+        "sysml-textual:VariantUsageElement:13",
+        "sysml-textual:VariantUsageElement:14",
+        "sysml-textual:VariantUsageElement:15",
+        "sysml-textual:VariantUsageElement:17",
+        "sysml-textual:VariantUsageElement:18",
+        "sysml-textual:VariantUsageElement:19",
+        "sysml-textual:VariantUsageElement:2",
+        "sysml-textual:VariantUsageElement:20",
+        "sysml-textual:VariantUsageElement:21",
+        "sysml-textual:VariantUsageElement:3",
+        "sysml-textual:VariantUsageElement:4",
+        "sysml-textual:VariantUsageElement:5",
+        "sysml-textual:VariantUsageElement:6",
+        "sysml-textual:VariantUsageElement:7",
+        "sysml-textual:VariantUsageElement:8",
+        "sysml-textual:VariantUsageElement:9",
+        "sysml-textual:VariantUsageMember:1",
+        "sysml-textual:VerificationCaseDefinition:1",
+        "sysml-textual:VerificationCaseUsage:1",
+        "sysml-textual:ViewBody:1",
+        "sysml-textual:ViewBody:2",
+        "sysml-textual:ViewBodyItem:1",
+        "sysml-textual:ViewBodyItem:2",
+        "sysml-textual:ViewBodyItem:3",
+        "sysml-textual:ViewBodyItem:4",
+        "sysml-textual:ViewDefinition:1",
+        "sysml-textual:ViewDefinitionBody:1",
+        "sysml-textual:ViewDefinitionBody:2",
+        "sysml-textual:ViewDefinitionBodyItem:1",
+        "sysml-textual:ViewDefinitionBodyItem:2",
+        "sysml-textual:ViewDefinitionBodyItem:3",
+        "sysml-textual:ViewRenderingMember:1",
+        "sysml-textual:ViewRenderingUsage:1",
+        "sysml-textual:ViewRenderingUsage:2",
+        "sysml-textual:ViewUsage:1",
+        "sysml-textual:ViewpointDefinition:1",
+        "sysml-textual:ViewpointUsage:1",
+        "sysml-textual:VisibilityIndicator:1",
+        "sysml-textual:VisibilityIndicator:2",
+        "sysml-textual:VisibilityIndicator:3",
+        "sysml-textual:WhileLoopNode:1"
       ],
       "implementation": [
         {
-          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
-          "marker": "parse_kerml_source"
+          "path": "tools/omg-conformance/generate_textual_cases.py",
+          "marker": "def generate(release_dir: Path)"
+        },
+        {
+          "path": "crates/syssur-lang/src/canonical.rs",
+          "marker": "pub(crate) fn set_diagnostics"
         }
       ],
       "tests": [
         {
-          "path": "crates/syssur-lang/tests/omg_production_fixtures.rs",
-          "marker": "fn generated_kerml_production_fixture_parses()"
-        },
-        {
-          "path": "crates/syssur-lang/tests/fixtures/production_coverage/coverage.kerml",
-          "marker": "package ProductionCoverage"
+          "path": "crates/syssur-lang/tests/textual_production_conformance.rs",
+          "marker": "fn generated_textual_alternatives_parse_and_round_trip()"
         }
       ],
-      "oracles": []
+      "oracles": [
+        {
+          "path": "tools/omg-conformance/textual_production_cases.json",
+          "marker": "\"schema_version\": 1"
+        }
+      ]
     },
     {
       "id": "graphical-dependencies",
       "scope": "Focused scene/SVG regression evidence for a binary dependency; not visual equivalence to the normative glyph.",
-      "alternatives": ["sysml-graphical:binary-dependency:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Dependency"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_03_table_01_dependencies()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_03_table_01_dependencies.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:binary-dependency:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "Dependency"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_03_table_01_dependencies()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_03_table_01_dependencies.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-packages",
       "scope": "Package-folder scene/SVG regression evidence.",
-      "alternatives": ["sysml-graphical:package-node:1","sysml-graphical:package-with-name-inside:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Package"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_05_table_03_packages()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_05_table_03_packages.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:package-node:1",
+        "sysml-graphical:package-with-name-inside:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "Package"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_05_table_03_packages()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_05_table_03_packages.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-def-usage",
       "scope": "Part definition, usage and subclassification snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:7","sysml-graphical:usage-node:9","sysml-graphical:part-def:1","sysml-graphical:part:1","sysml-graphical:subclassification:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"PartDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_06_table_04_def_usage()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_06_table_04_def_usage.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:7",
+        "sysml-graphical:usage-node:9",
+        "sysml-graphical:part-def:1",
+        "sysml-graphical:part:1",
+        "sysml-graphical:subclassification:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "PartDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_06_table_04_def_usage()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_06_table_04_def_usage.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-attributes",
       "scope": "Attribute definition and usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:2","sysml-graphical:usage-node:2","sysml-graphical:attribute-def:1","sysml-graphical:attribute:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AttributeDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_07_table_05_attributes()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_07_table_05_attributes.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:2",
+        "sysml-graphical:usage-node:2",
+        "sysml-graphical:attribute-def:1",
+        "sysml-graphical:attribute:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "AttributeDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_07_table_05_attributes()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_07_table_05_attributes.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-enumerations",
       "scope": "Enumeration definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:3","sysml-graphical:enumeration-def:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"EnumerationDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_08_table_06_enumerations()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_08_table_06_enumerations.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:3",
+        "sysml-graphical:enumeration-def:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "EnumerationDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_08_table_06_enumerations()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_08_table_06_enumerations.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-occurrences",
       "scope": "Occurrence definition and event-occurrence snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:4","sysml-graphical:usage-node:7","sysml-graphical:occurrence-def:1","sysml-graphical:event-occurrence:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"EventOccurrenceUsage"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_09_table_07_occurrences()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_09_table_07_occurrences.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:4",
+        "sysml-graphical:usage-node:7",
+        "sysml-graphical:occurrence-def:1",
+        "sysml-graphical:event-occurrence:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "EventOccurrenceUsage"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_09_table_07_occurrences()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_09_table_07_occurrences.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-items",
       "scope": "Item definition and usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:6","sysml-graphical:usage-node:8","sysml-graphical:item-def:1","sysml-graphical:item:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ItemDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_10_table_08_items()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_10_table_08_items.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:6",
+        "sysml-graphical:usage-node:8",
+        "sysml-graphical:item-def:1",
+        "sysml-graphical:item:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "ItemDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_10_table_08_items()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_10_table_08_items.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-ports",
       "scope": "Port definition and port-boundary snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:8","sysml-graphical:usage-node:10","sysml-graphical:port-def:1","sysml-graphical:port-usage:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"PortDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_12_table_10_ports()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_12_table_10_ports.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:8",
+        "sysml-graphical:usage-node:10",
+        "sysml-graphical:port-def:1",
+        "sysml-graphical:port-usage:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "PortDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_12_table_10_ports()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_12_table_10_ports.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-connections",
       "scope": "Binding-connection and connection-usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:usage-node:11","sysml-graphical:connection:1","sysml-graphical:binding-connection:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"BindingConnector"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_13_table_11_connections()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_13_table_11_connections.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:usage-node:11",
+        "sysml-graphical:connection:1",
+        "sysml-graphical:binding-connection:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "BindingConnector"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_13_table_11_connections()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_13_table_11_connections.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-interfaces",
       "scope": "Interface definition/usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:11","sysml-graphical:usage-node:13","sysml-graphical:interface-def:1","sysml-graphical:interface:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"InterfaceDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_14_table_12_interfaces()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_14_table_12_interfaces.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:11",
+        "sysml-graphical:usage-node:13",
+        "sysml-graphical:interface-def:1",
+        "sysml-graphical:interface:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "InterfaceDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_14_table_12_interfaces()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_14_table_12_interfaces.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-allocations",
       "scope": "Allocation edge snapshot evidence.",
-      "alternatives": ["sysml-graphical:usage-node:14","sysml-graphical:allocation:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AllocationUsage"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_15_table_13_allocations()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_15_table_13_allocations.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:usage-node:14",
+        "sysml-graphical:allocation:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "AllocationUsage"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_15_table_13_allocations()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_15_table_13_allocations.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-flows-messages",
       "scope": "Sequence-view message snapshot evidence.",
-      "alternatives": ["sysml-graphical:message:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"Message"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_16_table_14_flows_messages()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_16_table_14_flows_messages.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:message:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "Message"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_16_table_14_flows_messages()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_16_table_14_flows_messages.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-actions",
       "scope": "Action definition/usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:14","sysml-graphical:usage-node:16","sysml-graphical:action-def:1","sysml-graphical:action:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ActionDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_17_table_15_actions()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_15_actions.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:14",
+        "sysml-graphical:usage-node:16",
+        "sysml-graphical:action-def:1",
+        "sysml-graphical:action:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "ActionDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_17_table_15_actions()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_15_actions.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-control-nodes",
       "scope": "Start, done, fork, join, decision and merge-node snapshot evidence.",
-      "alternatives": ["sysml-graphical:fork-node:1","sysml-graphical:join-node:1","sysml-graphical:decision-node:1","sysml-graphical:merge-node:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"DecisionNode"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_17_table_16_control_nodes()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_16_control_nodes.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:fork-node:1",
+        "sysml-graphical:join-node:1",
+        "sysml-graphical:decision-node:1",
+        "sysml-graphical:merge-node:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "DecisionNode"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_17_table_16_control_nodes()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_17_table_16_control_nodes.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-states",
       "scope": "State definition/usage and transition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:15","sysml-graphical:usage-node:18","sysml-graphical:state-def:1","sysml-graphical:state:1","sysml-graphical:transition:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"StateDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_18_table_17_states()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_18_table_17_states.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:15",
+        "sysml-graphical:usage-node:18",
+        "sysml-graphical:state-def:1",
+        "sysml-graphical:state:1",
+        "sysml-graphical:transition:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "StateDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_18_table_17_states()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_18_table_17_states.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-calculations",
       "scope": "Calculation definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:16","sysml-graphical:calc-def:1","sysml-graphical:calc:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"CalculationDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_19_table_18_calculations()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_19_table_18_calculations.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:16",
+        "sysml-graphical:calc-def:1",
+        "sysml-graphical:calc:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "CalculationDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_19_table_18_calculations()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_19_table_18_calculations.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-constraints",
       "scope": "Constraint definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:17","sysml-graphical:constraint-def:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ConstraintDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_20_table_19_constraints()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_20_table_19_constraints.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:17",
+        "sysml-graphical:constraint-def:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "ConstraintDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_20_table_19_constraints()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_20_table_19_constraints.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-requirements",
       "scope": "Requirement definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:18","sysml-graphical:requirement-def:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"RequirementDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_21_table_20_requirements()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_21_table_20_requirements.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:18",
+        "sysml-graphical:requirement-def:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "RequirementDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_21_table_20_requirements()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_21_table_20_requirements.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-analysis",
       "scope": "Analysis definition and usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:20","sysml-graphical:usage-node:30","sysml-graphical:analysis-def:1","sysml-graphical:analysis:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"AnalysisCaseDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_22_23_table_21_cases_analysis()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_22_23_table_21_cases_analysis.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:20",
+        "sysml-graphical:usage-node:30",
+        "sysml-graphical:analysis-def:1",
+        "sysml-graphical:analysis:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "AnalysisCaseDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_22_23_table_21_cases_analysis()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_22_23_table_21_cases_analysis.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-verification",
       "scope": "Verification definition and usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:21","sysml-graphical:usage-node:31","sysml-graphical:verification-def:1","sysml-graphical:verification:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"VerificationCaseDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_24_table_22_verification()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_24_table_22_verification.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:21",
+        "sysml-graphical:usage-node:31",
+        "sysml-graphical:verification-def:1",
+        "sysml-graphical:verification:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "VerificationCaseDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_24_table_22_verification()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_24_table_22_verification.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-use-cases",
       "scope": "Use-case definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:22","sysml-graphical:use-case-def:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"UseCaseDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_25_table_23_use_cases()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_25_table_23_use_cases.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:22",
+        "sysml-graphical:use-case-def:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "UseCaseDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_25_table_23_use_cases()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_25_table_23_use_cases.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-views",
       "scope": "View definition and usage snapshot evidence.",
-      "alternatives": ["sysml-graphical:definition-node:24","sysml-graphical:usage-node:36","sysml-graphical:view-def:1","sysml-graphical:view:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"ViewDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_26_table_24_views()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_26_table_24_views.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:definition-node:24",
+        "sysml-graphical:usage-node:36",
+        "sysml-graphical:view-def:1",
+        "sysml-graphical:view:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "ViewDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_26_table_24_views()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_26_table_24_views.scene.json"
+        }
+      ]
     },
     {
       "id": "graphical-metadata",
       "scope": "Metadata definition snapshot evidence.",
-      "alternatives": ["sysml-graphical:metadata-def:1"],
-      "implementation": [{"path":"crates/syssur-export/src/diagram/metaclass_spec.rs","marker":"MetadataDefinition"}],
-      "tests": [{"path":"crates/syssur-export/tests/omg_diagram_snapshots.rs","marker":"fn sec_8_2_3_27_table_26_metadata()"}],
-      "oracles": [{"path":"crates/syssur-export/tests/snapshots/sec_8_2_3_27_table_26_metadata.scene.json"}]
+      "alternatives": [
+        "sysml-graphical:metadata-def:1"
+      ],
+      "implementation": [
+        {
+          "path": "crates/syssur-export/src/diagram/metaclass_spec.rs",
+          "marker": "MetadataDefinition"
+        }
+      ],
+      "tests": [
+        {
+          "path": "crates/syssur-export/tests/omg_diagram_snapshots.rs",
+          "marker": "fn sec_8_2_3_27_table_26_metadata()"
+        }
+      ],
+      "oracles": [
+        {
+          "path": "crates/syssur-export/tests/snapshots/sec_8_2_3_27_table_26_metadata.scene.json"
+        }
+      ]
     }
   ]
 }

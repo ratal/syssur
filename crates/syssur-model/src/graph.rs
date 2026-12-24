@@ -10,8 +10,10 @@ use crate::semantic::SemanticGraph;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Extracted SysML v2 semantic graph of definitions, usages, connections,
-/// requirements, and views across a workspace.
+/// Derived SysML v2 diagram/analysis projection of a metamodel-faithful
+/// canonical model. It intentionally omits unnamed and synthetic abstract-
+/// syntax elements and is not the authoritative ownership or interchange
+/// representation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DefinitionGraph {
     pub packages: BTreeMap<ElementId, PackageNode>,
@@ -60,10 +62,12 @@ impl DefinitionGraph {
                 .get(&cur)
                 .filter(|e| e.kind == SysmlElementKind::Alias)
                 .or_else(|| {
-                    self.generic_elements.values().find(|e| {
+                    let mut aliases = self.generic_elements.values().filter(|e| {
                         e.kind == SysmlElementKind::Alias
                             && (e.name == short || e.id.as_str().ends_with(&format!("::{short}")))
-                    })
+                    });
+                    let alias = aliases.next()?;
+                    aliases.next().is_none().then_some(alias)
                 })
                 .and_then(|e| e.type_ref.as_ref())
                 .cloned();
@@ -82,9 +86,12 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.part_defs
+        let mut matches = self
+            .part_defs
             .values()
-            .find(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")))
+            .filter(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")));
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
     }
 
     /// Looks up a top-level `ActionNode` by exact `ElementId`, unique short name, or alias.

@@ -3,6 +3,7 @@
 //! AST extraction into Syssur's `DefinitionGraph`, and canonical formatting.
 
 mod ast_util;
+mod canonical;
 pub mod completion;
 pub mod draft_repair;
 mod extract;
@@ -18,6 +19,8 @@ pub mod visibility;
 
 #[cfg(test)]
 mod tests;
+
+pub use canonical::from_full_json as canonical_model_from_full_json;
 
 pub use stdlib_catalog::{
     parse_library_symbols, stdlib_catalog, stdlib_source, LibraryCategory, LibraryEntry,
@@ -37,6 +40,7 @@ use sysmlv2_model::check::{
     constraint_checks, satisfaction_checks, validate_model_with, validate_semantics_with,
     ConstraintVerdict,
 };
+use sysmlv2_model::full::{library_to_full_json_with_units, EmissionPolicy};
 use sysmlv2_model::json::ResolvedModel;
 use sysmlv2_model::model::{Model, ParsedSource};
 use sysmlv2_model::prepared::PreparedLibrary;
@@ -44,10 +48,12 @@ use sysmlv2_syntax::ast::SourceUnit;
 use sysmlv2_syntax::parser::parse_source;
 use sysmlv2_syntax::print::print_source;
 use syssur_model::{
-    ConstraintVerdictItem, DefinitionGraph, DiagnosticItem, Span, VerificationStatus,
+    CanonicalDiagnostic, CanonicalModel, CanonicalSourceSpan, ConstraintVerdictItem,
+    DefinitionGraph, DiagnosticItem, Span, VerificationStatus,
 };
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
+include!(concat!(env!("OUT_DIR"), "/stdlib_revision.rs"));
 
 static PREPARED_STDLIB: OnceLock<Arc<PreparedLibrary>> = OnceLock::new();
 
@@ -129,7 +135,12 @@ metadata def <v1allocate> SysMLv1Allocate {
 ";
 
 #[cfg(not(target_arch = "wasm32"))]
-fn stdlib_content_key() -> u64 {
+fn stdlib_content_key_for<'a>(
+    sources: impl Iterator<Item = (&'a str, &'a str)>,
+    release_revision: &str,
+    specification_fingerprint: u64,
+    toolkit_lock: &[u8],
+) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for &b in bytes {
@@ -137,7 +148,7 @@ fn stdlib_content_key() -> u64 {
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
     };
-    for (name, src) in stdlib_sources() {
+    for (name, src) in sources {
         feed(name.as_bytes());
         feed(&[0]);
         feed(src.as_bytes());
@@ -147,7 +158,175 @@ fn stdlib_content_key() -> u64 {
     feed(&[0]);
     feed(SYSSUR_AMBIENT_METADATA.as_bytes());
     feed(&[0]);
+    feed(release_revision.as_bytes());
+    feed(&[0]);
+    feed(&specification_fingerprint.to_le_bytes());
+    feed(&[0]);
+    feed(toolkit_lock);
+    feed(&[0]);
+    feed(b"syssur-stdlib-cache/phase6-v1");
     sysmlv2_model::ambient::mix_key(h)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn stdlib_content_key() -> u64 {
+    stdlib_content_key_for(
+        stdlib_sources()
+            .iter()
+            .map(|(name, source)| (name.as_str(), source.as_str())),
+        STDLIB_RELEASE_REVISION,
+        STDLIB_SPECIFICATION_FINGERPRINT,
+        include_bytes!("../../../Cargo.lock"),
+    )
+}
+
+/// A deterministic revision key for the prepared standard-library cache.
+///
+/// The key covers every bundled source, both Syssur and toolkit ambient
+/// additions, the pinned specification revision/content, the toolkit lock,
+/// and the cache format version. Cache snapshots with any other key are not
+/// reusable.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn prepared_stdlib_cache_key() -> String {
+    format!("{:016x}", stdlib_content_key())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn prepared_stdlib_cache_key() -> String {
+    "wasm-no-disk-cache".to_string()
+}
+
+fn official_stdlib_model() -> Model {
+    canonical_library_model(
+        stdlib_sources()
+            .iter()
+            .filter(|(name, _)| !name.starts_with("Syssur Libraries/"))
+            .map(|(name, source)| (name.clone(), source.clone())),
+    )
+}
+
+fn canonical_library_model(sources: impl IntoIterator<Item = (String, String)>) -> Model {
+    let mut model = Model::new();
+    for (name, source) in sources {
+        model.add_library_source(name, &source);
+    }
+    model
+}
+
+fn on_large_stack<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::Builder::new()
+            .name("syssur-library-audit".to_string())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(f)
+            .map(|handle| handle.join().expect("library audit thread panicked"))
+            .unwrap_or_else(|_| unreachable!("fallback impossible after FnOnce move"))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        f()
+    }
+}
+
+/// Builds the canonical model from exactly the 94 official bundled sources.
+///
+/// Toolkit and Syssur ambient additions are deliberately excluded so callers
+/// can prove that preparing them does not alter an official identity or fact.
+pub fn canonical_official_standard_library() -> Result<CanonicalModel, String> {
+    canonical_library_from_sources(
+        &stdlib_sources()
+            .iter()
+            .filter(|(name, _)| !name.starts_with("Syssur Libraries/"))
+            .cloned()
+            .collect(),
+    )
+}
+
+/// Builds a canonical model by resolving the supplied library sources as a
+/// homogeneous library, without installing Syssur's prepared library.
+pub fn canonical_library_from_sources(
+    sources: &BTreeMap<String, String>,
+) -> Result<CanonicalModel, String> {
+    let sources = sources.clone();
+    on_large_stack(|| {
+        let model = canonical_library_model(sources);
+        let (full, _) = library_to_full_json_with_units(&model, EmissionPolicy::default())
+            .map_err(|error| format!("Failed to emit official standard library: {error}"))?;
+        Ok(canonical_model_from_full_json(&full))
+    })
+}
+
+/// Returns every syntax or semantic diagnostic in the 94-file official corpus.
+pub fn official_standard_library_diagnostics() -> Vec<CanonicalDiagnostic> {
+    on_large_stack(|| {
+        let model = official_stdlib_model();
+        let mut diagnostics = Vec::new();
+        for index in 0..model.unit_count() {
+            let unit = model.unit(index);
+            for diagnostic in &unit.diagnostics {
+                diagnostics.push(CanonicalDiagnostic {
+                    severity: format!("{:?}", diagnostic.severity).to_ascii_lowercase(),
+                    message: diagnostic.message.clone(),
+                    rule_id: diagnostic.code.map(str::to_string),
+                    requirement_id: None,
+                    element_id: None,
+                    property: None,
+                    expected: None,
+                    source_span: Some(CanonicalSourceSpan {
+                        file: unit.name.clone(),
+                        start: Some(diagnostic.span.start as usize),
+                        end: Some(diagnostic.span.end as usize),
+                        line: None,
+                        column: None,
+                    }),
+                });
+            }
+        }
+        let mut resolved = ResolvedModel::build(&model);
+        for (unit, diagnostic) in validate_model_with(&mut resolved, &model)
+            .into_iter()
+            .chain(validate_semantics_with(&mut resolved, &model))
+        {
+            diagnostics.push(CanonicalDiagnostic {
+                severity: format!("{:?}", diagnostic.severity).to_ascii_lowercase(),
+                message: diagnostic.message,
+                rule_id: diagnostic.code.map(str::to_string),
+                requirement_id: None,
+                element_id: None,
+                property: None,
+                expected: None,
+                source_span: Some(CanonicalSourceSpan {
+                    file: model.unit(unit).name.clone(),
+                    start: Some(diagnostic.span.start as usize),
+                    end: Some(diagnostic.span.end as usize),
+                    line: None,
+                    column: None,
+                }),
+            });
+        }
+        diagnostics.sort_by_key(|diagnostic| {
+            (
+                diagnostic
+                    .source_span
+                    .as_ref()
+                    .map(|span| span.file.clone())
+                    .unwrap_or_default(),
+                diagnostic
+                    .source_span
+                    .as_ref()
+                    .and_then(|span| span.start)
+                    .unwrap_or_default(),
+                diagnostic.rule_id.clone().unwrap_or_default(),
+                diagnostic.message.clone(),
+            )
+        });
+        diagnostics
+    })
 }
 
 fn build_prepared_standard_library() -> Arc<PreparedLibrary> {
@@ -211,6 +390,8 @@ pub fn install_prepared_stdlib(model: &mut Model) -> Result<(), String> {
 
 #[derive(Clone, Debug)]
 pub struct WorkspaceParseResult {
+    /// Metamodel-faithful semantic authority. `graph` is a compatibility projection.
+    pub canonical: CanonicalModel,
     pub graph: DefinitionGraph,
     pub parsed_units: BTreeMap<String, SourceUnit>,
 }
@@ -284,7 +465,7 @@ impl SysmlEngine {
                         severity: map_severity(diag.severity),
                         message: diag.message.clone(),
                         span: Span::new(file, start, end),
-                        rule: None,
+                        rule: diag.code.map(str::to_string),
                         is_lint: false,
                         fixes: Vec::new(),
                     });
@@ -331,7 +512,7 @@ impl SysmlEngine {
                     severity: map_severity(diag.severity),
                     message: diag.message,
                     span: Span::new(file, start, end),
-                    rule: None,
+                    rule: diag.code.map(str::to_string),
                     is_lint: false,
                     fixes: Vec::new(),
                 });
@@ -382,7 +563,13 @@ impl SysmlEngine {
             });
         }
 
+        let mut canonical_model =
+            canonical::from_resolved(&mut resolved, &unit_files, &parsed_units);
+        canonical::set_diagnostics(&mut canonical_model, &graph.diagnostics);
+        extract::projection::project_canonical_semantics(&canonical_model, &mut graph);
+
         WorkspaceParseResult {
+            canonical: canonical_model,
             graph,
             parsed_units,
         }

@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use sysmlv2_model::json::{ElementRef, ResolvedModel};
 use syssur_model::{
-    DefinitionGraph, ElementId, RelationshipKind, SemanticElement, SemanticRelationship, Span,
+    CanonicalModel, DefinitionGraph, ElementId, RelationshipKind, SemanticElement,
+    SemanticRelationship, Span,
 };
 
 fn span_from_resolved(resolved: &ResolvedModel, e: ElementRef) -> Option<Span> {
@@ -345,5 +346,104 @@ pub(crate) fn build_semantic_graph_from_resolved(
                 span,
             },
         );
+    }
+}
+
+pub(crate) fn project_canonical_semantics(canonical: &CanonicalModel, graph: &mut DefinitionGraph) {
+    let kind = |metaclass: &str| match metaclass {
+        "Subclassification" => Some(RelationshipKind::Specialization),
+        "FeatureTyping"
+        | "ConjugatedPortTyping"
+        | "TypeFeaturing"
+        | "Conjugation"
+        | "PortConjugation" => Some(RelationshipKind::FeatureTyping),
+        "Subsetting" | "Intersecting" | "Unioning" | "CrossSubsetting" | "Differencing"
+        | "Disjoining" | "FeatureInverting" | "FeatureChaining" => {
+            Some(RelationshipKind::Subsetting)
+        }
+        "Redefinition" => Some(RelationshipKind::Redefinition),
+        "ReferenceSubsetting" => Some(RelationshipKind::ReferenceSubsetting),
+        "BindingConnector" => Some(RelationshipKind::Binding),
+        "FeatureValue" => Some(RelationshipKind::ReferenceMembership),
+        "Dependency" => Some(RelationshipKind::Dependency),
+        metaclass if metaclass.ends_with("Import") => Some(RelationshipKind::Import),
+        metaclass if metaclass.ends_with("Membership") => Some(RelationshipKind::Membership),
+        _ => None,
+    };
+    let semantic_id = |id: &str| {
+        canonical
+            .elements
+            .get(id)
+            .and_then(|element| element.qualified_name.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let semantic_span = |id: &str| {
+        let mut frontier = vec![id.to_string()];
+        let mut seen = HashSet::new();
+        while let Some(current) = frontier.pop() {
+            if !seen.insert(current.clone()) {
+                continue;
+            }
+            let Some(element) = canonical.elements.get(&current) else {
+                continue;
+            };
+            if let Some(span) = &element.source_span {
+                return Some(Span::new(
+                    span.file.clone(),
+                    span.start.unwrap_or(0),
+                    span.end.unwrap_or(0),
+                ));
+            }
+            if let Some(owner) = &element.owner {
+                frontier.push(owner.clone());
+            }
+            if let Some(owner) = &element.owning_relationship {
+                frontier.push(owner.clone());
+            }
+        }
+        None
+    };
+    for relationship in canonical.semantic_relationships() {
+        let Some(kind) = kind(&relationship.metaclass) else {
+            continue;
+        };
+        let span = semantic_span(&relationship.id)
+            .or_else(|| relationship.owner.as_deref().and_then(semantic_span))
+            .or_else(|| relationship.sources.iter().find_map(|id| semantic_span(id)))
+            .or_else(|| relationship.targets.iter().find_map(|id| semantic_span(id)));
+        let Some(span) = span else {
+            continue;
+        };
+        let owner = relationship
+            .owner
+            .as_deref()
+            .map(semantic_id)
+            .map(ElementId::new);
+        for (index, source_id) in relationship.sources.iter().enumerate() {
+            for (target_index, target_id) in relationship.targets.iter().enumerate() {
+                let source = semantic_id(source_id);
+                let target = semantic_id(target_id);
+                if graph.semantic.relationships.iter().any(|existing| {
+                    existing.kind == kind && existing.source == source && existing.target == target
+                }) {
+                    continue;
+                }
+                let relation_id = ElementId::new(&relationship.id)
+                    .child(&format!("canonical_{index}_{target_index}"));
+                graph.semantic.relationships.push(SemanticRelationship {
+                    id: relation_id,
+                    metaclass: relationship.metaclass.clone(),
+                    kind,
+                    name: canonical
+                        .elements
+                        .get(&relationship.id)
+                        .and_then(|element| element.name.clone()),
+                    owner: owner.clone(),
+                    source,
+                    target,
+                    span: span.clone(),
+                });
+            }
+        }
     }
 }

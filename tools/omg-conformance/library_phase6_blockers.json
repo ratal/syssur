@@ -1,0 +1,1325 @@
+{
+  "release_revision": "15e8a465123a86a928d0021febdcaddcd8294679",
+  "toolkit_revision": "15baacf60668eb8cb88a494005c5ff7058b35103",
+  "official_prepared_canonical_blocker": "Element `000264d9-5b25-5bd8-b054-4e4db55a8d98` property `directedFeature` differs semantically",
+  "base_xmi": [
+    {
+      "path": "Domain Libraries/Analysis/AnalysisTooling.sysmlx",
+      "elements": 29,
+      "missing_uuid_count": 17,
+      "uuid_blocker_digest": "c4bfac494a6158c3",
+      "canonical_blocker": "Element `00f67ab4-ad99-5536-b204-b7f85b01e002` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Analysis/SampledFunctions.sysmlx",
+      "elements": 1048,
+      "missing_uuid_count": 986,
+      "uuid_blocker_digest": "975d2f5ce66c2504",
+      "canonical_blocker": "Missing semantic element `000eb128-5b95-55f2-806c-8a1823779123`"
+    },
+    {
+      "path": "Domain Libraries/Analysis/StateSpaceRepresentation.sysmlx",
+      "elements": 307,
+      "missing_uuid_count": 209,
+      "uuid_blocker_digest": "df94861536625300",
+      "canonical_blocker": "Element `022182f4-c895-5ed6-b5e3-9f211ce39a42` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Analysis/TradeStudies.sysmlx",
+      "elements": 258,
+      "missing_uuid_count": 216,
+      "uuid_blocker_digest": "999bf471d81f6c95",
+      "canonical_blocker": "Element `00759b20-0032-5de8-9d72-eac9c1335c81` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Cause and Effect/CausationConnections.sysmlx",
+      "elements": 201,
+      "missing_uuid_count": 167,
+      "uuid_blocker_digest": "39c4324bdc593905",
+      "canonical_blocker": "Missing semantic element `00a96e4f-9b92-5f0d-ae72-ed890f5b4d1b`"
+    },
+    {
+      "path": "Domain Libraries/Cause and Effect/CauseAndEffect.sysmlx",
+      "elements": 135,
+      "missing_uuid_count": 105,
+      "uuid_blocker_digest": "ab2e5939bca9bfb9",
+      "canonical_blocker": "Element `025ab008-9305-5fca-898b-12380a09298f` property `memberElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Geometry/ShapeItems.sysmlx",
+      "elements": 6714,
+      "missing_uuid_count": 5998,
+      "uuid_blocker_digest": "9d0107a1c6b25deb",
+      "canonical_blocker": "Element `0003af95-5910-5d82-8052-09a8b7780fc3` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Geometry/SpatialItems.sysmlx",
+      "elements": 620,
+      "missing_uuid_count": 522,
+      "uuid_blocker_digest": "f7f30e2c720aeeb4",
+      "canonical_blocker": "Element `002de602-cfdf-5c71-97a5-b5b58909cb85` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ImageMetadata.sysmlx",
+      "elements": 80,
+      "missing_uuid_count": 62,
+      "uuid_blocker_digest": "8726f73a48afe3a3",
+      "canonical_blocker": "Missing semantic element `0620b5a8-dc3d-5271-9cad-458335c5c166`"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ModelingMetadata.sysmlx",
+      "elements": 121,
+      "missing_uuid_count": 81,
+      "uuid_blocker_digest": "4d5de574b263a0eb",
+      "canonical_blocker": "Element `0466d046-9d63-57c0-b85c-4e34cfbc6074` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ParametersOfInterestMetadata.sysmlx",
+      "elements": 66,
+      "missing_uuid_count": 48,
+      "uuid_blocker_digest": "5ca12f646633239c",
+      "canonical_blocker": "Missing semantic element `074655a3-6733-555f-87ed-78bf9b109a2b`"
+    },
+    {
+      "path": "Domain Libraries/Metadata/RiskMetadata.sysmlx",
+      "elements": 192,
+      "missing_uuid_count": 156,
+      "uuid_blocker_digest": "2bc187fde65c0da4",
+      "canonical_blocker": "Missing semantic element `000dab52-72ca-5927-b826-b782848284ec`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQ.sysmlx",
+      "elements": 90,
+      "missing_uuid_count": 68,
+      "uuid_blocker_digest": "097d0e1d40519b95",
+      "canonical_blocker": "Element `02324261-51d6-5bfa-80b1-4737de76cf8d` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQAcoustics.sysmlx",
+      "elements": 1085,
+      "missing_uuid_count": 837,
+      "uuid_blocker_digest": "c401db66319a116e",
+      "canonical_blocker": "Element `00071a0c-b113-54ed-835f-8efccb893433` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQAtomicNuclear.sysmlx",
+      "elements": 6604,
+      "missing_uuid_count": 5070,
+      "uuid_blocker_digest": "438ece8ddb98437e",
+      "canonical_blocker": "Missing semantic element `001734a3-5457-5d30-b012-33cc58132948`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQBase.sysmlx",
+      "elements": 638,
+      "missing_uuid_count": 478,
+      "uuid_blocker_digest": "1e4167378d1aa099",
+      "canonical_blocker": "Missing semantic element `00064bbd-be11-57e4-b0e7-a0c8be1fc961`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQCharacteristicNumbers.sysmlx",
+      "elements": 1282,
+      "missing_uuid_count": 824,
+      "uuid_blocker_digest": "20abbe2acf5ab5bf",
+      "canonical_blocker": "Element `004243f5-3fdf-53c5-b31b-6d7a6f612018` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQChemistryMolecular.sysmlx",
+      "elements": 5056,
+      "missing_uuid_count": 4030,
+      "uuid_blocker_digest": "a897cccb553ff1cf",
+      "canonical_blocker": "Element `0084ec4e-44ab-54d4-a0a5-e5ba99f5f130` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQCondensedMatter.sysmlx",
+      "elements": 2512,
+      "missing_uuid_count": 1940,
+      "uuid_blocker_digest": "850461560fc9d2ae",
+      "canonical_blocker": "Element `000a1575-9b95-580d-96ca-60ceac604d68` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQElectromagnetism.sysmlx",
+      "elements": 9686,
+      "missing_uuid_count": 7672,
+      "uuid_blocker_digest": "470fadd784b20327",
+      "canonical_blocker": "Element `000408e2-9734-5664-b4b8-217bbd94873d` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQInformation.sysmlx",
+      "elements": 1430,
+      "missing_uuid_count": 1016,
+      "uuid_blocker_digest": "b8401c2dcbc5412c",
+      "canonical_blocker": "Element `002f3626-8633-5112-bdba-2f3c5a18b5dc` property `memberElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQLight.sysmlx",
+      "elements": 5678,
+      "missing_uuid_count": 4460,
+      "uuid_blocker_digest": "b3c4803f8c4a83b3",
+      "canonical_blocker": "Missing semantic element `0005bb00-f744-5d8b-9d99-1e22414b9d1b`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQMechanics.sysmlx",
+      "elements": 5317,
+      "missing_uuid_count": 4119,
+      "uuid_blocker_digest": "101505716641bec3",
+      "canonical_blocker": "Element `001381a2-1d0c-57e3-a75b-bb00d1d296f7` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQSpaceTime.sysmlx",
+      "elements": 3366,
+      "missing_uuid_count": 2730,
+      "uuid_blocker_digest": "2f79f7368ba73f15",
+      "canonical_blocker": "Missing semantic element `00216cb7-0d47-5f38-9603-1fcde43bdc41`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQThermodynamics.sysmlx",
+      "elements": 5236,
+      "missing_uuid_count": 4176,
+      "uuid_blocker_digest": "49fab6c215ab56a2",
+      "canonical_blocker": "Element `000a65ae-d30f-5947-9c32-abe6066d5c3b` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/MeasurementRefCalculations.sysmlx",
+      "elements": 177,
+      "missing_uuid_count": 135,
+      "uuid_blocker_digest": "b77046b7a689432e",
+      "canonical_blocker": "Missing semantic element `001ac79a-f868-5c5c-a952-b929babee963`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/MeasurementReferences.sysmlx",
+      "elements": 1452,
+      "missing_uuid_count": 1222,
+      "uuid_blocker_digest": "4b619c64bf8500be",
+      "canonical_blocker": "Element `0006f005-765e-5241-a027-07034f63e32c` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/Quantities.sysmlx",
+      "elements": 281,
+      "missing_uuid_count": 227,
+      "uuid_blocker_digest": "56ae6d1d9f74ea96",
+      "canonical_blocker": "Element `00d84f8d-11de-5fbd-a517-03bd31136fdd` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/QuantityCalculations.sysmlx",
+      "elements": 692,
+      "missing_uuid_count": 542,
+      "uuid_blocker_digest": "8e5958f9e5d91aca",
+      "canonical_blocker": "Element `010e90c7-d111-5815-82ae-45e49dfec2f7` property `memberElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/SI.sysmlx",
+      "elements": 9786,
+      "missing_uuid_count": 9040,
+      "uuid_blocker_digest": "54ea847acca5bd61",
+      "canonical_blocker": "Missing semantic element `0000a86c-43c8-5cd7-ace5-c492825efa98`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/SIPrefixes.sysmlx",
+      "elements": 584,
+      "missing_uuid_count": 358,
+      "uuid_blocker_digest": "2057ea6b18817d9d",
+      "canonical_blocker": "Missing semantic element `00e2c054-28d5-5c01-b9ea-5f483ce921e8`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/TensorCalculations.sysmlx",
+      "elements": 317,
+      "missing_uuid_count": 271,
+      "uuid_blocker_digest": "9b91378ffc144b84",
+      "canonical_blocker": "Missing semantic relationship `FeatureTyping`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/Time.sysmlx",
+      "elements": 432,
+      "missing_uuid_count": 306,
+      "uuid_blocker_digest": "5a3078dab258156f",
+      "canonical_blocker": "Missing semantic element `009fa0aa-a5da-5f84-a35d-3aea8e41ddad`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/USCustomaryUnits.sysmlx",
+      "elements": 5966,
+      "missing_uuid_count": 4898,
+      "uuid_blocker_digest": "20b524fd8d43c12a",
+      "canonical_blocker": "Element `0018ab3d-0240-5d2d-bb2a-436c881b35d4` property `memberElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/VectorCalculations.sysmlx",
+      "elements": 442,
+      "missing_uuid_count": 388,
+      "uuid_blocker_digest": "35f5dcd47c9f2518",
+      "canonical_blocker": "Element `004fff3a-1cd3-5d68-b09e-cd26c884b6aa` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Requirement Derivation/DerivationConnections.sysmlx",
+      "elements": 132,
+      "missing_uuid_count": 114,
+      "uuid_blocker_digest": "5ce8b9236b5c8287",
+      "canonical_blocker": "Element `0243ee83-56ea-578e-aedc-c9327e37c3f9` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Requirement Derivation/RequirementDerivation.sysmlx",
+      "elements": 77,
+      "missing_uuid_count": 63,
+      "uuid_blocker_digest": "73c0f0a3a1afc1b8",
+      "canonical_blocker": "Missing semantic element `034c9828-fa4d-5f38-9494-d2c5c5499ead`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/Collections.kermlx",
+      "elements": 377,
+      "missing_uuid_count": 331,
+      "uuid_blocker_digest": "b3ca87fe078a3188",
+      "canonical_blocker": "Element `009ad255-0f64-5ebd-83bd-b05932549a34` property `subclassifier` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/ScalarValues.kermlx",
+      "elements": 39,
+      "missing_uuid_count": 15,
+      "uuid_blocker_digest": "3889c5c97361f8f7",
+      "canonical_blocker": "Element `1301982d-5dc8-564e-87bf-65a42b3e147a` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/VectorValues.kermlx",
+      "elements": 60,
+      "missing_uuid_count": 40,
+      "uuid_blocker_digest": "0a9c8200a6e49c5a",
+      "canonical_blocker": "Missing semantic element `019a6118-2cb8-5162-b95f-1350279283df`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/BaseFunctions.kermlx",
+      "elements": 398,
+      "missing_uuid_count": 316,
+      "uuid_blocker_digest": "14829f8ba0444d5c",
+      "canonical_blocker": "Missing semantic element `00171745-af10-50a1-aec8-94c2515d2ea6`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/BooleanFunctions.kermlx",
+      "elements": 156,
+      "missing_uuid_count": 118,
+      "uuid_blocker_digest": "1cc5aa1d3e093ab4",
+      "canonical_blocker": "Missing semantic element `0022ead2-780e-56f4-904f-3ab3fee4c1a6`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/CollectionFunctions.kermlx",
+      "elements": 872,
+      "missing_uuid_count": 806,
+      "uuid_blocker_digest": "d99c1622ac1f51ca",
+      "canonical_blocker": "Element `005674c7-f471-5523-92eb-799b72702f35` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ComplexFunctions.kermlx",
+      "elements": 584,
+      "missing_uuid_count": 486,
+      "uuid_blocker_digest": "acbe521a226b17c8",
+      "canonical_blocker": "Missing semantic element `0268b396-0d3e-57de-8b60-4c92abdd703f`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ControlFunctions.kermlx",
+      "elements": 830,
+      "missing_uuid_count": 706,
+      "uuid_blocker_digest": "8eb9f688c0404033",
+      "canonical_blocker": "Missing semantic element `00549e94-d01f-53d9-ad60-a036fa11bdee`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/DataFunctions.kermlx",
+      "elements": 511,
+      "missing_uuid_count": 387,
+      "uuid_blocker_digest": "1827950a66a47598",
+      "canonical_blocker": "Element `004df071-a868-522f-9068-6eff1e36cf04` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/IntegerFunctions.kermlx",
+      "elements": 512,
+      "missing_uuid_count": 396,
+      "uuid_blocker_digest": "93a5cfd4273d20ee",
+      "canonical_blocker": "Missing semantic element `005b5b3e-67cc-5410-8647-00a8c5626538`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/NaturalFunctions.kermlx",
+      "elements": 309,
+      "missing_uuid_count": 233,
+      "uuid_blocker_digest": "8e39cbcd3d85a4cb",
+      "canonical_blocker": "Missing semantic element `0192de0a-c331-5ad5-be72-0d011476fa3f`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/NumericalFunctions.kermlx",
+      "elements": 545,
+      "missing_uuid_count": 433,
+      "uuid_blocker_digest": "9a0493d35d8cb977",
+      "canonical_blocker": "Missing semantic element `0108c082-782e-51be-a9e1-527899c16b54`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/OccurrenceFunctions.kermlx",
+      "elements": 467,
+      "missing_uuid_count": 397,
+      "uuid_blocker_digest": "62fdcc2357d16f74",
+      "canonical_blocker": "Missing semantic element `00a7da6a-3ab8-555a-88b5-d1793a9ae67c`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/RationalFunctions.kermlx",
+      "elements": 596,
+      "missing_uuid_count": 464,
+      "uuid_blocker_digest": "2316ddc30ce81fa8",
+      "canonical_blocker": "Element `00b9bade-458b-57fe-a60d-696cea9ea5f8` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/RealFunctions.kermlx",
+      "elements": 578,
+      "missing_uuid_count": 446,
+      "uuid_blocker_digest": "4ccf1cfe3c1f2abf",
+      "canonical_blocker": "Missing semantic element `01fa3dd3-d5ea-53f8-84ad-ab828adef904`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ScalarFunctions.kermlx",
+      "elements": 454,
+      "missing_uuid_count": 342,
+      "uuid_blocker_digest": "57ab619848a06ed1",
+      "canonical_blocker": "Missing semantic element `017f941e-4c79-50fb-8cf7-1d797bd04d1d`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/SequenceFunctions.kermlx",
+      "elements": 1648,
+      "missing_uuid_count": 1494,
+      "uuid_blocker_digest": "1b6db7b15e983c9b",
+      "canonical_blocker": "Missing semantic element `001f0b2f-d1bc-52b8-a10f-ea858d630346`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/StringFunctions.kermlx",
+      "elements": 222,
+      "missing_uuid_count": 168,
+      "uuid_blocker_digest": "2a79cd0995a5e029",
+      "canonical_blocker": "Element `00ba51a5-7100-5778-8d01-7aefc52bda65` property `type` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/TrigFunctions.kermlx",
+      "elements": 340,
+      "missing_uuid_count": 294,
+      "uuid_blocker_digest": "b0ce082409fe9795",
+      "canonical_blocker": "Missing semantic element `017aae2c-aac6-5104-9fd4-e4d46d20ae7f`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/VectorFunctions.kermlx",
+      "elements": 2254,
+      "missing_uuid_count": 2066,
+      "uuid_blocker_digest": "efe9fe61085735a4",
+      "canonical_blocker": "Element `000be601-af0e-5d1e-8e98-da1f676801a7` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Base.kermlx",
+      "elements": 106,
+      "missing_uuid_count": 80,
+      "uuid_blocker_digest": "6162f80f225f2bd9",
+      "canonical_blocker": "Element `01d5136d-ade8-54c4-86c2-b35d7632c177` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Clocks.kermlx",
+      "elements": 494,
+      "missing_uuid_count": 442,
+      "uuid_blocker_digest": "538aa350d333c983",
+      "canonical_blocker": "Element `00381c76-443b-5ed1-80ad-78e00bfbd333` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/ControlPerformances.kermlx",
+      "elements": 470,
+      "missing_uuid_count": 418,
+      "uuid_blocker_digest": "b6db9763963dd296",
+      "canonical_blocker": "Missing semantic element `0086a4dd-6e76-54df-8799-a9b359f8276c`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/FeatureReferencingPerformances.kermlx",
+      "elements": 570,
+      "missing_uuid_count": 476,
+      "uuid_blocker_digest": "0984f70513a8e5dc",
+      "canonical_blocker": "Missing semantic element `00a9f7e2-10a9-5a44-9a70-2126531deecc`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/KerML.kermlx",
+      "elements": 2380,
+      "missing_uuid_count": 1772,
+      "uuid_blocker_digest": "9613e2b99fa5c0d6",
+      "canonical_blocker": "Missing semantic element `00701800-f344-5188-899a-5f13ec2a9071`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Links.kermlx",
+      "elements": 121,
+      "missing_uuid_count": 89,
+      "uuid_blocker_digest": "16022cf2b274e5d9",
+      "canonical_blocker": "Missing semantic element `04744760-658b-50b3-81bd-9ada265fb8fc`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Metaobjects.kermlx",
+      "elements": 65,
+      "missing_uuid_count": 49,
+      "uuid_blocker_digest": "19cd40869a77f324",
+      "canonical_blocker": "Element `02564314-f9b5-5ea7-b054-8eee04301061` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Objects.kermlx",
+      "elements": 720,
+      "missing_uuid_count": 634,
+      "uuid_blocker_digest": "136ef9304fa66770",
+      "canonical_blocker": "Element `0015afe5-1d80-5250-8eff-4deaf6a21378` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Observation.kermlx",
+      "elements": 406,
+      "missing_uuid_count": 324,
+      "uuid_blocker_digest": "a74816ec9e76f719",
+      "canonical_blocker": "Missing semantic element `00b22364-a2c6-5764-a96b-1ba46856f3fb`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Occurrences.kermlx",
+      "elements": 3580,
+      "missing_uuid_count": 3152,
+      "uuid_blocker_digest": "33a44e3a10d5c135",
+      "canonical_blocker": "Element `0012529e-5991-538e-bcb9-0d94e9e46a4d` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Performances.kermlx",
+      "elements": 515,
+      "missing_uuid_count": 427,
+      "uuid_blocker_digest": "7c8a215814a44888",
+      "canonical_blocker": "Element `012c71fb-993a-5477-93aa-13c73e7d8373` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/SpatialFrames.kermlx",
+      "elements": 955,
+      "missing_uuid_count": 843,
+      "uuid_blocker_digest": "20c57b44d8e096a2",
+      "canonical_blocker": "Element `00600e63-2aad-50fa-9f20-50b7f729bcab` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/StatePerformances.kermlx",
+      "elements": 1315,
+      "missing_uuid_count": 1247,
+      "uuid_blocker_digest": "a76be27dcc60241f",
+      "canonical_blocker": "Missing semantic element `00505b94-d829-58bb-b782-d3c973ed5807`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Transfers.kermlx",
+      "elements": 851,
+      "missing_uuid_count": 733,
+      "uuid_blocker_digest": "10d247b214286e31",
+      "canonical_blocker": "Missing semantic element `000dcd45-bb92-5a72-97c2-2abbbb929b78`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/TransitionPerformances.kermlx",
+      "elements": 495,
+      "missing_uuid_count": 455,
+      "uuid_blocker_digest": "7e17805608608b5e",
+      "canonical_blocker": "Missing semantic element `02095b66-38cf-5628-9c09-844a81c7b713`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Triggers.kermlx",
+      "elements": 367,
+      "missing_uuid_count": 323,
+      "uuid_blocker_digest": "29b456929740c91b",
+      "canonical_blocker": "Missing semantic element `033ecebd-de41-538d-a468-712c9b51a201`"
+    },
+    {
+      "path": "Systems Library/Actions.sysmlx",
+      "elements": 992,
+      "missing_uuid_count": 806,
+      "uuid_blocker_digest": "ba078a72f5df1fc2",
+      "canonical_blocker": "Element `00160563-1e42-57fa-9a44-4da50b565aad` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Allocations.sysmlx",
+      "elements": 36,
+      "missing_uuid_count": 26,
+      "uuid_blocker_digest": "32d23b4c5eace32a",
+      "canonical_blocker": "Element `121157c8-6301-5977-8083-028b570102a6` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/AnalysisCases.sysmlx",
+      "elements": 47,
+      "missing_uuid_count": 35,
+      "uuid_blocker_digest": "338cc9f919718b13",
+      "canonical_blocker": "Element `0025bdfa-807d-592d-8df7-7e48b6011198` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Attributes.sysmlx",
+      "elements": 13,
+      "missing_uuid_count": 11,
+      "uuid_blocker_digest": "bfbe9276d235f1e1",
+      "canonical_blocker": "Element `0955f52c-a9af-52bb-95c5-fd1252a57114` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Systems Library/Calculations.sysmlx",
+      "elements": 40,
+      "missing_uuid_count": 30,
+      "uuid_blocker_digest": "54e83b679f3598ef",
+      "canonical_blocker": "Element `0ad42e1d-b453-57f6-83f4-3ba321fb0283` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Cases.sysmlx",
+      "elements": 92,
+      "missing_uuid_count": 72,
+      "uuid_blocker_digest": "c8311ec79a82e7d3",
+      "canonical_blocker": "Element `05c07564-98a0-5941-9fc6-37ed77d30f18` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Connections.sysmlx",
+      "elements": 73,
+      "missing_uuid_count": 59,
+      "uuid_blocker_digest": "7eff0842d8dabc14",
+      "canonical_blocker": "Element `05897e11-dd8e-51a1-80a2-c16d5da71912` misses owned relationship FeatureMembership"
+    },
+    {
+      "path": "Systems Library/Constraints.sysmlx",
+      "elements": 42,
+      "missing_uuid_count": 30,
+      "uuid_blocker_digest": "5d72693b91c2aaab",
+      "canonical_blocker": "Missing semantic element `017b8370-a5db-56dd-80ec-daef7e8c3804`"
+    },
+    {
+      "path": "Systems Library/Flows.sysmlx",
+      "elements": 431,
+      "missing_uuid_count": 383,
+      "uuid_blocker_digest": "7eeae7e9ac0b2613",
+      "canonical_blocker": "Element `000f826e-1190-52f1-bb10-09fbdc0dd68a` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/Interfaces.sysmlx",
+      "elements": 230,
+      "missing_uuid_count": 200,
+      "uuid_blocker_digest": "ce77193e692f570e",
+      "canonical_blocker": "Missing semantic element `00c42154-389b-58d0-b1d3-c22038fe4b3b`"
+    },
+    {
+      "path": "Systems Library/Items.sysmlx",
+      "elements": 591,
+      "missing_uuid_count": 533,
+      "uuid_blocker_digest": "b8c63cdb9fde1756",
+      "canonical_blocker": "Element `0179b58c-eed0-5850-849e-34e9b112843a` property `type` differs semantically"
+    },
+    {
+      "path": "Systems Library/Metadata.sysmlx",
+      "elements": 33,
+      "missing_uuid_count": 25,
+      "uuid_blocker_digest": "63e10b54bb53b80b",
+      "canonical_blocker": "Element `0602ee10-a521-51fd-9c8a-618f52fc58ab` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Systems Library/Parts.sysmlx",
+      "elements": 128,
+      "missing_uuid_count": 104,
+      "uuid_blocker_digest": "e99d508e28cc5895",
+      "canonical_blocker": "Element `010937c5-440a-5a59-a4c2-d5a0aad69efa` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Ports.sysmlx",
+      "elements": 73,
+      "missing_uuid_count": 53,
+      "uuid_blocker_digest": "5549f546d3d68f93",
+      "canonical_blocker": "Element `00af55a4-df1d-5a36-af3b-2ac7df60b392` property `subsettedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/Requirements.sysmlx",
+      "elements": 248,
+      "missing_uuid_count": 198,
+      "uuid_blocker_digest": "15062e3738f09e10",
+      "canonical_blocker": "Element `00bf1fce-1e77-5f48-9fa4-4c4fda43ccc3` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/StandardViewDefinitions.sysmlx",
+      "elements": 40,
+      "missing_uuid_count": 22,
+      "uuid_blocker_digest": "778e45ac85fb1b91",
+      "canonical_blocker": "Element `0100db95-32af-5da4-beb1-f4d2e70d10a6` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/States.sysmlx",
+      "elements": 259,
+      "missing_uuid_count": 221,
+      "uuid_blocker_digest": "58b4645f42673e4d",
+      "canonical_blocker": "Element `00adfb19-53d3-55b6-9a0a-0e0d12826366` property `referencedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/SysML.sysmlx",
+      "elements": 2697,
+      "missing_uuid_count": 2035,
+      "uuid_blocker_digest": "6f987e7f9e5f6d25",
+      "canonical_blocker": "Element `002cccb1-a743-5262-8c2a-41d30e9ba6d9` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/UseCases.sysmlx",
+      "elements": 72,
+      "missing_uuid_count": 52,
+      "uuid_blocker_digest": "afef0834e849bfab",
+      "canonical_blocker": "Element `0568fac8-d96e-5493-8ec9-a13a5a8bbb98` property `type` differs semantically"
+    },
+    {
+      "path": "Systems Library/VerificationCases.sysmlx",
+      "elements": 181,
+      "missing_uuid_count": 129,
+      "uuid_blocker_digest": "4c741eb240585752",
+      "canonical_blocker": "Missing semantic element `0125f218-57a5-5687-9ef4-6f7605cd49da`"
+    },
+    {
+      "path": "Systems Library/Views.sysmlx",
+      "elements": 257,
+      "missing_uuid_count": 201,
+      "uuid_blocker_digest": "92e5ee535be42845",
+      "canonical_blocker": "Missing semantic element `0163876c-ea6e-596e-a8ce-83ab7c4bd4e9`"
+    }
+  ],
+  "implied_xmi": [
+    {
+      "path": "Domain Libraries/Analysis/AnalysisTooling.sysmlx",
+      "elements": 52,
+      "missing_uuid_count": 40,
+      "uuid_blocker_digest": "c9c9363b9acaa81c",
+      "canonical_blocker": "Element `00f67ab4-ad99-5536-b204-b7f85b01e002` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Analysis/SampledFunctions.sysmlx",
+      "elements": 5407,
+      "missing_uuid_count": 5345,
+      "uuid_blocker_digest": "f0645dae533e12b0",
+      "canonical_blocker": "Missing semantic element `000eb128-5b95-55f2-806c-8a1823779123`"
+    },
+    {
+      "path": "Domain Libraries/Analysis/StateSpaceRepresentation.sysmlx",
+      "elements": 1141,
+      "missing_uuid_count": 1043,
+      "uuid_blocker_digest": "4755c05e4e2943ce",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Domain Libraries/Analysis/TradeStudies.sysmlx",
+      "elements": 1046,
+      "missing_uuid_count": 1004,
+      "uuid_blocker_digest": "35a0fe3d9c1f850e",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Domain Libraries/Cause and Effect/CausationConnections.sysmlx",
+      "elements": 600,
+      "missing_uuid_count": 566,
+      "uuid_blocker_digest": "563566a55d2632cc",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Domain Libraries/Cause and Effect/CauseAndEffect.sysmlx",
+      "elements": 413,
+      "missing_uuid_count": 383,
+      "uuid_blocker_digest": "4b10a11d2d55f406",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Geometry/ShapeItems.sysmlx",
+      "elements": 24249,
+      "missing_uuid_count": 23533,
+      "uuid_blocker_digest": "a0e064146383174a",
+      "canonical_blocker": "Element `0003af95-5910-5d82-8052-09a8b7780fc3` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Geometry/SpatialItems.sysmlx",
+      "elements": 2119,
+      "missing_uuid_count": 2021,
+      "uuid_blocker_digest": "20ade7edfcf1d2b9",
+      "canonical_blocker": "Element `001e6e32-6dd1-57ee-b0d4-1e0bdff3b6ec` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ImageMetadata.sysmlx",
+      "elements": 136,
+      "missing_uuid_count": 118,
+      "uuid_blocker_digest": "e82346f7527721c5",
+      "canonical_blocker": "Missing semantic element `0620b5a8-dc3d-5271-9cad-458335c5c166`"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ModelingMetadata.sysmlx",
+      "elements": 207,
+      "missing_uuid_count": 167,
+      "uuid_blocker_digest": "5f0b5552b25d835b",
+      "canonical_blocker": "Element `0466d046-9d63-57c0-b85c-4e34cfbc6074` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Metadata/ParametersOfInterestMetadata.sysmlx",
+      "elements": 180,
+      "missing_uuid_count": 162,
+      "uuid_blocker_digest": "70022c11d2a25817",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Domain Libraries/Metadata/RiskMetadata.sysmlx",
+      "elements": 728,
+      "missing_uuid_count": 692,
+      "uuid_blocker_digest": "bcbbbb1d6528d579",
+      "canonical_blocker": "Missing semantic element `000dab52-72ca-5927-b826-b782848284ec`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQ.sysmlx",
+      "elements": 233,
+      "missing_uuid_count": 211,
+      "uuid_blocker_digest": "7513cd0cf099eb25",
+      "canonical_blocker": "Element `02324261-51d6-5bfa-80b1-4737de76cf8d` property `type` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQAcoustics.sysmlx",
+      "elements": 3666,
+      "missing_uuid_count": 3418,
+      "uuid_blocker_digest": "b4814aed01c4e03c",
+      "canonical_blocker": "Element `00071a0c-b113-54ed-835f-8efccb893433` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQAtomicNuclear.sysmlx",
+      "elements": 22387,
+      "missing_uuid_count": 20853,
+      "uuid_blocker_digest": "7ccd4b7917a15b00",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQBase.sysmlx",
+      "elements": 2103,
+      "missing_uuid_count": 1943,
+      "uuid_blocker_digest": "b01b289ada312bf9",
+      "canonical_blocker": "Missing semantic element `00064bbd-be11-57e4-b0e7-a0c8be1fc961`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQCharacteristicNumbers.sysmlx",
+      "elements": 1282,
+      "missing_uuid_count": 824,
+      "uuid_blocker_digest": "20abbe2acf5ab5bf",
+      "canonical_blocker": "Element `004243f5-3fdf-53c5-b31b-6d7a6f612018` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQChemistryMolecular.sysmlx",
+      "elements": 19628,
+      "missing_uuid_count": 18602,
+      "uuid_blocker_digest": "0b60bbdc53a00f20",
+      "canonical_blocker": "Element `0003cc82-d281-5fc0-b566-ecb8099119d2` misses owned relationship FeatureMembership"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQCondensedMatter.sysmlx",
+      "elements": 8473,
+      "missing_uuid_count": 7901,
+      "uuid_blocker_digest": "5503cfca66d38fc9",
+      "canonical_blocker": "Element `00017db6-f6fc-5ccb-bf98-d8098dc40a83` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQElectromagnetism.sysmlx",
+      "elements": 37994,
+      "missing_uuid_count": 35980,
+      "uuid_blocker_digest": "1a94f743dc14e67e",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQInformation.sysmlx",
+      "elements": 3103,
+      "missing_uuid_count": 2689,
+      "uuid_blocker_digest": "13fe05f6a8a5ee4f",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQLight.sysmlx",
+      "elements": 21418,
+      "missing_uuid_count": 20200,
+      "uuid_blocker_digest": "6234e44efed317c4",
+      "canonical_blocker": "Element `0000f517-c43c-5c8c-a8dc-ae3627300a82` misses owned relationship FeatureMembership"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQMechanics.sysmlx",
+      "elements": 19610,
+      "missing_uuid_count": 18412,
+      "uuid_blocker_digest": "9b567b919d449d13",
+      "canonical_blocker": "Missing semantic element `0000c7e3-fed9-5b02-b7d1-7a2618b6f594`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQSpaceTime.sysmlx",
+      "elements": 12954,
+      "missing_uuid_count": 12318,
+      "uuid_blocker_digest": "931bd0ad6a3f14c7",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/ISQThermodynamics.sysmlx",
+      "elements": 20559,
+      "missing_uuid_count": 19499,
+      "uuid_blocker_digest": "66504065ae57129c",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/MeasurementRefCalculations.sysmlx",
+      "elements": 372,
+      "missing_uuid_count": 330,
+      "uuid_blocker_digest": "1964bf6637cc7608",
+      "canonical_blocker": "Missing semantic element `001ac79a-f868-5c5c-a952-b929babee963`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/MeasurementReferences.sysmlx",
+      "elements": 5808,
+      "missing_uuid_count": 5578,
+      "uuid_blocker_digest": "bf12f9e515133de0",
+      "canonical_blocker": "Element `0006f005-765e-5241-a027-07034f63e32c` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/Quantities.sysmlx",
+      "elements": 943,
+      "missing_uuid_count": 889,
+      "uuid_blocker_digest": "899bf42f37fb3f22",
+      "canonical_blocker": "Missing semantic element `0047bfd5-0989-5b44-8294-eeb8ee841697`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/QuantityCalculations.sysmlx",
+      "elements": 1919,
+      "missing_uuid_count": 1769,
+      "uuid_blocker_digest": "ad2250c5cc92d868",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/SI.sysmlx",
+      "elements": 54525,
+      "missing_uuid_count": 53779,
+      "uuid_blocker_digest": "f33a2abfcff028f7",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/SIPrefixes.sysmlx",
+      "elements": 2712,
+      "missing_uuid_count": 2486,
+      "uuid_blocker_digest": "8ca54a582baa5050",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/TensorCalculations.sysmlx",
+      "elements": 763,
+      "missing_uuid_count": 717,
+      "uuid_blocker_digest": "d1c7a35f3092c172",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/Time.sysmlx",
+      "elements": 1282,
+      "missing_uuid_count": 1156,
+      "uuid_blocker_digest": "8214046544f49262",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/USCustomaryUnits.sysmlx",
+      "elements": 31028,
+      "missing_uuid_count": 29960,
+      "uuid_blocker_digest": "9dcc80997b4fc209",
+      "canonical_blocker": "Missing semantic element `0002a527-23de-50e4-8cc6-4c28d92087d3`"
+    },
+    {
+      "path": "Domain Libraries/Quantities and Units/VectorCalculations.sysmlx",
+      "elements": 1177,
+      "missing_uuid_count": 1123,
+      "uuid_blocker_digest": "0d4e3fd7d0ef7ad6",
+      "canonical_blocker": "Element `004fff3a-1cd3-5d68-b09e-cd26c884b6aa` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Domain Libraries/Requirement Derivation/DerivationConnections.sysmlx",
+      "elements": 480,
+      "missing_uuid_count": 462,
+      "uuid_blocker_digest": "41818dfb18ee2f55",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Domain Libraries/Requirement Derivation/RequirementDerivation.sysmlx",
+      "elements": 243,
+      "missing_uuid_count": 229,
+      "uuid_blocker_digest": "13a003c2c601eee1",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/Collections.kermlx",
+      "elements": 1371,
+      "missing_uuid_count": 1325,
+      "uuid_blocker_digest": "31821e64a233730f",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/ScalarValues.kermlx",
+      "elements": 39,
+      "missing_uuid_count": 15,
+      "uuid_blocker_digest": "3889c5c97361f8f7",
+      "canonical_blocker": "Element `1301982d-5dc8-564e-87bf-65a42b3e147a` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Data Type Library/VectorValues.kermlx",
+      "elements": 92,
+      "missing_uuid_count": 72,
+      "uuid_blocker_digest": "e23381672262501d",
+      "canonical_blocker": "Element `004f44e3-8ba3-5199-af14-2df8674f0a12` misses owned relationship TypeFeaturing"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/BaseFunctions.kermlx",
+      "elements": 950,
+      "missing_uuid_count": 868,
+      "uuid_blocker_digest": "e3540fd77d1bfe75",
+      "canonical_blocker": "Missing semantic element `00171745-af10-50a1-aec8-94c2515d2ea6`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/BooleanFunctions.kermlx",
+      "elements": 271,
+      "missing_uuid_count": 233,
+      "uuid_blocker_digest": "85d5b2babaeeaf0a",
+      "canonical_blocker": "Missing semantic element `0022ead2-780e-56f4-904f-3ab3fee4c1a6`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/CollectionFunctions.kermlx",
+      "elements": 3985,
+      "missing_uuid_count": 3919,
+      "uuid_blocker_digest": "4e15016b736acceb",
+      "canonical_blocker": "Element `005674c7-f471-5523-92eb-799b72702f35` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ComplexFunctions.kermlx",
+      "elements": 1730,
+      "missing_uuid_count": 1632,
+      "uuid_blocker_digest": "740328207d7a494a",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ControlFunctions.kermlx",
+      "elements": 2396,
+      "missing_uuid_count": 2272,
+      "uuid_blocker_digest": "ddb3ca483fc37cea",
+      "canonical_blocker": "Missing semantic relationship `ReferenceSubsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/DataFunctions.kermlx",
+      "elements": 1035,
+      "missing_uuid_count": 911,
+      "uuid_blocker_digest": "10e4ea28040ba7d5",
+      "canonical_blocker": "Element `002f570d-7241-57b9-923a-c782cac8c15c` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/IntegerFunctions.kermlx",
+      "elements": 1006,
+      "missing_uuid_count": 890,
+      "uuid_blocker_digest": "cf89c317e6a730e3",
+      "canonical_blocker": "Missing semantic element `005b5b3e-67cc-5410-8647-00a8c5626538`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/NaturalFunctions.kermlx",
+      "elements": 539,
+      "missing_uuid_count": 463,
+      "uuid_blocker_digest": "aeff8bc5e0a88ae2",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/NumericalFunctions.kermlx",
+      "elements": 1391,
+      "missing_uuid_count": 1279,
+      "uuid_blocker_digest": "31c2066abcf455ec",
+      "canonical_blocker": "Missing semantic relationship `FeatureChaining`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/OccurrenceFunctions.kermlx",
+      "elements": 1653,
+      "missing_uuid_count": 1583,
+      "uuid_blocker_digest": "984bbe4d0855e2eb",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/RationalFunctions.kermlx",
+      "elements": 1240,
+      "missing_uuid_count": 1108,
+      "uuid_blocker_digest": "935a8bf34737f926",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/RealFunctions.kermlx",
+      "elements": 1195,
+      "missing_uuid_count": 1063,
+      "uuid_blocker_digest": "4133209d26e3ace7",
+      "canonical_blocker": "Missing semantic element `00e99b4b-10c0-5441-8d5f-e57f410fac91`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/ScalarFunctions.kermlx",
+      "elements": 790,
+      "missing_uuid_count": 678,
+      "uuid_blocker_digest": "c9e570985996eef7",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/SequenceFunctions.kermlx",
+      "elements": 7186,
+      "missing_uuid_count": 7032,
+      "uuid_blocker_digest": "d4ebed899059951d",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/StringFunctions.kermlx",
+      "elements": 424,
+      "missing_uuid_count": 370,
+      "uuid_blocker_digest": "bbb157d8be43d70d",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/TrigFunctions.kermlx",
+      "elements": 1436,
+      "missing_uuid_count": 1390,
+      "uuid_blocker_digest": "5ab6b2d685bb3b55",
+      "canonical_blocker": "Element `001729b2-d060-5a12-9dfb-eabc79838f9d` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Function Library/VectorFunctions.kermlx",
+      "elements": 10744,
+      "missing_uuid_count": 10556,
+      "uuid_blocker_digest": "95b74e08c29ae57e",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Base.kermlx",
+      "elements": 140,
+      "missing_uuid_count": 114,
+      "uuid_blocker_digest": "fcaa1484b831a21f",
+      "canonical_blocker": "Element `01d5136d-ade8-54c4-86c2-b35d7632c177` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Clocks.kermlx",
+      "elements": 2088,
+      "missing_uuid_count": 2036,
+      "uuid_blocker_digest": "208f009a97e4cfae",
+      "canonical_blocker": "Missing semantic element `001fc489-79ef-5649-9a25-d00299fd333e`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/ControlPerformances.kermlx",
+      "elements": 1366,
+      "missing_uuid_count": 1314,
+      "uuid_blocker_digest": "365d3f83eb732a3f",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/FeatureReferencingPerformances.kermlx",
+      "elements": 1353,
+      "missing_uuid_count": 1259,
+      "uuid_blocker_digest": "832adfd0d97eeb1b",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/KerML.kermlx",
+      "elements": 4570,
+      "missing_uuid_count": 3962,
+      "uuid_blocker_digest": "cc4e51553c825138",
+      "canonical_blocker": "Missing semantic element `00701800-f344-5188-899a-5f13ec2a9071`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Links.kermlx",
+      "elements": 168,
+      "missing_uuid_count": 136,
+      "uuid_blocker_digest": "99ebabc51a2c452f",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Metaobjects.kermlx",
+      "elements": 88,
+      "missing_uuid_count": 72,
+      "uuid_blocker_digest": "1b8d61a39d03f492",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Objects.kermlx",
+      "elements": 2658,
+      "missing_uuid_count": 2572,
+      "uuid_blocker_digest": "bb5a936e4dd8bab7",
+      "canonical_blocker": "Element `0015afe5-1d80-5250-8eff-4deaf6a21378` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Observation.kermlx",
+      "elements": 1468,
+      "missing_uuid_count": 1386,
+      "uuid_blocker_digest": "08428c5d3a4b8bf4",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Occurrences.kermlx",
+      "elements": 10327,
+      "missing_uuid_count": 9899,
+      "uuid_blocker_digest": "d7b8a1613176b4db",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Performances.kermlx",
+      "elements": 953,
+      "missing_uuid_count": 865,
+      "uuid_blocker_digest": "e3dd67bbac29f369",
+      "canonical_blocker": "Element `012c71fb-993a-5477-93aa-13c73e7d8373` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/SpatialFrames.kermlx",
+      "elements": 3881,
+      "missing_uuid_count": 3769,
+      "uuid_blocker_digest": "9465e005dfb9354e",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/StatePerformances.kermlx",
+      "elements": 5691,
+      "missing_uuid_count": 5623,
+      "uuid_blocker_digest": "153c160f78daaf3a",
+      "canonical_blocker": "Missing semantic element `0005fd49-1eab-53bb-a695-40129072cbf7`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Transfers.kermlx",
+      "elements": 2219,
+      "missing_uuid_count": 2101,
+      "uuid_blocker_digest": "940340d68c2f0206",
+      "canonical_blocker": "Missing semantic element `000dcd45-bb92-5a72-97c2-2abbbb929b78`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/TransitionPerformances.kermlx",
+      "elements": 1536,
+      "missing_uuid_count": 1496,
+      "uuid_blocker_digest": "5c95abe13b469f35",
+      "canonical_blocker": "Missing semantic relationship `ReferenceSubsetting`"
+    },
+    {
+      "path": "Kernel Libraries/Kernel Semantic Library/Triggers.kermlx",
+      "elements": 1374,
+      "missing_uuid_count": 1330,
+      "uuid_blocker_digest": "ce188f083eff2ca2",
+      "canonical_blocker": "Element `011ad823-d0c7-5e0e-8f74-4a114a56cec9` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Actions.sysmlx",
+      "elements": 2345,
+      "missing_uuid_count": 2159,
+      "uuid_blocker_digest": "0b26d870ecaedc48",
+      "canonical_blocker": "Element `00160563-1e42-57fa-9a44-4da50b565aad` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Allocations.sysmlx",
+      "elements": 51,
+      "missing_uuid_count": 41,
+      "uuid_blocker_digest": "fc5bbe3b475ba403",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Systems Library/AnalysisCases.sysmlx",
+      "elements": 66,
+      "missing_uuid_count": 54,
+      "uuid_blocker_digest": "7380e80b775fa10e",
+      "canonical_blocker": "Element `0025bdfa-807d-592d-8df7-7e48b6011198` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Attributes.sysmlx",
+      "elements": 13,
+      "missing_uuid_count": 11,
+      "uuid_blocker_digest": "bfbe9276d235f1e1",
+      "canonical_blocker": "Element `0955f52c-a9af-52bb-95c5-fd1252a57114` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Systems Library/Calculations.sysmlx",
+      "elements": 49,
+      "missing_uuid_count": 39,
+      "uuid_blocker_digest": "ca37805dccbba462",
+      "canonical_blocker": "Element `06af6d39-f546-5eeb-a18c-91b1695d6594` misses owned relationship TypeFeaturing"
+    },
+    {
+      "path": "Systems Library/Cases.sysmlx",
+      "elements": 170,
+      "missing_uuid_count": 150,
+      "uuid_blocker_digest": "d749c92492e4fdda",
+      "canonical_blocker": "Missing semantic relationship `Redefinition`"
+    },
+    {
+      "path": "Systems Library/Connections.sysmlx",
+      "elements": 91,
+      "missing_uuid_count": 77,
+      "uuid_blocker_digest": "fd09817841cfedd6",
+      "canonical_blocker": "Element `05897e11-dd8e-51a1-80a2-c16d5da71912` misses owned relationship FeatureMembership"
+    },
+    {
+      "path": "Systems Library/Constraints.sysmlx",
+      "elements": 51,
+      "missing_uuid_count": 39,
+      "uuid_blocker_digest": "3349da323f25ac36",
+      "canonical_blocker": "Missing semantic element `017b8370-a5db-56dd-80ec-daef7e8c3804`"
+    },
+    {
+      "path": "Systems Library/Flows.sysmlx",
+      "elements": 1341,
+      "missing_uuid_count": 1293,
+      "uuid_blocker_digest": "d0ddec62721794fe",
+      "canonical_blocker": "Element `000f826e-1190-52f1-bb10-09fbdc0dd68a` property `redefinedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/Interfaces.sysmlx",
+      "elements": 842,
+      "missing_uuid_count": 812,
+      "uuid_blocker_digest": "e6180883f39553b6",
+      "canonical_blocker": "Missing semantic element `00c42154-389b-58d0-b1d3-c22038fe4b3b`"
+    },
+    {
+      "path": "Systems Library/Items.sysmlx",
+      "elements": 2517,
+      "missing_uuid_count": 2459,
+      "uuid_blocker_digest": "cceeabf80f87a608",
+      "canonical_blocker": "Element `00252459-994b-5850-89c1-57f2b2da2659` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/Metadata.sysmlx",
+      "elements": 40,
+      "missing_uuid_count": 32,
+      "uuid_blocker_digest": "53b2b4a1ede83480",
+      "canonical_blocker": "Element `0602ee10-a521-51fd-9c8a-618f52fc58ab` property `importedMembership` differs semantically"
+    },
+    {
+      "path": "Systems Library/Parts.sysmlx",
+      "elements": 257,
+      "missing_uuid_count": 233,
+      "uuid_blocker_digest": "35e43cadfab19111",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Systems Library/Ports.sysmlx",
+      "elements": 122,
+      "missing_uuid_count": 102,
+      "uuid_blocker_digest": "1cb7909dc3ac20b3",
+      "canonical_blocker": "Element `00af55a4-df1d-5a36-af3b-2ac7df60b392` property `subsettedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/Requirements.sysmlx",
+      "elements": 526,
+      "missing_uuid_count": 476,
+      "uuid_blocker_digest": "b110ede6aee1323e",
+      "canonical_blocker": "Element `00bf1fce-1e77-5f48-9fa4-4c4fda43ccc3` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/StandardViewDefinitions.sysmlx",
+      "elements": 46,
+      "missing_uuid_count": 28,
+      "uuid_blocker_digest": "10ef250a9a898cf9",
+      "canonical_blocker": "Element `0100db95-32af-5da4-beb1-f4d2e70d10a6` property `ownedRelatedElement` differs semantically"
+    },
+    {
+      "path": "Systems Library/States.sysmlx",
+      "elements": 715,
+      "missing_uuid_count": 677,
+      "uuid_blocker_digest": "02c70f06f475315a",
+      "canonical_blocker": "Element `00adfb19-53d3-55b6-9a0a-0e0d12826366` property `referencedFeature` differs semantically"
+    },
+    {
+      "path": "Systems Library/SysML.sysmlx",
+      "elements": 4948,
+      "missing_uuid_count": 4286,
+      "uuid_blocker_digest": "850981dd4c8e3556",
+      "canonical_blocker": "Missing semantic relationship `Subsetting`"
+    },
+    {
+      "path": "Systems Library/UseCases.sysmlx",
+      "elements": 115,
+      "missing_uuid_count": 95,
+      "uuid_blocker_digest": "d301886d86e91a38",
+      "canonical_blocker": "Element `0568fac8-d96e-5493-8ec9-a13a5a8bbb98` property `type` differs semantically"
+    },
+    {
+      "path": "Systems Library/VerificationCases.sysmlx",
+      "elements": 564,
+      "missing_uuid_count": 512,
+      "uuid_blocker_digest": "9386fce3446e7e0e",
+      "canonical_blocker": "Missing semantic element `0125f218-57a5-5687-9ef4-6f7605cd49da`"
+    },
+    {
+      "path": "Systems Library/Views.sysmlx",
+      "elements": 547,
+      "missing_uuid_count": 491,
+      "uuid_blocker_digest": "badaab17797f1925",
+      "canonical_blocker": "Missing semantic relationship `TypeFeaturing`"
+    }
+  ]
+}

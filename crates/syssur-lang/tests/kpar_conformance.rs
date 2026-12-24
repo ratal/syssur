@@ -144,7 +144,6 @@ fn import_rejects_incomplete_malformed_and_mixed_packages() {
 }
 
 #[test]
-#[ignore = "requires the pinned SysML-v2-Release/sysml.library.kpar corpus"]
 fn imports_official_omg_sysml_and_kerml_archives() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../SysML-v2-Release/sysml.library.kpar");

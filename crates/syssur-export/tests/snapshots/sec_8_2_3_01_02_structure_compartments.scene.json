@@ -65,5 +65,13 @@
       "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "StructureOverview::Controller",
+      "target": "StructureOverview::Controller/StructureOverview::Controller::core",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

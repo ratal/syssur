@@ -9,9 +9,7 @@ use syssur_export::{
 };
 use syssur_lang::SysmlEngine;
 use syssur_layout::NodeShape;
-use syssur_model::{
-    DefinitionGraph, DiagnosticSeverity, ElementId, FeatureOrigin, RelationshipKind, ViewKind,
-};
+use syssur_model::{DefinitionGraph, DiagnosticSeverity, ElementId, RelationshipKind, ViewKind};
 
 #[derive(Debug, Default, Deserialize)]
 struct UpstreamKnownGaps {
@@ -209,22 +207,6 @@ fn discover_suite_workspaces(
     workspaces
 }
 
-fn norm_name(raw: &str) -> String {
-    let s = raw
-        .trim()
-        .rsplit("::")
-        .next()
-        .unwrap_or(raw)
-        .trim()
-        .rsplit('.')
-        .next()
-        .unwrap_or(raw)
-        .trim()
-        .trim_matches(|c| c == '\'' || c == '"');
-    let s = s.split_once('[').map(|(l, _)| l).unwrap_or(s).trim();
-    s.to_ascii_lowercase()
-}
-
 fn is_graphical_node_metaclass(metaclass: &str) -> bool {
     let Some(spec) = spec_for_metaclass(metaclass) else {
         return false;
@@ -248,63 +230,6 @@ fn is_graphical_node_metaclass(metaclass: &str) -> bool {
             | "Package"
             | "LibraryPackage"
             | "ConjugatedPortDefinition"
-    )
-}
-
-fn shape_compatible(
-    expected: NodeShape,
-    actual: NodeShape,
-    stereotype: Option<&str>,
-    metaclass: &str,
-) -> bool {
-    if expected == actual {
-        return true;
-    }
-    if metaclass == "PartUsage"
-        && (matches!(actual, NodeShape::ActorStickFigure)
-            || (actual == NodeShape::GenericElement
-                && matches!(stereotype, Some("«actor»" | "«subject»" | "«stakeholder»"))))
-    {
-        return true;
-    }
-    matches!(
-        (metaclass, expected, actual),
-        ("PartUsage" | "PartDefinition", _, NodeShape::PartBlock)
-            | ("StateUsage" | "StateDefinition", _, NodeShape::StateBox)
-            | ("ActionUsage" | "ActionDefinition", _, NodeShape::ActionBox)
-            | (
-                "CalculationUsage" | "CalculationDefinition",
-                _,
-                NodeShape::ActionBox
-            )
-            | (
-                "PerformActionUsage"
-                    | "AcceptActionUsage"
-                    | "SendActionUsage"
-                    | "AssignmentActionUsage"
-                    | "IfActionUsage"
-                    | "WhileLoopActionUsage"
-                    | "ForLoopActionUsage",
-                _,
-                NodeShape::ActionBox
-            )
-            | (
-                "DecisionNode" | "MergeNode",
-                _,
-                NodeShape::DecideDiamond | NodeShape::MergeDiamond
-            )
-            | ("ForkNode" | "JoinNode", _, NodeShape::ForkJoinBar)
-            | (
-                "RequirementUsage" | "RequirementDefinition",
-                _,
-                NodeShape::RequirementCard
-            )
-            | (
-                "ConstraintUsage" | "ConstraintDefinition",
-                _,
-                NodeShape::ConstraintCard
-            )
-            | (_, NodeShape::GenericElement, NodeShape::Lifeline)
     )
 }
 
@@ -544,86 +469,22 @@ fn audit_workspace(
     let scenes = build_workspace_scenes(&graph, &user_files, &mut svg_errors);
 
     let mut shapes_by_id: BTreeMap<String, Vec<(NodeShape, Option<String>)>> = BTreeMap::new();
-    let mut shapes_by_name: BTreeMap<String, Vec<(NodeShape, Option<String>)>> = BTreeMap::new();
     let mut visible_ids: BTreeSet<String> = BTreeSet::new();
-    let mut member_tokens_lower: BTreeSet<String> = BTreeSet::new();
     let mut scene_edges: std::collections::HashSet<(String, String, RelationshipKind)> =
         std::collections::HashSet::new();
     let mut scene_node_sets: Vec<BTreeSet<String>> = Vec::new();
 
     for scene in &scenes {
-        let mut this_scene_names = BTreeSet::new();
-        let mut key_to_norm = BTreeMap::new();
+        let mut this_scene_ids = BTreeSet::new();
         for (key, node) in &scene.layout.nodes {
-            let n = norm_name(&node.label);
             let stereo = scene.meta.get(key).map(|m| m.stereotype.clone());
-            if !n.is_empty() {
-                shapes_by_name
-                    .entry(n.clone())
-                    .or_default()
-                    .push((node.shape, stereo.clone()));
-                this_scene_names.insert(n.clone());
-                key_to_norm.insert(key.clone(), n);
-            }
-            if let Some(leaf) = node.path.leaf() {
-                let id_low = leaf.as_str().to_ascii_lowercase();
-                shapes_by_id
-                    .entry(id_low.clone())
-                    .or_default()
-                    .push((node.shape, stereo));
-                visible_ids.insert(id_low);
-            }
-            for p in &node.ports {
-                let pn = norm_name(&p.name);
-                if !pn.is_empty() {
-                    member_tokens_lower.insert(pn);
-                }
-            }
-            if let Some(meta) = scene.meta.get(key) {
-                for a in &meta.attributes {
-                    let low = a.to_ascii_lowercase();
-                    member_tokens_lower.insert(low);
-                }
-                match &meta.origin {
-                    FeatureOrigin::Subsetted(t) | FeatureOrigin::Redefined(t) => {
-                        let tn = norm_name(t.as_str());
-                        if !tn.is_empty() {
-                            member_tokens_lower.insert(tn);
-                        }
-                    }
-                    FeatureOrigin::Owned | FeatureOrigin::Inherited(_) => {}
-                }
-                if let Some(ref ty) = meta.type_name {
-                    let tn = norm_name(ty);
-                    if let Some(sn) = key_to_norm.get(key) {
-                        scene_edges.insert((
-                            sn.clone(),
-                            tn.clone(),
-                            RelationshipKind::FeatureTyping,
-                        ));
-                        scene_edges.insert((
-                            sn.clone(),
-                            tn.clone(),
-                            RelationshipKind::FeatureTyping,
-                        ));
-                        scene_edges.insert((sn.clone(), tn, RelationshipKind::Specialization));
-                    }
-                }
-                if let Some(ref sp) = meta.specializes {
-                    if let Some(sn) = key_to_norm.get(key) {
-                        for part in sp.split(',') {
-                            let spn = norm_name(part);
-                            if !spn.is_empty() {
-                                scene_edges.insert((
-                                    sn.clone(),
-                                    spn,
-                                    RelationshipKind::Specialization,
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
+            let exact_id = node.path.canonical_key();
+            shapes_by_id
+                .entry(exact_id.clone())
+                .or_default()
+                .push((node.shape, stereo));
+            visible_ids.insert(exact_id.clone());
+            this_scene_ids.insert(exact_id);
         }
         let edge_ep_map: BTreeMap<&str, (String, String)> = scene
             .input
@@ -638,21 +499,12 @@ fn audit_workspace(
             .collect();
         for edge in &scene.layout.edges {
             if let Some((sk, tk)) = edge_ep_map.get(edge.id.as_str()) {
-                let sn = key_to_norm
-                    .get(sk)
-                    .cloned()
-                    .unwrap_or_else(|| norm_name(sk));
-                let tn = key_to_norm
-                    .get(tk)
-                    .cloned()
-                    .unwrap_or_else(|| norm_name(tk));
-                if !sn.is_empty() && !tn.is_empty() {
-                    scene_edges.insert((sn.clone(), tn.clone(), edge.kind));
-                    scene_edges.insert((tn, sn, edge.kind));
+                if !sk.is_empty() && !tk.is_empty() {
+                    scene_edges.insert((sk.clone(), tk.clone(), edge.kind));
                 }
             }
         }
-        scene_node_sets.push(this_scene_names);
+        scene_node_sets.push(this_scene_ids);
     }
 
     let mut missing_elements = Vec::new();
@@ -667,38 +519,23 @@ fn audit_workspace(
         if !is_graphical_node_metaclass(&elem.metaclass) {
             continue;
         }
-        let Some(ref name) = elem.name else {
+        let Some(ref _name) = elem.name else {
             continue;
         };
-        let n = norm_name(name);
-        if n.is_empty() {
-            continue;
-        }
         let clause = clause_for_metaclass(&elem.metaclass);
         let csum = by_clause.entry(clause.to_string()).or_default();
         csum.elements_checked += 1;
 
-        let id_low = elem.id.as_str().to_ascii_lowercase();
-        let present_as_node = visible_ids.contains(&id_low) || shapes_by_name.contains_key(&n);
-        let present_as_member = member_tokens_lower.iter().any(|m| m.contains(&n));
-        if !present_as_node && !present_as_member {
+        let exact_id = elem.id.as_str();
+        if !visible_ids.contains(exact_id) {
             missing_elements.push(format!("{} <<{}>> [{}]", elem.id, elem.metaclass, clause));
             csum.missing_elements += 1;
             continue;
         }
-        let shape_candidates = shapes_by_id.get(&id_low).or_else(|| {
-            if present_as_member {
-                None
-            } else {
-                shapes_by_name.get(&n)
-            }
-        });
+        let shape_candidates = shapes_by_id.get(exact_id);
         if let (Some(spec), Some(actuals)) = (spec_for_metaclass(&elem.metaclass), shape_candidates)
         {
-            if !actuals
-                .iter()
-                .any(|(act, st)| shape_compatible(spec.shape, *act, st.as_deref(), &elem.metaclass))
-            {
+            if !actuals.iter().any(|(actual, _)| spec.shape == *actual) {
                 let got: Vec<NodeShape> = actuals.iter().map(|(s, _)| *s).collect();
                 shape_mismatches.push(format!(
                     "{} <<{}>>: expected {:?}, got {:?} [{}]",
@@ -725,8 +562,8 @@ fn audit_workspace(
         ) {
             continue;
         }
-        let sn = norm_name(&rel.source);
-        let tn = norm_name(&rel.target);
+        let sn = rel.source.clone();
+        let tn = rel.target.clone();
         if sn.is_empty() || tn.is_empty() || sn == tn {
             continue;
         }
@@ -737,12 +574,7 @@ fn audit_workspace(
         if !covisible {
             continue;
         }
-        let has_edge = scene_edges.contains(&(sn.clone(), tn.clone(), rel.kind))
-            || scene_edges.contains(&(tn.clone(), sn.clone(), rel.kind))
-            || (matches!(
-                rel.kind,
-                RelationshipKind::ReferenceSubsetting | RelationshipKind::Include
-            ) && member_tokens_lower.iter().any(|m| m.contains(&tn)));
+        let has_edge = scene_edges.contains(&(sn.clone(), tn.clone(), rel.kind));
         if !has_edge {
             missing_edges.push(format!(
                 "{} -> {} ({:?} / {})",

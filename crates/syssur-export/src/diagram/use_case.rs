@@ -303,6 +303,7 @@ mod tests {
             input,
             layout,
             meta,
+            notation: Default::default(),
         };
         let svg = export_svg(&scene, &SvgOptions::default());
         assert!(svg.starts_with("<svg") && svg.contains("</svg>"));
@@ -356,6 +357,7 @@ mod tests {
             input,
             layout,
             meta,
+            notation: Default::default(),
         };
         let svg = export_svg(&scene, &SvgOptions::default());
         assert!(svg.starts_with("<svg") && svg.contains("</svg>"));

@@ -9,7 +9,7 @@ pub fn pick_model_files_with_target_native() -> (Vec<(String, String)>, Option<S
     if let Some(paths) = rfd::FileDialog::new()
         .add_filter(
             "SysML v2 / Interchange",
-            &["sysml", "kerml", "json", "kpar"],
+            &["sysml", "kerml", "json", "xmi", "sysmlx", "kermlx", "kpar"],
         )
         .pick_files()
     {
@@ -34,6 +34,13 @@ pub fn pick_model_files_with_target_native() -> (Vec<(String, String)>, Option<S
             } else if ext == "json" {
                 if let Ok(text) = std::fs::read_to_string(&path) {
                     if let Ok(lifted) = import_interchange_json(&text) {
+                        out.extend(lifted);
+                        has_archive = true;
+                    }
+                }
+            } else if matches!(ext.as_str(), "xmi" | "sysmlx" | "kermlx") {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    if let Ok(lifted) = import_interchange_xmi(&text) {
                         out.extend(lifted);
                         has_archive = true;
                     }

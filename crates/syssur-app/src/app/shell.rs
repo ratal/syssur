@@ -6,6 +6,11 @@ impl SyssurApp {
         if tab.render_as_textual || !tab.view_mode.is_diagram_canvas() {
             return None;
         }
+        let notation = syssur_export::diagram::build_graphical_scene(
+            &self.graph,
+            &tab.base_input,
+            &tab.node_meta,
+        );
         Some(syssur_export::DiagramScene {
             title: tab.title.clone(),
             view_kind: tab.view_kind,
@@ -13,6 +18,7 @@ impl SyssurApp {
             input: tab.base_input.clone(),
             layout: tab.layout.clone(),
             meta: tab.node_meta.clone(),
+            notation,
         })
     }
 

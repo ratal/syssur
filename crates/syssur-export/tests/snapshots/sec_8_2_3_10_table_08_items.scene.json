@@ -38,5 +38,13 @@
       "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "ItemSpec::Tank",
+      "target": "ItemSpec::Fuel",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

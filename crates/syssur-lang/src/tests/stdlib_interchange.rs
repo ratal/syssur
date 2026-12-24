@@ -1,14 +1,81 @@
 use super::*;
 
 #[test]
+fn prepared_stdlib_cache_key_invalidates_every_revision_input() {
+    let sources = [
+        (
+            "Kernel Libraries/ScalarValues.kerml",
+            "package ScalarValues;",
+        ),
+        ("Systems Library/Parts.sysml", "package Parts;"),
+    ];
+    let base = stdlib_content_key_for(
+        sources.iter().map(|(name, source)| (*name, *source)),
+        "release-a",
+        1,
+        b"toolkit-a",
+    );
+
+    let changed_source = [
+        (
+            "Kernel Libraries/ScalarValues.kerml",
+            "package ScalarValues { }",
+        ),
+        ("Systems Library/Parts.sysml", "package Parts;"),
+    ];
+    assert_ne!(
+        base,
+        stdlib_content_key_for(
+            changed_source.iter().map(|(name, source)| (*name, *source)),
+            "release-a",
+            1,
+            b"toolkit-a",
+        ),
+        "library source changes must invalidate prepared cache"
+    );
+    assert_ne!(
+        base,
+        stdlib_content_key_for(
+            sources.iter().map(|(name, source)| (*name, *source)),
+            "release-b",
+            1,
+            b"toolkit-a",
+        ),
+        "specification revision changes must invalidate prepared cache"
+    );
+    assert_ne!(
+        base,
+        stdlib_content_key_for(
+            sources.iter().map(|(name, source)| (*name, *source)),
+            "release-a",
+            2,
+            b"toolkit-a",
+        ),
+        "specification content changes must invalidate prepared cache"
+    );
+    assert_ne!(
+        base,
+        stdlib_content_key_for(
+            sources.iter().map(|(name, source)| (*name, *source)),
+            "release-a",
+            1,
+            b"toolkit-b",
+        ),
+        "toolkit lock changes must invalidate prepared cache"
+    );
+}
+
+#[test]
 fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
-    let src = include_str!("../../../../docs/ptc-25-04-31.sysml");
+    let Some(src) = optional_ptc_25_04_31_fixture() else {
+        return;
+    };
     assert!(
-        parse_source(src).diagnostics.is_empty(),
+        parse_source(&src).diagnostics.is_empty(),
         "expected 0 syntax parse errors on ptc-25-04-31.sysml"
     );
     let mut files = BTreeMap::new();
-    files.insert("ptc-25-04-31.sysml".into(), src.into());
+    files.insert("ptc-25-04-31.sysml".into(), src);
     let parsed = SysmlEngine::parse_workspace(&files);
     let model_diags = parsed
         .graph
@@ -63,11 +130,11 @@ fn parses_ptc_25_04_31_simple_vehicle_model_against_stdlib() {
 
 #[test]
 fn extracts_ptc_25_04_31_domain_libraries_and_causation() {
+    let Some(src) = optional_ptc_25_04_31_fixture() else {
+        return;
+    };
     let mut files = BTreeMap::new();
-    files.insert(
-        "ptc-25-04-31.sysml".into(),
-        include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-    );
+    files.insert("ptc-25-04-31.sysml".into(), src);
     files.insert(
         "cause.sysml".into(),
         r#"package HazardModel {

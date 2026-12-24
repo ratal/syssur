@@ -13,9 +13,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { version = "1", features = ["v5"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+roxmltree = { workspace = true }
 
 [build-dependencies]
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-roxmltree = { workspace = true }

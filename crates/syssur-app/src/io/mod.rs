@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use syssur_lang::interchange::import_kpar;
 use syssur_lang::interchange::{
     export_compact_json, export_full_json, export_json_ld, export_kpar, export_rdf_turtle,
-    export_xmi, import_interchange_json,
+    export_xmi, import_interchange_json, import_interchange_xmi,
 };
 
 mod modal;

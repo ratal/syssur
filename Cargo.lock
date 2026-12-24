@@ -5866,6 +5866,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "syssur-cmd",
  "syssur-lang",
  "syssur-layout",
  "syssur-model",

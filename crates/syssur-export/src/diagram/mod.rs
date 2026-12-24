@@ -1,5 +1,6 @@
 mod action_flow;
 pub mod metaclass_spec;
+pub mod notation;
 mod requirements;
 mod sequence;
 pub mod sizing;
@@ -7,6 +8,11 @@ mod state_machine;
 pub mod structural;
 mod use_case;
 
+pub use notation::{
+    build_graphical_scene, production_for_metaclass, standard_view_allows_metaclass,
+    standard_view_allows_relationship, GraphicalCompartment, GraphicalEdge, GraphicalLabel,
+    GraphicalLabelRole, GraphicalLine, GraphicalNode, GraphicalScene,
+};
 pub use structural::split_port_ref;
 pub use use_case::build_use_case_layout_input;
 
@@ -497,6 +503,12 @@ pub fn build_layout_input_for_view(
         if m.icon_uri.is_none() {
             m.icon_uri = icon_data_uri_for_element(graph, &ElementId::new(key));
         }
+    }
+
+    if view_kind != ViewKind::General {
+        input
+            .edges
+            .retain(|edge| standard_view_allows_relationship(view_kind, edge.kind));
     }
 
     (input, meta)

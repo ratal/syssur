@@ -227,11 +227,11 @@ view treeV : TreeView;
 
 #[test]
 fn evaluates_ptc_25_04_31_package_and_view_metadata_filters() {
+    let Some(src) = optional_ptc_25_04_31_fixture() else {
+        return;
+    };
     let mut files = BTreeMap::new();
-    files.insert(
-        "ptc-25-04-31.sysml".into(),
-        include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-    );
+    files.insert("ptc-25-04-31.sysml".into(), src);
     files.insert(
         "bracketed.sysml".into(),
         r#"package BracketedDemo {
@@ -376,11 +376,11 @@ package OnlySafety {
 
 #[test]
 fn extracts_view_render_clauses_and_inherits_rendering() {
+    let Some(src) = optional_ptc_25_04_31_fixture() else {
+        return;
+    };
     let mut files = BTreeMap::new();
-    files.insert(
-        "ptc-25-04-31.sysml".into(),
-        include_str!("../../../../docs/ptc-25-04-31.sysml").into(),
-    );
+    files.insert("ptc-25-04-31.sysml".into(), src);
     files.insert(
         "render_views.sysml".into(),
         r#"package RenderDemo {

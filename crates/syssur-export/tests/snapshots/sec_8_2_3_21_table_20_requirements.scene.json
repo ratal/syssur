@@ -79,6 +79,13 @@
       "guard": null
     },
     {
+      "source": "ReqSpec::EnergyReq",
+      "target": "ReqSpec::Battery",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
       "source": "ReqSpec::batteryEnergy",
       "target": "ReqSpec::EnergyReq",
       "kind": "FeatureTyping",

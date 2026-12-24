@@ -104,5 +104,41 @@
       "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "OccurrenceSpec::Mission",
+      "target": "OccurrenceSpec::Mission::cruise",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OccurrenceSpec::Mission",
+      "target": "OccurrenceSpec::Mission::observer",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OccurrenceSpec::Mission",
+      "target": "OccurrenceSpec::PwrCmd",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OccurrenceSpec::Mission::cruise",
+      "target": "OccurrenceSpec::Mission::cruise::done",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OccurrenceSpec::Mission::cruise",
+      "target": "OccurrenceSpec::Mission::cruise::start",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

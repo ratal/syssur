@@ -104,6 +104,20 @@
   ],
   "edges": [
     {
+      "source": "PartSpec::Chassis",
+      "target": "PartSpec::vehicle/PartSpec::Chassis::frontLeft",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "PartSpec::Chassis",
+      "target": "PartSpec::vehicle/PartSpec::Chassis::frontRight",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
       "source": "PartSpec::vehicle",
       "target": "PartSpec::Chassis",
       "kind": "FeatureTyping",

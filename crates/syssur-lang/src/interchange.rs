@@ -22,15 +22,30 @@ use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
 use sysmlv2_syntax::print::print_source;
 use uuid::Uuid;
 
+#[path = "interchange_phase5.rs"]
+mod phase5;
+pub use phase5::{
+    canonical_metamodel_schema, canonical_models_equivalent, canonical_standard_library,
+    compact_json_for_lift, export_xmi_from_canonical, import_xmi_canonical,
+    validate_compact_interchange_json, validate_full_interchange_json, validate_interchange_json,
+    validate_normative_library_uuids, xmi_to_compact,
+};
+
 /// Computes the OMG SysML v2.0 §9.1 / KerML 9.1 normative version 5 UUID
 /// for a standard library element using `NAMESPACE_URL` and the normative URL prefix.
 pub fn normative_library_uuid(qualified_name: &str, is_kerml: bool) -> String {
-    let url = if is_kerml {
-        format!("https://www.omg.org/spec/KerML/{qualified_name}")
+    let prefix = if is_kerml {
+        "https://www.omg.org/spec/KerML/"
     } else {
-        format!("https://www.omg.org/spec/SysML/{qualified_name}")
+        "https://www.omg.org/spec/SysML/"
     };
-    Uuid::new_v5(&Uuid::NAMESPACE_URL, url.as_bytes()).to_string()
+    let top = qualified_name.split("::").next().unwrap_or(qualified_name);
+    let top_id = Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("{prefix}{top}").as_bytes());
+    if qualified_name.contains("::") {
+        Uuid::new_v5(&top_id, qualified_name.as_bytes()).to_string()
+    } else {
+        top_id.to_string()
+    }
 }
 
 /// Computes a deterministic version 5 UUID for any model element.
@@ -96,7 +111,9 @@ pub fn export_compact_json(
     run_with_large_stack(move || {
         let model = build_model_with_libraries(&files, &libs)?;
         let json = model_to_compact_json(&model);
-        serde_json::to_string_pretty(&json).map_err(|e| format!("JSON encode error: {e}"))
+        let canonical = validate_compact_interchange_json(&json)?;
+        let normalized = phase5::canonical_to_interchange_json(&canonical, false)?;
+        serde_json::to_string_pretty(&normalized).map_err(|e| format!("JSON encode error: {e}"))
     })
 }
 
@@ -110,14 +127,17 @@ pub fn export_full_json(
     run_with_large_stack(move || {
         let model = build_model_with_libraries(&files, &libs)?;
         let json = model_to_full_json(&model);
-        serde_json::to_string_pretty(&json).map_err(|e| format!("JSON encode error: {e}"))
+        let canonical = validate_full_interchange_json(&json)?;
+        let normalized = phase5::canonical_to_interchange_json(&canonical, true)?;
+        serde_json::to_string_pretty(&normalized).map_err(|e| format!("JSON encode error: {e}"))
     })
 }
 
 /// Imports an OMG SysML v2 compact or full JSON interchange payload back into `.sysml` files.
 pub fn import_interchange_json(json_str: &str) -> Result<Vec<(String, String)>, String> {
-    let mut val: Value =
+    let supplied: Value =
         serde_json::from_str(json_str).map_err(|e| format!("Invalid interchange JSON: {e}"))?;
+    let mut val = compact_json_for_lift(&supplied)?;
     // Normalize omitted owning inverse references if needed (e.g. Flexo MMS payloads).
     let _ = complete_owning_references(&mut val);
 
@@ -147,26 +167,12 @@ pub fn import_interchange_json(json_str: &str) -> Result<Vec<(String, String)>, 
     })
 }
 
-fn xml_escape_attr(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-fn valid_xml_attr_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ':')
+/// Imports OMG XMI 2.5.1 and lifts it through the canonical JSON boundary.
+pub fn import_interchange_xmi(xml: &str) -> Result<Vec<(String, String)>, String> {
+    let compact = xmi_to_compact(xml)?;
+    import_interchange_json(
+        &serde_json::to_string(&compact).map_err(|error| format!("Serialize XMI JSON: {error}"))?,
+    )
 }
 
 /// Exports the workspace as OMG XMI 2.5.1 carrying normative `@id` / `xmi:id` UUIDs.
@@ -174,104 +180,29 @@ pub fn export_xmi(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<String, String> {
+    let has_sysml = files
+        .keys()
+        .any(|name| name.to_ascii_lowercase().ends_with(".sysml"));
+    let has_kerml = files
+        .keys()
+        .any(|name| name.to_ascii_lowercase().ends_with(".kerml"));
+    if has_sysml && has_kerml {
+        return Err("XMI export requires a homogeneous SysML or KerML workspace".to_string());
+    }
+    let metamodel_uri = if has_kerml {
+        KERML_KPAR_METAMODEL
+    } else {
+        SYSML_KPAR_METAMODEL
+    };
     let files = files.clone();
     let libs = external_libraries.clone();
-    let compact: Value = run_with_large_stack(move || -> Result<Value, String> {
+    let canonical = run_with_large_stack(move || -> Result<_, String> {
         let model = build_model_with_libraries(&files, &libs)?;
-        Ok(model_to_compact_json(&model))
+        Ok(crate::canonical::from_full_json(&model_to_compact_json(
+            &model,
+        )))
     })?;
-
-    let elements = compact
-        .as_array()
-        .ok_or_else(|| "Compact interchange did not produce a JSON array".to_string())?;
-
-    let mut xml = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <xmi:XMI xmlns:xmi=\"http://www.omg.org/spec/XMI/20131001\" xmlns:sysml=\"https://www.omg.org/spec/SysML/20250201\">\n",
-    );
-
-    for elem in elements {
-        let Some(obj) = elem.as_object() else {
-            continue;
-        };
-        let ty = obj
-            .get("@type")
-            .and_then(Value::as_str)
-            .unwrap_or("Element");
-        let id = obj.get("@id").and_then(Value::as_str).unwrap_or("");
-        let tag = if valid_xml_attr_name(ty) {
-            format!("sysml:{ty}")
-        } else {
-            "sysml:Element".to_string()
-        };
-        xml.push_str(&format!("  <{tag} xmi:id=\"{}\"", xml_escape_attr(id)));
-
-        let mut child_props: Vec<(&str, &Value)> = Vec::new();
-        for (k, v) in obj {
-            if k == "@id" || k == "@type" || !valid_xml_attr_name(k) {
-                continue;
-            }
-            match v {
-                Value::String(s) => {
-                    xml.push_str(&format!(" {k}=\"{}\"", xml_escape_attr(s)));
-                }
-                Value::Bool(b) => {
-                    xml.push_str(&format!(" {k}=\"{b}\""));
-                }
-                Value::Number(n) => {
-                    xml.push_str(&format!(" {k}=\"{n}\""));
-                }
-                Value::Null => {}
-                _ => child_props.push((k.as_str(), v)),
-            }
-        }
-
-        if child_props.is_empty() {
-            xml.push_str("/>\n");
-        } else {
-            xml.push_str(">\n");
-            for (k, v) in child_props {
-                match v {
-                    Value::Object(ref_obj) => {
-                        if let Some(target_id) = ref_obj.get("@id").and_then(Value::as_str) {
-                            xml.push_str(&format!(
-                                "    <{k} xmi:idref=\"{}\"/>\n",
-                                xml_escape_attr(target_id)
-                            ));
-                        }
-                    }
-                    Value::Array(arr) => {
-                        for item in arr {
-                            match item {
-                                Value::Object(ref_obj) => {
-                                    if let Some(target_id) =
-                                        ref_obj.get("@id").and_then(Value::as_str)
-                                    {
-                                        xml.push_str(&format!(
-                                            "    <{k} xmi:idref=\"{}\"/>\n",
-                                            xml_escape_attr(target_id)
-                                        ));
-                                    }
-                                }
-                                Value::String(s) => {
-                                    xml.push_str(&format!(
-                                        "    <{k}>{}</{k}>\n",
-                                        xml_escape_attr(s)
-                                    ));
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            xml.push_str(&format!("  </{tag}>\n"));
-        }
-    }
-
-    xml.push_str("</xmi:XMI>\n");
-    Ok(xml)
+    phase5::export_xmi_from_canonical_for_metamodel(&canonical, metamodel_uri)
 }
 
 /// Exports the workspace as W3C RDF/Turtle (`.ttl`) with SysML v2 & OSLC-RM predicates.
@@ -307,10 +238,34 @@ pub fn export_json_ld(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KparArchive {
     pub project_name: String,
+    pub description: String,
+    pub version: String,
+    pub usage: Vec<Value>,
+    pub created: String,
     pub metamodel: Option<String>,
     pub metadata_index: BTreeMap<String, String>,
     pub checksums: BTreeMap<String, String>,
     pub files: Vec<(String, String)>,
+}
+
+impl KparArchive {
+    pub fn export(&self) -> Result<Vec<u8>, String> {
+        let files: BTreeMap<_, _> = self.files.iter().cloned().collect();
+        export_kpar_with_metadata(
+            &self.project_name,
+            &self.description,
+            &self.version,
+            &self.usage,
+            Some(&self.created),
+            &files,
+            &BTreeMap::new(),
+        )
+    }
+
+    pub fn canonical_model(&self) -> Result<syssur_model::CanonicalModel, String> {
+        let files: BTreeMap<_, _> = self.files.iter().cloned().collect();
+        Ok(crate::SysmlEngine::parse_workspace(&files).canonical)
+    }
 }
 
 /// Pure-Rust FIPS 180-4 SHA-256 returning 64 lowercase hex characters (`wasm32`-safe).
@@ -546,8 +501,14 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Result<u32, String> {
 }
 
 pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    const MAX_ARCHIVE: usize = 128 * 1024 * 1024;
+    const MAX_ENTRY: usize = 64 * 1024 * 1024;
+    const MAX_TOTAL: usize = 256 * 1024 * 1024;
     if bytes.len() < 22 {
         return Err("Archive is too small to be a valid .kpar ZIP".to_string());
+    }
+    if bytes.len() > MAX_ARCHIVE {
+        return Err("KPAR archive exceeds the 128 MiB safety limit".to_string());
     }
     let min_off = bytes.len().saturating_sub(22 + 65535);
     let mut eocd_off = None;
@@ -558,18 +519,37 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         }
     }
     let eocd = eocd_off.ok_or_else(|| "Missing ZIP End-of-Central-Directory record".to_string())?;
+    if read_u16_le(bytes, eocd + 4)? != 0
+        || read_u16_le(bytes, eocd + 6)? != 0
+        || read_u16_le(bytes, eocd + 8)? != read_u16_le(bytes, eocd + 10)?
+    {
+        return Err("Multi-disk or ZIP64 KPAR archives are unsupported".to_string());
+    }
     let total_entries = read_u16_le(bytes, eocd + 10)? as usize;
+    if total_entries > 10_000 {
+        return Err("KPAR archive contains too many entries".to_string());
+    }
+    let cd_size = read_u32_le(bytes, eocd + 12)? as usize;
     let cd_offset = read_u32_le(bytes, eocd + 16)? as usize;
+    if cd_offset.checked_add(cd_size).is_none_or(|end| end > eocd) {
+        return Err("Invalid ZIP central directory bounds".to_string());
+    }
 
     let mut pos = cd_offset;
     let mut out = Vec::with_capacity(total_entries);
+    let mut names = std::collections::BTreeSet::new();
+    let mut total = 0usize;
     for _ in 0..total_entries {
         if read_u32_le(bytes, pos)? != 0x0201_4B50 {
             return Err("Invalid ZIP Central Directory signature".to_string());
         }
+        if read_u16_le(bytes, pos + 8)? & 1 != 0 {
+            return Err("Encrypted KPAR ZIP entries are unsupported".to_string());
+        }
         let method = read_u16_le(bytes, pos + 10)?;
         let expected_crc = read_u32_le(bytes, pos + 16)?;
         let comp_size = read_u32_le(bytes, pos + 20)? as usize;
+        let uncomp_size = read_u32_le(bytes, pos + 24)? as usize;
         let name_len = read_u16_le(bytes, pos + 28)? as usize;
         let extra_len = read_u16_le(bytes, pos + 30)? as usize;
         let comment_len = read_u16_le(bytes, pos + 32)? as usize;
@@ -580,9 +560,19 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             .ok_or_else(|| "Truncated ZIP filename".to_string())?;
         let name = String::from_utf8_lossy(name_bytes).to_string();
         pos += 46 + name_len + extra_len + comment_len;
+        if !names.insert(name.clone()) {
+            return Err(format!("Duplicate ZIP entry `{name}`"));
+        }
 
         if name.ends_with('/') {
-            continue;
+            return Err(format!("Directory entry `{name}` is not allowed in a KPAR"));
+        }
+        if uncomp_size > MAX_ENTRY
+            || uncomp_size
+                .checked_add(total)
+                .is_none_or(|value| value > MAX_TOTAL)
+        {
+            return Err(format!("KPAR size limit exceeded at `{name}`"));
         }
         if read_u32_le(bytes, local_off)? != 0x0403_4B50 {
             return Err(format!("Invalid local header for `{name}`"));
@@ -597,10 +587,14 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         let raw = match method {
             0 => compressed.to_vec(),
             8 => {
-                let mut dec = DeflateDecoder::new(compressed);
+                let dec = DeflateDecoder::new(compressed);
                 let mut buf = Vec::new();
-                dec.read_to_end(&mut buf)
+                dec.take((MAX_ENTRY + 1) as u64)
+                    .read_to_end(&mut buf)
                     .map_err(|e| format!("Deflate decode error for `{name}`: {e}"))?;
+                if buf.len() > MAX_ENTRY {
+                    return Err(format!("Expanded KPAR entry `{name}` is too large"));
+                }
                 buf
             }
             other => {
@@ -612,7 +606,14 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         if crc32_ieee(&raw) != expected_crc {
             return Err(format!("CRC-32 mismatch for `{name}`"));
         }
+        if raw.len() != uncomp_size {
+            return Err(format!("ZIP size mismatch for `{name}`"));
+        }
+        total += raw.len();
         out.push((name, raw));
+    }
+    if pos != cd_offset + cd_size {
+        return Err("ZIP central directory size is inconsistent".to_string());
     }
 
     Ok(out)
@@ -684,6 +685,50 @@ fn required_nonempty_string<'a>(
         .ok_or_else(|| format!("Missing or invalid `{field}` in {manifest}"))
 }
 
+fn kpar_root_index(
+    files: &BTreeMap<String, String>,
+    kind: KparModelKind,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut index = BTreeMap::new();
+    for (path, content) in files {
+        let parsed = if kind == KparModelKind::Kerml {
+            parse_kerml_source(content)
+        } else {
+            parse_source(content)
+        };
+        if let Some(diagnostic) = parsed.diagnostics.first() {
+            return Err(format!(
+                "KPAR model file `{path}` has invalid syntax: {}",
+                diagnostic.message
+            ));
+        }
+        let mut roots = 0;
+        for member in &parsed.unit.members {
+            if let MemberKind::Package(package) = &member.kind {
+                let aliases: Vec<_> = package
+                    .id
+                    .name
+                    .iter()
+                    .chain(package.id.short_name.iter())
+                    .collect();
+                if aliases.is_empty() {
+                    return Err(format!("KPAR model file `{path}` has unnamed root package"));
+                }
+                for alias in aliases {
+                    if index.insert(alias.value.clone(), path.clone()).is_some() {
+                        return Err(format!("Duplicate KPAR root package `{}`", alias.value));
+                    }
+                }
+                roots += 1;
+            }
+        }
+        if roots == 0 {
+            return Err(format!("KPAR model file `{path}` has no root package"));
+        }
+    }
+    Ok(index)
+}
+
 /// Exports a conformant KerML 10.3 / SysML KPAR project archive.
 ///
 /// A single archive must be homogeneous: `.sysml` files produce a normative
@@ -694,10 +739,29 @@ pub fn export_kpar(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, String> {
+    export_kpar_with_metadata(
+        project_name,
+        "OMG SysML/KerML project interchange archive exported by Syssur",
+        "1.0.0",
+        &[],
+        None,
+        files,
+        external_libraries,
+    )
+}
+
+fn export_kpar_with_metadata(
+    project_name: &str,
+    description: &str,
+    version: &str,
+    usage: &[Value],
+    created: Option<&str>,
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+) -> Result<Vec<u8>, String> {
     if project_name.trim().is_empty() {
         return Err("Cannot export .kpar archive with an empty project name".to_string());
     }
-    let mut index: BTreeMap<String, String> = BTreeMap::new();
     let mut all_sources: BTreeMap<String, String> = BTreeMap::new();
     for (name, content) in files {
         all_sources.insert(name.clone(), content.clone());
@@ -721,18 +785,6 @@ pub fn export_kpar(
 
     let mut checksum: BTreeMap<String, Value> = BTreeMap::new();
     for (path, content) in &all_sources {
-        let parsed = if model_kind == KparModelKind::Kerml {
-            parse_kerml_source(content)
-        } else {
-            parse_source(content)
-        };
-        for member in &parsed.unit.members {
-            if let MemberKind::Package(pkg) = &member.kind {
-                if let Some(id) = pkg.id.name.as_ref().or(pkg.id.short_name.as_ref()) {
-                    index.insert(id.value.clone(), path.clone());
-                }
-            }
-        }
         checksum.insert(
             path.clone(),
             serde_json::json!({
@@ -741,21 +793,19 @@ pub fn export_kpar(
             }),
         );
     }
+    let index = kpar_root_index(&all_sources, model_kind)?;
 
     let project_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": project_name,
-        "description": format!(
-            "OMG {} project interchange archive exported by Syssur",
-            if model_kind == KparModelKind::Sysml { "SysML v2.0" } else { "KerML v1.0" }
-        ),
-        "version": "1.0.0",
-        "usage": [],
+        "description": description,
+        "version": version,
+        "usage": usage,
     }))
     .map_err(|e| format!("Serialize .project.json failed: {e}"))?;
 
     let meta_json = serde_json::to_string_pretty(&serde_json::json!({
         "index": index,
-        "created": current_utc_iso8601(),
+        "created": created.map(str::to_string).unwrap_or_else(current_utc_iso8601),
         "metamodel": model_kind.metamodel(),
         "checksum": checksum,
     }))
@@ -812,10 +862,23 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
         .as_object()
         .ok_or_else(|| ".project.json in .kpar archive must be a JSON object".to_string())?;
     let project_name = required_nonempty_string(project, "name", ".project.json")?.to_string();
-    required_nonempty_string(project, "description", ".project.json")?;
-    required_nonempty_string(project, "version", ".project.json")?;
-    if !project.get("usage").is_some_and(Value::is_array) {
-        return Err("Missing or invalid `usage` in .project.json".to_string());
+    let description =
+        required_nonempty_string(project, "description", ".project.json")?.to_string();
+    let version = required_nonempty_string(project, "version", ".project.json")?.to_string();
+    let usage = project
+        .get("usage")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Missing or invalid `usage` in .project.json".to_string())?
+        .clone();
+    for entry in &usage {
+        let object = entry
+            .as_object()
+            .ok_or_else(|| ".project.json usage entries must be objects".to_string())?;
+        let resource = required_nonempty_string(object, "resource", ".project.json usage entry")?;
+        if !resource.starts_with("https://") {
+            return Err("KPAR usage resource must be an absolute HTTPS URI".to_string());
+        }
+        required_nonempty_string(object, "versionConstraint", ".project.json usage entry")?;
     }
 
     let meta: Value = serde_json::from_slice(&meta_raw)
@@ -826,7 +889,7 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
     let metamodel = required_nonempty_string(meta, "metamodel", ".meta.json")?.to_string();
     let model_kind = KparModelKind::from_metamodel(&metamodel)
         .ok_or_else(|| format!("Unsupported or non-normative KPAR metamodel `{metamodel}`"))?;
-    required_nonempty_string(meta, "created", ".meta.json")?;
+    let created = required_nonempty_string(meta, "created", ".meta.json")?.to_string();
 
     if raw_files.is_empty() {
         return Err(format!(
@@ -845,6 +908,14 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
         }
         raw_file_names.insert(name, raw);
     }
+    let source_files: BTreeMap<String, String> = raw_file_names
+        .iter()
+        .map(|(name, raw)| {
+            String::from_utf8(raw.clone())
+                .map(|text| (name.clone(), text))
+                .map_err(|error| format!("Non-UTF8 model file `{name}` in .kpar: {error}"))
+        })
+        .collect::<Result<_, _>>()?;
 
     let metadata_index_object = meta
         .get("index")
@@ -855,6 +926,9 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
         let path = path_value
             .as_str()
             .ok_or_else(|| format!("Invalid path for index entry `{name}` in .meta.json"))?;
+        if name.is_empty() {
+            return Err("KPAR root index names cannot be empty".to_string());
+        }
         if !raw_file_names.contains_key(path) {
             return Err(format!(
                 "Index entry `{name}` references missing model file `{path}`"
@@ -862,7 +936,6 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
         }
         metadata_index.insert(name.clone(), path.to_string());
     }
-
     let checksum_object = meta
         .get("checksum")
         .and_then(Value::as_object)
@@ -891,6 +964,17 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
         }
         checksums.insert(file_path.clone(), value.to_ascii_lowercase());
     }
+    if checksums
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>()
+        != raw_file_names
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    {
+        return Err("KPAR checksum table must contain exactly every model file".to_string());
+    }
 
     let mut files = Vec::with_capacity(raw_file_names.len());
     for (name, raw) in raw_file_names {
@@ -903,13 +987,22 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
                 "SHA-256 checksum mismatch for `{name}` in .kpar archive (expected {expected_hex}, got {actual_hex})"
             ));
         }
-        let text = String::from_utf8(raw)
-            .map_err(|e| format!("Non-UTF8 model file `{name}` in .kpar: {e}"))?;
-        files.push((name, text));
+        files.push((
+            name.clone(),
+            source_files.get(&name).expect("decoded model file").clone(),
+        ));
+    }
+    let expected_index = kpar_root_index(&source_files, model_kind)?;
+    if metadata_index != expected_index {
+        return Err("KPAR root index does not exactly match model roots".to_string());
     }
 
     Ok(KparArchive {
         project_name,
+        description,
+        version,
+        usage,
+        created,
         metamodel: Some(metamodel),
         metadata_index,
         checksums,
