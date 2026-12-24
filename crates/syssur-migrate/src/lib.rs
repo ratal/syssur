@@ -4,10 +4,14 @@
 //! Enterprise Architect XMI.
 
 mod behavior_emit;
+pub mod contract;
 pub mod diagrams;
+pub mod foundations;
+pub mod library;
 pub mod loader;
 pub mod mapping;
 pub mod report;
+pub mod runtime;
 pub mod transform;
 pub mod v1_ir;
 mod views_emit;
@@ -40,6 +44,14 @@ pub enum MigrateError {
     XmlError { filename: String, message: String },
     #[error("Input `{filename}` is not valid UTF-8 XML/XMI: {message}")]
     Utf8Error { filename: String, message: String },
+    #[error(
+        "Source model `{filename}` has {issue_count} UML4SysML validation issue(s): {first_issue}"
+    )]
+    SourceValidationError {
+        filename: String,
+        issue_count: usize,
+        first_issue: String,
+    },
     #[error("Invalid Papyrus notation document: {message}")]
     NotationError { message: String },
     #[error("No UML/SysML model elements found in `{0}`")]

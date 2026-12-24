@@ -103,6 +103,7 @@ jobs:
           python3 tools/omg-conformance/generate_textual_cases.py --check
           python3 tools/omg-conformance/generate_graphical_oracles.py
           python3 tools/omg-conformance/generate_part2a_requirements.py --check
+          python3 tools/omg-conformance/generate_part2b_requirements.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
           python3 -m unittest discover -s tools/omg-conformance/tests -v
           cargo test -p syssur-model canonical
@@ -119,6 +120,12 @@ jobs:
           cargo test \
             -p syssur-lang --test omg_stdlib_xmi_conformance -- --ignored --nocapture
           semantic_status=$?
+          cargo test -p syssur-migrate --lib runtime::tests
+          part2b_runtime_status=$?
+          cargo test -p syssur-migrate --lib foundations::tests
+          part2b_foundations_status=$?
+          cargo test -p syssur-migrate --test source_model
+          part2b_source_status=$?
           set -e
           python3 tools/omg-conformance/finalize_audit_reports.py \
             --raw-status "$graphical_status" --write-xmi-inventory
@@ -126,11 +133,21 @@ jobs:
           printf '{"library_exit":%s,"graphical_strict_audit_exit":%s,"semantic_xmi_exit":%s}\n' \
             "$library_status" "$graphical_status" "$semantic_status" \
             > target/omg-conformance/full_suite_statuses.json
+          printf '{"suites":[{"id":"part2b-runtime","exit_code":%s},{"id":"part2b-foundations","exit_code":%s},{"id":"part2b-source","exit_code":%s}]}\n' \
+            "$part2b_runtime_status" "$part2b_foundations_status" "$part2b_source_status" \
+            > target/omg-conformance/part2b_suite_statuses.json
 
       - name: Require a clean full Part 2a claim
         run: |
           python3 tools/omg-conformance/generate_part2a_claim_certificate.py \
             --suite-statuses target/omg-conformance/full_suite_statuses.json \
+            --require-full
+
+      - name: Require a clean full Part 2b claim
+        if: always()
+        run: |
+          python3 tools/omg-conformance/generate_part2b_claim_certificate.py \
+            --suite-statuses target/omg-conformance/part2b_suite_statuses.json \
             --require-full
 
       - name: Upload Part 2a release certificate
@@ -141,6 +158,9 @@ jobs:
           path: |
             target/omg-conformance/part2a_claim_certificate.json
             target/omg-conformance/part2a_claim_certificate.md
+            target/omg-conformance/part2b_claim_certificate.json
+            target/omg-conformance/part2b_claim_certificate.md
+            target/omg-conformance/part2b_suite_statuses.json
             target/omg-conformance/report.json
             target/omg-conformance/report.md
             target/omg-conformance/xmi_implied_diff.json

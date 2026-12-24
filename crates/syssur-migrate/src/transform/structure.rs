@@ -384,14 +384,27 @@ pub(super) fn emit_member(
             // Handled within parent behavioral emitters or skipped profiles.
         }
 
-        V1Kind::Unknown => {
-            ctx.push_entry(
-                &el,
-                MigrationVerdict::Unmapped,
-                None,
-                Some(current_file.to_string()),
-                format!("Unsupported UML element `{}` left unmapped", el.raw_type),
-            );
+        V1Kind::Other => {
+            if el.is_legacy_auxiliary() {
+                ctx.push_entry(
+                    &el,
+                    MigrationVerdict::Skipped,
+                    None,
+                    Some(current_file.to_string()),
+                    format!(
+                        "UML4SysML value element `{}` is preserved in the source model and consumed by its owning legacy emitter",
+                        el.raw_type
+                    ),
+                );
+            } else {
+                ctx.push_entry(
+                    &el,
+                    MigrationVerdict::Unmapped,
+                    None,
+                    Some(current_file.to_string()),
+                    format!("Unsupported UML element `{}` left unmapped", el.raw_type),
+                );
+            }
         }
     }
 }

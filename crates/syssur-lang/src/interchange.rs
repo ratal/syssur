@@ -26,9 +26,9 @@ use uuid::Uuid;
 mod phase5;
 pub use phase5::{
     canonical_metamodel_schema, canonical_models_equivalent, canonical_standard_library,
-    compact_json_for_lift, export_xmi_from_canonical, import_xmi_canonical,
-    validate_compact_interchange_json, validate_full_interchange_json, validate_interchange_json,
-    validate_normative_library_uuids, xmi_to_compact,
+    canonical_to_interchange_json, compact_json_for_lift, export_xmi_from_canonical,
+    import_xmi_canonical, validate_compact_interchange_json, validate_full_interchange_json,
+    validate_interchange_json, validate_normative_library_uuids, xmi_to_compact,
 };
 
 /// Computes the OMG SysML v2.0 §9.1 / KerML 9.1 normative version 5 UUID

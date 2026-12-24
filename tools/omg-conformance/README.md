@@ -23,7 +23,7 @@ report.
 | Model interchange | normalized implied-XMI library differential (not arbitrary payload round-trip) | representative evidence |
 | Domain libraries | representative domain package in the XMI semantic differential | representative evidence |
 | REST/OSLC | outside scope | not evaluated |
-| Part 2b transformation | outside scope | not evaluated |
+| Part 2b transformation | 903 clause-qualified units, helper/library inventory, typed runtime properties, source preservation, certificate gate | not fully conformant |
 
 ## Reports and scripts
 
@@ -74,6 +74,17 @@ report.
   machine-readable certificate plus a public Markdown summary. It derives the
   result from reviewed requirement statuses and never promotes a blocker to a
   pass. `--require-full` is the release gate.
+- `generate_part2b_requirements.py` extracts all 78 initializers, 43 factories,
+  18 common mappings, 579 Clause 7.7 headings, and 185 Clause 7.8 headings from
+  the pinned PDF. It retains clause-qualified duplicate names, OCL/property
+  bodies, mapping ancestry, qualifier/filter data, helper operations, the exact
+  `SysMLv1Library` member inventory, and every specification or unresolved
+  dependency marker.
+- `generate_part2b_claim_certificate.py` records the separate Part 2b target
+  result. It hard-blocks unsupported/partial requirements, unresolved PDF
+  dependencies, the failing Part 2a prerequisite, library validation drift,
+  missing/non-zero suite evidence, and a dirty release worktree. `--require-full`
+  is the Part 2b release gate.
 - `generate_visual_gallery.py` emits a visual inventory; visual presence is not
   a normative conformance verdict.
 - `upstream_known_gaps.json` contains exact diagnostic fingerprints. It also
@@ -89,6 +100,7 @@ python3 tools/omg-conformance/generate_production_coverage.py --check
 python3 tools/omg-conformance/generate_textual_cases.py --check
 python3 tools/omg-conformance/generate_graphical_oracles.py
 python3 tools/omg-conformance/generate_part2a_requirements.py --check
+python3 tools/omg-conformance/generate_part2b_requirements.py --check
 python3 tools/omg-conformance/check_spec_coverage.py
 python3 tools/omg-conformance/check_kebnf_coverage.py
 python3 tools/omg-conformance/generate_visual_gallery.py
@@ -98,7 +110,11 @@ cargo test -p syssur-lang --test textual_production_conformance
 cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
 cargo test -p syssur-lang --test kpar_conformance
 cargo test -p syssur-export --test graphical_notation_conformance
+cargo test -p syssur-migrate --lib runtime::tests
+cargo test -p syssur-migrate --lib foundations::tests
+cargo test -p syssur-migrate --test source_model
 python3 tools/omg-conformance/generate_part2a_claim_certificate.py
+python3 tools/omg-conformance/generate_part2b_claim_certificate.py
 ```
 
 The Phase 2 pinned revision currently verifies 1,247 of 1,352 textual BNF
@@ -122,11 +138,12 @@ unexpected, and mismatched element/relationship facts. These are exact release
 blockers, not exceptions that may be counted as passing.
 
 Phase 6 proves exact bundled source identity, zero official-library diagnostics,
-all Clause 9 domain coverage, normative roots, KPAR aggregate semantics, cache
-invalidation inputs, and Syssur ambient/domain non-shadowing. It deliberately
-keeps the 94 base and 94 implied XMI requirements partial because the pinned
-release/toolkit differs on UUID and canonical semantic facts; every file's
-exact blocker, missing-ID count, and deterministic ID digest are checked.
+all Clause 9 domain coverage, normative roots, KPAR aggregate semantics, and
+cache invalidation inputs. It deliberately keeps the 94 base and 94 implied XMI
+requirements partial because the pinned release/toolkit differs on UUID and
+canonical semantic facts. It also records the prepared-library ambient
+`directedFeature` blocker exactly; every file's XMI blocker, missing-ID count,
+and deterministic ID digest are checked.
 
 For the raw Rust audit/report pipeline:
 

@@ -1,7 +1,7 @@
 use crate::diagrams::{extract_cameo_diagrams, extract_ea_diagrams, extract_papyrus_notation};
 use crate::v1_ir::{
     AggregationKind, SkippedEntry, V1ConnectorEnd, V1Diagram, V1Element, V1Kind, V1Model,
-    V1SlotValue, V1StereotypeApp,
+    V1SlotValue, V1StereotypeApp, V1Value,
 };
 use crate::{MigrateError, MigrateOptions, SourceDialect};
 use roxmltree::{Document, Node};
@@ -137,6 +137,12 @@ fn load_v1_xml_with_notations(
         filename: filename.to_string(),
         message: e.to_string(),
     })?;
+    if let Some(duplicate) = duplicate_xmi_id(&doc) {
+        return Err(MigrateError::XmlError {
+            filename: filename.to_string(),
+            message: format!("Duplicate UML/SysML XMI id `{duplicate}`"),
+        });
+    }
 
     let root = doc.root_element();
     let detected = if options.dialect != SourceDialect::Auto {
@@ -214,14 +220,25 @@ fn load_v1_xml_with_notations(
         extract_papyrus_notation(notation_xml, &mut diagrams)?;
     }
 
-    Ok(V1Model {
+    let model = V1Model {
         source_filename: filename.to_string(),
         detected_dialect: detected,
         root_ids,
         elements,
         diagrams,
         skipped,
-    })
+    };
+    if options.strict {
+        let issues = model.validate();
+        if let Some(first) = issues.first() {
+            return Err(MigrateError::SourceValidationError {
+                filename: filename.to_string(),
+                issue_count: issues.len(),
+                first_issue: first.message.clone(),
+            });
+        }
+    }
+    Ok(model)
 }
 
 fn detect_dialect(doc: &Document<'_>, root: Node<'_, '_>, from_zip: bool) -> SourceDialect {
@@ -300,6 +317,19 @@ fn attr_any<'a>(node: Node<'a, 'a>, names: &[&str]) -> Option<&'a str> {
             } else if local == *wanted && ns.is_empty() {
                 return Some(attr.value());
             }
+        }
+    }
+    None
+}
+
+fn duplicate_xmi_id(doc: &Document<'_>) -> Option<String> {
+    let mut ids = HashSet::new();
+    for node in doc.descendants().filter(|node| node.is_element()) {
+        let Some(id) = attr_any(node, &["xmi:id", "id"]) else {
+            continue;
+        };
+        if !ids.insert(id.to_string()) {
+            return Some(id.to_string());
         }
     }
     None
@@ -730,43 +760,72 @@ fn walk_uml_element(
         .into_iter()
         .next();
 
+    let attributes = node
+        .attributes()
+        .map(|attribute| {
+            let name = attribute
+                .namespace()
+                .map(|namespace| format!("{{{namespace}}}{}", attribute.name()))
+                .unwrap_or_else(|| attribute.name().to_string());
+            (name, attribute.value().to_string())
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut properties: BTreeMap<String, Vec<V1Value>> = BTreeMap::new();
+    for (name, value) in &attributes {
+        if is_reference_attribute(name) {
+            for raw in value.split_whitespace() {
+                if let Some(target) = extract_ref_id(raw) {
+                    properties
+                        .entry(attribute_local_name(name).to_string())
+                        .or_default()
+                        .push(V1Value::Reference {
+                            target,
+                            external: is_external_reference(raw),
+                        });
+                }
+            }
+        }
+    }
+
     let mut children_ids = Vec::new();
     for child in node.children().filter(|c| c.is_element()) {
         let ctag = child.tag_name().name();
-        let is_owned_member = matches!(
-            ctag,
-            "packagedElement"
-                | "ownedMember"
-                | "nestedClassifier"
-                | "ownedAttribute"
-                | "ownedPort"
-                | "ownedConnector"
-                | "ownedRule"
-                | "ownedComment"
-                | "ownedLiteral"
-                | "ownedOperation"
-                | "ownedParameter"
-                | "ownedBehavior"
-                | "ownedEnd"
-                | "slot"
-                | "region"
-                | "subvertex"
-                | "transition"
-                | "node"
-                | "edge"
-                | "group"
-                | "partition"
-                | "lifeline"
-                | "fragment"
-                | "message"
-                | "include"
-                | "extend"
-                | "operand"
-                | "argument"
-                | "result"
-                | "input"
-                | "output"
-        );
+        let is_owned_member = attr_any(child, &["xmi:id"]).is_some()
+            || matches!(
+                ctag,
+                "packagedElement"
+                    | "ownedMember"
+                    | "nestedClassifier"
+                    | "ownedAttribute"
+                    | "ownedPort"
+                    | "ownedConnector"
+                    | "ownedRule"
+                    | "ownedComment"
+                    | "ownedLiteral"
+                    | "ownedOperation"
+                    | "ownedParameter"
+                    | "ownedBehavior"
+                    | "ownedEnd"
+                    | "slot"
+                    | "region"
+                    | "subvertex"
+                    | "transition"
+                    | "node"
+                    | "edge"
+                    | "group"
+                    | "partition"
+                    | "lifeline"
+                    | "fragment"
+                    | "message"
+                    | "include"
+                    | "extend"
+                    | "operand"
+                    | "argument"
+                    | "result"
+                    | "input"
+                    | "output"
+            )
+            || attr_any(child, &["xmi:type", "xsi:type"]).is_some();
         // Avoid treating `<node xmi:idref="..."/>` reference stubs inside ActivityPartition as owned elements.
         let is_ref_only = ctag == "node"
             && attr_any(child, &["xmi:type", "xsi:type"]).is_none()
@@ -781,10 +840,43 @@ fn walk_uml_element(
                 skip_tool_profiles,
                 synth_seq,
             ) {
-                children_ids.push(cid);
+                children_ids.push(cid.clone());
+                properties
+                    .entry(ctag.to_string())
+                    .or_default()
+                    .push(V1Value::Owned(cid));
             }
         } else if ctag == "Extension" {
             // Ignore nested UML extensions at element level (handled at root & diagram extractor).
+        } else if let Some(raw) = attr_any(child, &["xmi:idref", "idref", "href"]) {
+            if let Some(target) = extract_ref_id(raw) {
+                properties
+                    .entry(ctag.to_string())
+                    .or_default()
+                    .push(V1Value::Reference {
+                        target,
+                        external: is_external_reference(raw),
+                    });
+            }
+        } else {
+            let child_attributes = child
+                .attributes()
+                .map(|attribute| (attribute.name().to_string(), attribute.value().to_string()))
+                .collect::<BTreeMap<_, _>>();
+            let text = child
+                .text()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string);
+            if !child_attributes.is_empty() || text.is_some() {
+                properties
+                    .entry(ctag.to_string())
+                    .or_default()
+                    .push(V1Value::Structured {
+                        attributes: child_attributes,
+                        text,
+                    });
+            }
         }
     }
 
@@ -794,6 +886,8 @@ fn walk_uml_element(
             xmi_id: xmi_id.clone(),
             kind,
             raw_type,
+            xml_tag: tag.to_string(),
+            namespace_uri: node.tag_name().namespace().map(str::to_string),
             name,
             owner_id: owner_id.map(str::to_string),
             children_ids,
@@ -847,10 +941,67 @@ fn walk_uml_element(
             body_text,
             parameter_ref_id,
             stereotypes: Vec::new(),
+            attributes,
+            properties,
         },
     );
 
     Some(xmi_id)
+}
+
+fn attribute_local_name(name: &str) -> &str {
+    name.rsplit('}')
+        .next()
+        .unwrap_or(name)
+        .rsplit(':')
+        .next()
+        .unwrap_or(name)
+}
+
+fn is_reference_attribute(name: &str) -> bool {
+    if name.starts_with('{') && matches!(attribute_local_name(name), "id" | "type") {
+        return false;
+    }
+    matches!(
+        attribute_local_name(name),
+        "type"
+            | "classifier"
+            | "client"
+            | "supplier"
+            | "general"
+            | "memberEnd"
+            | "conveyed"
+            | "represented"
+            | "informationSource"
+            | "informationTarget"
+            | "annotatedElement"
+            | "subsettedProperty"
+            | "redefinedProperty"
+            | "source"
+            | "target"
+            | "behavior"
+            | "operation"
+            | "signal"
+            | "represents"
+            | "covered"
+            | "sendEvent"
+            | "receiveEvent"
+            | "parameter"
+            | "role"
+            | "partWithPort"
+            | "event"
+            | "href"
+            | "idref"
+    )
+}
+
+fn is_external_reference(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.starts_with('#')
+        && (trimmed.contains("://")
+            || trimmed.contains("pathmap")
+            || trimmed.contains('/')
+            || trimmed.contains('#'))
 }
 
 fn extract_guard_expr(node: Node<'_, '_>) -> Option<String> {

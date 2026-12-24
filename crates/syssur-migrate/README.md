@@ -1,6 +1,14 @@
 # `syssur-migrate`
 
-Pure-Rust (Native & WebAssembly) bounded OMG Part 2b SysML v1 → SysML v2 migration engine supporting structural, requirements, parametrics, behavioral, and diagram-to-view conversion.
+Pure-Rust (Native & WebAssembly) bounded OMG Part 2b SysML v1 → SysML v2 migration utility supporting structural, requirements, parametrics, behavioral, and diagram-to-view conversion.
+
+The conformance layer separately embeds the complete 903-unit Part 2b contract,
+a metaclass-preserving UML4SysML source model, the `Mapping` /
+`UniqueMapping` / `MainMapping` / `Factory` / `Initializer` runtime contract, and
+the Clause 7.3.2 `SysMLv1Library`. These are audited independently from the
+legacy product emitter. The release certificate currently fails because the
+normative mapping implementations, Part 2a prerequisite, and several pinned PDF
+requirements remain incomplete.
 
 The machine-readable, intentionally partial coverage contract is
 [`mapping-subset.json`](mapping-subset.json). It is keyed by V1 element/mapping rule and records support level, target kind, dependencies, and limitations. It is not a claim of complete Part 2b conformance.

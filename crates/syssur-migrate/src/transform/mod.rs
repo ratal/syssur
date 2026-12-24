@@ -192,6 +192,14 @@ impl<'a> EmitCtx<'a> {
                     MigrationVerdict::Skipped,
                     "Auxiliary UML element consumed by, or omitted from, its owning mapping",
                 ),
+                V1Kind::Other if el.is_legacy_auxiliary() => (
+                    MigrationVerdict::Skipped,
+                    "Metaclass-preserving source value consumed by its owning legacy emitter",
+                ),
+                V1Kind::Other => (
+                    MigrationVerdict::Unmapped,
+                    "Loaded metaclass-preserving source element was not handled by the legacy migration emitter",
+                ),
                 _ => (
                     MigrationVerdict::Unmapped,
                     "Loaded source element was not handled by the migration emitter",

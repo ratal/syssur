@@ -12,6 +12,14 @@
 > [claim certificate workflow](tools/omg-conformance/README.md) preserves
 > verified, partial, unsupported, and blocked evidence; feature availability and
 > broad corpus usability are not a full Part 2a conformance claim.
+>
+> **Part 2b status:** Syssur is also **not fully conformant** with the
+> SysML v1 → v2 transformation specification. The pinned inventory now covers
+> all 903 named units and the separate certificate fails on unsupported units,
+> six specification-blocked mappings, unresolved PDF dependencies, the Part 2a
+> target-model prerequisite, and exact library validation evidence. Product
+> migration support is intentionally described separately from Part 2b
+> conformance.
 
 ### Downloads & Try Online
 

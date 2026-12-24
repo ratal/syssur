@@ -72,7 +72,7 @@ pub enum V1Kind {
     Include,
     Extend,
     Profile,
-    Unknown,
+    Other,
 }
 
 impl V1Kind {
@@ -158,7 +158,7 @@ impl V1Kind {
             "Include" => Self::Include,
             "Extend" => Self::Extend,
             "Profile" => Self::Profile,
-            _ => Self::Unknown,
+            _ => Self::Other,
         }
     }
 
@@ -232,7 +232,7 @@ impl V1Kind {
             Self::Include => "uml:Include",
             Self::Extend => "uml:Extend",
             Self::Profile => "uml:Profile",
-            Self::Unknown => "uml:Element",
+            Self::Other => "uml:Element",
         }
     }
 }
@@ -268,11 +268,27 @@ pub struct V1StereotypeApp {
     pub ref_tags: BTreeMap<String, Vec<String>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum V1Value {
+    Literal(String),
+    Reference {
+        target: String,
+        external: bool,
+    },
+    Owned(String),
+    Structured {
+        attributes: BTreeMap<String, String>,
+        text: Option<String>,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct V1Element {
     pub xmi_id: String,
     pub kind: V1Kind,
     pub raw_type: String,
+    pub xml_tag: String,
+    pub namespace_uri: Option<String>,
     pub name: String,
     pub owner_id: Option<String>,
     pub children_ids: Vec<String>,
@@ -327,9 +343,57 @@ pub struct V1Element {
     pub body_text: Option<String>,
     pub parameter_ref_id: Option<String>,
     pub stereotypes: Vec<V1StereotypeApp>,
+    pub attributes: BTreeMap<String, String>,
+    pub properties: BTreeMap<String, Vec<V1Value>>,
 }
 
 impl V1Element {
+    pub fn metaclass(&self) -> &str {
+        self.raw_type
+            .rsplit(':')
+            .next()
+            .unwrap_or(&self.raw_type)
+            .rsplit('/')
+            .next()
+            .unwrap_or(&self.raw_type)
+            .trim()
+    }
+
+    pub fn is_legacy_auxiliary(&self) -> bool {
+        matches!(
+            self.xml_tag.as_str(),
+            "defaultValue"
+                | "lowerValue"
+                | "upperValue"
+                | "specification"
+                | "guard"
+                | "effect"
+                | "entry"
+                | "doActivity"
+                | "exit"
+                | "body"
+                | "operand"
+                | "argument"
+                | "result"
+                | "input"
+                | "output"
+        )
+    }
+
+    pub fn internal_references(&self) -> impl Iterator<Item = &str> {
+        self.properties.values().flatten().filter_map(|value| {
+            if let V1Value::Reference {
+                target,
+                external: false,
+            } = value
+            {
+                Some(target.as_str())
+            } else {
+                None
+            }
+        })
+    }
+
     pub fn has_stereotype(&self, canonical: &str) -> bool {
         let needle = canonical.to_ascii_lowercase();
         self.stereotypes.iter().any(|s| s.canonical_name == needle)
@@ -472,8 +536,82 @@ pub struct V1Model {
     pub skipped: Vec<SkippedEntry>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct V1ValidationIssue {
+    pub code: &'static str,
+    pub element_id: Option<String>,
+    pub message: String,
+}
+
 impl V1Model {
     pub fn get(&self, id: &str) -> Option<&V1Element> {
         self.elements.get(id)
+    }
+
+    pub fn metaclasses(&self) -> BTreeMap<String, usize> {
+        let mut metaclasses = BTreeMap::new();
+        for element in self.elements.values() {
+            *metaclasses
+                .entry(element.metaclass().to_string())
+                .or_insert(0) += 1;
+        }
+        metaclasses
+    }
+
+    pub fn validate(&self) -> Vec<V1ValidationIssue> {
+        let mut issues = Vec::new();
+        for root in &self.root_ids {
+            if !self.elements.contains_key(root) {
+                issues.push(V1ValidationIssue {
+                    code: "missing-root",
+                    element_id: Some(root.clone()),
+                    message: format!("root element {root} is not present"),
+                });
+            }
+        }
+        for (id, element) in &self.elements {
+            if id != &element.xmi_id {
+                issues.push(V1ValidationIssue {
+                    code: "element-id-key-mismatch",
+                    element_id: Some(id.clone()),
+                    message: format!("map key {id} differs from xmi:id {}", element.xmi_id),
+                });
+            }
+            if element.metaclass().is_empty() {
+                issues.push(V1ValidationIssue {
+                    code: "missing-metaclass",
+                    element_id: Some(id.clone()),
+                    message: format!("element {id} has no UML4SysML metaclass"),
+                });
+            }
+            if let Some(owner) = &element.owner_id {
+                if !self.elements.contains_key(owner) {
+                    issues.push(V1ValidationIssue {
+                        code: "dangling-owner",
+                        element_id: Some(id.clone()),
+                        message: format!("{id} has missing owner {owner}"),
+                    });
+                }
+            }
+            for child in &element.children_ids {
+                if !self.elements.contains_key(child) {
+                    issues.push(V1ValidationIssue {
+                        code: "dangling-owned-element",
+                        element_id: Some(id.clone()),
+                        message: format!("{id} owns missing element {child}"),
+                    });
+                }
+            }
+            for target in element.internal_references() {
+                if !self.elements.contains_key(target) {
+                    issues.push(V1ValidationIssue {
+                        code: "dangling-reference",
+                        element_id: Some(id.clone()),
+                        message: format!("{id} references missing element {target}"),
+                    });
+                }
+            }
+        }
+        issues
     }
 }

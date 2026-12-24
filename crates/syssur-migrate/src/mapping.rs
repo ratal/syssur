@@ -129,7 +129,7 @@ pub(crate) fn rule_id_for_element(el: &V1Element) -> &'static str {
         | V1Kind::SignalEvent
         | V1Kind::TimeEvent
         | V1Kind::ChangeEvent => "tool:Profile.skip",
-        V1Kind::Unknown => "uml:Element.unclassified",
+        V1Kind::Other => "uml:Element.unclassified",
     }
 }
 
