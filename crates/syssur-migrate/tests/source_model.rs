@@ -118,10 +118,8 @@ fn source_model_rejects_non_reciprocal_ownership() {
         .children_ids
         .clear();
     let issues = model.validate();
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.code == "ownership-not-reciprocal"
-                && issue.element_id.as_deref() == Some("class"))
-    );
+    assert!(issues
+        .iter()
+        .any(|issue| issue.code == "ownership-not-reciprocal"
+            && issue.element_id.as_deref() == Some("class")));
 }

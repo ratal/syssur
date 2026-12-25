@@ -5,7 +5,7 @@ use crate::runtime::{
     RuntimeError,
 };
 use crate::v1_ir::{V1Element, V1Model, V1Value};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use syssur_model::CanonicalElement;
 
@@ -2057,16 +2057,12 @@ mod tests {
         let reasons = partial_expression_reasons(
             "Helper.actionOwnedRelationship(from)->append(ParameterMembership_Mapping.getMapped(from))",
         );
-        assert!(
-            reasons
-                .iter()
-                .any(|reason| reason.contains("helper operation"))
-        );
-        assert!(
-            reasons
-                .iter()
-                .any(|reason| reason.contains("ordered append"))
-        );
+        assert!(reasons
+            .iter()
+            .any(|reason| reason.contains("helper operation")));
+        assert!(reasons
+            .iter()
+            .any(|reason| reason.contains("ordered append")));
     }
 
     #[test]
@@ -2189,13 +2185,11 @@ mod tests {
                 .and_then(Value::as_str),
             Some("in")
         );
-        assert!(
-            result
-                .evidence
-                .rules
-                .iter()
-                .any(|rule| rule.name == "Parameter_Mapping")
-        );
+        assert!(result
+            .evidence
+            .rules
+            .iter()
+            .any(|rule| rule.name == "Parameter_Mapping"));
     }
 
     fn synthetic_source_model(source_type: &str) -> V1Model {
