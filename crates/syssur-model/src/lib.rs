@@ -12,6 +12,8 @@ mod instance;
 pub mod policy;
 mod semantic;
 pub mod version;
+#[cfg(not(target_arch = "wasm32"))]
+mod workspace_io;
 
 pub use canonical::*;
 pub use elements::*;
@@ -20,6 +22,8 @@ pub use graph::*;
 pub use ids::*;
 pub use instance::*;
 pub use semantic::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use workspace_io::*;
 
 #[cfg(test)]
 mod tests {
@@ -115,6 +119,32 @@ mod tests {
         assert!(graph.resolve_part_def(&ElementId::new("Widget")).is_none());
         assert!(graph
             .resolve_part_def(&ElementId::new("PkgA::Widget"))
+            .is_some());
+    }
+
+    #[test]
+    fn ambiguous_short_port_names_are_not_resolved() {
+        let mut graph = DefinitionGraph::default();
+        for id in ["PkgA::Port", "PkgB::Port"] {
+            graph.port_defs.insert(
+                ElementId::new(id),
+                PortDef {
+                    id: ElementId::new(id),
+                    name: "Port".into(),
+                    specializes: vec![],
+                    direction: PortDirection::In,
+                    item_type: None,
+                    features: vec![],
+                    nested_ports: vec![],
+                    doc: None,
+                    span: Span::new("test.sysml", 0, 1),
+                },
+            );
+        }
+
+        assert!(graph.resolve_port_def(&ElementId::new("Port")).is_none());
+        assert!(graph
+            .resolve_port_def(&ElementId::new("PkgA::Port"))
             .is_some());
     }
 

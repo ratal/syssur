@@ -10,6 +10,11 @@ use crate::semantic::SemanticGraph;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+fn unique_match<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
+    let found = matches.next()?;
+    matches.next().is_none().then_some(found)
+}
+
 /// Derived SysML v2 diagram/analysis projection of a metamodel-faithful
 /// canonical model. It intentionally omits unnamed and synthetic abstract-
 /// syntax elements and is not the authoritative ownership or interchange
@@ -62,12 +67,10 @@ impl DefinitionGraph {
                 .get(&cur)
                 .filter(|e| e.kind == SysmlElementKind::Alias)
                 .or_else(|| {
-                    let mut aliases = self.generic_elements.values().filter(|e| {
+                    unique_match(self.generic_elements.values().filter(|e| {
                         e.kind == SysmlElementKind::Alias
                             && (e.name == short || e.id.as_str().ends_with(&format!("::{short}")))
-                    });
-                    let alias = aliases.next()?;
-                    aliases.next().is_none().then_some(alias)
+                    }))
                 })
                 .and_then(|e| e.type_ref.as_ref())
                 .cloned();
@@ -86,12 +89,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        let mut matches = self
-            .part_defs
-            .values()
-            .filter(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")));
-        let found = matches.next()?;
-        matches.next().is_none().then_some(found)
+        unique_match(
+            self.part_defs.values().filter(|def| {
+                def.name == short || def.id.as_str().ends_with(&format!("::{short}"))
+            }),
+        )
     }
 
     /// Looks up a top-level `ActionNode` by exact `ElementId`, unique short name, or alias.
@@ -101,9 +103,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.actions
-            .values()
-            .find(|act| act.name == short || act.id.as_str().ends_with(&format!("::{short}")))
+        unique_match(
+            self.actions.values().filter(|act| {
+                act.name == short || act.id.as_str().ends_with(&format!("::{short}"))
+            }),
+        )
     }
 
     /// Looks up a top-level `StateNode` by exact `ElementId`, unique short name, or alias.
@@ -113,9 +117,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.states
-            .values()
-            .find(|st| st.name == short || st.id.as_str().ends_with(&format!("::{short}")))
+        unique_match(
+            self.states
+                .values()
+                .filter(|st| st.name == short || st.id.as_str().ends_with(&format!("::{short}"))),
+        )
     }
 
     /// Looks up a top-level `SequenceNode` by exact `ElementId`, unique short name, or alias.
@@ -125,9 +131,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.sequences
-            .values()
-            .find(|seq| seq.name == short || seq.id.as_str().ends_with(&format!("::{short}")))
+        unique_match(
+            self.sequences.values().filter(|seq| {
+                seq.name == short || seq.id.as_str().ends_with(&format!("::{short}"))
+            }),
+        )
     }
 
     /// Looks up a `RequirementNode` by exact `ElementId`, unique short name, or alias.
@@ -137,9 +145,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.requirements
-            .values()
-            .find(|req| req.name == short || req.id.as_str().ends_with(&format!("::{short}")))
+        unique_match(
+            self.requirements.values().filter(|req| {
+                req.name == short || req.id.as_str().ends_with(&format!("::{short}"))
+            }),
+        )
     }
 
     /// Looks up a `PortDef` by exact `ElementId`, unique short name, or alias.
@@ -149,9 +159,11 @@ impl DefinitionGraph {
             return Some(found);
         }
         let short = resolved.short_name();
-        self.port_defs
-            .values()
-            .find(|def| def.name == short || def.id.as_str().ends_with(&format!("::{short}")))
+        unique_match(
+            self.port_defs.values().filter(|def| {
+                def.name == short || def.id.as_str().ends_with(&format!("::{short}"))
+            }),
+        )
     }
 
     /// Collects effective parts (inherited from base `specializes` + local overrides/redefinitions).

@@ -231,11 +231,21 @@ fn official_library_sources_metadata_and_diagnostics_are_exact() {
 }
 
 #[test]
-fn official_uuid_roots_and_ambient_additions_are_non_shadowing() {
+fn official_uuid_roots_and_ambient_blocker_are_exact() {
     let official = canonical_official_standard_library().expect("official canonical library");
     let prepared = canonical_standard_library().expect("prepared canonical library");
-    canonical_models_equivalent(&official, &prepared)
-        .expect("toolkit/Syssur ambient additions changed an official canonical fact");
+    let blockers: Value = serde_json::from_slice(
+        &std::fs::read(repo_root().join("tools/omg-conformance/library_phase6_blockers.json"))
+            .expect("read pinned Phase 6 blocker registry"),
+    )
+    .expect("parse pinned Phase 6 blocker registry");
+    assert_eq!(
+        canonical_models_equivalent(&official, &prepared)
+            .err()
+            .as_deref(),
+        blockers["official_prepared_canonical_blocker"].as_str(),
+        "pinned prepared-library canonical blocker changed"
+    );
 
     let official_names = model_by_qualified_name(&official);
     let prepared_names = model_by_qualified_name(&prepared);

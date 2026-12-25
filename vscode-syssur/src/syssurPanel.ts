@@ -5,11 +5,15 @@ import * as vscode from "vscode";
 import { AlmBridgeConfig, executeAlmHttpRequest } from "./almFetchBridge";
 import { listCopilotModels, LmApiAdapter, LmChatModelHandle, sendLmTurn } from "./lmBridge";
 import { AppToHostMessage, HostFileEntry, HostToAppMessage } from "./protocol";
+import { WorkspaceFileScanner } from "./workspaceScanner";
 import {
   byteOffsetToLineChar,
   EchoSuppressor,
   isSysmlPath,
   normalizeRelPath,
+  qualifyWorkspaceRelativePath,
+  safeWorkspaceRelativePath,
+  splitWorkspaceRelativePath,
 } from "./workspaceSync";
 
 function makeVscodeLmAdapter(): LmApiAdapter {
@@ -76,7 +80,11 @@ export class SyssurPanel {
   private readonly lmAdapter = makeVscodeLmAdapter();
   private readonly echoSuppressor = new EchoSuppressor(1500);
   private readonly activeLmRequests = new Map<number, vscode.CancellationTokenSource>();
+  private readonly workspaceFiles: WorkspaceFileScanner;
   private workspaceSyncTimer: ReturnType<typeof setTimeout> | undefined;
+  private workspaceBroadcastQueue: Promise<void> = Promise.resolve();
+  private workspaceRefreshPending = false;
+  private readonly pendingWorkspaceFileUpdates = new Map<string, HostFileEntry>();
   private lastKnownActiveFile: string | undefined;
   private readonly extensionVersion?: string;
 
@@ -115,7 +123,7 @@ export class SyssurPanel {
 
   public static async syncNow(): Promise<void> {
     if (SyssurPanel.currentPanel) {
-      await SyssurPanel.currentPanel.pushWorkspaceChanged();
+      await SyssurPanel.currentPanel.pushWorkspaceChanged(true);
     }
   }
 
@@ -127,6 +135,9 @@ export class SyssurPanel {
   ) {
     this.panel = panel;
     this.extensionUri = extensionUri;
+    this.workspaceFiles = new WorkspaceFileScanner((uri) =>
+      this.toWorkspaceRelativePath(uri)
+    );
     this.extensionVersion = extensionVersion;
     if (initialActiveUri && isSysmlPath(initialActiveUri.fsPath)) {
       this.lastKnownActiveFile = this.toWorkspaceRelativePath(initialActiveUri);
@@ -138,7 +149,9 @@ export class SyssurPanel {
 
     this.panel.webview.onDidReceiveMessage(
       (raw: unknown) => {
-        void this.handleWebviewMessage(raw);
+        void this.handleWebviewMessage(raw).catch((error) => {
+          this.reportWorkspaceError(error);
+        });
       },
       null,
       this.disposables
@@ -165,7 +178,7 @@ export class SyssurPanel {
         if (!rel || this.echoSuppressor.shouldSuppress(rel)) {
           return;
         }
-        this.scheduleWorkspaceBroadcast();
+        this.scheduleWorkspaceBroadcast(false, { path: rel, content: ev.document.getText() });
       }),
       vscode.workspace.onDidSaveTextDocument((doc) => {
         if (!isSysmlPath(doc.uri.fsPath)) {
@@ -175,20 +188,20 @@ export class SyssurPanel {
         if (!rel || this.echoSuppressor.shouldSuppress(rel)) {
           return;
         }
-        this.scheduleWorkspaceBroadcast();
+        this.scheduleWorkspaceBroadcast(false, { path: rel, content: doc.getText() });
       }),
       vscode.workspace.onDidCreateFiles((ev) => {
         if (ev.files.some((u) => isSysmlPath(u.fsPath))) {
-          this.scheduleWorkspaceBroadcast();
+          this.scheduleWorkspaceBroadcast(true);
         }
       }),
       vscode.workspace.onDidDeleteFiles((ev) => {
         if (ev.files.some((u) => isSysmlPath(u.fsPath))) {
-          this.scheduleWorkspaceBroadcast();
+          this.scheduleWorkspaceBroadcast(true);
         }
       }),
       vscode.workspace.onDidRenameFiles(() => {
-        this.scheduleWorkspaceBroadcast();
+        this.scheduleWorkspaceBroadcast(true);
       })
     );
   }
@@ -198,20 +211,40 @@ export class SyssurPanel {
       return;
     }
     this.lastKnownActiveFile = this.toWorkspaceRelativePath(uri);
-    await this.pushWorkspaceChanged();
+    await this.pushWorkspaceFileChanges();
   }
 
-  private scheduleWorkspaceBroadcast(): void {
+  private scheduleWorkspaceBroadcast(refresh = false, update?: HostFileEntry): void {
+    this.workspaceRefreshPending ||= refresh;
+    if (update) {
+      this.pendingWorkspaceFileUpdates.set(update.path, update);
+    }
     if (this.workspaceSyncTimer) {
       clearTimeout(this.workspaceSyncTimer);
     }
     this.workspaceSyncTimer = setTimeout(() => {
-      void this.pushWorkspaceChanged();
+      const shouldRefresh = this.workspaceRefreshPending;
+      this.workspaceRefreshPending = false;
+      this.workspaceBroadcastQueue = this.workspaceBroadcastQueue
+        .then(() =>
+          shouldRefresh ? this.pushWorkspaceChanged(true) : this.pushWorkspaceFileChanges()
+        )
+        .catch((error) => {
+          this.reportWorkspaceError(error);
+        });
     }, 250);
   }
 
-  private async pushWorkspaceChanged(): Promise<void> {
-    const { files, activeFile } = await this.collectWorkspaceFiles();
+  private async pushWorkspaceChanged(refresh = false): Promise<void> {
+    const { files, activeFile } = await this.workspaceFiles.collect(
+      refresh,
+      this.lastKnownActiveFile
+    );
+    for (const [path, update] of this.pendingWorkspaceFileUpdates) {
+      if (this.workspaceFiles.contains(path, update.content)) {
+        this.pendingWorkspaceFileUpdates.delete(path);
+      }
+    }
     this.postToWebview({
       type: "workspaceChanged",
       files,
@@ -219,10 +252,31 @@ export class SyssurPanel {
     });
   }
 
+  private async pushWorkspaceFileChanges(): Promise<void> {
+    if (!this.workspaceFiles.hasSnapshot()) {
+      await this.pushWorkspaceChanged(true);
+      return;
+    }
+
+    const updates = [...this.pendingWorkspaceFileUpdates.values()];
+    this.pendingWorkspaceFileUpdates.clear();
+    const changes = this.workspaceFiles.applyUpdates(
+      updates,
+      [],
+      this.lastKnownActiveFile
+    );
+    this.postToWebview({
+      type: "workspaceFilesChanged",
+      ...changes,
+    });
+  }
+
   private toWorkspaceRelativePath(uri: vscode.Uri): string {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     if (folder) {
-      return normalizeRelPath(path.relative(folder.uri.fsPath, uri.fsPath));
+      const relative = normalizeRelPath(path.relative(folder.uri.fsPath, uri.fsPath));
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      return qualifyWorkspaceRelativePath(folder.name, relative, folders.length > 1);
     }
     return normalizeRelPath(vscode.workspace.asRelativePath(uri, false));
   }
@@ -232,65 +286,27 @@ export class SyssurPanel {
     if (!folders || folders.length === 0) {
       return undefined;
     }
-    return vscode.Uri.joinPath(folders[0].uri, ...normalizeRelPath(relPath).split("/"));
+    const normalized = safeWorkspaceRelativePath(relPath);
+    if (!normalized) {
+      return undefined;
+    }
+    const resolved = splitWorkspaceRelativePath(
+      normalized,
+      folders.map((folder) => folder.name)
+    );
+    if (!resolved) {
+      return undefined;
+    }
+    const folder = folders.find((candidate) => candidate.name === resolved.folderName);
+    return folder
+      ? vscode.Uri.joinPath(folder.uri, ...resolved.relativePath.split("/"))
+      : undefined;
   }
 
-  private async collectWorkspaceFiles(): Promise<{
-    workspaceName: string;
-    files: HostFileEntry[];
-    activeFile?: string;
-  }> {
-    const workspaceName = vscode.workspace.workspaceFolders?.[0]?.name || "VS Code Workspace";
-    const uris = await vscode.workspace.findFiles(
-      "**/*.{sysml,kerml}",
-      "**/{node_modules,target,.git}/**"
-    );
-
-    const openDocs = new Map<string, vscode.TextDocument>();
-    for (const doc of vscode.workspace.textDocuments) {
-      openDocs.set(doc.uri.toString(), doc);
-    }
-
-    const entries: HostFileEntry[] = [];
-    const decoder = new TextDecoder("utf-8");
-    for (const uri of uris) {
-      const rel = this.toWorkspaceRelativePath(uri);
-      const openDoc = openDocs.get(uri.toString());
-      if (openDoc) {
-        entries.push({ path: rel, content: openDoc.getText() });
-      } else {
-        try {
-          const bytes = await vscode.workspace.fs.readFile(uri);
-          entries.push({ path: rel, content: decoder.decode(bytes) });
-        } catch {
-          // Skip unreadable files
-        }
-      }
-    }
-
-    // Also include untitled/dirty open .sysml buffers outside root scan
-    for (const doc of vscode.workspace.textDocuments) {
-      if (!isSysmlPath(doc.uri.fsPath)) {
-        continue;
-      }
-      const rel = this.toWorkspaceRelativePath(doc.uri);
-      if (!entries.some((e) => e.path === rel)) {
-        entries.push({ path: rel, content: doc.getText() });
-      }
-    }
-
-    entries.sort((a, b) => a.path.localeCompare(b.path));
-
-    let activeFile = this.lastKnownActiveFile;
-    const editor = vscode.window.activeTextEditor;
-    if (editor && isSysmlPath(editor.document.uri.fsPath)) {
-      activeFile = this.toWorkspaceRelativePath(editor.document.uri);
-    }
-    if (!activeFile || !entries.some((e) => e.path === activeFile)) {
-      activeFile = entries[0]?.path;
-    }
-
-    return { workspaceName, files: entries, activeFile };
+  private reportWorkspaceError(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("Syssur workspace scan failed", error);
+    void vscode.window.showErrorMessage(`Syssur could not scan the workspace: ${message}`);
   }
 
   private async handleWebviewMessage(raw: unknown): Promise<void> {
@@ -310,7 +326,7 @@ export class SyssurPanel {
     switch (msg.type) {
       case "ready": {
         const [{ workspaceName, files, activeFile }, lmRes] = await Promise.all([
-          this.collectWorkspaceFiles(),
+          this.workspaceFiles.collect(true, this.lastKnownActiveFile),
           listCopilotModels(this.lmAdapter, getPreferredCopilotFamily()),
         ]);
         this.postToWebview({
@@ -395,11 +411,19 @@ export class SyssurPanel {
     const savedFiles: string[] = [];
     const encoder = new TextEncoder();
     try {
+      for (const rel of [
+        ...updates.map((entry) => entry.path),
+        ...(deleted ?? []),
+      ]) {
+        if (!this.resolveWorkspaceUri(rel)) {
+          throw new Error(`Invalid workspace path: ${rel}`);
+        }
+      }
       for (const entry of updates) {
         const rel = normalizeRelPath(entry.path);
         const uri = this.resolveWorkspaceUri(rel);
         if (!uri) {
-          continue;
+          throw new Error(`Invalid workspace path: ${entry.path}`);
         }
         this.echoSuppressor.mark(rel);
         const openDoc = vscode.workspace.textDocuments.find(
@@ -430,16 +454,18 @@ export class SyssurPanel {
       for (const relDel of deleted || []) {
         const rel = normalizeRelPath(relDel);
         const uri = this.resolveWorkspaceUri(rel);
-        if (uri) {
-          this.echoSuppressor.mark(rel);
-          try {
-            await vscode.workspace.fs.delete(uri, { useTrash: true });
-          } catch {
-            // File may already be missing
-          }
+        if (!uri) {
+          throw new Error(`Invalid workspace path: ${relDel}`);
+        }
+        this.echoSuppressor.mark(rel);
+        try {
+          await vscode.workspace.fs.delete(uri, { useTrash: true });
+        } catch {
+          // File may already be missing
         }
       }
 
+      this.workspaceFiles.applyUpdates(updates, deleted, this.lastKnownActiveFile);
       this.postToWebview({
         type: "saveAck",
         savedFiles,

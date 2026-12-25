@@ -143,6 +143,14 @@ pub trait AccessPolicy: Send + Sync {
     fn role(&self) -> Role;
     fn package_visibility(&self, package_id: &str) -> PackageVisibility;
 
+    /// Whether package visibility can be safely treated as unrestricted for write checks.
+    ///
+    /// Implementations should keep the conservative default unless both their default
+    /// and every override always evaluate to [`PackageVisibility::WhiteBox`].
+    fn has_unrestricted_package_writes(&self) -> bool {
+        false
+    }
+
     fn can_read_package(&self, package_id: &str) -> bool {
         self.package_visibility(package_id) != PackageVisibility::Deny
     }
@@ -310,6 +318,14 @@ impl AccessPolicy for LocalPolicy {
             }
         }
         best.map(|(_, v)| v).unwrap_or(self.default_visibility)
+    }
+
+    fn has_unrestricted_package_writes(&self) -> bool {
+        self.default_visibility == PackageVisibility::WhiteBox
+            && self
+                .package_rules
+                .values()
+                .all(|visibility| *visibility == PackageVisibility::WhiteBox)
     }
 }
 

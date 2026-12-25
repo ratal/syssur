@@ -460,7 +460,7 @@ impl SyssurApiHandle {
     pub(super) fn apply_command(&mut self, cmd_map: Map) -> Result<Dynamic, Box<EvalAltResult>> {
         let cmd = parse_command_from_rhai_map(cmd_map).map_err(rhai_err)?;
         let mut st = self.state.lock().expect("tx lock");
-        st.ensure_graph();
+        st.ensure_policy_graph();
         check_command_policy(&*st.policy, &st.graph, &cmd).map_err(rhai_err)?;
 
         let file = cmd.target_file().to_string();
@@ -491,7 +491,7 @@ impl SyssurApiHandle {
         new_content: &str,
     ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
-        st.ensure_graph();
+        st.ensure_policy_graph();
         if !st.files.contains_key(file) {
             return Err(rhai_err(format!(
                 "File '{file}' not found (use syssur.create_file for new files)"
@@ -512,7 +512,7 @@ impl SyssurApiHandle {
         content: &str,
     ) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
-        st.ensure_graph();
+        st.ensure_policy_graph();
         st.policy
             .can_write(None, WriteScope::General)
             .map_err(rhai_err)?;
@@ -526,7 +526,7 @@ impl SyssurApiHandle {
 
     pub(super) fn format_file(&mut self, file: &str) -> Result<Dynamic, Box<EvalAltResult>> {
         let mut st = self.state.lock().expect("tx lock");
-        st.ensure_graph();
+        st.ensure_policy_graph();
         if !st.files.contains_key(file) {
             return Err(rhai_err(format!("File '{file}' not found")));
         }

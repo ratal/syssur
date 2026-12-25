@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use syssur_collab::{ProjectCollab, SyncMessage};
 use syssur_model::DefinitionGraph;
+use syssur_model::{read_model_source, read_workspace_model_files, WorkspaceReadLimits};
 use syssur_store::{ProjectStore, StoreBackend, StoredFileSnapshot};
 use thiserror::Error;
 use tokio_tungstenite::connect_async;
@@ -114,6 +115,18 @@ impl WorkspaceSession {
         next_files: BTreeMap<String, String>,
         changed_files: &[String],
     ) -> Result<(), WorkspaceError> {
+        let new_graph = self.parse_files(&next_files);
+        self.commit_files_with_graph(next_files, changed_files, new_graph)
+            .await
+    }
+
+    /// Commits files with an authoritative graph produced from the exact same `next_files`.
+    pub(crate) async fn commit_files_with_graph(
+        &mut self,
+        next_files: BTreeMap<String, String>,
+        changed_files: &[String],
+        new_graph: DefinitionGraph,
+    ) -> Result<(), WorkspaceError> {
         let mut pending_deltas: Vec<(String, Vec<u8>, String)> = Vec::new();
         for path in changed_files {
             if let Some(new_text) = next_files.get(path) {
@@ -143,8 +156,6 @@ impl WorkspaceSession {
                 }
             }
         }
-
-        let new_graph = self.parse_files(&next_files);
 
         match &mut self.source {
             WorkspaceSource::DiskDir(dir) => {
@@ -238,54 +249,12 @@ pub fn sanitize_relative_path(name: &str) -> PathBuf {
 }
 
 pub fn read_folder_model_files(dir: &Path) -> Result<BTreeMap<String, String>, WorkspaceError> {
-    fn visit(
-        root: &Path,
-        cur: &Path,
-        out: &mut BTreeMap<String, String>,
-    ) -> Result<(), WorkspaceError> {
-        let entries = std::fs::read_dir(cur).map_err(|e| WorkspaceError::Io {
-            context: format!("Read directory {}", cur.display()),
-            source: e,
-        })?;
-        for entry in entries {
-            let entry = entry.map_err(|e| WorkspaceError::Io {
-                context: format!("Read directory entry in {}", cur.display()),
-                source: e,
-            })?;
-            let path = entry.path();
-            let fname = entry.file_name();
-            let fname_str = fname.to_string_lossy();
-            if fname_str.starts_with('.') || fname_str == "target" {
-                continue;
-            }
-            if path.is_dir() {
-                visit(root, &path, out)?;
-            } else if path.is_file() {
-                let ext = path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if ext == "sysml" || ext == "kerml" {
-                    let rel = path
-                        .strip_prefix(root)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    let content =
-                        std::fs::read_to_string(&path).map_err(|e| WorkspaceError::Io {
-                            context: format!("Read {}", path.display()),
-                            source: e,
-                        })?;
-                    out.insert(rel, content);
-                }
-            }
+    read_workspace_model_files(dir, &WorkspaceReadLimits::default()).map_err(|source| {
+        WorkspaceError::Io {
+            context: format!("Scan workspace {}", dir.display()),
+            source,
         }
-        Ok(())
-    }
-    let mut out = BTreeMap::new();
-    visit(dir, dir, &mut out)?;
-    Ok(out)
+    })
 }
 
 async fn load_source(
@@ -320,10 +289,11 @@ async fn load_source(
                 .and_then(|s| s.to_str())
                 .unwrap_or("model.sysml")
                 .to_string();
-            let content = std::fs::read_to_string(path).map_err(|e| WorkspaceError::Io {
-                context: format!("Read {}", path.display()),
-                source: e,
-            })?;
+            let content = read_model_source(path, WorkspaceReadLimits::default().max_file_bytes)
+                .map_err(|e| WorkspaceError::Io {
+                    context: format!("Read {}", path.display()),
+                    source: e,
+                })?;
             let mut collab = ProjectCollab::default();
             collab
                 .open_file(&name, &content)

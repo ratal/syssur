@@ -81,48 +81,9 @@ fn sanitize_relative_path(name: &str) -> std::path::PathBuf {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_folder_model_files(dir: &std::path::Path) -> Result<Vec<(String, String)>, String> {
-    fn visit(
-        root: &std::path::Path,
-        cur: &std::path::Path,
-        out: &mut Vec<(String, String)>,
-    ) -> Result<(), String> {
-        let entries = std::fs::read_dir(cur)
-            .map_err(|e| format!("Failed to read directory {}: {e}", cur.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            let file_name = entry.file_name();
-            let fname_str = file_name.to_string_lossy();
-            if fname_str.starts_with('.') || fname_str == "target" {
-                continue;
-            }
-            if path.is_dir() {
-                visit(root, &path, out)?;
-            } else if path.is_file() {
-                let ext = path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if ext == "sysml" || ext == "kerml" {
-                    let rel = path
-                        .strip_prefix(root)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    let content = std::fs::read_to_string(&path)
-                        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
-                    out.push((rel, content));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    let mut out = Vec::new();
-    visit(dir, dir, &mut out)?;
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
+    syssur_model::read_workspace_model_files(dir, &syssur_model::WorkspaceReadLimits::default())
+        .map(|files| files.into_iter().collect())
+        .map_err(|error| format!("Failed to scan workspace {}: {error}", dir.display()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

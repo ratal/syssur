@@ -90,6 +90,12 @@ impl TransactionState {
             self.dirty_graph = false;
         }
     }
+
+    fn ensure_policy_graph(&mut self) {
+        if !self.policy.has_unrestricted_package_writes() {
+            self.ensure_graph();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -396,7 +402,7 @@ pub async fn execute_script(
     }
 
     session
-        .commit_files(staged_files, &modified_list)
+        .commit_files_with_graph(staged_files, &modified_list, final_graph)
         .await
         .map_err(|e| e.to_string())?;
 

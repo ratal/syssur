@@ -81,6 +81,15 @@ pub enum HostToAppMessage {
         active_file: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
+    WorkspaceFilesChanged {
+        #[serde(default)]
+        updates: Vec<HostFileEntry>,
+        #[serde(default)]
+        deleted: Vec<String>,
+        #[serde(default)]
+        active_file: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
     ThemeChanged { theme: String },
     #[serde(rename_all = "camelCase")]
     LmModels {
@@ -489,6 +498,19 @@ mod tests {
         assert!(raw.contains("\"type\":\"init\""));
         let decoded: HostToAppMessage = serde_json::from_str(&raw).unwrap();
         assert_eq!(decoded, host_init);
+
+        let delta = HostToAppMessage::WorkspaceFilesChanged {
+            updates: vec![HostFileEntry {
+                path: "power.sysml".into(),
+                content: "package Power { part def Motor; }\n".into(),
+            }],
+            deleted: vec!["legacy.sysml".into()],
+            active_file: Some("power.sysml".into()),
+        };
+        let delta_raw = serde_json::to_string(&delta).unwrap();
+        assert!(delta_raw.contains("\"type\":\"workspaceFilesChanged\""));
+        let decoded_delta: HostToAppMessage = serde_json::from_str(&delta_raw).unwrap();
+        assert_eq!(decoded_delta, delta);
 
         let msgs = vec![
             LlmMessage::User("Add sensor".into()),

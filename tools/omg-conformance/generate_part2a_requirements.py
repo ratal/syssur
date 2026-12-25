@@ -259,16 +259,16 @@ def apply_phase6_evidence(requirements: list[dict]) -> None:
             "All 94 bundled text sources exactly match the pinned release and "
             "the official-only corpus resolves with zero diagnostics. Root "
             "UUIDs, KPAR union semantics, cache revision inputs, Clause 9 "
-            "coverage, and Syssur ambient/domain non-shadowing pass. Exact "
-            "base/implied XMI UUID and canonical-semantic blockers remain "
-            "pinned per file for the release/toolkit pair."
+            "coverage pass. The exact prepared-library ambient canonical "
+            "blocker and every base/implied XMI UUID and canonical-semantic "
+            "blocker remain pinned for the release/toolkit pair."
         )
         requirement["implementation_evidence"] = [
             {
                 "id": "phase6-official-library-conformance",
                 "tests": [
                     "crates/syssur-lang/tests/library_phase6.rs::official_library_sources_metadata_and_diagnostics_are_exact",
-                    "crates/syssur-lang/tests/library_phase6.rs::official_uuid_roots_and_ambient_additions_are_non_shadowing",
+                    "crates/syssur-lang/tests/library_phase6.rs::official_uuid_roots_and_ambient_blocker_are_exact",
                     "crates/syssur-lang/tests/library_phase6.rs::all_text_xmi_and_kpar_pathways_have_an_exact_blocker_report",
                     "crates/syssur-lang/src/tests/stdlib_interchange.rs::prepared_stdlib_cache_key_invalidates_every_revision_input",
                 ],
@@ -276,12 +276,15 @@ def apply_phase6_evidence(requirements: list[dict]) -> None:
                     "94 exact release text identities, zero official diagnostics, "
                     "all Clause 9 domain roots, normative root UUIDs, 10 exact "
                     "KPAR package sources and aggregate canonical equivalence, "
-                    "revision-keyed prepared caches, and ambient/domain "
-                    "non-shadowing."
+                    "revision-keyed prepared caches, and the exact known "
+                    "prepared-library ambient canonical blocker."
                 ),
                 "external_blockers": {
                     "release_revision": blockers["release_revision"],
                     "toolkit_revision": blockers["toolkit_revision"],
+                    "official_prepared_canonical_blocker": blockers[
+                        "official_prepared_canonical_blocker"
+                    ],
                     "base_xmi_artifacts": len(blockers["base_xmi"]),
                     "implied_xmi_artifacts": len(blockers["implied_xmi"]),
                     "registry": "tools/omg-conformance/library_phase6_blockers.json",

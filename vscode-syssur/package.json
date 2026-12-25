@@ -113,7 +113,7 @@
           "description": "Optional allowlist of hostnames (supports '*.example.com') permitted for extension-host ALM requests. Empty allows any HTTP/HTTPS host."
         },
         "syssur.almBridge.timeoutMs": {
-          "type": "number",
+          "type": "integer",
           "default": 45000,
           "minimum": 1000,
           "maximum": 300000,
@@ -123,6 +123,34 @@
           "type": "string",
           "default": "",
           "description": "Optional preferred GitHub Copilot model family (for example 'gpt-4o' or 'claude-3.5-sonnet') passed to vscode.lm."
+        },
+        "syssur.workspace.maxFiles": {
+          "type": "integer",
+          "default": 10000,
+          "minimum": 1,
+          "maximum": 50000,
+          "description": "Maximum number of SysML/KerML files included in a VS Code workspace snapshot."
+        },
+        "syssur.workspace.maxFileBytes": {
+          "type": "integer",
+          "default": 8388608,
+          "minimum": 1,
+          "maximum": 134217728,
+          "description": "Maximum UTF-8 byte size of one SysML/KerML file included in a workspace snapshot."
+        },
+        "syssur.workspace.maxTotalBytes": {
+          "type": "integer",
+          "default": 268435456,
+          "minimum": 1,
+          "maximum": 1073741824,
+          "description": "Maximum aggregate UTF-8 byte size of a VS Code workspace snapshot."
+        },
+        "syssur.workspace.readConcurrency": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Maximum concurrent extension-host file reads while scanning a workspace."
         }
       }
     }

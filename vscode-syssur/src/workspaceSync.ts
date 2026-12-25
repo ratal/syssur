@@ -77,3 +77,77 @@ export class EchoSuppressor {
 export function normalizeRelPath(relPath: string): string {
   return relPath.replaceAll("\\", "/").replace(/^\.\//, "");
 }
+
+export function safeWorkspaceRelativePath(relPath: string): string | undefined {
+  const normalized = normalizeRelPath(relPath);
+  if (
+    normalized.length === 0 ||
+    normalized.startsWith("/") ||
+    /^[A-Za-z]:\//.test(normalized)
+  ) {
+    return undefined;
+  }
+  const components = normalized.split("/");
+  if (components.some((component) => !component || component === "." || component === "..")) {
+    return undefined;
+  }
+  return components.join("/");
+}
+
+export function qualifyWorkspaceRelativePath(
+  folderName: string,
+  relativePath: string,
+  multiRoot: boolean
+): string {
+  const normalized = normalizeRelPath(relativePath);
+  return multiRoot ? `${folderName}/${normalized}` : normalized;
+}
+
+export function splitWorkspaceRelativePath(
+  relativePath: string,
+  folderNames: readonly string[]
+): { folderName: string; relativePath: string } | undefined {
+  const normalized = safeWorkspaceRelativePath(relativePath);
+  if (!normalized) {
+    return undefined;
+  }
+  if (folderNames.length === 0) {
+    return undefined;
+  }
+  if (folderNames.length === 1) {
+    return { folderName: folderNames[0], relativePath: normalized };
+  }
+  for (const folderName of folderNames) {
+    const prefix = `${folderName}/`;
+    if (normalized.startsWith(prefix)) {
+      return {
+        folderName,
+        relativePath: normalized.slice(prefix.length),
+      };
+    }
+  }
+  return undefined;
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError("concurrency must be a positive integer");
+  }
+
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}

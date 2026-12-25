@@ -4,7 +4,15 @@ import test from "node:test";
 
 import { executeAlmHttpRequest, validateAlmUrl } from "../src/almFetchBridge.ts";
 import { listCopilotModels, sendLmTurn, toLanguageModelMessages } from "../src/lmBridge.ts";
-import { byteOffsetToLineChar, EchoSuppressor, isSysmlPath } from "../src/workspaceSync.ts";
+import {
+  byteOffsetToLineChar,
+  EchoSuppressor,
+  isSysmlPath,
+  mapWithConcurrency,
+  qualifyWorkspaceRelativePath,
+  safeWorkspaceRelativePath,
+  splitWorkspaceRelativePath,
+} from "../src/workspaceSync.ts";
 
 function makeFakeLmAdapter(models) {
   return {
@@ -223,4 +231,43 @@ test("almFetchBridge enforces host allowlist/enable flag and proxies HTTP via No
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("mapWithConcurrency preserves order while bounding active work", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const values = await mapWithConcurrency([3, 1, 2, 4], 2, async (value) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, value));
+    active -= 1;
+    return value * 10;
+  });
+
+  assert.deepEqual(values, [30, 10, 20, 40]);
+  assert.equal(maxActive, 2);
+  assert.equal(active, 0);
+});
+
+test("workspaceSync preserves model paths across multiple roots", () => {
+  const qualified = qualifyWorkspaceRelativePath(
+    "controls",
+    "models/flight.sysml",
+    true
+  );
+  assert.equal(qualified, "controls/models/flight.sysml");
+  assert.deepEqual(
+    splitWorkspaceRelativePath(qualified, ["airframe", "controls"]),
+    {
+      folderName: "controls",
+      relativePath: "models/flight.sysml",
+    }
+  );
+  assert.equal(
+    splitWorkspaceRelativePath("unknown/model.sysml", ["airframe", "controls"]),
+    undefined
+  );
+  assert.equal(safeWorkspaceRelativePath("../outside.sysml"), undefined);
+  assert.equal(safeWorkspaceRelativePath("/outside.sysml"), undefined);
+  assert.equal(safeWorkspaceRelativePath("C:/outside.sysml"), undefined);
 });

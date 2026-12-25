@@ -47,6 +47,12 @@ export type HostToAppMessage =
       activeFile?: string;
     }
   | {
+      type: "workspaceFilesChanged";
+      updates: HostFileEntry[];
+      deleted: string[];
+      activeFile?: string;
+    }
+  | {
       type: "themeChanged";
       theme: string;
     }
