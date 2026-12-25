@@ -226,7 +226,7 @@ fn place_ports(
                         opp_cnt += 1;
                     }
                 }
-                let avg = (opp_cnt > 0).then(|| opp_sum / opp_cnt as f32);
+                let avg = (opp_cnt > 0).then_some(opp_sum / opp_cnt as f32);
                 let at = if vs.len() == 1 { vs[0].aligned_t } else { None };
                 (win, avg, at)
             } else {
