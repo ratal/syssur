@@ -57,6 +57,8 @@ jobs:
           git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
 
       - name: Install PDF extraction dependency
@@ -139,6 +141,8 @@ jobs:
           git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
 
       - name: Install PDF extraction dependency

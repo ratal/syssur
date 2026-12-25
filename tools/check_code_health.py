@@ -10,6 +10,7 @@ Reports:
 """
 
 import argparse
+import json
 import glob
 import os
 import re
@@ -18,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CRATES = ROOT / "crates"
+DEFAULT_BASELINE = Path(__file__).resolve().with_name("code_health_baseline.json")
 
 ALLOW_CLIPPY_RE = re.compile(r"#!?\[allow\(clippy::")
 FN_RE = re.compile(
@@ -64,6 +66,29 @@ def scan_functions(path: Path) -> list[tuple[int, str, int]]:
     return out
 
 
+def load_baseline(path: Path) -> dict[str, dict[str, int]]:
+    if not path.exists():
+        return {"files": {}, "functions": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"could not read code-health baseline {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError(f"code-health baseline {path} must contain a JSON object")
+    baseline: dict[str, dict[str, int]] = {}
+    for kind in ("files", "functions"):
+        values = data.get(kind, {})
+        if not isinstance(values, dict) or not all(
+            isinstance(key, str) and isinstance(value, int) and value >= 0
+            for key, value in values.items()
+        ):
+            raise ValueError(
+                f"code-health baseline {path} field {kind!r} must map paths to non-negative integers"
+            )
+        baseline[kind] = values
+    return baseline
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Syssur workspace code health.")
     parser.add_argument("--max-file-lines", type=int, default=800)
@@ -71,10 +96,24 @@ def main() -> int:
     parser.add_argument(
         "--fail-on-size-regressions",
         action="store_true",
-        help="Fail when any reported file or function exceeds its configured limit.",
+        help=(
+            "Fail when any reported file or function exceeds its configured limit, "
+            "unless it is within the approved baseline."
+        ),
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=DEFAULT_BASELINE,
+        help="JSON file containing grandfathered maximum file/function sizes.",
     )
     parser.add_argument("--top", type=int, default=20)
     args = parser.parse_args()
+
+    try:
+        baseline = load_baseline(args.baseline)
+    except ValueError as error:
+        parser.error(str(error))
 
     allow_hits: list[str] = []
     crate_stats: list[tuple[str, int, int]] = []
@@ -116,13 +155,23 @@ def main() -> int:
 
     large_files.sort(reverse=True)
     print(f"\n=== FILES > {args.max_file_lines} LINES (non-test, non-preset): {len(large_files)} ===")
+    grandfathered_files: list[tuple[int, str]] = []
     for nl, rel in large_files[: args.top]:
-        print(f"  {nl:5d}  {rel}")
+        approved = baseline["files"].get(rel)
+        marker = " [grandfathered]" if approved is not None and nl <= approved else ""
+        print(f"  {nl:5d}  {rel}{marker}")
+        if approved is not None and nl <= approved:
+            grandfathered_files.append((nl, rel))
 
     long_fns.sort(reverse=True)
     print(f"\n=== FUNCTIONS > {args.max_fn_lines} LINES (non-test, non-preset): {len(long_fns)} ===")
+    grandfathered_fns: list[tuple[int, str, int, str]] = []
     for flen, rel, fline, fname in long_fns[: args.top]:
-        print(f"  {flen:5d}  {rel}:{fline}  {fname}")
+        approved = baseline["functions"].get(f"{rel}:{fname}")
+        marker = " [grandfathered]" if approved is not None and flen <= approved else ""
+        print(f"  {flen:5d}  {rel}:{fline}  {fname}{marker}")
+        if approved is not None and flen <= approved:
+            grandfathered_fns.append((flen, rel, fline, fname))
 
     print(f"\n=== #[allow(clippy::...)] IN crates/: {len(allow_hits)} ===")
     for hit in allow_hits:
@@ -135,9 +184,28 @@ def main() -> int:
             file=sys.stderr,
         )
         failed = True
-    if args.fail_on_size_regressions and (large_files or long_fns):
-        print("\nFAIL: configured code-size limits were exceeded.", file=sys.stderr)
+    new_large_files = [
+        (line_count, rel)
+        for line_count, rel in large_files
+        if baseline["files"].get(rel, -1) < line_count
+    ]
+    new_long_fns = [
+        (line_count, rel, line, name)
+        for line_count, rel, line, name in long_fns
+        if baseline["functions"].get(f"{rel}:{name}", -1) < line_count
+    ]
+    if args.fail_on_size_regressions and (new_large_files or new_long_fns):
+        print(
+            "\nFAIL: new or growing code-size limits were exceeded; update the implementation, "
+            "not the baseline.",
+            file=sys.stderr,
+        )
         failed = True
+    elif grandfathered_files or grandfathered_fns:
+        print(
+            f"\nPASS: {len(grandfathered_files)} grandfathered file(s) and "
+            f"{len(grandfathered_fns)} grandfathered function(s) did not grow."
+        )
     if failed:
         return 1
     return 0

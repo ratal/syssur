@@ -16,6 +16,9 @@ path = "src/main.rs"
 name = "syssur-mcp"
 path = "src/bin/syssur_mcp.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 syssur-model = { workspace = true }
 syssur-lang = { workspace = true }

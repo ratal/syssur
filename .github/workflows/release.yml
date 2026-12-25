@@ -84,6 +84,8 @@ jobs:
           git -C SysML-v2-Release checkout --detach FETCH_HEAD
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
 
       - name: Install PDF extraction dependency
@@ -195,6 +197,7 @@ jobs:
       - name: Install Rust toolchain (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
@@ -205,7 +208,7 @@ jobs:
         env:
           SYSSUR_GIT_SHA: ${{ github.sha }}
           CARGO_PROFILE_RELEASE_STRIP: symbols
-        run: cargo build --release --target ${{ matrix.target }} -p syssur-app -p syssur-cli -p syssur-server
+        run: cargo build --locked --release --target ${{ matrix.target }} -p syssur-app -p syssur-cli -p syssur-server
 
       - name: Package Linux .deb and .tar.gz
         if: matrix.platform == 'linux'
@@ -297,6 +300,7 @@ jobs:
       - name: Install Rust toolchain (aarch64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           targets: aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
@@ -307,7 +311,7 @@ jobs:
         env:
           SYSSUR_GIT_SHA: ${{ github.sha }}
           CARGO_PROFILE_RELEASE_STRIP: symbols
-        run: cargo build --release --target aarch64-apple-darwin -p syssur-app -p syssur-cli -p syssur-server
+        run: cargo build --locked --release --target aarch64-apple-darwin -p syssur-app -p syssur-cli -p syssur-server
 
       - name: Package macOS .zip (Syssur.app + CLI tools)
         shell: bash
@@ -334,6 +338,7 @@ jobs:
       - name: Install Rust toolchain & wasm32 target
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2

@@ -33,6 +33,7 @@ jobs:
       - name: Install Rust toolchain & wasm32 target
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
@@ -41,23 +42,23 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run strict workspace Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Prevent code-size regressions
         run: python3 tools/check_code_health.py --max-file-lines 1800 --max-fn-lines 1300 --fail-on-size-regressions
 
       - name: Run workspace test suite
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Build workspace (warnings denied)
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo build --workspace
+        run: cargo build --locked --workspace
 
       - name: Build WASM target (warnings denied)
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo build -p syssur-app --target wasm32-unknown-unknown
+        run: cargo build --locked -p syssur-app --target wasm32-unknown-unknown
 
   postgres-integration:
     name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)
@@ -81,13 +82,15 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Run PostgreSQL integration tests
         env:
           SYSSUR_TEST_POSTGRES_URL: postgres://syssur:syssur@127.0.0.1:5432/syssur_test
-        run: cargo test -p syssur-store postgres_store_snapshots_policies_audit_notify_and_advisory_locks -- --nocapture
+        run: cargo test --locked -p syssur-store postgres_store_snapshots_policies_audit_notify_and_advisory_locks -- --nocapture
 
   version-and-vscode-checks:
     name: Version Sync & VS Code Bridge Tests
@@ -117,11 +120,13 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Build syssur CLI
-        run: cargo build --release -p syssur-cli --bin syssur
+        run: cargo build --locked --release -p syssur-cli --bin syssur
 
       - name: Check examples/rover-system
         run: |

@@ -8,6 +8,9 @@ license.workspace = true
 default = ["native-fmi"]
 native-fmi = ["dep:fmi"]
 
+[lints]
+workspace = true
+
 [dependencies]
 syssur-model = { workspace = true }
 serde = { workspace = true }
