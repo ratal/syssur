@@ -52,8 +52,11 @@ impl MappingRuleDefinition {
     }
 
     pub fn source_matches(&self, source: &V1Element) -> bool {
-        self.source_type == "Element"
-            || self.source_type.split("::").last() == Some(source.metaclass())
+        self.source_matches_exactly(source) || self.source_type == "Element"
+    }
+
+    pub fn source_matches_exactly(&self, source: &V1Element) -> bool {
+        self.source_type.split("::").last() == Some(source.metaclass())
     }
 }
 
@@ -132,6 +135,7 @@ pub trait MappingEvaluator {
 
     fn create_factory(
         &mut self,
+        runtime: &mut MappingRuntime,
         factory: &Part2bRequirement,
         parameters: &BTreeMap<String, Value>,
         target: &mut CanonicalElement,
@@ -304,18 +308,51 @@ impl MappingRuntime {
         } else {
             Some(source.name.clone())
         };
-        evaluator
-            .populate(self, rule, source_model, source, qualifier, &mut target)
-            .map_err(|message| RuntimeError::Evaluation {
+        let previous_ids = self
+            .target
+            .elements
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let mut placeholder = target.clone();
+        placeholder.refresh_full_json();
+        self.target.elements.insert(target_id.clone(), placeholder);
+        if let Err(message) =
+            evaluator.populate(self, rule, source_model, source, qualifier, &mut target)
+        {
+            for id in self
+                .target
+                .elements
+                .keys()
+                .filter(|id| !previous_ids.contains(*id))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                self.target.elements.remove(&id);
+            }
+            return Err(RuntimeError::Evaluation {
                 rule: rule.clause.clone(),
                 message,
-            })?;
-        self.target
-            .create(target)
-            .map_err(|error| RuntimeError::Canonical {
+            });
+        }
+        target.refresh_full_json();
+        self.target.elements.insert(target_id.clone(), target);
+        if let Some(violation) = self.target.validate().into_iter().next() {
+            for id in self
+                .target
+                .elements
+                .keys()
+                .filter(|id| !previous_ids.contains(*id))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                self.target.elements.remove(&id);
+            }
+            return Err(RuntimeError::Canonical {
                 rule: rule.clause.clone(),
-                message: error.to_string(),
-            })?;
+                message: violation.to_string(),
+            });
+        }
         if rule.dispatch != MappingDispatch::Regular {
             self.memo.insert(key, target_id.clone());
         }
@@ -362,18 +399,49 @@ impl MappingRuntime {
         target
             .properties
             .insert("elementId".into(), Value::String(target_id.clone()));
-        evaluator
-            .create_factory(factory, parameters, &mut target)
-            .map_err(|message| RuntimeError::Evaluation {
+        let previous_ids = self
+            .target
+            .elements
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let mut placeholder = target.clone();
+        placeholder.refresh_full_json();
+        self.target.elements.insert(target_id.clone(), placeholder);
+        if let Err(message) = evaluator.create_factory(self, factory, parameters, &mut target) {
+            for id in self
+                .target
+                .elements
+                .keys()
+                .filter(|id| !previous_ids.contains(*id))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                self.target.elements.remove(&id);
+            }
+            return Err(RuntimeError::Evaluation {
                 rule: factory.clause.clone(),
                 message,
-            })?;
-        self.target
-            .create(target)
-            .map_err(|error| RuntimeError::Canonical {
+            });
+        }
+        target.refresh_full_json();
+        self.target.elements.insert(target_id.clone(), target);
+        if let Some(violation) = self.target.validate().into_iter().next() {
+            for id in self
+                .target
+                .elements
+                .keys()
+                .filter(|id| !previous_ids.contains(*id))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                self.target.elements.remove(&id);
+            }
+            return Err(RuntimeError::Canonical {
                 rule: factory.clause.clone(),
-                message: error.to_string(),
-            })?;
+                message: violation.to_string(),
+            });
+        }
         Ok(target_id)
     }
 
@@ -392,14 +460,26 @@ impl MappingRuntime {
             {
                 continue;
             }
-            let applicable = rules
+            let exact = rules
                 .iter()
                 .filter(|rule| {
                     rule.dispatch == MappingDispatch::Main
-                        && rule.source_matches(source)
+                        && rule.source_matches_exactly(source)
                         && evaluator.accepts(rule, source_model, source, None)
                 })
                 .collect::<Vec<_>>();
+            let applicable = if exact.is_empty() {
+                rules
+                    .iter()
+                    .filter(|rule| {
+                        rule.dispatch == MappingDispatch::Main
+                            && rule.source_matches(source)
+                            && evaluator.accepts(rule, source_model, source, None)
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                exact
+            };
             if applicable.len() > 1 {
                 return Err(RuntimeError::AmbiguousMainMappings {
                     source: source.xmi_id.clone(),
@@ -552,6 +632,7 @@ mod tests {
 
         fn create_factory(
             &mut self,
+            _runtime: &mut MappingRuntime,
             factory: &Part2bRequirement,
             parameters: &BTreeMap<String, Value>,
             target: &mut CanonicalElement,

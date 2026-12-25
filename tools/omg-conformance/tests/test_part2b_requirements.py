@@ -64,6 +64,18 @@ class Part2bRequirementsTests(unittest.TestCase):
         self.assertTrue(
             all(requirement["status"] in ALLOWED_STATUSES for requirement in units)
         )
+        self.assertEqual(
+            Counter(requirement["status"] for requirement in units),
+            Counter({"partial": 897, "blocked-specification": 6}),
+        )
+        self.assertTrue(
+            all(
+                requirement["implementation_evidence"]
+                for requirement in units
+                if requirement["status"] == "partial"
+            )
+        )
+        self.assertEqual(self.inventory["crosschecks"]["partial_units"], 897)
 
     def test_helpers_library_and_duplicate_names_are_explicit(self):
         inventory = self.inventory

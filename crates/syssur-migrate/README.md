@@ -6,9 +6,11 @@ The conformance layer separately embeds the complete 903-unit Part 2b contract,
 a metaclass-preserving UML4SysML source model, the `Mapping` /
 `UniqueMapping` / `MainMapping` / `Factory` / `Initializer` runtime contract, and
 the Clause 7.3.2 `SysMLv1Library`. These are audited independently from the
-legacy product emitter. The release certificate currently fails because the
-normative mapping implementations, Part 2a prerequisite, and several pinned PDF
-requirements remain incomplete.
+legacy product emitter. The contract evaluator executes all 78 initializers, 43
+factories, and 782 mapping definitions, recording complete versus partial
+operation evidence and rejecting recursive dependency cycles. The release
+certificate still fails because independent PDF-reviewed target facts, the Part
+2a prerequisite, and several pinned PDF requirements remain incomplete.
 
 The machine-readable, intentionally partial coverage contract is
 [`mapping-subset.json`](mapping-subset.json). It is keyed by V1 element/mapping rule and records support level, target kind, dependencies, and limitations. It is not a claim of complete Part 2b conformance.
@@ -35,6 +37,9 @@ The machine-readable, intentionally partial coverage contract is
 - Trace and Verify without a TestCase owner are nonnormative `SysMLv1Library`-annotated dependencies. Classifier/non-feature allocations use the same explicit fallback. These retain identity and endpoints but are not claimed as native SysML v2 semantics.
 - `strict: true` rejects unmapped, approximated, partial/nonnormative, and validation-error outcomes. Intentionally skipped standard/tool profiles remain allowed.
 - Omitted areas include complete OCL semantics, arbitrary opaque bodies, all UML association ownership/navigability rules, exact tool-specific diagram semantics, and the full behavior/profile surface of Part 2b. Each report row carries its manifest rule, support level, target kind, and limitations.
+- `transform_v1_to_canonical` is the abstract contract-evaluator path. It is not
+  yet the product emitter and does not make partial expression evidence a
+  conformance claim.
 
 ## Targets & Testing
 - Portable pure Rust (`native` + `wasm32-unknown-unknown`).

@@ -96,3 +96,32 @@ fn source_model_rejects_duplicate_ids_and_reports_dangling_references() {
         Err(MigrateError::SourceValidationError { issue_count, .. }) if issue_count > 0
     ));
 }
+
+#[test]
+fn source_model_rejects_non_reciprocal_ownership() {
+    let xml = r#"
+        <uml:Model
+            xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+            xmlns:uml="http://www.omg.org/spec/UML/20161101"
+            xmi:type="uml:Model" xmi:id="model">
+            <packagedElement xmi:type="uml:Package" xmi:id="pkg" name="Pkg">
+                <packagedElement xmi:type="uml:Class" xmi:id="class" name="Class"/>
+            </packagedElement>
+        </uml:Model>
+    "#;
+    let mut model = loader::load_v1_xml("ownership.xmi", xml, &MigrateOptions::default(), false)
+        .expect("source model");
+    model
+        .elements
+        .get_mut("pkg")
+        .expect("package")
+        .children_ids
+        .clear();
+    let issues = model.validate();
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == "ownership-not-reciprocal"
+                && issue.element_id.as_deref() == Some("class"))
+    );
+}

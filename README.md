@@ -15,11 +15,12 @@
 >
 > **Part 2b status:** Syssur is also **not fully conformant** with the
 > SysML v1 → v2 transformation specification. The pinned inventory now covers
-> all 903 named units and the separate certificate fails on unsupported units,
-> six specification-blocked mappings, unresolved PDF dependencies, the Part 2a
-> target-model prerequisite, and exact library validation evidence. Product
-> migration support is intentionally described separately from Part 2b
-> conformance.
+> all 903 named units; 897 are structurally executable through a contract-driven
+> evaluator, but remain partial without independent target facts. The separate
+> certificate still fails on six specification-blocked mappings, unresolved PDF
+> dependencies, the Part 2a target-model prerequisite, and exact library
+> validation evidence. Product migration support is intentionally described
+> separately from Part 2b conformance.
 
 ### Downloads & Try Online
 

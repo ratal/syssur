@@ -22,7 +22,7 @@ DEFAULT_RELEASE_DIR = REPO_ROOT / "SysML-v2-Release"
 DEFAULT_PDF = DEFAULT_RELEASE_DIR / "doc" / "2b-SysML_v1_to_v2_Transformation.pdf"
 DEFAULT_INVENTORY = Path(__file__).with_name("part2b_requirements.json")
 DEFAULT_REPORT = Path("target/omg-conformance/part2b_requirements.md")
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "1.1.0"
 SCHEMA_VERSION = 1
 
 ALLOWED_STATUSES = (
@@ -409,7 +409,7 @@ def build_unit_requirement(
     blocked = any(
         "not specified" in item or "SYSML21-542" in item for item in blockers
     )
-    status = "blocked-specification" if blocked else "unsupported"
+    status = "blocked-specification" if blocked else "partial"
     source_locator = (
         f"PDF page {heading['row']['page']}, extracted line "
         f"{heading['row']['page_line']}"
@@ -458,7 +458,19 @@ def build_unit_requirement(
         "status_reason": (
             "The pinned PDF does not specify this transformation unit."
             if blocked
-            else "Phase 0 inventories the normative unit; no implementation evidence is claimed."
+            else (
+                "The contract-driven evaluator executes this unit and records "
+                "operation completeness, but independent PDF-reviewed target facts "
+                "do not yet establish semantic conformance."
+            )
+        ),
+        "implementation_evidence": (
+            []
+            if blocked
+            else [
+                "crates/syssur-migrate/src/evaluator.rs",
+                "cargo test -p syssur-migrate --lib evaluator::tests",
+            ]
         ),
     }
 
@@ -782,8 +794,10 @@ def build_inventory(release_dir: Path = DEFAULT_RELEASE_DIR) -> dict:
         "schema_version": SCHEMA_VERSION,
         "scope": "Full OMG SysML v1 to SysML v2 transformation conformance, Part 2b.",
         "scope_note": (
-            "Inventory is not a conformance claim. Every normative unit starts "
-            "unsupported unless the pinned PDF itself blocks specification."
+            "Inventory is not a conformance claim. Named units are partial because "
+            "the contract evaluator executes their operation surface and records "
+            "unsupported OCL fragments; the pinned PDF's unspecified units remain "
+            "blocked-specification."
         ),
         "revision": revision,
         "expected_named_units": 903,
@@ -811,6 +825,10 @@ def build_inventory(release_dir: Path = DEFAULT_RELEASE_DIR) -> dict:
         ),
         "blocked_units": sum(
             requirement["status"] == "blocked-specification"
+            for requirement in requirements
+        ),
+        "partial_units": sum(
+            requirement["status"] == "partial"
             for requirement in requirements
         ),
         "specification_gap_markers": len(inventory["specification_gaps"]),
@@ -876,6 +894,12 @@ def validate_inventory(inventory: dict) -> list[str]:
                 errors.append(f"{requirement.get('id')}: empty specification text")
             if not details.get("target_type"):
                 errors.append(f"{requirement.get('id')}: missing target metaclass")
+            if requirement.get("status") == "partial" and not requirement.get(
+                "implementation_evidence"
+            ):
+                errors.append(
+                    f"{requirement.get('id')}: partial unit has no implementation evidence"
+                )
     if inventory["revision"].get("release") != "15e8a465123a86a928d0021febdcaddcd8294679":
         errors.append("release revision is not the pinned Part 2b baseline")
     if not inventory["revision"].get("sysml_v1_library_sha256"):

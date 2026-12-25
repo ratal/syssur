@@ -23,7 +23,7 @@ report.
 | Model interchange | normalized implied-XMI library differential (not arbitrary payload round-trip) | representative evidence |
 | Domain libraries | representative domain package in the XMI semantic differential | representative evidence |
 | REST/OSLC | outside scope | not evaluated |
-| Part 2b transformation | 903 clause-qualified units, helper/library inventory, typed runtime properties, source preservation, certificate gate | not fully conformant |
+| Part 2b transformation | 903 clause-qualified units, 897 structurally executable units, helper/library inventory, typed runtime properties, source preservation, certificate gate | partial; not fully conformant |
 
 ## Reports and scripts
 
@@ -79,7 +79,9 @@ report.
   the pinned PDF. It retains clause-qualified duplicate names, OCL/property
   bodies, mapping ancestry, qualifier/filter data, helper operations, the exact
   `SysMLv1Library` member inventory, and every specification or unresolved
-  dependency marker.
+  dependency marker. The inventory marks all 897 units executable by the
+  contract evaluator as `partial`; only full independent target facts may
+  promote them, while the six unspecified PDF units remain blocked.
 - `generate_part2b_claim_certificate.py` records the separate Part 2b target
   result. It hard-blocks unsupported/partial requirements, unresolved PDF
   dependencies, the failing Part 2a prerequisite, library validation drift,
@@ -112,6 +114,7 @@ cargo test -p syssur-lang --test kpar_conformance
 cargo test -p syssur-export --test graphical_notation_conformance
 cargo test -p syssur-migrate --lib runtime::tests
 cargo test -p syssur-migrate --lib foundations::tests
+cargo test -p syssur-migrate --lib evaluator::tests
 cargo test -p syssur-migrate --test source_model
 python3 tools/omg-conformance/generate_part2a_claim_certificate.py
 python3 tools/omg-conformance/generate_part2b_claim_certificate.py
@@ -132,8 +135,8 @@ independent inventory is complete, but inventory coverage is not a renderer
 conformance claim.
 
 The strict 118-workspace graphical audit currently passes 14 workspaces and has
-104 local-gap workspaces: 2,217 missing elements, 10 shape mismatches, and one
-missing edge. The full 94-file semantic differential also retains missing,
+104 local-gap workspaces: 2,217 missing elements, 10 shape mismatches, and 23
+missing edges. The full 94-file semantic differential also retains missing,
 unexpected, and mismatched element/relationship facts. These are exact release
 blockers, not exceptions that may be counted as passing.
 

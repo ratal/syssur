@@ -6,6 +6,7 @@
 mod behavior_emit;
 pub mod contract;
 pub mod diagrams;
+pub mod evaluator;
 pub mod foundations;
 pub mod library;
 pub mod loader;
@@ -20,6 +21,9 @@ pub mod workspace;
 #[cfg(test)]
 mod tests;
 
+pub use evaluator::{
+    transform_v1_to_canonical, ContractTransformationResult, RuleEvidence, TransformationEvidence,
+};
 pub use mapping::{
     mapping_subset_manifest, MappingRule, MappingSubsetManifest, MappingSupportLevel,
 };

@@ -32,6 +32,8 @@ class Part2bClaimCertificateTests(unittest.TestCase):
         self.assertEqual(certificate["claim"]["result"], "FAIL")
         self.assertFalse(certificate["claim"]["fully_conformant"])
         self.assertEqual(certificate["aggregate"]["requirements"], 956)
+        self.assertEqual(certificate["evidence"]["partial_units"], 897)
+        self.assertIn("contract_evaluator", certificate["source_hashes"])
         blocker_ids = {blocker["id"] for blocker in certificate["blockers"]}
         self.assertIn("REQUIREMENT-STATUS", blocker_ids)
         self.assertIn("NORMATIVE-SPECIFICATION", blocker_ids)
@@ -62,6 +64,7 @@ class Part2bClaimCertificateTests(unittest.TestCase):
         self.assertFalse(any(item["id"] == "INDEPENDENT-SUITES" for item in blockers))
         self.assertTrue(any(item["id"] == "REQUIREMENT-STATUS" for item in blockers))
         self.assertEqual(evidence["named_units"], 903)
+        self.assertEqual(evidence["partial_units"], 897)
 
     def test_stale_unvalidated_inventory_is_rejected(self):
         stale = copy.deepcopy(self.requirements)

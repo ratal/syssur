@@ -32,6 +32,7 @@ SUITE_COMMANDS = {
     "runtime": [
         "cargo test -p syssur-migrate --lib runtime::tests",
         "cargo test -p syssur-migrate --lib foundations::tests",
+        "cargo test -p syssur-migrate --lib evaluator::tests",
     ],
     "library": [
         "cargo test -p syssur-migrate --lib library::tests",
@@ -227,6 +228,7 @@ def build_blockers(
             "specification_gap_markers"
         ),
         "missing_dependencies": len(missing_dependencies),
+        "partial_units": crosschecks.get("partial_units"),
         "suite_failures": failed_suites,
     }
     return blockers, evidence
@@ -263,6 +265,9 @@ def build_certificate(
         "requirements": sha256(requirements_path),
         "migration_runtime": sha256(
             REPO_ROOT / "crates/syssur-migrate/src/runtime.rs"
+        ),
+        "contract_evaluator": sha256(
+            REPO_ROOT / "crates/syssur-migrate/src/evaluator.rs"
         ),
         "source_model": sha256(
             REPO_ROOT / "crates/syssur-migrate/src/v1_ir.rs"
@@ -321,6 +326,7 @@ def render_markdown(certificate: dict[str, Any]) -> str:
         f"| Passing requirements | {aggregate['passing']} |",
         f"| Blocking requirements | {aggregate['blocking_requirements']} |",
         f"| Normative named units | {evidence['named_units']} |",
+        f"| Partially executed named units | {evidence['partial_units']} |",
         f"| Unique named units | {evidence['unique_named_units']} |",
         f"| Blocked named units | {evidence['blocked_units']} |",
         f"| Unresolved PDF dependencies | {evidence['missing_dependencies']} |",

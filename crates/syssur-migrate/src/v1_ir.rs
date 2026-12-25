@@ -591,6 +591,18 @@ impl V1Model {
                         element_id: Some(id.clone()),
                         message: format!("{id} has missing owner {owner}"),
                     });
+                } else if self
+                    .elements
+                    .get(owner)
+                    .is_some_and(|owner| !owner.children_ids.contains(id))
+                {
+                    issues.push(V1ValidationIssue {
+                        code: "ownership-not-reciprocal",
+                        element_id: Some(id.clone()),
+                        message: format!(
+                            "{id} records owner {owner}, but the owner does not own it"
+                        ),
+                    });
                 }
             }
             for child in &element.children_ids {
@@ -599,6 +611,19 @@ impl V1Model {
                         code: "dangling-owned-element",
                         element_id: Some(id.clone()),
                         message: format!("{id} owns missing element {child}"),
+                    });
+                } else if self
+                    .elements
+                    .get(child)
+                    .and_then(|child| child.owner_id.as_deref())
+                    != Some(id.as_str())
+                {
+                    issues.push(V1ValidationIssue {
+                        code: "ownership-not-reciprocal",
+                        element_id: Some(id.clone()),
+                        message: format!(
+                            "{id} owns {child}, but the child records a different owner"
+                        ),
                     });
                 }
             }
