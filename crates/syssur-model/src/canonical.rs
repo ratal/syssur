@@ -1029,7 +1029,7 @@ fn validate_property_value(
                 } else if spec.target.ends_with("Kind") {
                     item.as_str().is_some_and(|candidate| {
                         spec.enum_values.is_empty()
-                            || spec.enum_values.iter().any(|allowed| allowed == &candidate)
+                            || spec.enum_values.iter().any(|allowed| allowed == candidate)
                     })
                 } else {
                     is_reference_value(item)

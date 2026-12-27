@@ -55,6 +55,7 @@ use syssur_model::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_sources.rs"));
+#[cfg(not(target_arch = "wasm32"))]
 include!(concat!(env!("OUT_DIR"), "/stdlib_revision.rs"));
 
 static PREPARED_STDLIB: OnceLock<Arc<PreparedLibrary>> = OnceLock::new();

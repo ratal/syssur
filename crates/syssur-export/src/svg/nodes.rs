@@ -252,16 +252,14 @@ pub(super) fn render_compartments(
         out.push_str("    </g>\n");
         y += row_h;
     }
-    if truncated {
-        if y + 12.0 <= bottom {
-            svg_text(
-                out,
-                rect.x + 8.0,
-                y,
-                SvgTextStyle::normal(10.5, pal.muted, "start"),
-                "…",
-            );
-        }
+    if truncated && y + 12.0 <= bottom {
+        svg_text(
+            out,
+            rect.x + 8.0,
+            y,
+            SvgTextStyle::normal(10.5, pal.muted, "start"),
+            "…",
+        );
     }
 }
 
