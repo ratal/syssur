@@ -242,7 +242,7 @@ package Src {
     part lock { @Security; }
 }
 package OnlySafety {
-    import Src::**[@Safety];
+    private import Src::**[@Safety];
 }
 }"#
         .into(),

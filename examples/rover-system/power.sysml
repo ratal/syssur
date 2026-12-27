@@ -1,5 +1,5 @@
 package Power {
-    import ScalarValues::*;
+    private import ScalarValues::*;
 
     attribute def PowerFlow;
 

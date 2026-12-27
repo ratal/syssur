@@ -1,0 +1,3329 @@
+{
+  "schema_version": 1,
+  "scope_note": "Requirement-keyed executable comparisons for bounded graphical constructs. Each verified row is independently checked in native notation IR and SVG against pinned OMG KGBNF/SVG identity.",
+  "oracle_sha256": "1d998cc2bc87874c038cafbce0e9a02e3b8acb9d70162fb9027ef95eaac827d9",
+  "oracle_source_sha256": "f70506f9f0b89b473cb46cb37115216dfb309940d227ee1b8be1f9cfbbd0983e",
+  "case_count": 110,
+  "addressed_requirement_count": 292,
+  "addressed_by_type": {
+    "bnf-production-alternative": 112,
+    "graphical-cardinality": 6,
+    "graphical-compartment": 20,
+    "graphical-glyph-style": 108,
+    "graphical-stereotype": 46
+  },
+  "cases": [
+    {
+      "id": "node-attribute",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-6B7E1880405C448C5EDF",
+        "P2A-906C5BCE3EBD8160CE2E",
+        "P2A-C135C602B8EC52415029"
+      ],
+      "oracle": {
+        "production": "attribute",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "attribute.svg",
+        "glyph_sha256": "dfe4f6f56d2b10657d964e9b10e9ec4329c0dfb03f2065666e49b3de6ad4f488"
+      },
+      "expected": {
+        "metaclass": "AttributeUsage",
+        "shape": "GenericElement",
+        "stereotype": "«attribute»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-attribute-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-800544A330F466E422AA",
+        "P2A-C789CA9CEEEAD5920128",
+        "P2A-EC4F15BA662C042A6AB1"
+      ],
+      "oracle": {
+        "production": "attribute-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "attribute-def.svg",
+        "glyph_sha256": "1bf05725f60ed1bac7051292dca30f54945b7af673c5b288e52a57362b918579"
+      },
+      "expected": {
+        "metaclass": "AttributeDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«attribute def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-enumeration",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3BC45BE2223D0C77671B",
+        "P2A-4C18E8A62C0FF4B9CDDA",
+        "P2A-ACC40E889BCD7CEB6E79"
+      ],
+      "oracle": {
+        "production": "enumeration",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "enumeration.svg",
+        "glyph_sha256": "55ad7576b07877b59df725c70b61b9f39b2e900365bd483d4163336ee927e13f"
+      },
+      "expected": {
+        "metaclass": "EnumerationUsage",
+        "shape": "GenericElement",
+        "stereotype": "«enum»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-enumeration-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3AE528BE18079F801236",
+        "P2A-8F5E4EF538E73C483DFA",
+        "P2A-C35D4F5B143ADE9ED13F"
+      ],
+      "oracle": {
+        "production": "enumeration-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "enumeration-def.svg",
+        "glyph_sha256": "6e148b648317965551b8589b9ea089f76cd65794509dc2169580c8309ff6878f"
+      },
+      "expected": {
+        "metaclass": "EnumerationDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«enum def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-occurrence",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-43BD51405CA1931A9CBA",
+        "P2A-4CAE86231D075B08CD26",
+        "P2A-96E2B5F427D504BCB1D4"
+      ],
+      "oracle": {
+        "production": "occurrence",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "occurrence.svg",
+        "glyph_sha256": "0539949c92c596f76b2c0f02272cd0317cf074de743e91a238473deedeb2ca6a"
+      },
+      "expected": {
+        "metaclass": "OccurrenceUsage",
+        "shape": "GenericElement",
+        "stereotype": "«occurrence»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-occurrence-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2C2FEC29349B05F08C43",
+        "P2A-AA9A876F93A95E83AA48",
+        "P2A-DE1DF8472AE45EFEE661"
+      ],
+      "oracle": {
+        "production": "occurrence-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "occurrence-def.svg",
+        "glyph_sha256": "9453826d91eb416cd2f7dee264fb8e2d023f549f444a1622250e723cd84e810e"
+      },
+      "expected": {
+        "metaclass": "OccurrenceDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«occurrence def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-timeslice",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-6249008982B7DFB3893F",
+        "P2A-9775929D2490E79FB028",
+        "P2A-A1CE6AFE6E8F6C7A383F"
+      ],
+      "oracle": {
+        "production": "timeslice",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "timeslice.svg",
+        "glyph_sha256": "e0baf6316d6c8690617fb40b6e1ec939443b93073b58c253785e897ca37a6288"
+      },
+      "expected": {
+        "metaclass": "OccurrenceUsage",
+        "shape": "GenericElement",
+        "stereotype": "«timeslice»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-snapshot",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-400155DE48734B6E8D46",
+        "P2A-FA9B170E879087DF77C2"
+      ],
+      "oracle": {
+        "production": "snapshot",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "snapshot.svg",
+        "glyph_sha256": "e286a022d9e739528cf3574fa24fb37bea3cb67b4c84ffe79db0ba5d3d831cde"
+      },
+      "expected": {
+        "metaclass": "OccurrenceUsage",
+        "shape": "GenericElement",
+        "stereotype": "«snapshot»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-event-occurrence",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-070C9A35FC84FE9173CC",
+        "P2A-54AEB616889E13F8FDFF",
+        "P2A-90917AD1CA298DF9D02A",
+        "P2A-DACDBD9C3E6E22721353"
+      ],
+      "oracle": {
+        "production": "event-occurrence",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "event-occurrence.svg",
+        "glyph_sha256": "346bbd5ff131ae2983d1d926985fe2b45b2e1d246713c0f5c7dc3d80638da080"
+      },
+      "expected": {
+        "metaclass": "EventOccurrenceUsage",
+        "shape": "GenericElement",
+        "stereotype": "«event occurrence»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-item",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2F274E285DE816BE89C5",
+        "P2A-502EC12685E32DC06C5D",
+        "P2A-E5BDB39EEC89959F0665"
+      ],
+      "oracle": {
+        "production": "item",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "item.svg",
+        "glyph_sha256": "e725ec805157a239a488eded5988627569e5f4e8245cea45247b45293a6c1b92"
+      },
+      "expected": {
+        "metaclass": "ItemUsage",
+        "shape": "GenericElement",
+        "stereotype": "«item»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-item-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1704C8AC2E69914DA4E3",
+        "P2A-2D1F98A636E68BA65EDE",
+        "P2A-4E5B2070346197EED71F"
+      ],
+      "oracle": {
+        "production": "item-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "item-def.svg",
+        "glyph_sha256": "e0c04ef255004bfaab1a6a4ca29177985ff461d5e2f9b4e1707f1b5b3987c8b0"
+      },
+      "expected": {
+        "metaclass": "ItemDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«item def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-part",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3ECEA71D7E3D0A720046",
+        "P2A-8D407B008394EED8DA90",
+        "P2A-952F9CEB1046048BD1BA"
+      ],
+      "oracle": {
+        "production": "part",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "part.svg",
+        "glyph_sha256": "7fc5beaf1ff558ad6612757d9211691876804732b3f35297305637260ebb1c0c"
+      },
+      "expected": {
+        "metaclass": "PartUsage",
+        "shape": "PartBlock",
+        "stereotype": "«part»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-part-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2FA54123E86A2B0BD235",
+        "P2A-416D4BBA7F77E7DBECC3",
+        "P2A-7F55903E67E56F511FE0"
+      ],
+      "oracle": {
+        "production": "part-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "part-def.svg",
+        "glyph_sha256": "ae5e6c9c04b6f0381a55af85c5fd2ba392708c5a32d5b628d89297b8829fb9b5"
+      },
+      "expected": {
+        "metaclass": "PartDefinition",
+        "shape": "PartBlock",
+        "stereotype": "«part def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-port-usage",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-B1769250982001BB0902",
+        "P2A-ED3D26987027D66D9E94"
+      ],
+      "oracle": {
+        "production": "port-usage",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "port-usage.svg",
+        "glyph_sha256": "eba542f248c06be1623942050a4ad087747000c54fd181691f0b65acc05a2fad"
+      },
+      "expected": {
+        "metaclass": "PortUsage",
+        "shape": "GenericElement",
+        "stereotype": "«port»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-port-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5BBB12D0BD93EF28299E",
+        "P2A-723F01C5B56C4B00CF09",
+        "P2A-8A10E2C2FB9BF069A7B3"
+      ],
+      "oracle": {
+        "production": "port-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "port-def.svg",
+        "glyph_sha256": "4910dfe65107b971b69281c97aa1c2baf5283202b310fe0f132b2dbcdcbbbdb8"
+      },
+      "expected": {
+        "metaclass": "PortDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«port def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-connection",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4A9CAA76F216253B3051",
+        "P2A-6B17C67CBD9C8FFFFDD3",
+        "P2A-A361EAC7A48EA01384EE"
+      ],
+      "oracle": {
+        "production": "connection",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "connection.svg",
+        "glyph_sha256": "7eaacef2a2e9577f468bd0a4ebf80ea2babe3b51e5f5d492180cdd8e3f76b837"
+      },
+      "expected": {
+        "metaclass": "ConnectionUsage",
+        "shape": "GenericElement",
+        "stereotype": "«connection»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-connection-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1C31947ACD7505889CDA",
+        "P2A-5BD46CFC72737BC65093",
+        "P2A-6ACBDF266DF813B6B77D"
+      ],
+      "oracle": {
+        "production": "connection-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "connection-def.svg",
+        "glyph_sha256": "74a13fc0bf5d5ef5bd782d9b5fe88f6f18f056edc3ad33dda1999fa9c41bae07"
+      },
+      "expected": {
+        "metaclass": "ConnectionDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«connection def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-interface",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-794CF7373AF338F9DC19",
+        "P2A-87754315ED80CDE27AAA",
+        "P2A-908D3D9D1DA991F93E4A"
+      ],
+      "oracle": {
+        "production": "interface",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "interface.svg",
+        "glyph_sha256": "39fdf0bfa254c4836a023e0d917a1ac3c408106b5c514299aaedface03aa491e"
+      },
+      "expected": {
+        "metaclass": "InterfaceUsage",
+        "shape": "GenericElement",
+        "stereotype": "«interface»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-interface-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2019352D2AFB41C009EF",
+        "P2A-A02EFF6573541ACC42A3",
+        "P2A-C0A802A58EF348CD157C"
+      ],
+      "oracle": {
+        "production": "interface-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "interface-def.svg",
+        "glyph_sha256": "4361848a3042fba19032658b4ca8d3394f91550709f3ff7fa419197247d33555"
+      },
+      "expected": {
+        "metaclass": "InterfaceDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«interface def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-allocation",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1553B7CE18F2E5393A41",
+        "P2A-81D36FE74388357FE989",
+        "P2A-B3BB79DC6A8BEBD2C210"
+      ],
+      "oracle": {
+        "production": "allocation",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "allocation.svg",
+        "glyph_sha256": "b7efb0821447a691a067664c07a674ee822eded4a436475159049489e076aab6"
+      },
+      "expected": {
+        "metaclass": "AllocationUsage",
+        "shape": "GenericElement",
+        "stereotype": "«allocation»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-allocation-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5130198DD6F900696346",
+        "P2A-9090A4E82EBAF07F8C8F",
+        "P2A-B1259B23F8284107962C"
+      ],
+      "oracle": {
+        "production": "allocation-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "allocation-def.svg",
+        "glyph_sha256": "b51344788e2c3b009b51ea1e1c27a2701e25b67afae0a08c8edde4cbe199e413"
+      },
+      "expected": {
+        "metaclass": "AllocationDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«allocation def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-flow-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-012133B3753BD91CD618",
+        "P2A-A9383260121C43BECFA1",
+        "P2A-D6AA5A98F2AB8718C56A"
+      ],
+      "oracle": {
+        "production": "flow-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "flow-def.svg",
+        "glyph_sha256": "8a831a304e4976eeebfd1882c19f6279eb2198c4068843d93c25de91d38ff9f3"
+      },
+      "expected": {
+        "metaclass": "FlowDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«flow def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-action",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-32B9ADCB04F4FDBED3DF",
+        "P2A-CC02462164B07F6972ED",
+        "P2A-D4A92A6432270D52E302"
+      ],
+      "oracle": {
+        "production": "action",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "action.svg",
+        "glyph_sha256": "feebac785f7a2d28a01e012ec4af99b2550b460d7c827c9bdc5bc5f5060eecd1"
+      },
+      "expected": {
+        "metaclass": "ActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«action»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-action-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1F8AD7CEF1600E607469",
+        "P2A-6FA21F40DB512F907ED5",
+        "P2A-C8ECD6601FF19D02F013"
+      ],
+      "oracle": {
+        "production": "action-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "action-def.svg",
+        "glyph_sha256": "433345f68320e2a79e22044d528e0225aa11c4940127bd04ad984066ce502a8f"
+      },
+      "expected": {
+        "metaclass": "ActionDefinition",
+        "shape": "ActionBox",
+        "stereotype": "«action def»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-perform-action-usage",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-018B13FF5EE393DAD0FC",
+        "P2A-FB70492C30F56E365F4D"
+      ],
+      "oracle": {
+        "production": "perform-action-usage",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "perform-action-usage.svg",
+        "glyph_sha256": "bcbf123eea7acabf0a7c3d6f5cc995db83fa6ef159c0808562d45b66864b6f93"
+      },
+      "expected": {
+        "metaclass": "PerformActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«perform action»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-accept-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-8980327AF5AD797464FB",
+        "P2A-C39665643A9E866FE08A"
+      ],
+      "oracle": {
+        "production": "accept-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "accept-action-node.svg",
+        "glyph_sha256": "a53a99484da3d72f32ebe154f2d4727d6591a4c69fe331f0a609a96b222c7ff7"
+      },
+      "expected": {
+        "metaclass": "AcceptActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«accept action»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-send-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-231B3E1F21A99B8F1CFE",
+        "P2A-DE019FD70B8A0FD0F95B"
+      ],
+      "oracle": {
+        "production": "send-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "send-action-node.svg",
+        "glyph_sha256": "a0f1c036ec78b96ac86ff37813af1a55e79e294945b9c4a191ee05837233bb81"
+      },
+      "expected": {
+        "metaclass": "SendActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«send action»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-assign-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-91C46A833E30D197AC13",
+        "P2A-E7CDE28BE4B9237040CB"
+      ],
+      "oracle": {
+        "production": "assign-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "assign-action-node.svg",
+        "glyph_sha256": "71411ee8c0556ed54394ae0dcabe38cbdcbe1d1742debec5d8449293ef47f10b"
+      },
+      "expected": {
+        "metaclass": "AssignmentActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«assign»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-if-else-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2B171B855117B3EC7815",
+        "P2A-81FA00198DA80CED4B63"
+      ],
+      "oracle": {
+        "production": "if-else-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "if-else-action-node.svg",
+        "glyph_sha256": "0dffbaf0ce09738a9a66b9b5d9fb423fbd18915c093a34341a69cf6cfb5afb8f"
+      },
+      "expected": {
+        "metaclass": "IfActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«if»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-while-loop-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-71603EBBF54E2154FAE9",
+        "P2A-D03802896AC83482CF7F"
+      ],
+      "oracle": {
+        "production": "while-loop-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "while-loop-action-node.svg",
+        "glyph_sha256": "420405405d60c8ab0f7a087771e9cad45d0a83fcc1ceef334ef94708b217aa7e"
+      },
+      "expected": {
+        "metaclass": "WhileLoopActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«loop»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-for-loop-action-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-27E33CBF1C70972C5748",
+        "P2A-BB1C15512F87B29EBB8C"
+      ],
+      "oracle": {
+        "production": "for-loop-action-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "for-loop-action-node.svg",
+        "glyph_sha256": "addb6d8eb35b4a46a3b838b652f850c9395e975d11bb032cec69455e1735391f"
+      },
+      "expected": {
+        "metaclass": "ForLoopActionUsage",
+        "shape": "ActionBox",
+        "stereotype": "«loop»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-terminate-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-86C3ECB20ECF067BD09D",
+        "P2A-A30CF6690F295C80A7C6"
+      ],
+      "oracle": {
+        "production": "terminate-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "terminate-node.svg",
+        "glyph_sha256": "6b61c909542160d069ab73ddc26a71cbd2b6a9c6d34b7f1a540e7582ff6fba27"
+      },
+      "expected": {
+        "metaclass": "TerminateActionUsage",
+        "shape": "TerminateCross",
+        "stereotype": "«terminate»",
+        "outline": "lines",
+        "corner_radius": 0.0,
+        "stroke_width": "2.2",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-decision-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-8015187B6F09DBCF9DD0",
+        "P2A-8A887D6461A611F084CF"
+      ],
+      "oracle": {
+        "production": "decision-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "decision-node.svg",
+        "glyph_sha256": "3d223c4edae3fd5dea6edea8b5ae1e6b07607b7007dcefded1f4523d8e96c8de"
+      },
+      "expected": {
+        "metaclass": "DecisionNode",
+        "shape": "DecideDiamond",
+        "stereotype": "«Decide»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.5",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-merge-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-97A0C73DD0A3E13FBCB7",
+        "P2A-E83F1508B748ED3BA648"
+      ],
+      "oracle": {
+        "production": "merge-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "merge-node.svg",
+        "glyph_sha256": "fb5378cb5447e4988431658f4b909005ee52328ad99848b96b2751eaa912e780"
+      },
+      "expected": {
+        "metaclass": "MergeNode",
+        "shape": "MergeDiamond",
+        "stereotype": "«Merge»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.5",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-fork-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-10826C60FC15F9A45217",
+        "P2A-759939394678EEEBAA2E"
+      ],
+      "oracle": {
+        "production": "fork-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "fork-node.svg",
+        "glyph_sha256": "0bd854572d60a29105732c59b9c19b15c27b8b1d84e6ab71a7c8b9c29294526e"
+      },
+      "expected": {
+        "metaclass": "ForkNode",
+        "shape": "ForkJoinBar",
+        "stereotype": "«Fork»",
+        "outline": "rect",
+        "corner_radius": 2.0,
+        "stroke_width": null,
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-join-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3FB47BB8C7561D821BC5",
+        "P2A-E38D425939DE3C73DD57"
+      ],
+      "oracle": {
+        "production": "join-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "join-node.svg",
+        "glyph_sha256": "0fe773141b65dda7be2904bbc98f50b44640c514148df19df8d48bcbeaf8b22d"
+      },
+      "expected": {
+        "metaclass": "JoinNode",
+        "shape": "ForkJoinBar",
+        "stereotype": "«Join»",
+        "outline": "rect",
+        "corner_radius": 2.0,
+        "stroke_width": null,
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-state",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-0B139F21E1C9EE0A0EB2",
+        "P2A-592BD8E937C392B4ADBE",
+        "P2A-7F3E6F97004C31DAECB0"
+      ],
+      "oracle": {
+        "production": "state",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "state.svg",
+        "glyph_sha256": "59a42c854fb94df7bee7794035834229f15eaac7e32f10e2884d8f0260af5a3f"
+      },
+      "expected": {
+        "metaclass": "StateUsage",
+        "shape": "StateBox",
+        "stereotype": "«state»",
+        "outline": "rect",
+        "corner_radius": 14.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-state-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-7D5B991FE3789317043B",
+        "P2A-89B75F1B27201EED0D2F",
+        "P2A-B2C263986ADCF7342EDD"
+      ],
+      "oracle": {
+        "production": "state-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "state-def.svg",
+        "glyph_sha256": "ca52b7bfe3a109182b7d288352bea5703d738e16d18ae1c304747616a0dee94c"
+      },
+      "expected": {
+        "metaclass": "StateDefinition",
+        "shape": "StateBox",
+        "stereotype": "«state def»",
+        "outline": "rect",
+        "corner_radius": 14.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-exhibit-state-usage",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-E815873031900D3A8F03",
+        "P2A-FEA1E7643F176D1DEC24"
+      ],
+      "oracle": {
+        "production": "exhibit-state-usage",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "exhibit-state-usage.svg",
+        "glyph_sha256": "8147ac7b4277996728b706fdf8ace3e9fef370a8db6be4642a610fb0af33ecce"
+      },
+      "expected": {
+        "metaclass": "ExhibitStateUsage",
+        "shape": "StateBox",
+        "stereotype": "«exhibit-state»",
+        "outline": "rect",
+        "corner_radius": 14.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-calc",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-409E8DA027054C2FD5A0",
+        "P2A-86A99F33F4AB39CC92B1",
+        "P2A-A8433C09CBA00A2B8B7F"
+      ],
+      "oracle": {
+        "production": "calc",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "calc.svg",
+        "glyph_sha256": "a2b657dbb7db354de4baac579fbc46efddee2fdb0fbd32b1040832ba88c65d8b"
+      },
+      "expected": {
+        "metaclass": "CalculationUsage",
+        "shape": "GenericElement",
+        "stereotype": "«calc»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-calc-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2940E9871407B1A7E6D9",
+        "P2A-B458C4908C281EEDC8CA",
+        "P2A-E627C090AD29154D6832"
+      ],
+      "oracle": {
+        "production": "calc-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "calc-def.svg",
+        "glyph_sha256": "eafab567bd86dd26e74a34c596ecd4a487e799ac9909768ac43f3696eb9decfa"
+      },
+      "expected": {
+        "metaclass": "CalculationDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«calc def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-constraint",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-0E1858E3265828AB40CE",
+        "P2A-4AF44958795591B4C192",
+        "P2A-4B492136E917220E711C"
+      ],
+      "oracle": {
+        "production": "constraint",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "constraint.svg",
+        "glyph_sha256": "80e8765437953758d822267f2db9284586677c16b351ec51935df31d085fe558"
+      },
+      "expected": {
+        "metaclass": "ConstraintUsage",
+        "shape": "ConstraintCard",
+        "stereotype": "«constraint»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-constraint-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-22A7EE422CF5B22E8B0D",
+        "P2A-A72BEC3E0152F351BA28",
+        "P2A-AB14A99598FDFDA89CB9"
+      ],
+      "oracle": {
+        "production": "constraint-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "constraint-def.svg",
+        "glyph_sha256": "f4df4d701822e6f6304171a5ac07fa7936240565871badcc83056b251a34bbff"
+      },
+      "expected": {
+        "metaclass": "ConstraintDefinition",
+        "shape": "ConstraintCard",
+        "stereotype": "«constraint def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-requirement",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-48CDBD385CAFCBF54242",
+        "P2A-A3333361ABAA5F2AB1E9",
+        "P2A-D51C04BE7246F95EBC33"
+      ],
+      "oracle": {
+        "production": "requirement",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "requirement.svg",
+        "glyph_sha256": "d8b28fedf2f464261e30068a734dc77784534cb95d8a6968e6712f522de87d59"
+      },
+      "expected": {
+        "metaclass": "RequirementUsage",
+        "shape": "RequirementCard",
+        "stereotype": "«requirement»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-requirement-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2EE629D6F3AD9986CB7C",
+        "P2A-5713B203110171B3F687",
+        "P2A-A916314D0A1FDB559A76"
+      ],
+      "oracle": {
+        "production": "requirement-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "requirement-def.svg",
+        "glyph_sha256": "b99b9c16bd8ed6616f716f72ff91f8b32309547bdf7b3935a0fa30a407b23cc1"
+      },
+      "expected": {
+        "metaclass": "RequirementDefinition",
+        "shape": "RequirementCard",
+        "stereotype": "«requirement def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-satisfy-requirement-usage",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3506004E3E8970F0CB45",
+        "P2A-D6FD1DBE1FE297445D89"
+      ],
+      "oracle": {
+        "production": "satisfy-requirement-usage",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "satisfy-requirement-usage.svg",
+        "glyph_sha256": "791aec9bf18d10cf82b6ad28fc63091a716e5be40b0ff566f2619ca7dc27296e"
+      },
+      "expected": {
+        "metaclass": "SatisfyRequirementUsage",
+        "shape": "RequirementCard",
+        "stereotype": "«satisfy requirement»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-concern",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4BA7756011912016818C",
+        "P2A-8DE8BA6B8D5E728E5B7E",
+        "P2A-A75FB4AEAE868313DF8C"
+      ],
+      "oracle": {
+        "production": "concern",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "concern.svg",
+        "glyph_sha256": "1b7d6ff46b946fac82a8707ab25ceed65b83387015d8259e6d28152a0d9a95fd"
+      },
+      "expected": {
+        "metaclass": "ConcernUsage",
+        "shape": "ConstraintCard",
+        "stereotype": "«concern»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-concern-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-36DF460EBCB84A0AC2E0",
+        "P2A-892086DED0D67B130799",
+        "P2A-9D6A7BBCDE5620F2ECF7"
+      ],
+      "oracle": {
+        "production": "concern-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "concern-def.svg",
+        "glyph_sha256": "486363190392947a101e29a3a00df10715ec3800b7331b54cec9486c4dcc2058"
+      },
+      "expected": {
+        "metaclass": "ConcernDefinition",
+        "shape": "ConstraintCard",
+        "stereotype": "«concern def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-analysis",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-8E2A3DB29B05873D226E",
+        "P2A-A1525859400D09D3B735",
+        "P2A-A407A82FA72C14011CE6"
+      ],
+      "oracle": {
+        "production": "analysis",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "analysis.svg",
+        "glyph_sha256": "7c1e5039943492164796098b3f7471bfb484baec0d10f1fcad17591c9037965f"
+      },
+      "expected": {
+        "metaclass": "AnalysisCaseUsage",
+        "shape": "GenericElement",
+        "stereotype": "«analysis»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-analysis-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-0681306F4D0DD7547F2C",
+        "P2A-8C48CB1610A4124CCC85",
+        "P2A-E8BF778C4CDE712FEF83"
+      ],
+      "oracle": {
+        "production": "analysis-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "analysis-def.svg",
+        "glyph_sha256": "9c5b849137d019ff29a8bd7f3cf63d656ba5725f4a8ff627e1cf224b038de876"
+      },
+      "expected": {
+        "metaclass": "AnalysisCaseDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«analysis def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-verification",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-48B5DF7830AD210E0513",
+        "P2A-5001D644305A6FA274D6",
+        "P2A-720B618B8EBF48C9B5C0"
+      ],
+      "oracle": {
+        "production": "verification",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "verification.svg",
+        "glyph_sha256": "e157271b65528a94e13c56c182936fff9f51172a40d636e2f94dd68131dede09"
+      },
+      "expected": {
+        "metaclass": "VerificationCaseUsage",
+        "shape": "GenericElement",
+        "stereotype": "«verification»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-verification-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-0EBB5455FCD4838C1E64",
+        "P2A-4016251B7DA1223D7A13",
+        "P2A-EDACA8DC55A1461EE458"
+      ],
+      "oracle": {
+        "production": "verification-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "verification-def.svg",
+        "glyph_sha256": "c765fcf069da6e53e7d4b4f636dbb12b6240d13a7dd29a1de75607972b58dd77"
+      },
+      "expected": {
+        "metaclass": "VerificationCaseDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«verification def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-use-case",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-06B1ABB458D959D20D77",
+        "P2A-30DC924CC4B32276FF80",
+        "P2A-3895A596F76CA929131D"
+      ],
+      "oracle": {
+        "production": "use-case",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "use-case.svg",
+        "glyph_sha256": "6fdbe49704593cf6f194d96d5108d3b932f0d23b5668a156bbab29414a3aba92"
+      },
+      "expected": {
+        "metaclass": "UseCaseUsage",
+        "shape": "CaseOval",
+        "stereotype": "«use case»",
+        "outline": "ellipse",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-use-case-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-80E49F3B72C57F72A373",
+        "P2A-861F923488006C4ADA0B",
+        "P2A-D6CA9C461D6DA4772170"
+      ],
+      "oracle": {
+        "production": "use-case-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "use-case-def.svg",
+        "glyph_sha256": "282c42994bb7b34f2b81ebe8306a6a38be3fe12da7688c584811c8034f0c56ff"
+      },
+      "expected": {
+        "metaclass": "UseCaseDefinition",
+        "shape": "CaseOval",
+        "stereotype": "«use case def»",
+        "outline": "ellipse",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-include-use-case-usage",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-9DEE0768F49B803E5B88",
+        "P2A-D6A1A3F3486F0E84CD8B"
+      ],
+      "oracle": {
+        "production": "include-use-case-usage",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "include-use-case-usage.svg",
+        "glyph_sha256": "addfbbbecd4ec73df4158988498d583b1699c1dd1869a7d45c7be855f5f3f0c8"
+      },
+      "expected": {
+        "metaclass": "IncludeUseCaseUsage",
+        "shape": "CaseOval",
+        "stereotype": "«include use case»",
+        "outline": "ellipse",
+        "corner_radius": 0.0,
+        "stroke_width": "1.4",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-view",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-06AC348D3BAADF145A0A",
+        "P2A-63F20F94A1D35BB860BE",
+        "P2A-7834ECD22058498548C9",
+        "P2A-F040714B5DB4885054B3"
+      ],
+      "oracle": {
+        "production": "view",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "view.svg",
+        "glyph_sha256": "33e26724757e3b6c9ca051148835331d4763e39728d68423ae3e0ae9106f9d09"
+      },
+      "expected": {
+        "metaclass": "ViewUsage",
+        "shape": "GenericElement",
+        "stereotype": "«view»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-view-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-22F8F25F0D388F0DCBD5",
+        "P2A-430CF4667AA055A027C4",
+        "P2A-E4C57F1A00137BADD8E4"
+      ],
+      "oracle": {
+        "production": "view-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "view-def.svg",
+        "glyph_sha256": "55cc445e7b5ff6065c1e7f13a2ca5afaf8ee87a4278f2f6e58667ef91680c56e"
+      },
+      "expected": {
+        "metaclass": "ViewDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«view def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-viewpoint",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-40938D53D7596E24C74A",
+        "P2A-95CF8762509DFE76209D",
+        "P2A-BB8B174A97F33A98801F"
+      ],
+      "oracle": {
+        "production": "viewpoint",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "viewpoint.svg",
+        "glyph_sha256": "c212c76418197e05e44f5a5cb6d39fce9333d6d72ad74f9655534163331d260e"
+      },
+      "expected": {
+        "metaclass": "ViewpointUsage",
+        "shape": "GenericElement",
+        "stereotype": "«viewpoint»",
+        "outline": "rect",
+        "corner_radius": 10.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-viewpoint-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-23A3A3B6CDD46E7D4112",
+        "P2A-2410C682BAC9679C3B46",
+        "P2A-673584182D58A5A67435"
+      ],
+      "oracle": {
+        "production": "viewpoint-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "viewpoint-def.svg",
+        "glyph_sha256": "a8f9dd5040ab6d3de17f0e096a6c59b8ec2ba8a167755edafcbdce01c27231f9"
+      },
+      "expected": {
+        "metaclass": "ViewpointDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«viewpoint def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-metadata-def",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-808B33AE12A4F0E5B30C",
+        "P2A-80D37D26C24FFD46C6DE",
+        "P2A-F3F6FC2FB2200EC8F7BE"
+      ],
+      "oracle": {
+        "production": "metadata-def",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "metadata-def.svg",
+        "glyph_sha256": "e9baf1a6eeaf72d38ceec3171afa14e73b32b7fbfeb6985f63df2e31ae3da852"
+      },
+      "expected": {
+        "metaclass": "MetadataDefinition",
+        "shape": "GenericElement",
+        "stereotype": "«metadata def»",
+        "outline": "rect",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-metadata-feature-annotation-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-F1248B360D6C3A16D36D",
+        "P2A-FC70EF448514A9055DA3"
+      ],
+      "oracle": {
+        "production": "metadata-feature-annotation-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "metadata-feature-annotation-node.svg",
+        "glyph_sha256": "4aa3f08a0800f8f3bf16436ecff23f19e9045858f2a510a4332c068df942b373"
+      },
+      "expected": {
+        "metaclass": "MetadataUsage",
+        "shape": "CommentNote",
+        "stereotype": "«metadata»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.2",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-package-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-A51E96FD3D4325A525EC"
+      ],
+      "oracle": {
+        "production": "package-node",
+        "alternatives": [
+          "2"
+        ],
+        "glyph": "package-with-name-in-tab.svg",
+        "glyph_sha256": "f847f7174f5fa1fa1c2b862d5377005dbdedb2adeb66796be9bdbabbb9084f2c"
+      },
+      "expected": {
+        "metaclass": "Package",
+        "shape": "PackageFolder",
+        "stereotype": "«package»",
+        "outline": "path",
+        "corner_radius": 0.0,
+        "stroke_width": "1.3",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-comment-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-D04330643EE0508DE18F",
+        "P2A-DBA8C773C7CA9B4D3604"
+      ],
+      "oracle": {
+        "production": "comment-node",
+        "alternatives": [
+          "1",
+          "2"
+        ],
+        "glyph": "comment-with-keyword.svg",
+        "glyph_sha256": "bd8532de542ddcffb8c28744e001e61f05a5467853fd44fb2128fcf8a029252c"
+      },
+      "expected": {
+        "metaclass": "Comment",
+        "shape": "CommentNote",
+        "stereotype": "«comment»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.2",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "node-textual-representation-node",
+      "kind": "node",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_node_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-9E550C19FC615D803D0C",
+        "P2A-FED56EFA9D31C5D27E37"
+      ],
+      "oracle": {
+        "production": "textual-representation-node",
+        "alternatives": [
+          "1"
+        ],
+        "glyph": "textual-representation-node.svg",
+        "glyph_sha256": "8d8609e311eaabee9f19c43d2238c2df103466ef86ea8e588ab543bcca921341"
+      },
+      "expected": {
+        "metaclass": "TextualRepresentation",
+        "shape": "CommentNote",
+        "stereotype": "«rep»",
+        "outline": "polygon",
+        "corner_radius": 0.0,
+        "stroke_width": "1.2",
+        "bounds": {
+          "width": 240.0,
+          "height": 140.0
+        },
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-annotation",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-98DB669D00FEF2D08E07",
+        "P2A-D627BA12233D853D5248"
+      ],
+      "oracle": {
+        "production": "annotation-link",
+        "glyph": "annotation-link.svg",
+        "glyph_sha256": "a262bac1d09f7ec0fe863fdc810010c0c86fc9f96a2ea7cfad16841c2932119d"
+      },
+      "expected": {
+        "relationship": "Annotation",
+        "line": "dashed",
+        "arrow": "None",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-binding",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1A52D541ABDDE23C3976",
+        "P2A-7B933CB21F4555D7A085"
+      ],
+      "oracle": {
+        "production": "binding-connection",
+        "glyph": "binding-connection.svg",
+        "glyph_sha256": "8fdcb67c8865a0cc1dd2dfbb2e0722db825f5eec46b9e835cc3a1e8cfdc96239"
+      },
+      "expected": {
+        "relationship": "Binding",
+        "line": "solid",
+        "arrow": "None",
+        "label": "=",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-composition",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-7ECF20147074FC5AD287",
+        "P2A-818DB8A2F328AECA29E1"
+      ],
+      "oracle": {
+        "production": "composite-feature-membership",
+        "glyph": "composite-feature-membership.svg",
+        "glyph_sha256": "2ea6f0c806baccc3dee49834c5beb6d71f19d8300ceca66dccb6233bed8e9311"
+      },
+      "expected": {
+        "relationship": "Composition",
+        "line": "solid",
+        "arrow": "FilledDiamondStart",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-connection",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-25520D9EA27EBFCD70C4",
+        "P2A-3F4FF69B3754B3536011",
+        "P2A-BCB457EA5F2E765D28FF",
+        "P2A-E9EE9A10452B48FD05B2"
+      ],
+      "oracle": {
+        "production": "connection-graphical",
+        "glyph": "connection-graphical-1.svg",
+        "glyph_sha256": "cd9f4f0c320b352885a3d31d87730e84a5f4abae2d68362b46d67988083ea702"
+      },
+      "expected": {
+        "relationship": "Connection",
+        "line": "solid",
+        "arrow": "None",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-dependency",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-A5DFCADB290D842A5662",
+        "P2A-DA8C1353ACE2749C84FB"
+      ],
+      "oracle": {
+        "production": "binary-dependency",
+        "glyph": "binary-dependency.svg",
+        "glyph_sha256": "7fed7b63aa565d5a3bee278fde369202306c9b8fb03188bd124db21123fb6ab6"
+      },
+      "expected": {
+        "relationship": "Dependency",
+        "line": "dashed",
+        "arrow": "OpenV",
+        "label": "«dependency»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-feature-typing",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-0009CDE42B15B29D41D8",
+        "P2A-76D7B7762AE9063A0934"
+      ],
+      "oracle": {
+        "production": "definition",
+        "glyph": "definition.svg",
+        "glyph_sha256": "f0ac3aa0eb2e8340839aa741bf8a1c2c33912a7c640a5dc101b3955819cab36b"
+      },
+      "expected": {
+        "relationship": "FeatureTyping",
+        "line": "solid",
+        "arrow": "HollowTriangleColon",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-flow",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-36E030F2AA9F0C37639F",
+        "P2A-3B4F139DF51DD450752C",
+        "P2A-A731784E03B36A6CB18A"
+      ],
+      "oracle": {
+        "production": "flow",
+        "glyph": "flow.svg",
+        "glyph_sha256": "d2676de17616b70f5cb9f7b42e870d35e34a6c6892d7f1eff84f6a848ddc4946"
+      },
+      "expected": {
+        "relationship": "Flow",
+        "line": "solid",
+        "arrow": "FilledTriangle",
+        "label": "«flow»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-frame",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-69F4243736A36E858EFA",
+        "P2A-F5B6E0C9F3F70013CC68"
+      ],
+      "oracle": {
+        "production": "frame-edge",
+        "glyph": "frame-edge.svg",
+        "glyph_sha256": "b37f67f45850b6028112eb49093ca2559a7ac9a37ad435e9fa0ad076dfc05719"
+      },
+      "expected": {
+        "relationship": "Frame",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": "«frame»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-import",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-B98148AADCA2C9E3A3DA",
+        "P2A-C0235E337C8766048421"
+      ],
+      "oracle": {
+        "production": "import",
+        "glyph": "import.svg",
+        "glyph_sha256": "febc742fff88d732310faaa450bb1e1f2001252c554f71feffe813d3cff0d68d"
+      },
+      "expected": {
+        "relationship": "Import",
+        "line": "dashed",
+        "arrow": "OpenV",
+        "label": "«import»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-include",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-6EF1703252D0E4EED4E5",
+        "P2A-9E9E122D0BAB15DEC317"
+      ],
+      "oracle": {
+        "production": "include-use-case-relationship",
+        "glyph": "include-use-case-relationship.svg",
+        "glyph_sha256": "9405981cc78ea2a4cfa0092c5cba2ea0142caf6ff5453f0674decdfd54b39271"
+      },
+      "expected": {
+        "relationship": "Include",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": "«include»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-interface",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3DE1CD66034D5CCFCCC3",
+        "P2A-77664297B7081F3FCD74"
+      ],
+      "oracle": {
+        "production": "interface-connection",
+        "glyph": "interface-connection.svg",
+        "glyph_sha256": "596b47a6344c2a317f6291914727586f2ca89e18a75762c7097165fdd48d3000"
+      },
+      "expected": {
+        "relationship": "Interface",
+        "line": "solid",
+        "arrow": "None",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-membership",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-93D2B2B7D33D946129D6",
+        "P2A-A5F48BD2D130C0408475"
+      ],
+      "oracle": {
+        "production": "owned-membership",
+        "glyph": "owned-membership.svg",
+        "glyph_sha256": "e0e1ad18b46dc828af7b737d8f1187468507f8fbd1442cbc0716d13bdc73655a"
+      },
+      "expected": {
+        "relationship": "Membership",
+        "line": "solid",
+        "arrow": "CirclePlusStart",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-message",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-124F0357213D6A4C0662",
+        "P2A-F46F76376616B8AE81A9"
+      ],
+      "oracle": {
+        "production": "message",
+        "glyph": "message.svg",
+        "glyph_sha256": "802e77b3afe9502857575892224efbbf4ec22ccb473f776249f1426b425f5119"
+      },
+      "expected": {
+        "relationship": "Message",
+        "line": "solid",
+        "arrow": "FilledTriangle",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-reference-membership",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-1CFF91555739F593D5F7",
+        "P2A-3D9DC8E785095EC74E82"
+      ],
+      "oracle": {
+        "production": "noncomposite-feature-membership",
+        "glyph": "noncomposite-feature-membership.svg",
+        "glyph_sha256": "6abb110699d8519512c9d5ed99f46d60d548917547a9bb70f0a253a5c25a29b3"
+      },
+      "expected": {
+        "relationship": "ReferenceMembership",
+        "line": "solid",
+        "arrow": "HollowDiamondStart",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-reference-subsetting",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3CA99959F3FB3AE759C9",
+        "P2A-D7F5EE49E435AF235EED"
+      ],
+      "oracle": {
+        "production": "reference-subsetting",
+        "glyph": "reference-subsetting.svg",
+        "glyph_sha256": "58061724fed031b6325d0276aa9dcb4dafe6970638c48846a9e10eec5ed302ba"
+      },
+      "expected": {
+        "relationship": "ReferenceSubsetting",
+        "line": "solid",
+        "arrow": "HollowTriangleDoubleColon",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-redefinition",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5A805F580E6D637E6619",
+        "P2A-85E7C247CF807ABE29D7"
+      ],
+      "oracle": {
+        "production": "redefinition",
+        "glyph": "redefinition.svg",
+        "glyph_sha256": "d9571d47a7ce19dbb0e24a3cd4f04206d020dbd8c52104561ac52116b9ff3320"
+      },
+      "expected": {
+        "relationship": "Redefinition",
+        "line": "solid",
+        "arrow": "HollowTriangleBar",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-satisfy",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-298550605543EF31DEE0",
+        "P2A-2FBD9D0C61B4541125B7"
+      ],
+      "oracle": {
+        "production": "satisfy-edge",
+        "glyph": "satisfy-edge.svg",
+        "glyph_sha256": "01a55174a07413912042d09b796b0fc1814b6916f8cfc9a3adf9737b8fc3d0b9"
+      },
+      "expected": {
+        "relationship": "Satisfy",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": "«satisfy»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-specialization",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-66D323A9154F4786FB25",
+        "P2A-706F0ABCF3FBD08B249B"
+      ],
+      "oracle": {
+        "production": "subclassification",
+        "glyph": "subclassification.svg",
+        "glyph_sha256": "60da5be09a5f39f76a48e2479afe4752c5455dc9175ac42e675a3baa394c0d8e"
+      },
+      "expected": {
+        "relationship": "Specialization",
+        "line": "solid",
+        "arrow": "HollowTriangle",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-subsetting",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-98A175383E5820357562",
+        "P2A-C24D110E1282D81412C1"
+      ],
+      "oracle": {
+        "production": "subsetting",
+        "glyph": "subsetting.svg",
+        "glyph_sha256": "9db1e7ec4372d9bf0be18a3ff85be1219f005db3c8a50cd0e5af8e2d7879d24d"
+      },
+      "expected": {
+        "relationship": "Subsetting",
+        "line": "solid",
+        "arrow": "HollowTriangle",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-succession",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-3CBD96EB888F45DA55B9",
+        "P2A-758087FE1212307F4B1A"
+      ],
+      "oracle": {
+        "production": "aflow-succession",
+        "glyph": "aflow-succession.svg",
+        "glyph_sha256": "88e5f8a83ddad0aab89938e32f10baa1c0cc0256e5d2604c9908159c798018d6"
+      },
+      "expected": {
+        "relationship": "Succession",
+        "line": "dashed",
+        "arrow": "OpenV",
+        "label": "«then»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-succession-flow",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-146560BB1FB4658D0CED",
+        "P2A-ED94F3CBB3278F5AEE25"
+      ],
+      "oracle": {
+        "production": "succession-flow",
+        "glyph": "succession-flow.svg",
+        "glyph_sha256": "2c944fe843623d6a471ec85084d03a3c3cd358fff42d8ec53c15862636d77eba"
+      },
+      "expected": {
+        "relationship": "SuccessionFlow",
+        "line": "dashed",
+        "arrow": "FilledTriangle",
+        "label": "«succession flow»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-transition",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-42651DE5A462FC524D95",
+        "P2A-5891D527B5A50FFE5B6E",
+        "P2A-6757CCE7FB871C849A6C",
+        "P2A-B46C053C865F60A0E31C"
+      ],
+      "oracle": {
+        "production": "transition",
+        "glyph": "transition-1.svg",
+        "glyph_sha256": "bc8fa02b6fbdb67cb7a73c368f7bd3bf80c844344c0bdfabe362aacb9b91678e"
+      },
+      "expected": {
+        "relationship": "Transition",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": null,
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-verify",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-AC21BCE86E4A77E67DED",
+        "P2A-ACC2E550EB452F42E50A"
+      ],
+      "oracle": {
+        "production": "verify-relationship",
+        "glyph": "verify-relationship.svg",
+        "glyph_sha256": "1cec6f5cf3d5b3b8327ec2630299ef1010d59ac678aaace6ea49e8b1333bbb92"
+      },
+      "expected": {
+        "relationship": "Verify",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": "«verify»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-allocate",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-023772127C01E2412C0F",
+        "P2A-EFED35219A6F6C67F543"
+      ],
+      "oracle": {
+        "production": "allocate-relationship",
+        "glyph": "allocate-relationship.svg",
+        "glyph_sha256": "495d61f4ddb609b80b719ef70421c761869489be2fcad29a8821523b79315f2f"
+      },
+      "expected": {
+        "relationship": "Allocate",
+        "line": "solid",
+        "arrow": "OpenV",
+        "label": "«allocate»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "edge-expose",
+      "kind": "edge",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_edge_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-6FF57EA897CF3323EC81"
+      ],
+      "oracle": {
+        "production": "expose-r",
+        "glyph": "expose-r.svg",
+        "glyph_sha256": "a78f98e9916af188829ef9ce19f8bae03163456911c97b377c33e9076d8d0fee"
+      },
+      "expected": {
+        "relationship": "Expose",
+        "line": "dashed",
+        "arrow": "OpenV",
+        "label": "«expose»",
+        "source_cardinalities": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target_cardinalities": [
+          "0..1",
+          "1",
+          "1..*",
+          "*"
+        ],
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-attributes-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-13D69169525C1F5FF3AF",
+        "P2A-5F8D8555D47D25263DC8",
+        "P2A-AC38DE83AD066F9A8E19"
+      ],
+      "oracle": {
+        "production": "attributes-compartment",
+        "glyph": "attributes-compartment.svg",
+        "glyph_sha256": "a3c46d022a1a5e6594f0caf3742274fb0f276fc0385a2c776cda889b93dd6b10"
+      },
+      "expected": {
+        "heading": "attributes",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-items-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4042E628F958520CEA0B",
+        "P2A-503D9FCB333BB376468D",
+        "P2A-98BC6D764506BD2FDD80"
+      ],
+      "oracle": {
+        "production": "items-compartment",
+        "glyph": "items-compartment.svg",
+        "glyph_sha256": "e9bf6b8251113e0cf24f3e4685d1017415a48e2161aacd0a83d27c685caf6982"
+      },
+      "expected": {
+        "heading": "items",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-parts-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5F4433D60E8580A71BA2",
+        "P2A-E31C8711B8AAEED0AA56",
+        "P2A-F4FD99A467FBB2DFBEF5"
+      ],
+      "oracle": {
+        "production": "parts-compartment",
+        "glyph": "parts-compartment.svg",
+        "glyph_sha256": "b9ec83661572a4e7a68947e7f76f5333f490bab04e50a038c93f0b88e2a55c85"
+      },
+      "expected": {
+        "heading": "parts",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-constraints-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-7B18C012412DBC798D2E",
+        "P2A-8E3443975A372BA095E2",
+        "P2A-E40EA1507FECB7CC69A4"
+      ],
+      "oracle": {
+        "production": "constraints-compartment",
+        "glyph": "constraints-compartment.svg",
+        "glyph_sha256": "a020449aa9c0a60d7012a29e20f241d95257a552e4dd315bfe9edd3399ce93a8"
+      },
+      "expected": {
+        "heading": "constraints",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-requirements-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-42BEFA8E763F6C7022A3",
+        "P2A-928B78BF48F4D3D58594",
+        "P2A-A94BFB737082F04C43C4"
+      ],
+      "oracle": {
+        "production": "requirements-compartment",
+        "glyph": "requirements-compartment.svg",
+        "glyph_sha256": "1fd81bc6a026e8e9b40c4ec84b3d83fa400fdcb12108257056f1c281f408ed57"
+      },
+      "expected": {
+        "heading": "requirements",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-actions-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4925B60CE7794A10F313",
+        "P2A-BAC5BF00BDB9B669E7C5",
+        "P2A-F7EDD65C99EEFF6A9092"
+      ],
+      "oracle": {
+        "production": "actions-compartment",
+        "glyph": "actions-compartment.svg",
+        "glyph_sha256": "8ec327065fdd4ed8c6cc3d354c6ddd7febbae9c18927338a2b214eaa2b310345"
+      },
+      "expected": {
+        "heading": "actions",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-states-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2C43144DF26FB66D20C8",
+        "P2A-4186BE7218AA14D1A4B8",
+        "P2A-49157A10908021499AA2"
+      ],
+      "oracle": {
+        "production": "states-compartment",
+        "glyph": "states-compartment.svg",
+        "glyph_sha256": "e896435914f5852df12f32a9f9875ba66dffefde4c76bce80a1c00e356594f32"
+      },
+      "expected": {
+        "heading": "states",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-documentation-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-422DEE02CD5189C90B82",
+        "P2A-59C1B7D1C811255E43C3",
+        "P2A-C55DE659F75F3A58DBEA"
+      ],
+      "oracle": {
+        "production": "documentation-compartment",
+        "glyph": "documentation-compartment.svg",
+        "glyph_sha256": "5d5bd4656695f2de3cddf662cd633bef9a5b7e5b8b6f6cf3760a4d9e9d955f1b"
+      },
+      "expected": {
+        "heading": "doc",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-subject-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-115DA30C462CA8C89B8C",
+        "P2A-A360203D023D5185453C",
+        "P2A-BEE2D0200128900760FA"
+      ],
+      "oracle": {
+        "production": "subject-compartment",
+        "glyph": "subject-compartment.svg",
+        "glyph_sha256": "d595c858501426b047f58a9659db3e107d370ca78e0cb7a17ec1f7050d1e35c4"
+      },
+      "expected": {
+        "heading": "subject",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-require-constraints-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-6CAAF6F416E1DE14004A",
+        "P2A-BEA72145309385B9275C",
+        "P2A-EA83B1031437F4ABDDA3"
+      ],
+      "oracle": {
+        "production": "require-constraints-compartment",
+        "glyph": "require-constraints-compartment.svg",
+        "glyph_sha256": "74ed1824b804f4d7489d7a11c6817a87e7316f86345d71c6c3286de4af65f212"
+      },
+      "expected": {
+        "heading": "require constraints",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-assume-constraints-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-604E63E4CB7603E50EA0",
+        "P2A-B6EFD91947E7BF80BCF8",
+        "P2A-CD8029EA20433B5C4F97"
+      ],
+      "oracle": {
+        "production": "assume-constraints-compartment",
+        "glyph": "assume-constraints-compartment.svg",
+        "glyph_sha256": "45e5b93311f2d898ae3eaf9943b5571f5171cbb9312d521b2ccf5baae4b757e6"
+      },
+      "expected": {
+        "heading": "assume constraints",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-actors-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5355BCF37AB631EFB8D8",
+        "P2A-6501EFB0561777045F98",
+        "P2A-DE0F346F1E4D8177C3C3"
+      ],
+      "oracle": {
+        "production": "actors-compartment",
+        "glyph": "actors-compartment.svg",
+        "glyph_sha256": "b432d1c1ee5cf89e4525194e612b4f53d91c87b644e6b37ab1127e2b58215ee7"
+      },
+      "expected": {
+        "heading": "actors",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-stakeholders-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-5ECFD4EB87D52F08BE05",
+        "P2A-981A6DD233FC2DEF812B",
+        "P2A-CAD326324CCEF47ADA12"
+      ],
+      "oracle": {
+        "production": "stakeholders-compartment",
+        "glyph": "stakeholders-compartment.svg",
+        "glyph_sha256": "9d5bf34270f18edd7e1928936fb2ca43a882782f1fa8c50ed92ad659850d1336"
+      },
+      "expected": {
+        "heading": "stakeholders",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-frames-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-2498B1D793C2E88FE50E",
+        "P2A-C371009394BDD6654A52",
+        "P2A-D0C06A461402B44498DD"
+      ],
+      "oracle": {
+        "production": "frames-compartment",
+        "glyph": "frames-compartment.svg",
+        "glyph_sha256": "5be71f7acf33a4d92036a0b28c00d96f5fdddbda00ff7f25638c6c7740936eaa"
+      },
+      "expected": {
+        "heading": "framed concerns",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-state-actions-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4B061159438B59B3B73D",
+        "P2A-C1B11F1E93165BE660F4",
+        "P2A-F5CEEAB8F56E27087696"
+      ],
+      "oracle": {
+        "production": "state-actions-compartment",
+        "glyph": "state-actions-compartment.svg",
+        "glyph_sha256": "87465e043f7746855f3d3eba35055f4d86ddf73b1740ea5fa7fcb7100fcc30f9"
+      },
+      "expected": {
+        "heading": "state actions",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-viewpoints-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-50B65CE6D2A181246BA0",
+        "P2A-5DD1140B3D60BEFFBA77",
+        "P2A-8E5991718FBF13558D9E"
+      ],
+      "oracle": {
+        "production": "viewpoints-compartment",
+        "glyph": "viewpoints-compartment.svg",
+        "glyph_sha256": "bb822e38f689dcd7a9728f7bb359b19e03a08a03e10b88e79918f301a84bdf8e"
+      },
+      "expected": {
+        "heading": "viewpoints",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-exposes-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-7C4A7A6D2EF9744100F3",
+        "P2A-A7EFC490528D9291EE7E",
+        "P2A-F67CEC7409CC08E26A23"
+      ],
+      "oracle": {
+        "production": "exposes-compartment",
+        "glyph": "exposes-compartment.svg",
+        "glyph_sha256": "6709376eeb288b9b3be9f507c087a1520492b1c2872c725c2b6c791d77f2dcf1"
+      },
+      "expected": {
+        "heading": "exposes",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-filters-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-4B11D793EF4559F35AF1",
+        "P2A-57A6EA63CB447D93F839",
+        "P2A-78F766437C43396D977F"
+      ],
+      "oracle": {
+        "production": "filters-compartment",
+        "glyph": "filters-compartment.svg",
+        "glyph_sha256": "20932f5f3ecf78b2ad27871abeef4f069285d9b704a59e736f3023aacf7e02e0"
+      },
+      "expected": {
+        "heading": "filters",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-rendering-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-95A5DBA3768D0DDD7775",
+        "P2A-A57FC46A3C316981D099",
+        "P2A-D3621C0EA6E982D99587"
+      ],
+      "oracle": {
+        "production": "rendering-compartment",
+        "glyph": "rendering-compartment.svg",
+        "glyph_sha256": "8d122d9967e8638a5c7f6b0d1742a842ec8726a81ed655b1a6ae50705182edc5"
+      },
+      "expected": {
+        "heading": "rendering",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "compartment-views-compartment",
+      "kind": "compartment",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_compartment_evidence_matches_pinned_oracle",
+      "requirement_ids": [
+        "P2A-27FE39526E9DBEA3A4B7",
+        "P2A-3D6C87E8CF45B55097EC",
+        "P2A-6C9865CD20342B568F8A"
+      ],
+      "oracle": {
+        "production": "views-compartment",
+        "glyph": "views-compartment.svg",
+        "glyph_sha256": "19cee735bef9ecff19a9bd5b13548fbb1b6005b5add2b591466bcf35f79203fc"
+      },
+      "expected": {
+        "heading": "views",
+        "entries": [
+          "first Ω entry",
+          "second 日本語 entry"
+        ],
+        "overflow_marker": "…",
+        "labels": []
+      }
+    },
+    {
+      "id": "cardinality-end-labels",
+      "kind": "cardinality",
+      "harness": "crates/syssur-export/tests/graphical_evidence.rs::requirement_keyed_cardinality_evidence_matches_exact_text",
+      "requirement_ids": [
+        "P2A-12F6E74BCC025E4068A5",
+        "P2A-3A9BEFBA1B297D32ED03",
+        "P2A-5434F67215D4C09119D6",
+        "P2A-6A1AB77A34EDDEBCDD6B",
+        "P2A-7BC25BED8BF0071E8D5B",
+        "P2A-7C54556A919B1FF58103"
+      ],
+      "oracle": {
+        "productions": [
+          "c-adornment",
+          "flow-label",
+          "message-label",
+          "param-label",
+          "port-label",
+          "proxy-label"
+        ]
+      },
+      "expected": {
+        "source": [
+          "0",
+          "1",
+          "0..1",
+          "1..*"
+        ],
+        "target": [
+          "*",
+          "1",
+          "1..*",
+          "0..1"
+        ],
+        "labels": []
+      }
+    }
+  ]
+}

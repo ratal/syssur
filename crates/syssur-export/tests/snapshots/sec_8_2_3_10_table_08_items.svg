@@ -30,7 +30,7 @@
     <text x="115.4" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Tank : Tank</text>
     <line x1="44.2" y1="70.0" x2="186.6" y2="70.0" stroke="#cbd5e1" stroke-width="1" />
     <text x="115.4" y="83.2" font-size="9.5" fill="#334155" text-anchor="middle">items</text>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <g class="graphical-compartment-entry" data-compartment="items-compartment">
     <text x="51.2" y="96.5" font-size="10.5" fill="#1e293b" text-anchor="start">item fuel : Fuel</text>
     </g>
     </g>

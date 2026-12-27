@@ -559,7 +559,7 @@ pub(crate) fn format_node_title(
     node: &syssur_layout::PositionedNode,
     meta: Option<&NodeMeta>,
 ) -> String {
-    match (
+    let base = match (
         meta.and_then(|m| m.type_name.as_deref()),
         meta.and_then(|m| m.specializes.as_deref()),
     ) {
@@ -567,6 +567,10 @@ pub(crate) fn format_node_title(
         (None, Some(sp)) if sp == node.label => format!(":>> {}", node.label),
         (None, Some(sp)) => format!("{} :> {sp}", node.label),
         (None, None) => node.label.clone(),
+    };
+    match meta.and_then(|m| m.multiplicity) {
+        Some(mult) => format!("{base} [{mult}]"),
+        None => base,
     }
 }
 

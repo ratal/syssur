@@ -1,6 +1,6 @@
 package 'System Behavior' {
-    import ScalarValues::*;
-    import StandardViewDefinitions::*;
+    private import ScalarValues::*;
+    private import StandardViewDefinitions::*;
 
     action 'Visitor Arrival Story' {
         attribute timeElapsed : Boolean;

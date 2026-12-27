@@ -402,6 +402,31 @@ async fn http_post_with_auth(
     (status, head.to_string(), payload.to_string())
 }
 
+async fn http_delete_with_auth(
+    addr: std::net::SocketAddr,
+    path: &str,
+    bearer: Option<&str>,
+) -> (u16, String, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth_line = bearer
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    let request =
+        format!("DELETE {path} HTTP/1.1\r\nHost: {addr}\r\n{auth_line}Connection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).await.unwrap();
+    let (head, payload) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_string(), payload.to_string())
+}
+
 #[tokio::test]
 async fn oidc_jwt_auth_enforces_http_and_ws_and_propagates_identity() {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -1466,7 +1491,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
             "aud": "syssur-server",
             "sub": sub,
             "iat": now.saturating_sub(10),
-            "exp": now + 600,
+            "exp": now + 3600,
             "name": uname,
             "preferred_username": uname,
             "roles": roles,
@@ -1500,6 +1525,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     let srv = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     // 1. POST /projects: Viewer gets 403, Editor gets 201
+    // PART3-E2E: project.create
     let create_proj = serde_json::json!({ "name": "RoverV2", "id": "rover-v2" }).to_string();
     let (st_v, _, _) = http_post_with_auth(
         addr,
@@ -1523,12 +1549,14 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     assert_eq!(proj["projectId"], "rover-v2");
 
     // 2. GET /projects, /projects/{id}, /branches, /tags, /commits
+    // PART3-E2E: project.list
     let (st, _, body) = http_get_with_auth(addr, "/api/omg/v2/projects", Some(&jwt_viewer)).await;
     assert_eq!(st, 200);
     assert!(body.contains("rover-v2"));
     let (st, _, _) =
         http_get_with_auth(addr, "/api/omg/v2/projects/rover-v2", Some(&jwt_viewer)).await;
     assert_eq!(st, 200);
+    // PART3-E2E: project.get
     let (st, _, body) = http_get_with_auth(
         addr,
         "/api/omg/v2/projects/rover-v2/branches",
@@ -1537,6 +1565,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     .await;
     assert_eq!(st, 200);
     assert!(body.contains("\"main\""));
+    // PART3-E2E: versioning.branches.list
     let (st, _, body) = http_get_with_auth(
         addr,
         "/api/omg/v2/projects/rover-v2/tags",
@@ -1545,6 +1574,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     .await;
     assert_eq!(st, 200);
     assert_eq!(body.trim(), "[]");
+    // PART3-E2E: versioning.tags.list
     let (st, _, _) = http_get_with_auth(
         addr,
         "/api/omg/v2/projects/rover-v2/commits",
@@ -1552,6 +1582,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     )
     .await;
     assert_eq!(st, 200);
+    // PART3-E2E: versioning.commits.list
 
     // 3. Set RBAC policy: Deny SecretPkg for tier1 suppliers, BlackBox PublicPkg
     let mut sup_pkgs = BTreeMap::new();
@@ -1583,6 +1614,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     assert_eq!(pst, 200);
 
     // 4. POST /commits: Viewer gets 403, Editor gets 201
+    // PART3-E2E: versioning.commit.create-plural
     let commit_payload = serde_json::json!({
         "description": "Add PublicPkg and SecretPkg",
         "files": {
@@ -1610,9 +1642,38 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     assert_eq!(cst_e, 201);
     let commit_val: serde_json::Value = serde_json::from_str(&cbody).unwrap();
     let cid = commit_val["@id"].as_str().unwrap();
+    let (commit_get_status, _, commit_get_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}"),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(commit_get_status, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&commit_get_body).unwrap()["@id"],
+        cid
+    );
+    // PART3-E2E: versioning.commit.get
+    let (restricted_delete_status, _, restricted_delete_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_supplier),
+        &serde_json::json!({"files":{"public.sysml":null}}).to_string(),
+    )
+    .await;
+    assert_eq!(restricted_delete_status, 403, "{restricted_delete_body}");
+    let (public_file_status, _, public_file_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{cid}"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(public_file_status, 200);
+    assert!(public_file_body.contains("public.sysml"));
 
     // 5. GET /commits/{cid}/elements with pagination + RBAC filtering
-    let (est, _, p1_body) = http_get_with_auth(
+    // PART3-E2E: navigation.elements
+    let (est, p1_headers, p1_body) = http_get_with_auth(
         addr,
         &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements?page[size]=2"),
         Some(&jwt_admin),
@@ -1621,6 +1682,33 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     assert_eq!(est, 200);
     let p1: Vec<serde_json::Value> = serde_json::from_str(&p1_body).unwrap();
     assert_eq!(p1.len(), 2);
+    assert!(p1_headers.to_ascii_lowercase().contains("link:"));
+    assert!(p1_headers.contains("rel=\"next\""));
+    let cursor = p1.last().unwrap()["@id"].as_str().unwrap();
+    let (page2_status, page2_headers, page2_body) = http_get_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/commits/{cid}/elements?page[size]=2&page[after]={cursor}"
+        ),
+        Some(&jwt_admin),
+    )
+    .await;
+    assert_eq!(page2_status, 200);
+    assert_ne!(page2_body, p1_body);
+    assert!(page2_headers.contains("rel=\"prev\""));
+    let page2_values: Vec<serde_json::Value> = serde_json::from_str(&page2_body).unwrap();
+    let before_cursor = page2_values[0]["@id"].as_str().unwrap();
+    let (before_status, before_headers, before_body) = http_get_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/commits/{cid}/elements?page[size]=2&page[before]={before_cursor}"
+        ),
+        Some(&jwt_admin),
+    )
+    .await;
+    assert_eq!(before_status, 200);
+    assert_eq!(before_body, p1_body);
+    assert!(before_headers.contains("rel=\"next\""));
 
     let (est_sup, _, sup_body) = http_get_with_auth(
         addr,
@@ -1640,6 +1728,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     )
     .await;
     assert_eq!(el_ok, 200);
+    // PART3-E2E: navigation.element
     let (el_hide, _, _) = http_get_with_auth(
         addr,
         &format!("/api/omg/v2/projects/rover-v2/commits/{cid}/elements/SecretPkg::ClassifiedCore"),
@@ -1657,6 +1746,7 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     .await;
     assert_eq!(rst, 200);
     assert!(rbody.contains("PublicPkg") && rbody.contains("SecretPkg"));
+    // PART3-E2E: navigation.roots
 
     let qbody = serde_json::json!({
         "where": { "property": "@type", "operator": "=", "value": "PartDefinition" },
@@ -1674,6 +1764,580 @@ async fn omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end() {
     let qvals: Vec<serde_json::Value> = serde_json::from_str(&qres).unwrap();
     assert!(qvals.iter().any(|v| v["name"] == "Chassis"));
     assert!(!qvals.iter().any(|v| v["name"] == "ClassifiedCore"));
+    // PART3-E2E: query.inline
+
+    // 7. Project update, branch/tag persistence, immutable changes, diff and merge
+    let (update_deny, _, _) = http_put_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2",
+        Some(&jwt_viewer),
+        r#"{"name":"Denied"}"#,
+    )
+    .await;
+    assert_eq!(update_deny, 403);
+    let (update_ok, _, updated_body) = http_put_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2",
+        Some(&jwt_editor),
+        r#"{"name":"Rover v2","description":"Part 3 lifecycle project"}"#,
+    )
+    .await;
+    assert_eq!(update_ok, 200);
+    assert!(updated_body.contains("Part 3 lifecycle project"));
+    // PART3-E2E: project.update
+
+    let branch_body = serde_json::json!({
+        "name": "feature-api",
+        "head": cid
+    })
+    .to_string();
+    let (branch_deny, _, _) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches",
+        Some(&jwt_viewer),
+        &branch_body,
+    )
+    .await;
+    assert_eq!(branch_deny, 403);
+    let (branch_status, _, branch_response) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches",
+        Some(&jwt_editor),
+        &branch_body,
+    )
+    .await;
+    assert_eq!(branch_status, 201);
+    let branch: serde_json::Value = serde_json::from_str(&branch_response).unwrap();
+    let branch_id = branch["@id"].as_str().unwrap();
+    assert_eq!(branch["head"]["@id"], cid);
+    // PART3-E2E: versioning.branch.create
+    let race_branch_status = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches",
+        Some(&jwt_editor),
+        &serde_json::json!({"name":"race-api","head":cid}).to_string(),
+    )
+    .await;
+    assert_eq!(race_branch_status.0, 201);
+    let race_branch: serde_json::Value = serde_json::from_str(&race_branch_status.2).unwrap();
+    let race_branch_id = race_branch["@id"].as_str().unwrap();
+    let race_a = serde_json::json!({
+        "description":"Concurrent A",
+        "branch":race_branch_id,
+        "files":{"race-a.sysml":"package RaceA;"}
+    })
+    .to_string();
+    let race_b = serde_json::json!({
+        "description":"Concurrent B",
+        "branch":race_branch_id,
+        "files":{"race-b.sysml":"package RaceB;"}
+    })
+    .to_string();
+    let (race_a_result, race_b_result) = tokio::join!(
+        http_post_with_auth(
+            addr,
+            "/api/omg/v2/projects/rover-v2/commits",
+            Some(&jwt_editor),
+            &race_a,
+        ),
+        http_post_with_auth(
+            addr,
+            "/api/omg/v2/projects/rover-v2/commits",
+            Some(&jwt_editor),
+            &race_b,
+        )
+    );
+    assert_eq!(race_a_result.0, 201, "{}", race_a_result.2);
+    assert_eq!(race_b_result.0, 201, "{}", race_b_result.2);
+    let race_a_commit: serde_json::Value = serde_json::from_str(&race_a_result.2).unwrap();
+    let race_b_commit: serde_json::Value = serde_json::from_str(&race_b_result.2).unwrap();
+    assert_ne!(race_a_commit["@id"], race_b_commit["@id"]);
+
+    let singular_commit_body = serde_json::json!({
+        "description": "Singular commit route",
+        "previousCommit": cid,
+        "branch": branch_id,
+        "change": [{
+            "identity": "singular-file",
+            "payload": {
+                "name": "singular.sysml",
+                "content": "package SingularPkg { part usage singularPart; }\n"
+            }
+        }]
+    })
+    .to_string();
+    let (singular_status, _, singular_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commit",
+        Some(&jwt_editor),
+        &singular_commit_body,
+    )
+    .await;
+    assert_eq!(singular_status, 201, "{singular_body}");
+    let singular: serde_json::Value = serde_json::from_str(&singular_body).unwrap();
+    let singular_commit_id = singular["@id"].as_str().unwrap();
+    // PART3-E2E: versioning.commit.create-singular
+
+    let feature_commit = serde_json::json!({
+        "description": "Add Part 3 semantic records",
+        "previousCommit": singular_commit_id,
+        "branch": branch_id,
+        "change": [
+            {
+                "identity": "feature-file",
+                "payload": {
+                    "name": "feature.sysml",
+                    "content": "package FeaturePkg { part usage featurePart : PublicPkg::Chassis; }\n"
+                }
+            },
+            {
+                "identity": "relationship-1",
+                "payload": {
+                    "@id": "relationship-1",
+                    "@type": "ExternalRelationship",
+                    "name": "External chassis evidence",
+                    "elementEnd": [{ "@id": "PublicPkg::Chassis" }],
+                    "externalDataEnd": [{ "@id": "https://evidence.example/chassis" }],
+                    "specification": "public evidence",
+                    "language": "en"
+                }
+            },
+            {
+                "identity": "secret-relationship-1",
+                "payload": {
+                    "@id": "secret-relationship-1",
+                    "@type": "ExternalRelationship",
+                    "name": "Classified evidence",
+                    "elementEnd": [{ "@id": "SecretPkg::ClassifiedCore" }],
+                    "externalDataEnd": [{ "@id": "https://evidence.example/classified" }],
+                    "specification": "restricted",
+                    "language": "en"
+                }
+            },
+            {
+                "identity": "usage-1",
+                "payload": {
+                    "@id": "usage-1",
+                    "@type": "ProjectUsage",
+                    "name": "Rover reuse",
+                    "usedProject": { "@id": "project:shared-library" },
+                    "usedProjectCommit": { "@id": "commit:shared-v1" }
+                }
+            }
+        ]
+    })
+    .to_string();
+    let (feature_status, _, feature_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_editor),
+        &feature_commit,
+    )
+    .await;
+    assert_eq!(feature_status, 201, "{feature_body}");
+    let feature: serde_json::Value = serde_json::from_str(&feature_body).unwrap();
+    let feature_commit_id = feature["@id"].as_str().unwrap();
+    assert_eq!(feature["previousCommit"][0]["@id"], singular_commit_id);
+    assert_eq!(feature["change"].as_array().unwrap().len(), 4);
+    // PART3-E2E: external-relationship.upsert
+    // PART3-E2E: project-usage.upsert
+
+    let (changes_status, _, changes_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}/changes?page[size]=2"),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(changes_status, 200);
+    let changes: Vec<serde_json::Value> = serde_json::from_str(&changes_body).unwrap();
+    assert_eq!(changes.len(), 2);
+    // PART3-E2E: versioning.changes.list
+    let (change_status, _, _) = http_get_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}/changes/{}",
+            changes[0]["@id"].as_str().unwrap()
+        ),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(change_status, 200);
+    // PART3-E2E: versioning.change.get
+    let (supplier_commit_status, _, supplier_commit_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(supplier_commit_status, 200);
+    assert!(supplier_commit_body.contains("relationship-1"));
+    assert!(!supplier_commit_body.contains("secret-relationship-1"));
+
+    let (diff_status, _, diff_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}/diff/{cid}"),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(diff_status, 200);
+    let diff: Vec<serde_json::Value> = serde_json::from_str(&diff_body).unwrap();
+    assert!(diff.iter().any(|change| change["name"] == "feature.sysml"));
+    // PART3-E2E: versioning.commit.diff
+    let (supplier_diff_status, _, supplier_diff_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}/diff/{cid}"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(supplier_diff_status, 200);
+    assert!(supplier_diff_body.contains("relationship-1"));
+    assert!(!supplier_diff_body.contains("secret-relationship-1"));
+
+    let (relationship_status, _, relationship_body) = http_get_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/commits/{feature_commit_id}/elements/PublicPkg::Chassis/relationships?direction=both"
+        ),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(relationship_status, 200);
+    assert!(relationship_body.contains("ExternalRelationship"));
+    assert!(relationship_body.contains("relationship-1"));
+    // PART3-E2E: navigation.relationships
+
+    let (tag_status, _, tag_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/tags",
+        Some(&jwt_editor),
+        &serde_json::json!({
+            "name": "v1",
+            "taggedCommit": feature_commit_id
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(tag_status, 201);
+    let tag: serde_json::Value = serde_json::from_str(&tag_body).unwrap();
+    assert_eq!(tag["taggedCommit"]["@id"], feature_commit_id);
+    // PART3-E2E: versioning.tag.create
+    let (tag_get, _, _) = http_get_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/tags/{}",
+            tag["@id"].as_str().unwrap()
+        ),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(tag_get, 200);
+    // PART3-E2E: versioning.tag.get
+
+    for name in ["conflict-left", "conflict-right"] {
+        let (status, _, body) = http_post_with_auth(
+            addr,
+            "/api/omg/v2/projects/rover-v2/branches",
+            Some(&jwt_editor),
+            &serde_json::json!({"name":name,"head":cid}).to_string(),
+        )
+        .await;
+        assert_eq!(status, 201, "{body}");
+    }
+    for (branch, content) in [
+        ("conflict-left", "package Conflict { part def Left; }"),
+        ("conflict-right", "package Conflict { part def Right; }"),
+    ] {
+        let (status, _, body) = http_post_with_auth(
+            addr,
+            "/api/omg/v2/projects/rover-v2/commits",
+            Some(&jwt_editor),
+            &serde_json::json!({
+                "description":format!("conflict {branch}"),
+                "previousCommit":cid,
+                "branch":branch,
+                "files":{"conflict.sysml":content}
+            })
+            .to_string(),
+        )
+        .await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let (conflict_status, _, conflict_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches/conflict-left/merge",
+        Some(&jwt_editor),
+        &serde_json::json!({"sourceBranch":"conflict-right"}).to_string(),
+    )
+    .await;
+    assert_eq!(conflict_status, 409, "{conflict_body}");
+    assert!(conflict_body.contains("conflict.sysml"));
+
+    let merge_body = serde_json::json!({
+        "sourceBranch": branch_id,
+        "description": "Merge feature-api"
+    })
+    .to_string();
+    let (merge_status, _, merge_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches/main/merge",
+        Some(&jwt_editor),
+        &merge_body,
+    )
+    .await;
+    assert_eq!(merge_status, 201, "{merge_body}");
+    let merged: serde_json::Value = serde_json::from_str(&merge_body).unwrap();
+    assert_eq!(merged["previousCommit"][0]["@id"], cid);
+    // PART3-E2E: versioning.branch.merge
+    let (main_status, _, main_body) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/branches/main",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(main_status, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&main_body).unwrap()["head"]["@id"],
+        merged["@id"]
+    );
+    // PART3-E2E: versioning.branch.get
+
+    // 8. Saved and inline query lifecycle returns ExternalRelationship and ProjectUsage.
+    let query_body = serde_json::json!({
+        "name": "external relationships",
+        "select": ["name", "elementEnd", "externalDataEnd"],
+        "scope": ["ExternalRelationship"],
+        "where": {
+            "property": "@type",
+            "operator": "=",
+            "value": "ExternalRelationship"
+        },
+        "orderBy": "name"
+    })
+    .to_string();
+    let (query_deny, _, _) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/queries",
+        Some(&jwt_viewer),
+        &query_body,
+    )
+    .await;
+    assert_eq!(query_deny, 403);
+    let (query_status, _, query_created_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/queries",
+        Some(&jwt_editor),
+        &query_body,
+    )
+    .await;
+    assert_eq!(query_status, 201);
+    let query: serde_json::Value = serde_json::from_str(&query_created_body).unwrap();
+    let query_id = query["@id"].as_str().unwrap();
+    // PART3-E2E: query.create
+    let (queries_status, _, queries_body) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/queries?page[size]=1",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(queries_status, 200);
+    assert!(queries_body.contains("external relationships"));
+    // PART3-E2E: query.list
+    let (query_get_status, _, query_get_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/queries/{query_id}"),
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(query_get_status, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&query_get_body).unwrap()["@id"],
+        query_id
+    );
+    // PART3-E2E: query.get
+
+    let (saved_results_status, _, saved_results_body) = http_get_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/queries/{query_id}/results"),
+        Some(&jwt_supplier),
+    )
+    .await;
+    assert_eq!(saved_results_status, 200);
+    assert!(saved_results_body.contains("ExternalRelationship"));
+    assert!(saved_results_body.contains("relationship-1"));
+    assert!(!saved_results_body.contains("secret-relationship-1"));
+    // PART3-E2E: query.results
+
+    let (query_put, _, query_put_body) = http_put_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/queries/{query_id}"),
+        Some(&jwt_editor),
+        r#"{"description":"updated query"}"#,
+    )
+    .await;
+    assert_eq!(query_put, 200);
+    assert!(query_put_body.contains("updated query"));
+    // PART3-E2E: query.update
+
+    let inline_usage = serde_json::json!({
+        "where": {
+            "property": "@type",
+            "operator": "=",
+            "value": "ProjectUsage"
+        }
+    })
+    .to_string();
+    let (inline_status, _, inline_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/query-results",
+        Some(&jwt_viewer),
+        &inline_usage,
+    )
+    .await;
+    assert_eq!(inline_status, 200);
+    assert!(inline_body.contains("ProjectUsage"));
+    assert!(inline_body.contains("usage-1"));
+    let (inline_get_status, _, inline_get_body) = http_get_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/query-results?where=%7B%22%40id%22%3A%22relationship-1%22%7D",
+        Some(&jwt_viewer),
+    )
+    .await;
+    assert_eq!(inline_get_status, 200);
+    assert!(inline_get_body.contains("relationship-1"));
+
+    // Delete both semantic records using null-payload DataVersion entries on the
+    // retained plural commit endpoint, then prove query execution no longer returns them.
+    let delete_records_body = serde_json::json!({
+        "description": "Delete Part 3 semantic records",
+        "previousCommit": merged["@id"],
+        "change": [
+            {
+                "identity": "relationship-1",
+                "payload": null
+            },
+            {
+                "identity": "usage-1",
+                "payload": null
+            }
+        ]
+    })
+    .to_string();
+    let (delete_records_status, _, delete_records_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/commits",
+        Some(&jwt_editor),
+        &delete_records_body,
+    )
+    .await;
+    assert_eq!(delete_records_status, 201, "{delete_records_body}");
+    let deleted_records_commit: serde_json::Value =
+        serde_json::from_str(&delete_records_body).unwrap();
+    let deleted_records_commit_id = deleted_records_commit["@id"].as_str().unwrap();
+    assert_eq!(
+        deleted_records_commit["change"].as_array().unwrap().len(),
+        2
+    );
+    let deleted_relationship_query = serde_json::json!({
+        "where": {
+            "property": "@type",
+            "operator": "=",
+            "value": "ExternalRelationship"
+        }
+    })
+    .to_string();
+    let (deleted_commit_relationships_status, _, deleted_commit_relationships_body) =
+        http_post_with_auth(
+            addr,
+            &format!(
+                "/api/omg/v2/projects/rover-v2/commits/{deleted_records_commit_id}/query-results"
+            ),
+            Some(&jwt_viewer),
+            &deleted_relationship_query,
+        )
+        .await;
+    assert_eq!(deleted_commit_relationships_status, 200);
+    let deleted_commit_relationships: Vec<serde_json::Value> =
+        serde_json::from_str(&deleted_commit_relationships_body).unwrap();
+    assert!(
+        !deleted_commit_relationships
+            .iter()
+            .any(|record| record["@id"] == "relationship-1"),
+        "deleted commit snapshot still contained relationship: {deleted_commit_relationships_body}"
+    );
+    let (deleted_relationships_status, _, deleted_relationships_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/query-results",
+        Some(&jwt_viewer),
+        &deleted_relationship_query,
+    )
+    .await;
+    assert_eq!(deleted_relationships_status, 200);
+    let deleted_relationships: Vec<serde_json::Value> =
+        serde_json::from_str(&deleted_relationships_body).unwrap();
+    assert!(
+        !deleted_relationships
+            .iter()
+            .any(|record| record["@id"] == "relationship-1"),
+        "head query still returned deleted relationship after {deleted_records_commit_id}: {deleted_relationships_body}"
+    );
+    let (deleted_usages_status, _, deleted_usages_body) = http_post_with_auth(
+        addr,
+        "/api/omg/v2/projects/rover-v2/query-results",
+        Some(&jwt_viewer),
+        &inline_usage,
+    )
+    .await;
+    assert_eq!(deleted_usages_status, 200);
+    let deleted_usages: Vec<serde_json::Value> =
+        serde_json::from_str(&deleted_usages_body).unwrap();
+    assert!(
+        !deleted_usages
+            .iter()
+            .any(|record| record["@id"] == "usage-1"),
+        "head query still returned deleted project usage: {deleted_usages_body}"
+    );
+    // PART3-E2E: external-relationship.delete
+    // PART3-E2E: project-usage.delete
+
+    let (delete_query, _, _) = http_delete_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/queries/{query_id}"),
+        Some(&jwt_editor),
+    )
+    .await;
+    assert_eq!(delete_query, 204);
+    // PART3-E2E: query.delete
+    let (tag_delete, _, _) = http_delete_with_auth(
+        addr,
+        &format!(
+            "/api/omg/v2/projects/rover-v2/tags/{}",
+            tag["@id"].as_str().unwrap()
+        ),
+        Some(&jwt_editor),
+    )
+    .await;
+    assert_eq!(tag_delete, 204);
+    // PART3-E2E: versioning.tag.delete
+    let (branch_delete, _, _) = http_delete_with_auth(
+        addr,
+        &format!("/api/omg/v2/projects/rover-v2/branches/{branch_id}"),
+        Some(&jwt_editor),
+    )
+    .await;
+    assert_eq!(branch_delete, 204);
+    // PART3-E2E: versioning.branch.delete
+
+    // 9. Project deletion requires Editor and removes the persisted project.
+    let (delete_project_deny, _, _) =
+        http_delete_with_auth(addr, "/api/omg/v2/projects/rover-v2", Some(&jwt_viewer)).await;
+    assert_eq!(delete_project_deny, 403);
+    let (delete_project, _, _) =
+        http_delete_with_auth(addr, "/api/omg/v2/projects/rover-v2", Some(&jwt_editor)).await;
+    assert_eq!(delete_project, 204);
+    // PART3-E2E: project.delete
+    let (deleted_get, _, _) =
+        http_get_with_auth(addr, "/api/omg/v2/projects/rover-v2", Some(&jwt_viewer)).await;
+    assert_eq!(deleted_get, 404);
 
     srv.abort();
     let _ = std::fs::remove_dir_all(&root);

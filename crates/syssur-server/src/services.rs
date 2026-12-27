@@ -39,6 +39,10 @@ impl RoomService {
         self.rooms.lock().await.keys().cloned().collect()
     }
 
+    pub(crate) async fn evict(&self, project_id: &str) {
+        self.rooms.lock().await.remove(project_id);
+    }
+
     #[cfg(test)]
     pub(crate) async fn len(&self) -> usize {
         self.rooms.lock().await.len()

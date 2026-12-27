@@ -149,7 +149,7 @@ pub const OMG_8_3_METACLASS_SPECS: &[MetaclassSpec] = &[
         "EnumerationDefinition",
         true,
         NodeShape::GenericElement,
-        "«enumeration def»",
+        "«enum def»",
     ),
     node_spec(
         "EnumerationUsage",
@@ -256,7 +256,7 @@ pub const OMG_8_3_METACLASS_SPECS: &[MetaclassSpec] = &[
         "AllocationUsage",
         false,
         NodeShape::GenericElement,
-        "«allocate»",
+        "«allocation»",
         true,
     ),
     // Flows (8.2.3.16)
@@ -337,7 +337,7 @@ pub const OMG_8_3_METACLASS_SPECS: &[MetaclassSpec] = &[
         "ExhibitStateUsage",
         false,
         NodeShape::StateBox,
-        "«exhibit state»",
+        "«exhibit-state»",
     ),
     edge_or_node_spec(
         "TransitionUsage",

@@ -371,6 +371,7 @@ def build_blockers(
     evidence = {
         "graphical_strict_audit": graphical,
         "textual": textual,
+        "semantic_phase4": requirements["crosschecks"]["phase4_semantic"],
         "semantic_xmi": semantic,
         "library": libraries,
         "production": production_summary,

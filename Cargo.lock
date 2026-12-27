@@ -5693,7 +5693,6 @@ dependencies = [
 [[package]]
 name = "sysmlv2-syntax"
 version = "0.14.0"
-source = "git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#15baacf60668eb8cb88a494005c5ff7058b35103"
 dependencies = [
  "serde",
 ]

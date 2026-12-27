@@ -1,0 +1,598 @@
+{
+  "schema_version": 1,
+  "specification": "OMG Systems Modeling API and Services Part 3 REST/HTTP PSM",
+  "base_prefix": "/api/omg/v2",
+  "route_source": "crates/syssur-server/src/main.rs",
+  "e2e_source": "crates/syssur-server/src/tests.rs",
+  "e2e_test": "omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end",
+  "family_counts": {
+    "ProjectService": 5,
+    "ElementNavigation": 4,
+    "ProjectDataVersioning": 16,
+    "QueryService": 7,
+    "ExternalRelationship": 2,
+    "ProjectUsage": 2
+  },
+  "operations": [
+    {
+      "id": "project.list",
+      "family": "ProjectService",
+      "name": "List projects",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects",
+          "handler": "omg_api::list_projects"
+        }
+      ],
+      "e2e_marker": "project.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project.create",
+      "family": "ProjectService",
+      "name": "Create project",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects",
+          "handler": "omg_api::create_project"
+        }
+      ],
+      "e2e_marker": "project.create",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project.get",
+      "family": "ProjectService",
+      "name": "Get project",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}",
+          "handler": "omg_api::get_project"
+        }
+      ],
+      "e2e_marker": "project.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project.update",
+      "family": "ProjectService",
+      "name": "Update project",
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/omg/v2/projects/{project_id}",
+          "handler": "omg_api::update_project"
+        }
+      ],
+      "e2e_marker": "project.update",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project.delete",
+      "family": "ProjectService",
+      "name": "Delete project",
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/omg/v2/projects/{project_id}",
+          "handler": "omg_api::delete_project"
+        }
+      ],
+      "e2e_marker": "project.delete",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "navigation.elements",
+      "family": "ElementNavigation",
+      "name": "List commit elements",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements",
+          "handler": "omg_api::list_elements"
+        }
+      ],
+      "e2e_marker": "navigation.elements",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "navigation.element",
+      "family": "ElementNavigation",
+      "name": "Get commit element",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements/{element_id}",
+          "handler": "omg_api::get_element"
+        }
+      ],
+      "e2e_marker": "navigation.element",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "navigation.roots",
+      "family": "ElementNavigation",
+      "name": "List commit roots",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/roots",
+          "handler": "omg_api::list_roots"
+        }
+      ],
+      "e2e_marker": "navigation.roots",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "navigation.relationships",
+      "family": "ElementNavigation",
+      "name": "List element relationships",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements/{element_id}/relationships",
+          "handler": "omg_api::list_element_relationships"
+        }
+      ],
+      "e2e_marker": "navigation.relationships",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.commits.list",
+      "family": "ProjectDataVersioning",
+      "name": "List commits",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::list_commits"
+        }
+      ],
+      "e2e_marker": "versioning.commits.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.commit.get",
+      "family": "ProjectDataVersioning",
+      "name": "Get commit",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}",
+          "handler": "omg_api::get_commit"
+        }
+      ],
+      "e2e_marker": "versioning.commit.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.commit.create-singular",
+      "family": "ProjectDataVersioning",
+      "name": "Create commit",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commit",
+          "handler": "omg_api::create_commit"
+        }
+      ],
+      "e2e_marker": "versioning.commit.create-singular",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.commit.create-plural",
+      "family": "ProjectDataVersioning",
+      "name": "Create commit with plural compatibility route",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::create_commit"
+        }
+      ],
+      "e2e_marker": "versioning.commit.create-plural",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.changes.list",
+      "family": "ProjectDataVersioning",
+      "name": "List commit changes",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/changes",
+          "handler": "omg_api::list_changes"
+        }
+      ],
+      "e2e_marker": "versioning.changes.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.change.get",
+      "family": "ProjectDataVersioning",
+      "name": "Get commit change",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/changes/{change_id}",
+          "handler": "omg_api::get_change"
+        }
+      ],
+      "e2e_marker": "versioning.change.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.branches.list",
+      "family": "ProjectDataVersioning",
+      "name": "List branches",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/branches",
+          "handler": "omg_api::list_branches"
+        }
+      ],
+      "e2e_marker": "versioning.branches.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.branch.get",
+      "family": "ProjectDataVersioning",
+      "name": "Get branch",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/branches/{branch_id}",
+          "handler": "omg_api::get_branch"
+        }
+      ],
+      "e2e_marker": "versioning.branch.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.branch.create",
+      "family": "ProjectDataVersioning",
+      "name": "Create branch",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/branches",
+          "handler": "omg_api::create_branch"
+        }
+      ],
+      "e2e_marker": "versioning.branch.create",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.branch.delete",
+      "family": "ProjectDataVersioning",
+      "name": "Delete branch",
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/omg/v2/projects/{project_id}/branches/{branch_id}",
+          "handler": "omg_api::delete_branch"
+        }
+      ],
+      "e2e_marker": "versioning.branch.delete",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.tags.list",
+      "family": "ProjectDataVersioning",
+      "name": "List tags",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/tags",
+          "handler": "omg_api::list_tags"
+        }
+      ],
+      "e2e_marker": "versioning.tags.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.tag.get",
+      "family": "ProjectDataVersioning",
+      "name": "Get tag",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/tags/{tag_id}",
+          "handler": "omg_api::get_tag"
+        }
+      ],
+      "e2e_marker": "versioning.tag.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.tag.create",
+      "family": "ProjectDataVersioning",
+      "name": "Create tag",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/tags",
+          "handler": "omg_api::create_tag"
+        }
+      ],
+      "e2e_marker": "versioning.tag.create",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.tag.delete",
+      "family": "ProjectDataVersioning",
+      "name": "Delete tag",
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/omg/v2/projects/{project_id}/tags/{tag_id}",
+          "handler": "omg_api::delete_tag"
+        }
+      ],
+      "e2e_marker": "versioning.tag.delete",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.branch.merge",
+      "family": "ProjectDataVersioning",
+      "name": "Merge branch",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/branches/{branch_id}/merge",
+          "handler": "omg_api::merge_branch"
+        }
+      ],
+      "e2e_marker": "versioning.branch.merge",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "versioning.commit.diff",
+      "family": "ProjectDataVersioning",
+      "name": "Diff commits",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/diff",
+          "handler": "omg_api::commit_diff"
+        },
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/diff/{target_commit_id}",
+          "handler": "omg_api::commit_diff_to"
+        }
+      ],
+      "e2e_marker": "versioning.commit.diff",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.list",
+      "family": "QueryService",
+      "name": "List queries",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/queries",
+          "handler": "omg_api::list_queries"
+        }
+      ],
+      "e2e_marker": "query.list",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.create",
+      "family": "QueryService",
+      "name": "Create query",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/queries",
+          "handler": "omg_api::create_query"
+        }
+      ],
+      "e2e_marker": "query.create",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.get",
+      "family": "QueryService",
+      "name": "Get query",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/queries/{query_id}",
+          "handler": "omg_api::get_query"
+        }
+      ],
+      "e2e_marker": "query.get",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.update",
+      "family": "QueryService",
+      "name": "Update query",
+      "routes": [
+        {
+          "method": "PUT",
+          "path": "/api/omg/v2/projects/{project_id}/queries/{query_id}",
+          "handler": "omg_api::update_query"
+        }
+      ],
+      "e2e_marker": "query.update",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.delete",
+      "family": "QueryService",
+      "name": "Delete query",
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/api/omg/v2/projects/{project_id}/queries/{query_id}",
+          "handler": "omg_api::delete_query"
+        }
+      ],
+      "e2e_marker": "query.delete",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.results",
+      "family": "QueryService",
+      "name": "Get saved query results",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/queries/{query_id}/results",
+          "handler": "omg_api::get_query_results"
+        }
+      ],
+      "e2e_marker": "query.results",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "query.inline",
+      "family": "QueryService",
+      "name": "Execute inline query results",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/query-results",
+          "handler": "omg_api::get_query_results_commit"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits/{commit_id}/query-results",
+          "handler": "omg_api::post_query_results_commit"
+        },
+        {
+          "method": "GET",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::get_query_results_project"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::post_query_results_project"
+        }
+      ],
+      "e2e_marker": "query.inline",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "external-relationship.upsert",
+      "family": "ExternalRelationship",
+      "name": "Create/update external relationship through DataVersion commit and query",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::create_commit"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::post_query_results_project"
+        }
+      ],
+      "e2e_marker": "external-relationship.upsert",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "external-relationship.delete",
+      "family": "ExternalRelationship",
+      "name": "Delete external relationship through null-payload DataVersion commit and query",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::create_commit"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::post_query_results_project"
+        }
+      ],
+      "e2e_marker": "external-relationship.delete",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project-usage.upsert",
+      "family": "ProjectUsage",
+      "name": "Create/update project usage through DataVersion commit and query",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::create_commit"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::post_query_results_project"
+        }
+      ],
+      "e2e_marker": "project-usage.upsert",
+      "status": "verified",
+      "blocking": true
+    },
+    {
+      "id": "project-usage.delete",
+      "family": "ProjectUsage",
+      "name": "Delete project usage through null-payload DataVersion commit and query",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/commits",
+          "handler": "omg_api::create_commit"
+        },
+        {
+          "method": "POST",
+          "path": "/api/omg/v2/projects/{project_id}/query-results",
+          "handler": "omg_api::post_query_results_project"
+        }
+      ],
+      "e2e_marker": "project-usage.delete",
+      "status": "verified",
+      "blocking": true
+    }
+  ]
+}

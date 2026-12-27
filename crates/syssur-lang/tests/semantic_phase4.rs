@@ -1,7 +1,81 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use syssur_lang::SysmlEngine;
-use syssur_model::RelationshipKind;
+use syssur_model::{DiagnosticSeverity, RelationshipKind};
+
+const PHASE4_CASES: &str =
+    include_str!("../../../tools/omg-conformance/semantic_phase4_cases.json");
+
+#[test]
+fn registered_part2a_rules_have_positive_and_violating_fixtures() {
+    let registry: serde_json::Value = serde_json::from_str(PHASE4_CASES).unwrap();
+    let cases = registry["cases"].as_array().unwrap();
+    let mut rules = BTreeSet::new();
+    let mut positive_files = BTreeMap::new();
+    let mut violating_files = BTreeMap::new();
+    assert_eq!(cases.len(), 50, "Phase 4 exact-rule census changed");
+
+    for (index, case) in cases.iter().enumerate() {
+        let rule = case["rule"].as_str().unwrap();
+        assert!(rules.insert(rule), "duplicate Phase 4 rule {rule}");
+        assert!(
+            case["requirement_ids"]
+                .as_array()
+                .is_some_and(|ids| !ids.is_empty()),
+            "{rule}: no Part 2a requirement address"
+        );
+
+        let positive = case["positive"].as_str().unwrap();
+        let violating = case["violating"].as_str().unwrap();
+        assert_ne!(positive, violating, "{rule}: fixtures are not independent");
+        positive_files.insert(
+            format!("positive_{index:02}.sysml"),
+            positive.replacen("package P", &format!("package Phase4Positive{index:02}"), 1),
+        );
+        violating_files.insert(
+            format!("violating_{index:02}.sysml"),
+            violating.replacen(
+                "package P",
+                &format!("package Phase4Violating{index:02}"),
+                1,
+            ),
+        );
+    }
+
+    let positive_diagnostics = SysmlEngine::parse_workspace(&positive_files)
+        .graph
+        .diagnostics;
+    let violating_diagnostics = SysmlEngine::parse_workspace(&violating_files)
+        .graph
+        .diagnostics;
+    for (index, case) in cases.iter().enumerate() {
+        let rule = case["rule"].as_str().unwrap();
+        let positive_file = format!("positive_{index:02}.sysml");
+        let violating_file = format!("violating_{index:02}.sysml");
+        let positive_for_case: Vec<_> = positive_diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.span.file == positive_file)
+            .collect();
+        assert!(
+            positive_for_case
+                .iter()
+                .all(|diagnostic| diagnostic.severity != DiagnosticSeverity::Error),
+            "{rule}: positive fixture is not legal: {positive_for_case:?}"
+        );
+        assert!(
+            violating_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == violating_file)
+                .filter_map(|diagnostic| diagnostic.rule.as_deref())
+                .any(|observed| observed == rule),
+            "{rule}: violating fixture did not emit the exact registered rule: {:#?}",
+            violating_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == violating_file)
+                .collect::<Vec<_>>()
+        );
+    }
+}
 
 #[test]
 fn clause_84_semantic_families_are_observable_from_the_canonical_model() {

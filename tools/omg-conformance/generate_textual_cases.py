@@ -84,7 +84,14 @@ class ExpressionParser:
     def peek(self, value: str | None = None) -> bool:
         if self.position >= len(self.tokens):
             return False
-        return value is None or self.tokens[self.position].value == value
+        token = self.tokens[self.position]
+        if value is None:
+            return True
+        if token.value != value:
+            return False
+        return value not in {"|", "?", "*", "+", "(", ")", "[", "]", "{", "}"} or (
+            token.kind == "syntax"
+        )
 
     def take(self, expected: str | None = None) -> Token:
         if self.position >= len(self.tokens):
@@ -185,6 +192,81 @@ LEXICAL = {
     "STRING_CHARACTER": "t",
     "QualifiedName": "Generated",
     "ActionBody": ";",
+    "Identification": "Generated",
+    "FeatureIdentification": "Generated",
+    # The SysML grammar imports this symbol from the KerML grammar, while the
+    # production inventories are expanded independently.
+    "MetadataFeature": "@ Generated;",
+}
+
+COMPACT_PRODUCTIONS = {
+    "BASIC_NAME",
+    "UNRESTRICTED_NAME",
+    "DECIMAL_VALUE",
+    "EXPONENTIAL_VALUE",
+    "RealValue",
+    "STRING_VALUE",
+    "SINGLE_LINE_NOTE",
+    "MULTILINE_NOTE",
+    "REGULAR_COMMENT",
+}
+
+TERMINAL_ALTERNATIVE_SAMPLES = {
+    ("COMMENT_LINE_TEXT", 0): "line text",
+    ("LINE_TEXT", 0): "line text",
+    ("SINGLE_QUOTE", 0): "'",
+    ("STRING_CHARACTER", 0): "t",
+}
+
+EXPLICIT_CASE_SOURCES = {
+    (
+        "sysml-textual",
+        "AllocationDefinition",
+        1,
+    ): "allocation def Generated;\n",
+    (
+        "sysml-textual",
+        "ForVariableDeclaration",
+        1,
+    ): "action def X { for value in values { } }\n",
+    ("sysml-textual", "MetadataBody", 1): "@Generated;\n",
+    ("sysml-textual", "MetadataBody", 2): "@Generated { }\n",
+    (
+        "sysml-textual",
+        "MetadataBodyUsage",
+        1,
+    ): "@Generated { redefines Other; }\n",
+    (
+        "sysml-textual",
+        "MetadataBodyUsageMember",
+        1,
+    ): "@Generated { redefines Other; }\n",
+    ("sysml-textual", "MetadataUsage", 1): "@Generated;\n",
+    (
+        "sysml-textual",
+        "MetadataUsageDeclaration",
+        1,
+    ): "@Named : Generated;\n",
+    (
+        "kerml-textual",
+        "NonFeatureChainPrimaryArgument",
+        1,
+    ): "public import Generated [ Generated [ 0 ] ];\n",
+    (
+        "kerml-textual",
+        "NonFeatureChainPrimaryArgumentValue",
+        1,
+    ): "public import Generated [ Generated [ 0 ] ];\n",
+    (
+        "kerml-textual",
+        "OwnedExpressionReferenceMember",
+        1,
+    ): "public import Generated [ Generated ];\n",
+    (
+        "sysml-textual",
+        "IfNodeParameterMember",
+        1,
+    ): "action def X { if condition { } else if alternate { } }\n",
 }
 
 
@@ -238,12 +320,13 @@ class Grammar:
         node: tuple,
         force: dict[str, int] | None = None,
         active: tuple[str, ...] = (),
+        compact: bool = False,
     ) -> str:
         kind = node[0]
         if kind == "literal":
             return node[1]
         if kind == "sequence":
-            return self.join(node[1], force, active)
+            return self.join(node[1], force, active, compact)
         if kind == "choice":
             choices = node[1]
             selected = next(
@@ -262,12 +345,13 @@ class Grammar:
                 ],
                 force,
                 active,
+                compact,
             )
         if kind == "repeat":
             # Keep one occurrence when it carries a required forced branch.
             forced_below = bool(force and force.keys() & symbols(node[2]))
             return (
-                self.render(node[2], force, active)
+                self.render(node[2], force, active, compact)
                 if node[1] == "+" or forced_below
                 else ""
             )
@@ -276,7 +360,21 @@ class Grammar:
         if kind == "symbol":
             symbol = node[1]
             if force and symbol in force and symbol not in active:
-                return self.render_alternative(symbol, force[symbol], force, active)
+                remaining = dict(force)
+                selected = remaining.pop(symbol)
+                return self.render_alternative(symbol, selected, remaining, active)
+            if symbol in active and symbol in self.productions:
+                nonrecursive = [
+                    index
+                    for index, alternative in enumerate(self.productions[symbol])
+                    if not symbols(alternative) & set(active)
+                ]
+                if nonrecursive:
+                    selected = min(
+                        nonrecursive,
+                        key=lambda index: self.cost(self.productions[symbol][index]),
+                    )
+                    return self.render_alternative(symbol, selected, force, active)
             if symbol in LEXICAL:
                 return LEXICAL[symbol]
             if symbol in active:
@@ -289,13 +387,15 @@ class Grammar:
         children: tuple,
         force: dict[str, int] | None,
         active: tuple[str, ...],
+        compact: bool = False,
     ) -> str:
         pieces = [
-            self.render(child, force, active)
+            self.render(child, force, active, compact)
             for child in children
             if child[0] != "symbol" or child[1] not in {"ownedRelationship"}
         ]
-        return " ".join(piece for piece in pieces if piece).strip()
+        separator = "" if compact else " "
+        return separator.join(piece for piece in pieces if piece).strip()
 
     def cost(self, node: tuple, active: tuple[str, ...] = ()) -> int:
         kind = node[0]
@@ -348,10 +448,14 @@ class Grammar:
         force: dict[str, int] | None,
         active: tuple[str, ...],
     ) -> str:
+        sample = TERMINAL_ALTERNATIVE_SAMPLES.get((symbol, index))
+        if sample is not None:
+            return sample
         return self.render(
             self.productions[symbol][index],
             force=force,
             active=active + (symbol,),
+            compact=symbol in COMPACT_PRODUCTIONS,
         )
 
     def containing_alternatives(self, target: str) -> list[tuple[str, int]]:
@@ -405,9 +509,13 @@ def generate(release_dir: Path) -> dict:
         grammar = Grammar(inventory)
         for production in inventory["productions"]:
             for alternative in production["alternatives"]:
-                text = grammar.render_case(
-                    production["name"], alternative["index"] - 1
+                text = EXPLICIT_CASE_SOURCES.get(
+                    (source["id"], production["name"], alternative["index"])
                 )
+                if text is None:
+                    text = grammar.render_case(
+                        production["name"], alternative["index"] - 1
+                    )
                 entry = {
                     "id": case_id(
                         source["id"],

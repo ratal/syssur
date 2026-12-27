@@ -64,20 +64,33 @@ pub struct GraphicalScene {
     pub edges: BTreeMap<String, GraphicalEdge>,
 }
 
-fn compartment_production(heading: &str) -> String {
+pub(crate) fn compartment_production(heading: &str) -> String {
     let normalized = heading.trim().to_ascii_lowercase().replace([' ', '_'], "-");
     match normalized.as_str() {
         "entry" => "entry-action-1".to_string(),
         "do" => "do-action".to_string(),
         "exit" => "exit-action".to_string(),
         "docs" | "doc" | "documentation" => "documentation-compartment".to_string(),
+        "actors" => "actors-compartment".to_string(),
+        "assume-constraints" => "assume-constraints-compartment".to_string(),
+        "framed-concerns" | "frames" => "frames-compartment".to_string(),
+        "require-constraints" => "require-constraints-compartment".to_string(),
+        "state-actions" => "state-actions-compartment".to_string(),
+        "viewpoints" => "viewpoints-compartment".to_string(),
         value if value.ends_with("-compartment") => value.to_string(),
+        "items" => "items-compartment".to_string(),
+        "requirements" => "requirements-compartment".to_string(),
+        "subject" => "subject-compartment".to_string(),
+        "stakeholders" => "stakeholders-compartment".to_string(),
+        "rendering" => "rendering-compartment".to_string(),
+        "views" => "views-compartment".to_string(),
         value if !value.is_empty() => format!("{value}-compartment"),
         _ => "attributes-compartment".to_string(),
     }
 }
 
 fn compartments(meta: &NodeMeta) -> Vec<GraphicalCompartment> {
+    const MAX_VISIBLE_ENTRIES: usize = 18;
     let mut result = Vec::new();
     let mut section = "attributes-compartment".to_string();
     let mut entries: Vec<String> = Vec::new();
@@ -86,10 +99,12 @@ fn compartments(meta: &NodeMeta) -> Vec<GraphicalCompartment> {
             return;
         }
         let values = std::mem::take(entries);
+        let overflow = values.len() > MAX_VISIBLE_ENTRIES;
+        let visible_entries = values.iter().take(MAX_VISIBLE_ENTRIES).cloned().collect();
         result.push(GraphicalCompartment {
             production: production.to_string(),
-            visible_entries: values.clone(),
-            overflow: false,
+            visible_entries,
+            overflow,
             entries: values,
         });
     };
@@ -131,18 +146,21 @@ pub fn production_for_metaclass(metaclass: &str) -> Option<&'static str> {
         "WhileLoopActionUsage" => "while-loop-action-node",
         "ForLoopActionUsage" => "for-loop-action-node",
         "StateDefinition" => "state-def",
-        "StateUsage" | "ExhibitStateUsage" => "state",
+        "StateUsage" => "state",
+        "ExhibitStateUsage" => "exhibit-state-usage",
         "TransitionUsage" => "transition",
         "CalculationDefinition" => "calc-def",
         "CalculationUsage" => "calc",
         "ConstraintDefinition" => "constraint-def",
         "ConstraintUsage" | "AssertConstraintUsage" => "constraint",
         "RequirementDefinition" => "requirement-def",
-        "RequirementUsage" | "SatisfyRequirementUsage" => "requirement",
+        "RequirementUsage" => "requirement",
+        "SatisfyRequirementUsage" => "satisfy-requirement-usage",
         "ConcernDefinition" => "concern-def",
         "ConcernUsage" => "concern",
         "UseCaseDefinition" => "use-case-def",
-        "UseCaseUsage" | "IncludeUseCaseUsage" => "use-case",
+        "UseCaseUsage" => "use-case",
+        "IncludeUseCaseUsage" => "include-use-case-usage",
         "ViewDefinition" => "view-def",
         "ViewUsage" => "view",
         "MetadataDefinition" => "metadata-def",
@@ -217,7 +235,20 @@ pub fn build_graphical_scene(
                 element_id,
                 production: metaclass
                     .as_deref()
-                    .and_then(production_for_metaclass)
+                    .and_then(|value| {
+                        match (
+                            value,
+                            node_meta.map(|meta| meta.stereotype.as_str()).unwrap_or(""),
+                        ) {
+                            ("OccurrenceUsage", stereotype) if stereotype.contains("snapshot") => {
+                                Some("snapshot")
+                            }
+                            ("OccurrenceUsage", stereotype) if stereotype.contains("timeslice") => {
+                                Some("timeslice")
+                            }
+                            _ => production_for_metaclass(value),
+                        }
+                    })
                     .map(str::to_string),
                 metaclass,
                 shape: format!("{:?}", node.shape),

@@ -1,6 +1,6 @@
 package RoverSystem {
-    import Power::*;
-    import ChassisPkg::*;
+    private import Power::*;
+    private import ChassisPkg::*;
 
     requirement def <'REQ-01'> PowerBudgetReq {
         doc /* Rover powertrain must deliver at least 10 kW continuous power. */

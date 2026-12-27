@@ -292,16 +292,21 @@ pub(super) fn populate_filtered_structural_nodes(
                 };
                 let mut st_attrs = Vec::new();
                 if let Some(ref e) = st.entry_action {
-                    if e == "entry" {
-                        st_attrs.push("entry".to_string());
-                    } else {
+                    st_attrs.push("## state actions".to_string());
+                    if e != "entry" {
                         st_attrs.push(format!("entry / {e}"));
                     }
                 }
                 if let Some(ref d) = st.do_action {
+                    if !st_attrs.iter().any(|item| item == "## state actions") {
+                        st_attrs.push("## state actions".to_string());
+                    }
                     st_attrs.push(format!("do / {d}"));
                 }
                 if let Some(ref x) = st.exit_action {
+                    if !st_attrs.iter().any(|item| item == "## state actions") {
+                        st_attrs.push("## state actions".to_string());
+                    }
                     st_attrs.push(format!("exit / {x}"));
                 }
                 for feat in &st.owned_features {

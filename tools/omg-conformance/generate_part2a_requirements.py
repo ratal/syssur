@@ -21,17 +21,21 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 try:
+    from abstract_phase1_evidence import apply_evidence as apply_phase1_abstract_evidence
     from audit_identity import derive_toolkit, git, sha256
     from generate_production_coverage import SOURCES, parse_source
+    from graphical_notation_evidence import apply_evidence as apply_graphical_evidence
 except ModuleNotFoundError:
+    from .abstract_phase1_evidence import apply_evidence as apply_phase1_abstract_evidence
     from .audit_identity import derive_toolkit, git, sha256
     from .generate_production_coverage import SOURCES, parse_source
+    from .graphical_notation_evidence import apply_evidence as apply_graphical_evidence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RELEASE_DIR = REPO_ROOT / "SysML-v2-Release"
 DEFAULT_INVENTORY = Path(__file__).with_name("part2a_requirements.json")
 DEFAULT_REPORT = Path("target/omg-conformance/part2a_requirements.md")
-GENERATOR_VERSION = "1.2.0"
+GENERATOR_VERSION = "1.3.0"
 SCHEMA_VERSION = 1
 ALLOWED_STATUSES = (
     "verified",
@@ -176,8 +180,73 @@ def apply_phase5_evidence(requirements: list[dict]) -> None:
         ]
 
 
+def apply_phase4_evidence(
+    requirements: list[dict], registered_checks: set[str]
+) -> None:
+    """Apply only exact-rule semantic cases with positive and violating evidence."""
+    cases_path = Path(__file__).with_name("semantic_phase4_cases.json")
+    registry = json.loads(cases_path.read_text(encoding="utf-8"))
+    cases = registry.get("cases", [])
+    by_rule = {case["rule"]: case for case in cases}
+    if len(by_rule) != len(cases):
+        raise ValueError("Phase 4 evidence registry has duplicate rule names")
+    unknown_rules = sorted(set(by_rule) - registered_checks)
+    if unknown_rules:
+        raise ValueError(
+            "Phase 4 evidence registry has unregistered rule names: "
+            f"{unknown_rules}"
+        )
+    requirements_by_id = {item["id"]: item for item in requirements}
+    addressed: set[str] = set()
+    for rule, case in sorted(by_rule.items()):
+        requirement_ids = case.get("requirement_ids", [])
+        if not requirement_ids:
+            raise ValueError(f"Phase 4 rule {rule} has no requirement ID")
+        for requirement_id_value in requirement_ids:
+            requirement = requirements_by_id.get(requirement_id_value)
+            if requirement is None:
+                raise ValueError(
+                    f"Phase 4 rule {rule} addresses unknown requirement "
+                    f"{requirement_id_value}"
+                )
+            details = requirement.get("details", {})
+            actual_rule = details.get("constraint") or details.get(
+                "semantic_constraint"
+            )
+            if actual_rule != rule:
+                raise ValueError(
+                    f"Phase 4 requirement {requirement_id_value} is for "
+                    f"{actual_rule}, not {rule}"
+                )
+            addressed.add(requirement_id_value)
+            requirement["status"] = "verified"
+            requirement["status_reviewed"] = True
+            requirement["status_reason"] = (
+                "An independent legal fixture and a separate violating fixture "
+                "exercise this exact registered normative rule through Syssur's "
+                "syntax/semantic diagnostic dispatch. This verifies only the "
+                "bounded rule dispatch contract, not all semantics in the "
+                "owning clause."
+            )
+            requirement["implementation_evidence"] = [
+                {
+                    "id": "phase4-exact-normative-rule",
+                    "tests": [registry["harness"]],
+                    "scope": (
+                        "Exact rule identity, independent positive model with no "
+                        "error, independent violating model, and source-attributed "
+                        "diagnostic from the registered syntax or semantic pass."
+                    ),
+                    "registry": "tools/omg-conformance/semantic_phase4_cases.json",
+                    "rule": rule,
+                }
+            ]
+    if not addressed:
+        raise ValueError("Phase 4 evidence registry addressed no requirements")
+
+
 def apply_phase3_evidence(requirements: list[dict]) -> None:
-    """Record only the five graphical standard-view policies exercised end-to-end."""
+    """Record only the five exact graphical standard-view policies."""
     verified_views = {
         "GeneralView",
         "InterconnectionView",
@@ -186,33 +255,6 @@ def apply_phase3_evidence(requirements: list[dict]) -> None:
         "SequenceView",
     }
     for requirement in requirements:
-        production = requirement.get("details", {}).get("production")
-        if (
-            requirement["type"] == "graphical-compartment"
-            and isinstance(production, str)
-            and production.endswith("-compartment")
-        ):
-            requirement["status"] = "verified"
-            requirement["status_reviewed"] = True
-            requirement["status_reason"] = (
-                "The exact independent KGBNF compartment production is included in "
-                "the 130-entry reference census and passes native scene metadata, "
-                "SVG structure, Unicode/clipping bounds, and valid-SVG tests."
-            )
-            requirement["implementation_evidence"] = [
-                {
-                    "id": "phase3-all-normative-compartments",
-                    "tests": [
-                        "crates/syssur-export/tests/graphical_notation_conformance.rs::every_normative_compartment_has_native_and_svg_structure",
-                        "crates/syssur-export/tests/graphical_notation_conformance.rs::compartment_overflow_is_bounded_to_the_shape_and_keeps_quoted_unicode_text",
-                    ],
-                    "scope": (
-                        "Each of the 130 exact KGBNF *-compartment productions, "
-                        "including native entries and data-compartment SVG output."
-                    ),
-                }
-            ]
-            continue
         if (
             requirement["type"] != "standard-view"
             or requirement.get("details", {}).get("view") not in verified_views
@@ -351,15 +393,6 @@ def apply_phase2_evidence(requirements: list[dict]) -> None:
             )
             continue
         lexical = key in lexical_by_key
-        if lexical and key[1] == "WHITE_SPACE" and key[2] == 3:
-            requirement["status"] = "blocked-upstream"
-            requirement["status_reviewed"] = True
-            requirement["status_reason"] = (
-                "Open-MBEE lexer rejects required form-feed whitespace as an "
-                "unexpected character; the executable negative test records "
-                "the pinned-revision defect exactly."
-            )
-            continue
         if key not in generated_by_key and not lexical:
             requirement["status_reason"] = (
                 "Phase 2 found no valid RootNamespace derivation for this "
@@ -1256,6 +1289,13 @@ def build_inventory(
     syntax_check_path = toolkit_dir / "crates/sysmlv2-syntax/src/check.rs"
     model_check_path = toolkit_dir / "crates/sysmlv2-model/src/check.rs"
     registry, _ = parse_xmi_property_registry(property_path)
+    syntax_checks = parse_const_strings(
+        syntax_check_path, "IMPLEMENTED_NORMATIVE_VALIDATION_RULES"
+    )
+    semantic_checks = parse_const_strings(
+        model_check_path, "IMPLEMENTED_NORMATIVE_SEMANTIC_RULES"
+    )
+    registered_checks = sorted(set(syntax_checks + semantic_checks))
 
     pdf_path = release_dir / "doc/2a-OMG_Systems_Modeling_Language.pdf"
     pdf_text, pdf_input = extract_pdf_text(pdf_path)
@@ -1294,12 +1334,30 @@ def build_inventory(
         + corpus_requirements
     )
     apply_phase1_evidence(requirements)
+    abstract_phase1_path = Path(__file__).with_name("abstract_phase1_evidence.json")
+    abstract_phase1_registry = json.loads(
+        abstract_phase1_path.read_text(encoding="utf-8")
+    )
+    apply_phase1_abstract_evidence(requirements, abstract_phase1_registry)
     apply_phase2_evidence(requirements)
     apply_phase3_evidence(requirements)
+    graphical_evidence_path = Path(__file__).with_name(
+        "graphical_notation_evidence.json"
+    )
+    graphical_evidence_registry = json.loads(
+        graphical_evidence_path.read_text(encoding="utf-8")
+    )
+    apply_phase4_evidence(requirements, set(registered_checks))
     apply_phase5_evidence(requirements)
     apply_phase6_evidence(requirements)
     graphical_oracle_path = Path(__file__).with_name("graphical_oracles.json")
     graphical_oracles = json.loads(graphical_oracle_path.read_text(encoding="utf-8"))
+    apply_graphical_evidence(
+        requirements,
+        graphical_evidence_registry,
+        DEFAULT_INVENTORY,
+        graphical_oracle_path,
+    )
     textual_cases = json.loads(
         Path(__file__)
         .with_name("textual_production_cases.json")
@@ -1334,15 +1392,16 @@ def build_inventory(
         if owner and prop["name"] not in owner["properties"]:
             property_mismatches.append((prop["owner"], prop["name"]))
     abstract_constraint_names = {item["name"] for item in constraints}
-    syntax_checks = parse_const_strings(
-        syntax_check_path, "IMPLEMENTED_NORMATIVE_VALIDATION_RULES"
-    )
-    semantic_checks = parse_const_strings(
-        model_check_path, "IMPLEMENTED_NORMATIVE_SEMANTIC_RULES"
-    )
-    registered_checks = sorted(set(syntax_checks + semantic_checks))
     matching_checks = sorted(set(registered_checks) & abstract_constraint_names)
     ast_registry = parse_ast_registry(ast_path)
+    phase4_registry = json.loads(
+        Path(__file__)
+        .with_name("semantic_phase4_cases.json")
+        .read_text(encoding="utf-8")
+    )
+    phase4_rules = {item["rule"] for item in phase4_registry["cases"]}
+    phase4_unimplemented = sorted(set(registered_checks) - phase4_rules)
+    phase4_unaddressed_matches = sorted(set(matching_checks) - phase4_rules)
 
     source_inputs = [
         {
@@ -1364,6 +1423,9 @@ def build_inventory(
             production_evidence_path,
             graphical_oracle_path,
             Path(__file__).with_name("library_phase6_blockers.json"),
+            Path(__file__).with_name("semantic_phase4_cases.json"),
+            abstract_phase1_path,
+            graphical_evidence_path,
             generator_path,
             REPO_ROOT / "Cargo.lock",
         )
@@ -1511,6 +1573,54 @@ def build_inventory(
                 and item["type"] == "graphical-compartment"
                 for item in requirements
             ),
+            "requirement_keyed_case_count": graphical_evidence_registry[
+                "case_count"
+            ],
+            "requirement_keyed_verified_count": graphical_evidence_registry[
+                "addressed_requirement_count"
+            ],
+            "requirement_keyed_by_type": graphical_evidence_registry[
+                "addressed_by_type"
+            ],
+        },
+        "phase1_abstract": {
+            "entry_count": abstract_phase1_registry["entry_count"],
+            "counts_by_type": abstract_phase1_registry["counts"],
+            "verified_requirement_count": sum(
+                item["status"] == "verified"
+                and item["id"]
+                in {
+                    entry["requirement_id"]
+                    for entry in abstract_phase1_registry["entries"]
+                }
+                for item in requirements
+            ),
+            "excluded_relationships": len(
+                abstract_phase1_registry["exclusions"]
+            ),
+        },
+        "phase4_semantic": {
+            "case_count": len(phase4_registry["cases"]),
+            "syntax_rule_count": len(
+                set(syntax_checks) & phase4_rules
+            ),
+            "semantic_rule_count": len(
+                set(semantic_checks) & phase4_rules
+            ),
+            "verified_rule_count": len(phase4_rules & set(registered_checks)),
+            "verified_requirement_count": sum(
+                any(
+                    evidence.get("id") == "phase4-exact-normative-rule"
+                    for evidence in item.get("implementation_evidence", [])
+                )
+                and item["status"] == "verified"
+                for item in requirements
+            ),
+            "partial_rule_count": 0,
+            "registered_rule_count": len(registered_checks),
+            "registered_unimplemented_rule_count": len(phase4_unimplemented),
+            "registered_unimplemented_rules": phase4_unimplemented,
+            "part2a_matching_unaddressed_rules": phase4_unaddressed_matches,
         },
         "phase2_textual": {
             "generated_case_count": textual_cases["case_count"],
@@ -1580,11 +1690,11 @@ def build_inventory(
         "generator_version": GENERATOR_VERSION,
         "scope_note": (
             "Machine-generated requirements contract with narrowly reviewed Phase "
-            "1 canonical CRUD, Phase 2 executable textual evidence, and five Phase "
-            "3 standard-view policies. It is not a conformance certificate; "
-            "explicit partial, blocker, and unsupported cases do not assert full "
-            "abstract-syntax, textual, graphical, semantic, or interchange "
-            "conformance."
+            "1 canonical CRUD, Phase 2 executable textual evidence, five Phase 3 "
+            "standard-view policies, and bounded Phase 4 exact-rule diagnostic "
+            "evidence. It is not a conformance certificate; explicit partial, "
+            "blocker, and unsupported cases do not assert full abstract-syntax, "
+            "textual, graphical, semantic, or interchange conformance."
         ),
         "revision": {
             "release": release_revision,

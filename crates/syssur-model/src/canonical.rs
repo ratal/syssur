@@ -1023,9 +1023,14 @@ fn validate_property_value(
                     item.is_string()
                 } else if matches!(
                     spec.target.as_str(),
-                    "Integer" | "UnlimitedNatural" | "Natural"
+                    "Integer" | "UnlimitedNatural" | "Natural" | "Real"
                 ) {
                     item.is_number()
+                } else if spec.target.ends_with("Kind") {
+                    item.as_str().is_some_and(|candidate| {
+                        spec.enum_values.is_empty()
+                            || spec.enum_values.iter().any(|allowed| allowed == &candidate)
+                    })
                 } else {
                     is_reference_value(item)
                 }
@@ -1049,8 +1054,23 @@ fn populate_required_properties(
     element: &mut CanonicalElement,
     spec: &CanonicalMetaclassSpec,
 ) -> Result<(), CanonicalCrudError> {
+    for property in element.properties.keys() {
+        if spec
+            .properties
+            .get(property)
+            .is_some_and(|property_spec| property_spec.derived)
+        {
+            return Err(CanonicalCrudError {
+                code: "derived-property",
+                message: format!("derived property {}.{} is read-only", element.id, property),
+            });
+        }
+    }
     for (property, property_spec) in &spec.properties {
         if element.properties.contains_key(property) {
+            continue;
+        }
+        if property_spec.derived {
             continue;
         }
         if property == "elementId" {
@@ -1059,7 +1079,7 @@ fn populate_required_properties(
                 .insert(property.clone(), Value::String(element.id.clone()));
         } else if let Some(default) = &property_spec.default_json {
             element.properties.insert(property.clone(), default.clone());
-        } else if property_spec.lower > 0 && !property_spec.derived {
+        } else if property_spec.lower > 0 {
             return Err(CanonicalCrudError {
                 code: "required-property",
                 message: format!(
@@ -1409,6 +1429,40 @@ mod tests {
         assert_eq!(
             model.read("part").unwrap().properties["isAbstract"],
             json!(false)
+        );
+    }
+
+    #[test]
+    fn derived_defaults_are_not_written_as_owned_properties() {
+        let mut model = model();
+        model.register_property(
+            "PartDefinition",
+            CanonicalPropertySpec {
+                id: "isRequiredDerived".into(),
+                declaring_metaclass: "Definition".into(),
+                name: "isRequiredDerived".into(),
+                target: "Boolean".into(),
+                kind: CanonicalPropertyKind::Boolean,
+                derived: true,
+                lower: 1,
+                upper: Some(1),
+                unique: true,
+                ordered: false,
+                enum_values: Vec::new(),
+                storage_names: vec!["isRequiredDerived".into()],
+                default_json: Some(json!(true)),
+            },
+        );
+        model
+            .create(CanonicalElement::new("part", "PartDefinition"))
+            .unwrap();
+        assert!(
+            !model
+                .read("part")
+                .unwrap()
+                .properties
+                .contains_key("isRequiredDerived"),
+            "derived defaults must be represented only by derived readback"
         );
     }
 

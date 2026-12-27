@@ -36,6 +36,7 @@
     <polyline points="290.1,32.0 290.1,44.0 302.1,44.0" fill="none" stroke="#475569" stroke-width="1.1" />
     <text x="150.1" y="46.2" font-size="9.5" fill="#1d4ed8" text-anchor="start">«metadata»</text>
     <text x="150.1" y="62.0" font-size="10.5" fill="#1e293b" text-anchor="start">: SafetyTag</text>
+    <text x="150.1" y="75.5" font-size="10.5" fill="#1e293b" text-anchor="start">level = &quot;ASIL-D&quot;</text>
     </g>
   </g>
   <g id="ports">

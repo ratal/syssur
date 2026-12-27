@@ -76,7 +76,14 @@ jobs:
           python3 tools/omg-conformance/generate_graphical_oracles.py
           python3 tools/omg-conformance/generate_part2a_requirements.py --check
           python3 tools/omg-conformance/generate_part2b_requirements.py --check
+          python3 tools/omg-conformance/generate_part3_claim_certificate.py --check
           python3 -m unittest discover -s tools/omg-conformance/tests -v
+
+      - name: Run focused Part 3 REST/HTTP PSM conformance
+        if: matrix.suite == 'abstract-syntax-crud'
+        run: |
+          cargo test -p syssur-server \
+            omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end
 
       - name: Run focused Part 2b transformation infrastructure
         if: matrix.suite == 'abstract-syntax-crud'
@@ -160,6 +167,7 @@ jobs:
           python3 tools/omg-conformance/generate_graphical_oracles.py
           python3 tools/omg-conformance/generate_part2a_requirements.py --check
           python3 tools/omg-conformance/generate_part2b_requirements.py --check
+          python3 tools/omg-conformance/generate_part3_claim_certificate.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
           python3 -m unittest discover -s tools/omg-conformance/tests -v
 
@@ -174,6 +182,8 @@ jobs:
           cargo test -p syssur-export --test graphical_notation_conformance
           cargo test -p syssur-lang --test semantic_phase4
           cargo test -p syssur-lang --test interchange_phase5
+          cargo test -p syssur-server \
+            omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end
           set +e
           cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
           library_status=$?
@@ -236,5 +246,7 @@ jobs:
             target/omg-conformance/*
             tools/omg-conformance/part2a_requirements.json
             tools/omg-conformance/part2b_requirements.json
+            tools/omg-conformance/part3_requirements.json
+            tools/omg-conformance/part3_claim_certificate.json
             tools/omg-conformance/textual_production_blockers.json
             tools/omg-conformance/library_phase6_blockers.json

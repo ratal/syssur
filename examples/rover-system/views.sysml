@@ -1,14 +1,14 @@
 package RoverViews {
-    import RoverSystem::*;
-    import Power::*;
-    import ChassisPkg::*;
+    private import RoverSystem::*;
+    private import Power::*;
+    private import ChassisPkg::*;
 
-    view def StructuralBreakdown {
+    view StructuralBreakdown {
         expose RoverSystem::**;
         expose ChassisPkg::**;
     }
 
-    view def PowerInterfaceView {
+    view PowerInterfaceView {
         expose Power::**;
     }
 }

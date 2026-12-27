@@ -1,6 +1,6 @@
 package Requirements {
-    import StandardViewDefinitions::*;
-    import 'System Structure'::*;
+    private import StandardViewDefinitions::*;
+    private import 'System Structure'::*;
 
     requirement <'CH-01'> 'Chime Tone' {
         doc /* The chime tone shall consist of one second of higher pitch bell tone, followed by one second of lower pitch bell tone, followed by one second of silence. */

@@ -44,10 +44,9 @@ class Part2aClaimCertificateTests(unittest.TestCase):
         self.assertEqual(
             certificate["aggregate"]["status_counts"],
             {
-                "blocked-upstream": 1,
-                "partial": 204,
-                "unsupported": 2733,
-                "verified": 1392,
+                "partial": 94,
+                "unsupported": 2089,
+                "verified": 2147,
             },
         )
         self.assertTrue(
@@ -97,19 +96,30 @@ class Part2aClaimCertificateTests(unittest.TestCase):
             evidence["graphical_strict_audit"],
             {
                 "workspaces": 118,
-                "passed": 14,
-                "local_gap_workspaces": 104,
+                "passed": 15,
+                "local_gap_workspaces": 103,
                 "parse_errors": 0,
                 "exact_upstream_parse_diagnostics": 20,
-                "missing_elements": 2217,
-                "shape_mismatches": 10,
-                "missing_edges": 1,
+                "missing_elements": 2216,
+                "shape_mismatches": 0,
+                "missing_edges": 21,
                 "svg_errors": 0,
             },
         )
-        self.assertEqual(evidence["textual"]["verified"], 1247)
-        self.assertEqual(evidence["textual"]["unsupported"], 104)
-        self.assertEqual(evidence["textual"]["blocked_upstream"], 1)
+        self.assertEqual(evidence["textual"]["verified"], 1352)
+        self.assertEqual(evidence["textual"]["unsupported"], 0)
+        self.assertEqual(evidence["textual"]["blocked_upstream"], 0)
+        self.assertEqual(evidence["semantic_phase4"]["verified_rule_count"], 50)
+        self.assertEqual(evidence["semantic_phase4"]["verified_requirement_count"], 66)
+        self.assertEqual(evidence["semantic_phase4"]["partial_rule_count"], 0)
+        self.assertEqual(
+            len(evidence["semantic_phase4"]["registered_unimplemented_rules"]),
+            52,
+        )
+        self.assertEqual(
+            evidence["semantic_phase4"]["registered_unimplemented_rule_count"],
+            52,
+        )
         self.assertEqual(evidence["semantic_xmi"]["elements"]["missing"], 63343)
         self.assertEqual(evidence["semantic_xmi"]["elements"]["unexpected"], 22649)
         self.assertEqual(evidence["semantic_xmi"]["elements"]["mismatched"], 20)

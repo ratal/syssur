@@ -5,7 +5,7 @@ package ProductionCoverage {
         attribute def Distance;
         part def Component;
     }
-    import Types::*;
+    private import Types::*;
     alias PartAlias for Types::Component;
 
     dependency ComponentContract from PartAlias to Types::Component;

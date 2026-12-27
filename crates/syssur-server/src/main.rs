@@ -415,15 +415,42 @@ pub(crate) fn build_router_with_policy_and_state(
         )
         .route(
             "/api/omg/v2/projects/{project_id}",
-            get(omg_api::get_project).options(cors_preflight),
+            get(omg_api::get_project)
+                .put(omg_api::update_project)
+                .delete(omg_api::delete_project)
+                .options(cors_preflight),
         )
         .route(
             "/api/omg/v2/projects/{project_id}/branches",
-            get(omg_api::list_branches).options(cors_preflight),
+            get(omg_api::list_branches)
+                .post(omg_api::create_branch)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/branches/{branch_id}",
+            get(omg_api::get_branch)
+                .delete(omg_api::delete_branch)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/branches/{branch_id}/merge",
+            post(omg_api::merge_branch).options(cors_preflight),
         )
         .route(
             "/api/omg/v2/projects/{project_id}/tags",
-            get(omg_api::list_tags).options(cors_preflight),
+            get(omg_api::list_tags)
+                .post(omg_api::create_tag)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/tags/{tag_id}",
+            get(omg_api::get_tag)
+                .delete(omg_api::delete_tag)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commit",
+            post(omg_api::create_commit).options(cors_preflight),
         )
         .route(
             "/api/omg/v2/projects/{project_id}/commits",
@@ -434,6 +461,22 @@ pub(crate) fn build_router_with_policy_and_state(
         .route(
             "/api/omg/v2/projects/{project_id}/commits/{commit_id}",
             get(omg_api::get_commit).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/changes",
+            get(omg_api::list_changes).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/changes/{change_id}",
+            get(omg_api::get_change).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/diff",
+            get(omg_api::commit_diff).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/diff/{target_commit_id}",
+            get(omg_api::commit_diff_to).options(cors_preflight),
         )
         .route(
             "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements",
@@ -448,12 +491,37 @@ pub(crate) fn build_router_with_policy_and_state(
             get(omg_api::list_roots).options(cors_preflight),
         )
         .route(
+            "/api/omg/v2/projects/{project_id}/commits/{commit_id}/elements/{element_id}/relationships",
+            get(omg_api::list_element_relationships).options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/queries",
+            get(omg_api::list_queries)
+                .post(omg_api::create_query)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/queries/{query_id}",
+            get(omg_api::get_query)
+                .put(omg_api::update_query)
+                .delete(omg_api::delete_query)
+                .options(cors_preflight),
+        )
+        .route(
+            "/api/omg/v2/projects/{project_id}/queries/{query_id}/results",
+            get(omg_api::get_query_results).options(cors_preflight),
+        )
+        .route(
             "/api/omg/v2/projects/{project_id}/commits/{commit_id}/query-results",
-            post(omg_api::post_query_results_commit).options(cors_preflight),
+            get(omg_api::get_query_results_commit)
+                .post(omg_api::post_query_results_commit)
+                .options(cors_preflight),
         )
         .route(
             "/api/omg/v2/projects/{project_id}/query-results",
-            post(omg_api::post_query_results_project).options(cors_preflight),
+            get(omg_api::get_query_results_project)
+                .post(omg_api::post_query_results_project)
+                .options(cors_preflight),
         )
         .with_state(state.clone());
     (router, state)

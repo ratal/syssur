@@ -193,13 +193,18 @@ pub(super) fn render_misc_node(
                 stereo,
             );
             let body = meta.and_then(|m| m.doc.as_deref()).unwrap_or(&node.label);
-            for (i, line) in body.lines().take(5).enumerate() {
+            let mut lines: Vec<String> = Vec::new();
+            if !body.is_empty() {
+                lines.extend(body.lines().map(str::trim).map(str::to_string));
+            }
+            lines.extend(meta.into_iter().flat_map(|m| m.attributes.iter().cloned()));
+            for (i, line) in lines.iter().take(5).enumerate() {
                 svg_text(
                     out,
                     r.x + 8.0,
                     r.y + 21.0 + i as f32 * 13.5,
                     SvgTextStyle::normal(10.5, pal.attr_txt, "start"),
-                    &truncate_chars(line.trim(), 46),
+                    &truncate_chars(line, 46),
                 );
             }
         }

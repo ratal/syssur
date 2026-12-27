@@ -19,10 +19,10 @@ report.
 | Abstract syntax / metamodel | live release XMI inventory plus representative normalized semantic differential | partially evidenced |
 | Textual syntax | corpus parse diagnostics | broad parser usability evidence |
 | Graphical syntax | scene/SVG assertions, snapshots, visual gallery | partial implementation evidence |
-| Semantics | representative standard-library XMI facts and resolved-library comparison | partial normalized evidence |
+| Semantics | exact registered-rule positive/violating dispatch fixtures plus normalized standard-library XMI facts | bounded exact-rule evidence; not full semantic conformance |
 | Model interchange | normalized implied-XMI library differential (not arbitrary payload round-trip) | representative evidence |
 | Domain libraries | representative domain package in the XMI semantic differential | representative evidence |
-| REST/OSLC | outside scope | not evaluated |
+| REST/OSLC | Part 3 REST/HTTP PSM route and focused E2E registry for 36 operations across six service families | implementation evidence is machine-checked; this is not an independent full-normative conformance claim |
 | Part 2b transformation | 903 clause-qualified units, 897 structurally executable units, helper/library inventory, typed runtime properties, source preservation, certificate gate | partial; not fully conformant |
 
 ## Reports and scripts
@@ -50,7 +50,11 @@ report.
   library representations. `--check` regenerates this input set and fails if
   any pinned hash, census, identity, registry name, or checked-in artifact has
   drifted. Phase statuses are changed only by their explicitly registered
-  executable evidence. Phase 6 records all 94 text/XMI pairs, the 10 official
+  executable evidence. Phase 4 uses `semantic_phase4_cases.json` to address
+  each exercised Part 2a requirement ID with an independent legal and violating
+  fixture for the exact registered rule; registered names without a reviewed
+  behavior assertion remain unsupported and are cross-checked explicitly. Phase
+  6 records all 94 text/XMI pairs, the 10 official
   KPAR packages, source/diagnostic/UUID/root evidence, and exact revision-scoped
   external XMI blockers in `library_phase6_blockers.json`.
 - `generate_textual_cases.py` deterministically expands every textual BNF
@@ -87,6 +91,17 @@ report.
   dependencies, the failing Part 2a prerequisite, library validation drift,
   missing/non-zero suite evidence, and a dirty release worktree. `--require-full`
   is the Part 2b release gate.
+- `part3_requirements.json` is the operation-level Part 3 REST/HTTP PSM
+  registry. It records all 36 operations across ProjectService,
+  ElementNavigation, ProjectDataVersioning, QueryService,
+  ExternalRelationship, and ProjectUsage, including exact Axum method/path
+  bindings and the focused server E2E marker for each operation.
+- `generate_part3_claim_certificate.py` cross-checks every registry operation
+  against `syssur-server`'s route definitions and focused E2E markers. Any
+  missing route, missing method binding, missing marker, unverified operation,
+  or family-count drift is blocking. The checked-in certificate explicitly
+  limits this claim to route and E2E implementation evidence; it does not claim
+  independent full OMG conformance.
 - `generate_visual_gallery.py` emits a visual inventory; visual presence is not
   a normative conformance verdict.
 - `upstream_known_gaps.json` contains exact diagnostic fingerprints. It also
@@ -118,24 +133,27 @@ cargo test -p syssur-migrate --lib evaluator::tests
 cargo test -p syssur-migrate --test source_model
 python3 tools/omg-conformance/generate_part2a_claim_certificate.py
 python3 tools/omg-conformance/generate_part2b_claim_certificate.py
+python3 tools/omg-conformance/generate_part3_claim_certificate.py --check
+python3 -m unittest tools/omg-conformance/tests/test_part3_claim_certificate.py -v
 ```
 
-The Phase 2 pinned revision currently verifies 1,247 of 1,352 textual BNF
-alternatives; 104 remain unsupported and one is blocked upstream. The exact
-parser/formatter blocker inventory has 93 generated cases. The 20
-official-corpus ambiguous-reference sites remain exact revision/file/offset
-scoped blockers in `upstream_known_gaps.json`; form-feed whitespace is
-separately blocked by the upstream lexer.
+The Phase 2 pinned revision verifies all 1,352 textual BNF alternatives,
+including form-feed whitespace. The exact parser/formatter blocker inventory is
+empty. The 20 official-corpus ambiguous-reference sites remain exact
+revision/file/offset
+scoped blockers in `upstream_known_gaps.json`.
 
-Phase 3 currently verifies 130 exact compartment requirements and the five
-graphical standard views. The 902 graphical BNF alternatives, 271 distinct
-glyph-style requirements, stereotypes, cardinalities, and labels remain
-explicitly unsupported unless exact renderer evidence is registered. The
-independent inventory is complete, but inventory coverage is not a renderer
-conformance claim.
+Phase 3 currently verifies 292 exact requirement rows through 110
+requirement-keyed native-notation/SVG cases, plus the five graphical standard
+views. That evidence covers 112 BNF alternatives, 108 glyph styles,
+46 stereotypes, six cardinalities, and 20 compartments. The remaining 790 BNF
+alternatives, 163 glyph styles, all 336 composite labels, 26 stereotypes, 84 cardinalities,
+111 compartments, and three standard views remain unsupported. The independent
+inventory is complete, but inventory coverage is not a renderer conformance
+claim.
 
-The strict 118-workspace graphical audit currently passes 14 workspaces and has
-104 local-gap workspaces: 2,217 missing elements, 10 shape mismatches, and 23
+The strict 118-workspace graphical audit currently passes 15 workspaces and has
+103 local-gap workspaces: 2,216 missing elements, zero shape mismatches, and 21
 missing edges. The full 94-file semantic differential also retains missing,
 unexpected, and mismatched element/relationship facts. These are exact release
 blockers, not exceptions that may be counted as passing.

@@ -120,6 +120,70 @@ fn parses_rover_system_example_cleanly() {
 }
 
 #[test]
+fn syntax_validation_promotes_import_view_and_state_membership_errors() {
+    let invalid = BTreeMap::from([(
+        "invalid-memberships.sysml".to_string(),
+        r#"package InvalidMemberships {
+    import ScalarValues::*;
+    view def BadView {
+        expose InvalidMemberships::*;
+    }
+    state def BadState {
+        state Idle;
+        first Idle;
+    }
+}"#
+        .to_string(),
+    )]);
+    let diagnostics = SysmlEngine::parse_workspace(&invalid).graph.diagnostics;
+    assert!(
+        diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("an import must declare an explicit visibility")),
+        "implicit import visibility was not diagnosed: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic.rule.as_deref() == Some("validateExposeOwningNamespace")
+                && diagnostic.message.contains("view definition body")
+        }),
+        "expose in a view definition was not diagnosed by its normative rule: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("initial-node member (`first`) is not allowed in a state body")),
+        "initial node in a state body was not diagnosed: {diagnostics:?}"
+    );
+
+    let valid = BTreeMap::from([(
+        "valid-memberships.sysml".to_string(),
+        r#"package ValidMemberships {
+    private import ScalarValues::*;
+    state def GoodState {
+        entry; then Idle;
+        state Idle;
+    }
+    action def GoodAction {
+        action work;
+        first start then work;
+    }
+    view GoodView {
+        expose ValidMemberships::*;
+    }
+}"#
+        .to_string(),
+    )]);
+    let diagnostics = SysmlEngine::parse_workspace(&valid).graph.diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.severity != DiagnosticSeverity::Error),
+        "legal Part 2a membership forms produced errors: {diagnostics:?}"
+    );
+}
+
+#[test]
 fn parses_doorbell_system_example_cleanly() {
     let mut files = BTreeMap::new();
     files.insert(
@@ -215,8 +279,8 @@ fn parses_full_clause7_constructs_cleanly() {
         "clause7.sysml".into(),
         r#"
 package Clause7Demo {
-import ScalarValues::*;
-import StandardViewDefinitions::*;
+private import ScalarValues::*;
+private import StandardViewDefinitions::*;
 
 item def SignalPacket;
 attribute def MassKG;
@@ -238,7 +302,7 @@ part controller : BaseController {
 }
 
 state def ControllerStates {
-    first Off;
+    entry; then Off;
     state Off;
     state Active;
     transition first Off accept startCmd if true then Active;

@@ -1,5 +1,5 @@
 package 'System Structure' {
-    import StandardViewDefinitions::*;
+    private import StandardViewDefinitions::*;
 
     part 'Doorbell System' {
         part Button;

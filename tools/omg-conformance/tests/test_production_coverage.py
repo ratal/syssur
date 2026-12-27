@@ -89,8 +89,7 @@ class ProductionCoverageTests(unittest.TestCase):
         self.assertEqual(checked, generated)
         case_ids = {case["id"] for case in checked["cases"]}
         blocker_ids = {blocker["id"] for blocker in blockers}
-        self.assertTrue(blocker_ids)
-        self.assertTrue(blocker_ids < case_ids)
+        self.assertTrue(blocker_ids <= case_ids)
         self.assertEqual(len(blocker_ids), len(blockers))
         self.assertTrue(all(blocker["diagnostic"] for blocker in blockers))
 

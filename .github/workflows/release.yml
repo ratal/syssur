@@ -106,6 +106,7 @@ jobs:
           python3 tools/omg-conformance/generate_graphical_oracles.py
           python3 tools/omg-conformance/generate_part2a_requirements.py --check
           python3 tools/omg-conformance/generate_part2b_requirements.py --check
+          python3 tools/omg-conformance/generate_part3_claim_certificate.py --check
           python3 tools/omg-conformance/check_spec_coverage.py
           python3 -m unittest discover -s tools/omg-conformance/tests -v
           cargo test -p syssur-model canonical
@@ -113,6 +114,8 @@ jobs:
           cargo test -p syssur-export --test graphical_notation_conformance
           cargo test -p syssur-lang --test semantic_phase4
           cargo test -p syssur-lang --test interchange_phase5
+          cargo test -p syssur-server \
+            omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end
           set +e
           cargo test -p syssur-lang --test library_phase6 -- --test-threads=1
           library_status=$?
@@ -165,6 +168,8 @@ jobs:
             target/omg-conformance/part2b_claim_certificate.json
             target/omg-conformance/part2b_claim_certificate.md
             target/omg-conformance/part2b_suite_statuses.json
+            tools/omg-conformance/part3_requirements.json
+            tools/omg-conformance/part3_claim_certificate.json
             target/omg-conformance/report.json
             target/omg-conformance/report.md
             target/omg-conformance/xmi_implied_diff.json

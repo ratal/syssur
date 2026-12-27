@@ -313,9 +313,8 @@ fn collect_state_nodes_recursive(
         .as_ref()
         .or_else(|| type_def_node.and_then(|d| d.entry_action.as_ref()));
     if let Some(entry) = entry_opt {
-        if entry == "entry" {
-            attributes.push("entry".to_string());
-        } else {
+        attributes.push("## state actions".to_string());
+        if entry != "entry" {
             attributes.push(format!("entry / {entry}"));
             let entry_short = entry.rsplit("::").next().unwrap_or(entry).to_string();
             ctx.entry_by_scope
@@ -330,6 +329,9 @@ fn collect_state_nodes_recursive(
         .as_ref()
         .or_else(|| type_def_node.and_then(|d| d.do_action.as_ref()))
     {
+        if !attributes.iter().any(|item| item == "## state actions") {
+            attributes.push("## state actions".to_string());
+        }
         attributes.push(format!("do / {do_act}"));
     }
     if let Some(ref exit) = node
@@ -337,6 +339,9 @@ fn collect_state_nodes_recursive(
         .as_ref()
         .or_else(|| type_def_node.and_then(|d| d.exit_action.as_ref()))
     {
+        if !attributes.iter().any(|item| item == "## state actions") {
+            attributes.push("## state actions".to_string());
+        }
         attributes.push(format!("exit / {exit}"));
     }
     let own_feats: &[String] = if !node.owned_features.is_empty() {

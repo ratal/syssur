@@ -1,0 +1,306 @@
+{
+  "schema_version": 1,
+  "harness": "crates/syssur-lang/tests/semantic_phase4.rs::registered_part2a_rules_have_positive_and_violating_fixtures",
+  "cases": [
+    {
+      "rule": "validateActorMembershipOwningType",
+      "requirement_ids": ["P2A-AC750026F296451B5F3B"],
+      "positive": "package P { part def D; requirement def R { actor a : D; } }",
+      "violating": "package P { part def D; part def Q { actor a : D; } }"
+    },
+    {
+      "rule": "validateAssertConstraintUsageReference",
+      "requirement_ids": ["P2A-E832079F2407E59CECF1"],
+      "positive": "package P { constraint def K; constraint k : K; assert k; }",
+      "violating": "package P { part def D; part x : D; assert x; }"
+    },
+    {
+      "rule": "validateAssignmentActionUsageReferent",
+      "requirement_ids": ["P2A-4D8A6732083878971B9F"],
+      "positive": "package P { action def A { attribute target : ScalarValues::Integer; assign target := 1; } }",
+      "violating": "package P { part def D; action def A { assign D := 1; } }"
+    },
+    {
+      "rule": "validateCaseDefinitionOnlyOneObjective",
+      "requirement_ids": ["P2A-A487F92E54E5F8F5FFEA"],
+      "positive": "package P { case def C { objective o; } }",
+      "violating": "package P { case def C { objective o1; objective o2; } }"
+    },
+    {
+      "rule": "validateCaseDefinitionOnlyOneSubject",
+      "requirement_ids": ["P2A-FA7D2B6A5F2DD7F69F96"],
+      "positive": "package P { part def D; case def C { subject s : D; } }",
+      "violating": "package P { part def D; case def C { subject a : D; subject b : D; } }"
+    },
+    {
+      "rule": "validateCaseDefinitionSubjectParameterPosition",
+      "requirement_ids": ["P2A-5FF2A58DB1AAE1D53D04", "P2A-BEB981EC5CF8DB7AD103"],
+      "positive": "package P { part def D; case def C { subject s : D; in x : D; } }",
+      "violating": "package P { part def D; case def C { in x : D; subject s : D; } }"
+    },
+    {
+      "rule": "validateCaseUsageOnlyOneObjective",
+      "requirement_ids": ["P2A-EA5BDA520808FA97AB43"],
+      "positive": "package P { case def C; case c : C { objective o; } }",
+      "violating": "package P { case def C; case c : C { objective o1; objective o2; } }"
+    },
+    {
+      "rule": "validateCaseUsageOnlyOneSubject",
+      "requirement_ids": ["P2A-8E6B772A4DBE42444F9B"],
+      "positive": "package P { part def D; case def C; case c : C { subject s : D; } }",
+      "violating": "package P { part def D; case def C; case c : C { subject a : D; subject b : D; } }"
+    },
+    {
+      "rule": "validateCaseUsageSubjectParameterPosition",
+      "requirement_ids": ["P2A-8185CF1E0562C5434767", "P2A-972732CBC63F915F5D6C"],
+      "positive": "package P { part def D; case def C; case c : C { subject s : D; in x : D; } }",
+      "violating": "package P { part def D; case def C; case c : C { in x : D; subject s : D; } }"
+    },
+    {
+      "rule": "validateControlNodeIncomingSuccessions",
+      "requirement_ids": ["P2A-29FC87D5537909C9B289", "P2A-6C5C0A5B8719BF108FA9"],
+      "positive": "package P { action def A { action a; fork f; action b; action c; first a then [1] f; first f then b; first f then c; } }",
+      "violating": "package P { action def A { action a; fork f; action b; action c; first a then [0..1] f; first f then b; first f then c; } }"
+    },
+    {
+      "rule": "validateControlNodeOutgoingSuccessions",
+      "requirement_ids": ["P2A-7A653CECA169CCFE9657", "P2A-820027E06E72E4DE71F9"],
+      "positive": "package P { action def A { action a; action b; join j; action c; first a then j; first b then j; first [1] j then c; } }",
+      "violating": "package P { action def A { action a; action b; join j; action c; first a then j; first b then j; first [0..1] j then c; } }"
+    },
+    {
+      "rule": "validateControlNodeOwningType",
+      "requirement_ids": ["P2A-7013688093525EAB874F", "P2A-A0562D07E61DE33933F0"],
+      "positive": "package P { action def A { fork f; } }",
+      "violating": "package P { constraint def C { fork f; } }"
+    },
+    {
+      "rule": "validateDecisionNodeIncomingSuccessions",
+      "requirement_ids": ["P2A-423B387ABD771BD4FDF8", "P2A-77B39B341A4D6A2DBA88"],
+      "positive": "package P { private import ScalarValues::Boolean; action def A { in attribute go : Boolean; action a; decide d; action c; action e; first a then d; first d if go then c; first d if not go then e; } }",
+      "violating": "package P { private import ScalarValues::Boolean; action def A { in attribute go : Boolean; action a; action b; decide d; action c; action e; first a then d; first b then d; first d if go then c; first d if not go then e; } }"
+    },
+    {
+      "rule": "validateDecisionNodeOutgoingSuccessions",
+      "requirement_ids": ["P2A-DD54549EE99337228E10"],
+      "positive": "package P { action def A { action a; decide d; action b; action c; first a then d; first d then [0..1] b; first d then [0..1] c; } }",
+      "violating": "package P { action def A { action a; decide d; action b; action c; first a then d; first d then [1] b; first d then [0..1] c; } }"
+    },
+    {
+      "rule": "validateDefinitionVariationSpecialization",
+      "requirement_ids": ["P2A-23130E93FD874722B836"],
+      "positive": "package P { variation part def V1; variation part def V2; }",
+      "violating": "package P { variation part def V1; variation part def V2 :> V1; }"
+    },
+    {
+      "rule": "validateExhibitStateUsageReference",
+      "requirement_ids": ["P2A-5AFF08D547AED8337F46"],
+      "positive": "package P { state def S; state def T { state s : S; exhibit s; } }",
+      "violating": "package P { action def Act; part def D { action a : Act; exhibit a; } }"
+    },
+    {
+      "rule": "validateExposeOwningNamespace",
+      "requirement_ids": ["P2A-9FAC02FBC9DFF4B14318"],
+      "positive": "package P { part def D; view v { expose D::*; } }",
+      "violating": "package P { part def D; part def E { expose D::*; } }"
+    },
+    {
+      "rule": "validateFlowDefinitionFlowEnds",
+      "requirement_ids": ["P2A-B09F7FF0C273B88588D2"],
+      "positive": "package P { item def D; flow def F { end item a : D; end item b : D; } }",
+      "violating": "package P { item def D; flow def F { end item a : D; end item b : D; end item c : D; } }"
+    },
+    {
+      "rule": "validateForkNodeIncomingSuccessions",
+      "requirement_ids": ["P2A-08A188BAA3DB77C95C02", "P2A-FB3AAC4D0AF31FB96C45"],
+      "positive": "package P { action def A { action a; fork f; action c; action d; first a then f; first f then c; first f then d; } }",
+      "violating": "package P { action def A { action a; action b; fork f; action c; action d; first a then f; first b then f; first f then c; first f then d; } }"
+    },
+    {
+      "rule": "validateIncludeUseCaseUsageReference",
+      "requirement_ids": ["P2A-5385D424357E28CC164E"],
+      "positive": "package P { use case def U; use case def V { use case u : U; include u; } }",
+      "violating": "package P { part def D; use case def U { part d : D; include d; } }"
+    },
+    {
+      "rule": "validateJoinNodeOutgoingSuccessions",
+      "requirement_ids": ["P2A-48464A5D066C05B9A53A", "P2A-B1DDBF793EB4607D5292"],
+      "positive": "package P { action def A { action a; action b; join j; action c; first a then j; first b then j; first j then c; } }",
+      "violating": "package P { action def A { action a; action b; join j; action c; action d; first a then j; first b then j; first j then c; first j then d; } }"
+    },
+    {
+      "rule": "validateMergeNodeIncomingSuccessions",
+      "requirement_ids": ["P2A-15744B4C409AE52523CC", "P2A-D598370CE3CC9310E47F"],
+      "positive": "package P { action def A { action a; action b; merge m; action c; first [0..1] a then m; first b then m; first m then c; } }",
+      "violating": "package P { action def A { action a; action b; merge m; action c; first [1] a then m; first b then m; first m then c; } }"
+    },
+    {
+      "rule": "validateMergeNodeOutgoingSuccessions",
+      "requirement_ids": ["P2A-2D4D154A5B284B9BE354", "P2A-B5BEE53248CC37167E70"],
+      "positive": "package P { action def A { action a; action b; merge m; action c; first a then m; first b then m; first m then c; } }",
+      "violating": "package P { action def A { action a; action b; merge m; action c; action d; first a then m; first b then m; first m then c; first m then d; } }"
+    },
+    {
+      "rule": "validateObjectiveMembershipOwningType",
+      "requirement_ids": ["P2A-2ADB56CE9894F16D6A95"],
+      "positive": "package P { case def C { objective o; } }",
+      "violating": "package P { part def Q { objective o; } }"
+    },
+    {
+      "rule": "validateOccurrenceUsageIndividualDefinition",
+      "requirement_ids": ["P2A-C4DE5C3051B08E3BB115"],
+      "positive": "package P { individual part def I; part def D; individual part x : I, D; }",
+      "violating": "package P { individual part def I1; individual part def I2; individual part x : I1, I2; }"
+    },
+    {
+      "rule": "validateOccurrenceUsageIndividualUsage",
+      "requirement_ids": ["P2A-7E37C10C31C706E8A724"],
+      "positive": "package P { individual part def D; part x : D; }",
+      "violating": "package P { part def D; individual part x : D; }"
+    },
+    {
+      "rule": "validateOccurrenceUsageIsPortion",
+      "requirement_ids": ["P2A-7B8000D1ED91DCADEC2D", "P2A-A7A9830B025F371B9B11"],
+      "positive": "package P { part def D; part x : D; }",
+      "violating": "package P { part def D; snapshot part x : D; }"
+    },
+    {
+      "rule": "validatePerformActionUsageReference",
+      "requirement_ids": ["P2A-DD714229E1EB8B30AE4F"],
+      "positive": "package P { action def A; action def B { action a : A; perform a; } }",
+      "violating": "package P { part def D; part def E { part d : D; perform d; } }"
+    },
+    {
+      "rule": "validatePortDefinitionOwnedUsagesNotComposite",
+      "requirement_ids": ["P2A-036CF1E4186DCE6BA317", "P2A-66E8E7145DB0CBACB456"],
+      "positive": "package P { part def D; port def Q { ref part p : D; } }",
+      "violating": "package P { part def D; port def Q { part p : D; } }"
+    },
+    {
+      "rule": "validatePortUsageIsReference",
+      "requirement_ids": ["P2A-19AB1396344EA8B5D61B", "P2A-2989610524E50A354CB9"],
+      "positive": "package P { port def PD; port def Q { variation port vp : PD { variant ref port a : PD; } } }",
+      "violating": "package P { port def PD; port def Q { variation port vp : PD { variant port a : PD; } } }"
+    },
+    {
+      "rule": "validatePortUsageNestedUsagesNotComposite",
+      "requirement_ids": ["P2A-1DE27E8D2C81F5E8611B", "P2A-75C7F92AD446DEFC007E"],
+      "positive": "package P { part def D; port def Q; part def E { ref port p : Q { ref part x : D; } } }",
+      "violating": "package P { part def D; port def Q; part def E { ref port p : Q { part x : D; } } }"
+    },
+    {
+      "rule": "validateRequirementConstraintMembershipOwningType",
+      "requirement_ids": ["P2A-46A0CF8F739684A810CF"],
+      "positive": "package P { constraint def K; requirement def R { require constraint k : K; } }",
+      "violating": "package P { constraint def K; part def D { require constraint k : K; } }"
+    },
+    {
+      "rule": "validateRequirementDefinitionOnlyOneSubject",
+      "requirement_ids": ["P2A-536F4BE4B4E21A4004E5"],
+      "positive": "package P { part def D; requirement def R { subject s : D; } }",
+      "violating": "package P { part def D; requirement def R { subject a : D; subject b : D; } }"
+    },
+    {
+      "rule": "validateRequirementDefinitionSubjectParameterPosition",
+      "requirement_ids": ["P2A-614BD47F29226B435EC4", "P2A-83F6899C22B9E1E8C4AE"],
+      "positive": "package P { part def D; requirement def R { subject s : D; in x : D; } }",
+      "violating": "package P { part def D; requirement def R { in x : D; subject s : D; } }"
+    },
+    {
+      "rule": "validateRequirementUsageOnlyOneSubject",
+      "requirement_ids": ["P2A-495B732D1EBA248D30BC"],
+      "positive": "package P { part def D; requirement def R; requirement r : R { subject s : D; } }",
+      "violating": "package P { part def D; requirement def R; requirement r : R { subject a : D; subject b : D; } }"
+    },
+    {
+      "rule": "validateRequirementUsageSubjectParameterPosition",
+      "requirement_ids": ["P2A-65759865281BD6AAAC4D", "P2A-ABC77A4C2F9A449A4575"],
+      "positive": "package P { part def D; requirement def R; requirement r : R { subject s : D; in x : D; } }",
+      "violating": "package P { part def D; requirement def R; requirement r : R { in x : D; subject s : D; } }"
+    },
+    {
+      "rule": "validateRequirementVerificationMembershipOwningType",
+      "requirement_ids": ["P2A-7322259D36DC1B73B74F"],
+      "positive": "package P { requirement def R; verification def V { objective Q { verify requirement r : R; } } }",
+      "violating": "package P { requirement def R; requirement def Q { verify requirement r : R; } }"
+    },
+    {
+      "rule": "validateSatisfyRequirementUsageReference",
+      "requirement_ids": ["P2A-087D5C0453B4BFD07924"],
+      "positive": "package P { requirement def R; requirement r : R; satisfy r by r; }",
+      "violating": "package P { part def D; part x : D; satisfy x by x; }"
+    },
+    {
+      "rule": "validateStakeholderMembershipOwningType",
+      "requirement_ids": ["P2A-624811C0503013C764B9"],
+      "positive": "package P { part def D; requirement def R { stakeholder k : D; } }",
+      "violating": "package P { part def D; part def Q { stakeholder k : D; } }"
+    },
+    {
+      "rule": "validateStateDefinitionParallelSubactions",
+      "requirement_ids": ["P2A-C5BFFCE6667B08759EF2"],
+      "positive": "package P { state def S parallel { state a; state b; } }",
+      "violating": "package P { state def S parallel { state a; state b; transition first a then b; } }"
+    },
+    {
+      "rule": "validateStateSubactionMembershipOwningType",
+      "requirement_ids": ["P2A-7A2A3D46C67196F0E8F9"],
+      "positive": "package P { state def S { entry action init; } }",
+      "violating": "package P { part def Q { entry action init; } }"
+    },
+    {
+      "rule": "validateStateUsageParallelSubactions",
+      "requirement_ids": ["P2A-EB931B3717FA9C4EECA9"],
+      "positive": "package P { state def S { state x parallel { state a; state b; } } }",
+      "violating": "package P { state def S { state x parallel { state a; state b; transition first a then b; } } }"
+    },
+    {
+      "rule": "validateSubjectMembershipOwningType",
+      "requirement_ids": ["P2A-F29B348BD329F33AE08C"],
+      "positive": "package P { part def D; requirement def R { subject s : D; } }",
+      "violating": "package P { part def D; part def Q { subject s : D; } }"
+    },
+    {
+      "rule": "validateTransitionFeatureMembershipGuardExpression",
+      "requirement_ids": ["P2A-892D79D2C1E85008E28B"],
+      "positive": "package P { state def S { state a; state b; transition first a if true then b; } }",
+      "violating": "package P { state def S { state a; state b; transition first a if \"yes\" then b; } }"
+    },
+    {
+      "rule": "validateTransitionUsageSuccession",
+      "requirement_ids": ["P2A-C0CA020CB2ABE8C0FDA0"],
+      "positive": "package P { state def S { state a; state b; transition first a then b; } }",
+      "violating": "package P { part def D; state def S { state a; part p : D; transition first a then p; } }"
+    },
+    {
+      "rule": "validateTransitionUsageTriggerActions",
+      "requirement_ids": ["P2A-8DC33142AFFDDBDB9E02"],
+      "positive": "package P { item def E; state def S { state a; state b; transition first a accept E then b; } }",
+      "violating": "package P { item def E; state def S { entry action init; state b; transition init accept E then b; } }"
+    },
+    {
+      "rule": "validateUsageVariationSpecialization",
+      "requirement_ids": ["P2A-59F24E8FCAABF7CD8406"],
+      "positive": "package P { part def D; variation part v1 : D; variation part v2 : D; }",
+      "violating": "package P { part def D; variation part v1 : D; variation part v2 :> v1; }"
+    },
+    {
+      "rule": "validateViewDefinitionOnlyOneViewRendering",
+      "requirement_ids": ["P2A-32F93151A1F750B25264"],
+      "positive": "package P { rendering def R; view def V { render rendering r : R; } }",
+      "violating": "package P { rendering def R; view def V { render rendering r1 : R; render rendering r2 : R; } }"
+    },
+    {
+      "rule": "validateViewRenderingMembershipOwningType",
+      "requirement_ids": ["P2A-E9C3D4F165AEF1F980AD"],
+      "positive": "package P { rendering def R; view def V { render rendering r : R; } }",
+      "violating": "package P { part def Q { render asTable; } }"
+    },
+    {
+      "rule": "validateViewUsageOnlyOneViewRendering",
+      "requirement_ids": ["P2A-696F4DB5DD8D0D58E001"],
+      "positive": "package P { rendering def R; view def V; view v : V { render rendering r : R; } }",
+      "violating": "package P { rendering def R; view def V; view v : V { render rendering r1 : R; render rendering r2 : R; } }"
+    }
+  ]
+}

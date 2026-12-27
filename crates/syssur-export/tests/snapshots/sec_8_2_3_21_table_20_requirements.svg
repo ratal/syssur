@@ -38,12 +38,12 @@
     <text x="40.0" y="403.1" font-size="10.0" fill="#1e293b" text-anchor="start">Battery shall store at least 400 Wh.</text>
     <line x1="33.0" y1="414.0" x2="283.4" y2="414.0" stroke="#cbd5e1" stroke-width="1" />
     <text x="158.2" y="427.2" font-size="9.5" fill="#334155" text-anchor="middle">subject</text>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <g class="graphical-compartment-entry" data-compartment="subject-compartment">
     <text x="40.0" y="440.5" font-size="10.5" fill="#1e293b" text-anchor="start">battery : Battery</text>
     </g>
     <line x1="33.0" y1="446.0" x2="283.4" y2="446.0" stroke="#cbd5e1" stroke-width="1" />
     <text x="158.2" y="457.2" font-size="9.5" fill="#334155" text-anchor="middle">stakeholders</text>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <g class="graphical-compartment-entry" data-compartment="stakeholders-compartment">
     <text x="40.0" y="470.5" font-size="10.5" fill="#1e293b" text-anchor="start">safetyTeam</text>
     </g>
     </g>
@@ -61,12 +61,12 @@
     <text x="104.0" y="198.1" font-size="10.0" fill="#1e293b" text-anchor="start">Battery shall store at least 400 Wh.</text>
     <line x1="97.0" y1="209.0" x2="397.8" y2="209.0" stroke="#cbd5e1" stroke-width="1" />
     <text x="247.4" y="222.2" font-size="9.5" fill="#334155" text-anchor="middle">subject</text>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <g class="graphical-compartment-entry" data-compartment="subject-compartment">
     <text x="104.0" y="235.5" font-size="10.5" fill="#1e293b" text-anchor="start">battery : Battery</text>
     </g>
     <line x1="97.0" y1="241.0" x2="397.8" y2="241.0" stroke="#cbd5e1" stroke-width="1" />
     <text x="247.4" y="252.2" font-size="9.5" fill="#334155" text-anchor="middle">stakeholders</text>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <g class="graphical-compartment-entry" data-compartment="stakeholders-compartment">
     <text x="104.0" y="265.5" font-size="10.5" fill="#1e293b" text-anchor="start">safetyTeam</text>
     </g>
     </g>

@@ -14,7 +14,7 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "entry"
+        "## state actions"
       ],
       "doc": null,
       "ports": []
@@ -30,6 +30,7 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
+        "## state actions",
         "do / monitor"
       ],
       "doc": null,
@@ -46,6 +47,7 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
+        "## state actions",
         "entry / initIdle",
         "exit / leaveIdle"
       ],

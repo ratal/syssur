@@ -21,6 +21,13 @@
 > dependencies, the Part 2a target-model prerequisite, and exact library
 > validation evidence. Product migration support is intentionally described
 > separately from Part 2b conformance.
+>
+> **Part 3 Systems Modeling API status:** the six REST/HTTP PSM service
+> families currently have 36 machine-checked operation records, exact route
+> bindings, and focused end-to-end evidence in the
+> [Part 3 registry/certificate](tools/omg-conformance/README.md). This is
+> bounded implementation evidence, not an independent full OMG conformance
+> claim; any newly untested operation blocks certificate validation.
 
 ### Downloads & Try Online
 

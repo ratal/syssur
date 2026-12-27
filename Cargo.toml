@@ -90,6 +90,9 @@ ehttp = "0.8"
 base64 = "0.23"
 ring = "0.17"
 
+[patch."https://github.com/Open-MBEE/sysml-toolkit.git"]
+sysmlv2-syntax = { path = "vendor/sysmlv2-syntax" }
+
 [profile.dev]
 debug = "line-tables-only"
 

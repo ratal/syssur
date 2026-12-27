@@ -44,9 +44,11 @@ use sysmlv2_model::full::{library_to_full_json_with_units, EmissionPolicy};
 use sysmlv2_model::json::ResolvedModel;
 use sysmlv2_model::model::{Model, ParsedSource};
 use sysmlv2_model::prepared::PreparedLibrary;
-use sysmlv2_syntax::ast::SourceUnit;
-use sysmlv2_syntax::parser::parse_source;
-use sysmlv2_syntax::print::print_source;
+use sysmlv2_syntax::ast::{Dialect, SourceUnit};
+use sysmlv2_syntax::check::validate as validate_syntax;
+use sysmlv2_syntax::diag::Diagnostics;
+use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
+use sysmlv2_syntax::print::format_source as toolkit_format_source;
 use syssur_model::{
     CanonicalDiagnostic, CanonicalModel, CanonicalSourceSpan, ConstraintVerdictItem,
     DefinitionGraph, DiagnosticItem, Span, VerificationStatus,
@@ -471,6 +473,20 @@ impl SysmlEngine {
                     });
                 }
             }
+            for diag in validate_syntax(parsed.unit()) {
+                let start = diag.span.start as usize;
+                let end = diag.span.end as usize;
+                if seen_diags.insert((file.clone(), start, end, diag.message.clone())) {
+                    graph.diagnostics.push(DiagnosticItem {
+                        severity: map_severity(diag.severity),
+                        message: diag.message,
+                        span: Span::new(file, start, end),
+                        rule: diag.code.map(str::to_string),
+                        is_lint: false,
+                        fixes: Vec::new(),
+                    });
+                }
+            }
             extract_members(file, None, None, &parsed.unit().members, &mut graph);
             parsed_units.insert(file.clone(), parsed.unit().clone());
 
@@ -625,12 +641,43 @@ impl SysmlEngine {
         }
     }
 
-    /// Formats a `.sysml` document using `sysmlv2-syntax`'s canonical printer.
-    pub fn format_source(content: &str) -> String {
-        let parsed = parse_source(content);
-        if parsed.has_errors() {
-            return content.to_string();
+    /// Formats a textual document without allowing an upstream printer to
+    /// silently change the parsed AST. On an upstream lossy round trip, keep
+    /// the valid source unchanged rather than emit a semantically different
+    /// document.
+    pub fn format_textual_source(content: &str, dialect: Dialect) -> Result<String, Diagnostics> {
+        let original = if dialect == Dialect::Kerml {
+            parse_kerml_source(content)
+        } else {
+            parse_source(content)
+        };
+        if !original.diagnostics.is_empty() {
+            return Err(original.diagnostics.into());
         }
-        print_source(&parsed.unit)
+        let formatted = toolkit_format_source(content, dialect)?;
+        let reparsed = if dialect == Dialect::Kerml {
+            parse_kerml_source(&formatted)
+        } else {
+            parse_source(&formatted)
+        };
+        if !reparsed.diagnostics.is_empty()
+            || normalized_ast_debug(&original.unit) != normalized_ast_debug(&reparsed.unit)
+        {
+            return Ok(content.to_string());
+        }
+        Ok(formatted)
     }
+
+    /// Formats a `.sysml` document using the lossless Syssur adapter.
+    pub fn format_source(content: &str) -> String {
+        Self::format_textual_source(content, Dialect::Sysml).unwrap_or_else(|_| content.to_string())
+    }
+}
+
+fn normalized_ast_debug(unit: &SourceUnit) -> String {
+    format!("{unit:#?}")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("span:"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }

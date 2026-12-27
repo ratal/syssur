@@ -946,7 +946,7 @@ fn ambient_alm_item_metadata_and_oslc_rdf_query_work_end_to_end() {
     files.insert(
         "alm.sysml".into(),
         r#"package AlmDemo {
-    import ScalarValues::*;
+    private import ScalarValues::*;
     requirement <'CB-101'> BrakingDistance {
         doc /* Vehicle shall stop within 35 meters. */
         attribute brakingDist : Real;
@@ -1037,7 +1037,7 @@ fn ambient_migration_source_metadata_parses_without_warnings() {
     files.insert(
         "migrated.sysml".into(),
         r#"package MigratedDemo {
-    import ScalarValues::*;
+    private import ScalarValues::*;
     part def Vehicle {
         @MigrationSource {
             xmiId = "_19_0_1_block_vehicle";

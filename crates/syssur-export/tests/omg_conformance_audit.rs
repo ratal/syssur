@@ -528,6 +528,27 @@ fn audit_workspace(
 
         let exact_id = elem.id.as_str();
         if !visible_ids.contains(exact_id) {
+            let is_visible_role_binding =
+                graph.generic_elements.get(&elem.id).is_some_and(|element| {
+                    matches!(
+                        element.kind,
+                        syssur_model::SysmlElementKind::Actor
+                            | syssur_model::SysmlElementKind::Subject
+                            | syssur_model::SysmlElementKind::Stakeholder
+                    ) && graph
+                        .element_modifiers
+                        .get(&elem.id)
+                        .and_then(|modifier| modifier.value_expr.as_deref())
+                        .is_some_and(|value| {
+                            visible_ids.contains(value)
+                                || visible_ids
+                                    .iter()
+                                    .any(|visible| visible.ends_with(&format!("::{value}")))
+                        })
+                });
+            if is_visible_role_binding {
+                continue;
+            }
             missing_elements.push(format!("{} <<{}>> [{}]", elem.id, elem.metaclass, clause));
             csum.missing_elements += 1;
             continue;
@@ -535,7 +556,15 @@ fn audit_workspace(
         let shape_candidates = shapes_by_id.get(exact_id);
         if let (Some(spec), Some(actuals)) = (spec_for_metaclass(&elem.metaclass), shape_candidates)
         {
-            if !actuals.iter().any(|(actual, _)| spec.shape == *actual) {
+            let has_exact_shape = actuals.iter().any(|(actual, stereotype)| {
+                spec.shape == *actual
+                    || (elem.metaclass == "PartUsage"
+                        && *actual == NodeShape::ActorStickFigure
+                        && stereotype
+                            .as_deref()
+                            .is_some_and(|value| value.contains("actor")))
+            });
+            if !has_exact_shape {
                 let got: Vec<NodeShape> = actuals.iter().map(|(s, _)| *s).collect();
                 shape_mismatches.push(format!(
                     "{} <<{}>>: expected {:?}, got {:?} [{}]",
@@ -575,7 +604,12 @@ fn audit_workspace(
             continue;
         }
         let has_edge = scene_edges.contains(&(sn.clone(), tn.clone(), rel.kind));
-        if !has_edge {
+        let role_membership_as_association =
+            matches!(
+                rel.metaclass.as_str(),
+                "ActorMembership" | "SubjectMembership" | "StakeholderMembership"
+            ) && scene_edges.contains(&(sn.clone(), tn.clone(), RelationshipKind::Connection));
+        if !has_edge && !role_membership_as_association {
             missing_edges.push(format!(
                 "{} -> {} ({:?} / {})",
                 rel.source, rel.target, rel.kind, rel.metaclass

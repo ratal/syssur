@@ -9,7 +9,7 @@
       "shape": "GenericElement",
       "parent": null,
       "is_def": true,
-      "stereotype": "«enumeration def»",
+      "stereotype": "«enum def»",
       "type_name": null,
       "specializes": null,
       "multiplicity": null,

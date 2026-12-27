@@ -1,11 +1,11 @@
 //! PostgreSQL persistence backend (`PostgresStore`) implementing [`ProjectStore`],
-//! versioned schema migrations (`v1`..`v3`), multi-replica `LISTEN/NOTIFY` cluster
+//! versioned schema migrations (`v1`..`v4`), multi-replica `LISTEN/NOTIFY` cluster
 //! event propagation, and distributed `pg_advisory_lock` coordination.
 
 use crate::{
-    combine_store_error, unlock_postgres_advisory_lock, AuditLogEntry, ClusterEvent,
-    ProjectLockGuard, ProjectStore, StoreError, StoredFileSnapshot, StoredProjectPolicy,
-    StoredTraceEdge,
+    combine_store_error, unlock_postgres_advisory_lock, validate_project_file_path, AuditLogEntry,
+    ClusterEvent, ProjectLockGuard, ProjectMutation, ProjectStore, StoreError, StoredApiRecord,
+    StoredFileSnapshot, StoredProjectPolicy, StoredTraceEdge,
 };
 use async_trait::async_trait;
 use sqlx::pool::PoolConnection;
@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 use tracing::{debug, warn};
 
 pub const PG_CLUSTER_CHANNEL: &str = "syssur_events";
-pub const SCHEMA_VERSION_LATEST: i32 = 3;
+pub const SCHEMA_VERSION_LATEST: i32 = 4;
 
 #[derive(Debug, thiserror::Error)]
 enum ClusterRelayError {
@@ -111,6 +111,18 @@ pub fn postgres_migrations() -> &'static [(i32, &'static [&'static str])] {
                 "#,
                 "CREATE INDEX IF NOT EXISTS idx_audit_logs_project_time ON audit_logs(project_id, created_at_unix DESC, id DESC);",
             ],
+        ),
+        (
+            4,
+            &[r#"
+                CREATE TABLE IF NOT EXISTS api_records (
+                    project_id TEXT NOT NULL,
+                    collection TEXT NOT NULL,
+                    record_id TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    PRIMARY KEY (project_id, collection, record_id)
+                );
+                "#],
         ),
     ]
 }
@@ -367,7 +379,100 @@ impl PostgresStore {
 
 #[async_trait]
 impl ProjectStore for PostgresStore {
+    async fn mutate_project(&self, mutation: &ProjectMutation) -> Result<(), StoreError> {
+        mutation.validate()?;
+        let mut tx = self.pool.begin().await?;
+        let result = async {
+            if mutation.delete_project {
+                for table in [
+                    "project_files",
+                    "api_records",
+                    "trace_links",
+                    "project_policies",
+                    "audit_logs",
+                ] {
+                    sqlx::query(AssertSqlSafe(format!(
+                        "DELETE FROM {table} WHERE project_id = $1;"
+                    )))
+                    .bind(&mutation.project_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                return Ok::<(), StoreError>(());
+            }
+            for path in &mutation.file_deletes {
+                sqlx::query(
+                    "DELETE FROM project_files WHERE project_id = $1 AND file_path = $2;",
+                )
+                .bind(&mutation.project_id)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?;
+            }
+            for snapshot in &mutation.file_upserts {
+                sqlx::query(
+                    r#"
+                    INSERT INTO project_files (project_id, file_path, content, crdt_snapshot, updated_at)
+                    VALUES ($1, $2, $3, $4, NOW())
+                    ON CONFLICT (project_id, file_path) DO UPDATE SET
+                        content = EXCLUDED.content,
+                        crdt_snapshot = EXCLUDED.crdt_snapshot,
+                        updated_at = NOW();
+                    "#,
+                )
+                .bind(&snapshot.project_id)
+                .bind(&snapshot.file_path)
+                .bind(&snapshot.content)
+                .bind(&snapshot.crdt_snapshot)
+                .execute(&mut *tx)
+                .await?;
+            }
+            for (collection, record_id) in &mutation.api_deletes {
+                sqlx::query(
+                    "DELETE FROM api_records WHERE project_id = $1 AND collection = $2 AND record_id = $3;",
+                )
+                .bind(&mutation.project_id)
+                .bind(collection)
+                .bind(record_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            for record in &mutation.api_upserts {
+                sqlx::query(
+                    r#"
+                    INSERT INTO api_records (project_id, collection, record_id, record_json)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (project_id, collection, record_id) DO UPDATE SET
+                        record_json = EXCLUDED.record_json;
+                    "#,
+                )
+                .bind(&record.project_id)
+                .bind(&record.collection)
+                .bind(&record.record_id)
+                .bind(&record.record_json)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Ok(())
+        }
+        .await;
+        match result {
+            Ok(()) => tx.commit().await.map_err(StoreError::from),
+            Err(error) => match tx.rollback().await {
+                Ok(()) => Err(error),
+                Err(source) => Err(combine_store_error(
+                    error,
+                    StoreError::DatabaseContext {
+                        operation: "rollback PostgreSQL project mutation",
+                        source,
+                    },
+                )),
+            },
+        }
+    }
+
     async fn save_file_snapshot(&self, snap: &StoredFileSnapshot) -> Result<(), StoreError> {
+        validate_project_file_path(&snap.file_path)?;
         sqlx::query(
             r#"
             INSERT INTO project_files (project_id, file_path, content, crdt_snapshot, updated_at)
@@ -412,11 +517,31 @@ impl ProjectStore for PostgresStore {
         }))
     }
 
+    async fn delete_file_snapshot(
+        &self,
+        project_id: &str,
+        file_path: &str,
+    ) -> Result<(), StoreError> {
+        validate_project_file_path(file_path)?;
+        sqlx::query("DELETE FROM project_files WHERE project_id = $1 AND file_path = $2;")
+            .bind(project_id)
+            .bind(file_path)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn list_projects(&self) -> Result<Vec<String>, StoreError> {
-        let rows =
-            sqlx::query("SELECT DISTINCT project_id FROM project_files ORDER BY project_id;")
-                .fetch_all(&self.pool)
-                .await?;
+        let rows = sqlx::query(
+            r#"
+            SELECT project_id FROM project_files
+            UNION
+            SELECT project_id FROM api_records
+            ORDER BY project_id;
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rows.into_iter().map(|r| r.get("project_id")).collect())
     }
 
@@ -442,6 +567,132 @@ impl ProjectStore for PostgresStore {
                 crdt_snapshot: r.get("crdt_snapshot"),
             })
             .collect())
+    }
+
+    async fn save_api_record(&self, record: &StoredApiRecord) -> Result<(), StoreError> {
+        sqlx::query(
+            r#"
+            INSERT INTO api_records (project_id, collection, record_id, record_json)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (project_id, collection, record_id) DO UPDATE SET
+                record_json = EXCLUDED.record_json;
+            "#,
+        )
+        .bind(&record.project_id)
+        .bind(&record.collection)
+        .bind(&record.record_id)
+        .bind(&record.record_json)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn load_api_record(
+        &self,
+        project_id: &str,
+        collection: &str,
+        record_id: &str,
+    ) -> Result<Option<StoredApiRecord>, StoreError> {
+        let row = sqlx::query(
+            r#"
+            SELECT project_id, collection, record_id, record_json
+            FROM api_records
+            WHERE project_id = $1 AND collection = $2 AND record_id = $3;
+            "#,
+        )
+        .bind(project_id)
+        .bind(collection)
+        .bind(record_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(|r| StoredApiRecord {
+            project_id: r.get("project_id"),
+            collection: r.get("collection"),
+            record_id: r.get("record_id"),
+            record_json: r.get("record_json"),
+        }))
+    }
+
+    async fn list_api_records(
+        &self,
+        project_id: &str,
+        collection: &str,
+    ) -> Result<Vec<StoredApiRecord>, StoreError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT project_id, collection, record_id, record_json
+            FROM api_records
+            WHERE project_id = $1 AND collection = $2
+            ORDER BY record_id ASC;
+            "#,
+        )
+        .bind(project_id)
+        .bind(collection)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| StoredApiRecord {
+                project_id: r.get("project_id"),
+                collection: r.get("collection"),
+                record_id: r.get("record_id"),
+                record_json: r.get("record_json"),
+            })
+            .collect())
+    }
+
+    async fn list_api_collections(&self, project_id: &str) -> Result<Vec<String>, StoreError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT DISTINCT collection
+            FROM api_records
+            WHERE project_id = $1
+            ORDER BY collection ASC;
+            "#,
+        )
+        .bind(project_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.get("collection")).collect())
+    }
+
+    async fn delete_api_record(
+        &self,
+        project_id: &str,
+        collection: &str,
+        record_id: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "DELETE FROM api_records WHERE project_id = $1 AND collection = $2 AND record_id = $3;",
+        )
+        .bind(project_id)
+        .bind(collection)
+        .bind(record_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_project(&self, project_id: &str) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        for table in [
+            "project_files",
+            "api_records",
+            "trace_links",
+            "project_policies",
+            "audit_logs",
+        ] {
+            sqlx::query(AssertSqlSafe(format!(
+                "DELETE FROM {table} WHERE project_id = $1;"
+            )))
+            .bind(project_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn replace_trace_links(

@@ -1,0 +1,19 @@
+[package]
+name = "sysmlv2-syntax"
+description = "Syntax layer for OMG SysML v2 / KerML: lexer, parser, spans, AST, printer/formatter, body-context validation"
+readme = false
+keywords = ["sysml", "kerml", "mbse", "parser", "modeling"]
+categories = ["parser-implementations"]
+version = "0.14.0"
+edition = "2021"
+rust-version = "1.97"
+license = "Apache-2.0"
+repository = "https://github.com/Open-MBEE/sysml-toolkit"
+include = ["src/**", "Cargo.toml"]
+
+[features]
+# Internal prepared-library persistence; the default syntax crate stays dependency-free.
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }

@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use sysmlv2_syntax::ast::Dialect;
 use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
-use sysmlv2_syntax::print::format_source;
 use syssur_lang::SysmlEngine;
 
 #[derive(Debug, Deserialize)]
@@ -123,7 +122,7 @@ fn generated_textual_alternatives_parse_and_round_trip() {
         } else {
             Dialect::Sysml
         };
-        let formatted = match format_source(&case.source, dialect) {
+        let formatted = match SysmlEngine::format_textual_source(&case.source, dialect) {
             Ok(formatted) => formatted,
             Err(diagnostics) => {
                 encountered.insert(case.id.as_str());
@@ -231,6 +230,41 @@ fn generated_textual_alternatives_parse_and_round_trip() {
 }
 
 #[test]
+fn exact_part2a_parser_regressions_are_exercised() {
+    for (source, expected) in [
+        (
+            "flow Generated from Generated Generated to Generated Generated ;\n",
+            "flow Generated from Generated Generated to Generated Generated;\n",
+        ),
+        (
+            "# Generated . Generated dependency Generated to Generated ;\n",
+            "#Generated.Generated dependency Generated to Generated;\n",
+        ),
+    ] {
+        let parsed = parse_source(source);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "parser regression for {source:?}: {:?}",
+            parsed.diagnostics
+        );
+        let formatted = SysmlEngine::format_textual_source(source, Dialect::Sysml)
+            .expect("regression fixture formats");
+        assert_eq!(formatted, expected);
+        assert!(
+            parse_source(&formatted).diagnostics.is_empty(),
+            "formatted parser regression for {source:?}"
+        );
+    }
+
+    let form_feed = parse_kerml_source("package\x0cP;\n");
+    assert!(
+        form_feed.diagnostics.is_empty(),
+        "form-feed whitespace regression: {:?}",
+        form_feed.diagnostics
+    );
+}
+
+#[test]
 fn generated_sysml_alternatives_preserve_canonical_model_and_diagnostics() {
     let inventory: CaseInventory = serde_json::from_str(include_str!(
         "../../../tools/omg-conformance/textual_production_cases.json"
@@ -267,7 +301,8 @@ fn generated_sysml_alternatives_preserve_canonical_model_and_diagnostics() {
         } else {
             Dialect::Sysml
         };
-        let formatted = format_source(&case.source, dialect).expect("valid formatter input");
+        let formatted = SysmlEngine::format_textual_source(&case.source, dialect)
+            .expect("valid formatter input");
         let unique = format!("Generated{index:04}");
         let file = format!("{index:04}_{case_file}");
         files.insert(file.clone(), case.source.replace("Generated", &unique));
@@ -406,16 +441,6 @@ fn generated_lexical_alternatives_are_recognized_and_reserved_names_are_diagnose
                     other => panic!("unexpected whitespace alternative {other}"),
                 };
                 let parsed = parser(&format!("package{separator}P;\n"));
-                if case.alternative == 3 {
-                    assert!(
-                        parsed
-                            .diagnostics
-                            .iter()
-                            .any(|diagnostic| diagnostic.message.contains("unexpected character")),
-                        "form-feed behavior changed; update the exact upstream blocker"
-                    );
-                    continue;
-                }
                 assert!(
                     parsed.diagnostics.is_empty(),
                     "whitespace alternative {} rejected: {:?}",
@@ -444,7 +469,7 @@ fn generated_lexical_alternatives_are_recognized_and_reserved_names_are_diagnose
         }
     }
     assert!(
-        exercised >= 278,
+        exercised >= 279,
         "expected all implemented lexical-only alternatives, got {exercised}"
     );
 }
@@ -695,7 +720,7 @@ fn official_textual_corpus_parses_and_formats_without_ast_loss() {
             file.display(),
             parsed.diagnostics
         );
-        let formatted = format_source(&source, dialect)
+        let formatted = SysmlEngine::format_textual_source(&source, dialect)
             .unwrap_or_else(|diagnostics| panic!("{}: {diagnostics:?}", file.display()));
         let reparsed = if is_kerml {
             parse_kerml_source(&formatted)

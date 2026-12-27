@@ -46,13 +46,6 @@ pub(super) fn render_control_node(
                 r#"    <rect x="{bx:.1}" y="{by:.1}" width="{bw:.1}" height="{bh:.1}" rx="2" fill="{}" />"#,
                 pal.ctrl_fg
             );
-            svg_text(
-                out,
-                bx + bw + 6.0,
-                by - 2.0,
-                SvgTextStyle::normal(10.5, pal.muted, "start"),
-                &node.label,
-            );
         }
         NodeShape::DecideDiamond | NodeShape::MergeDiamond => {
             let cx = r.x + r.w * 0.5;
@@ -65,18 +58,6 @@ pub(super) fn render_control_node(
                 right = r.x + r.w,
                 bot = r.y + r.h,
                 left = r.x
-            );
-            let lbl = if node.shape == NodeShape::DecideDiamond {
-                "◇"
-            } else {
-                "M"
-            };
-            svg_text(
-                out,
-                cx,
-                cy - 6.0,
-                SvgTextStyle::bold(11.0, pal.title, "middle"),
-                lbl,
             );
         }
         NodeShape::TerminateCross => {

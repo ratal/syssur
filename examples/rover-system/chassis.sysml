@@ -1,5 +1,5 @@
 package ChassisPkg {
-    import Power::*;
+    private import Power::*;
 
     port def DriveTorquePort {
         out item torque : Real;

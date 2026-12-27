@@ -1,4 +1,5 @@
 import copy
+import json
 import sys
 import unittest
 from collections import Counter
@@ -99,6 +100,59 @@ class Part2aRequirementsTests(unittest.TestCase):
             any("unreviewed status" in error for error in validate_inventory(unreviewed))
         )
 
+    def test_phase_four_registry_addresses_only_exact_reviewed_rules(self):
+        registry = json.loads(
+            (TOOLS_DIR / "semantic_phase4_cases.json").read_text(encoding="utf-8")
+        )
+        cases = registry["cases"]
+        requirements = {item["id"]: item for item in self.inventory["requirements"]}
+        cases_by_rule = {case["rule"]: case for case in cases}
+        self.assertEqual(len(cases), len(cases_by_rule))
+        self.assertEqual(len(cases), 50)
+        for case in cases:
+            self.assertTrue(case["positive"])
+            self.assertTrue(case["violating"])
+            self.assertNotEqual(case["positive"], case["violating"])
+            self.assertTrue(case["requirement_ids"])
+            for item_id in case["requirement_ids"]:
+                item = requirements[item_id]
+                self.assertEqual(
+                    item.get("details", {}).get("constraint")
+                    or item.get("details", {}).get("semantic_constraint"),
+                    case["rule"],
+                )
+                self.assertEqual(item["status"], "verified")
+                self.assertTrue(item["status_reviewed"])
+                self.assertTrue(
+                    any(
+                        evidence.get("id") == "phase4-exact-normative-rule"
+                        and evidence.get("rule") == case["rule"]
+                        for evidence in item["implementation_evidence"]
+                    )
+                )
+
+        checks = self.inventory["crosschecks"]
+        phase4 = checks["phase4_semantic"]
+        registered = set(
+            checks["toolkit"]["implemented_syntax_checks"]
+            + checks["toolkit"]["implemented_semantic_checks"]
+        )
+        matching = set(checks["toolkit"]["implemented_checks_matching_part2a_pdf"])
+        self.assertEqual(set(cases_by_rule), matching)
+        self.assertEqual(phase4["case_count"], 50)
+        self.assertEqual(phase4["verified_rule_count"], 50)
+        self.assertEqual(phase4["partial_rule_count"], 0)
+        self.assertEqual(phase4["registered_unimplemented_rule_count"], 52)
+        self.assertEqual(
+            phase4["verified_requirement_count"],
+            sum(len(case["requirement_ids"]) for case in cases),
+        )
+        self.assertEqual(
+            phase4["registered_unimplemented_rules"],
+            sorted(registered - matching),
+        )
+        self.assertEqual(phase4["part2a_matching_unaddressed_rules"], [])
+
     def test_phase_one_and_phase_two_only_record_executed_evidence(self):
         self.assertIn("not a conformance", self.inventory["scope_note"])
         partial = [r for r in self.inventory["requirements"] if r["status"] == "partial"]
@@ -120,15 +174,18 @@ class Part2aRequirementsTests(unittest.TestCase):
             for r in self.inventory["requirements"]
             if r["dimension"] == "textual-syntax" and r["status"] == "verified"
         ]
-        self.assertEqual(len(verified_textual), 1247)
+        phase2 = self.inventory["crosschecks"]["phase2_textual"]
+        self.assertEqual(
+            len(verified_textual),
+            phase2["verified_requirement_count"],
+        )
         self.assertTrue(
             all(
                 r["status_reviewed"] and r.get("implementation_evidence")
                 for r in verified_textual
             )
         )
-        phase2 = self.inventory["crosschecks"]["phase2_textual"]
-        self.assertEqual(phase2["parser_formatter_blocker_count"], 93)
+        self.assertEqual(phase2["parser_formatter_blocker_count"], 0)
         self.assertEqual(phase2["known_ambiguous_reference_count"], 20)
         self.assertTrue(self.inventory["manual_extraction_gaps"])
         phase3 = self.inventory["crosschecks"]["phase3_graphical"]
@@ -137,7 +194,7 @@ class Part2aRequirementsTests(unittest.TestCase):
         self.assertEqual(phase3["independent_compartment_count"], 130)
         self.assertEqual(phase3["independent_glyph_count"], 272)
         self.assertEqual(phase3["verified_standard_view_count"], 5)
-        self.assertEqual(phase3["verified_compartment_count"], 130)
+        self.assertEqual(phase3["verified_compartment_count"], 20)
         verified_views = [
             r
             for r in self.inventory["requirements"]
