@@ -96,13 +96,13 @@ class Part2aClaimCertificateTests(unittest.TestCase):
             evidence["graphical_strict_audit"],
             {
                 "workspaces": 118,
-                "passed": 101,
-                "local_gap_workspaces": 17,
+                "passed": 118,
+                "local_gap_workspaces": 0,
                 "parse_errors": 0,
                 "exact_upstream_parse_diagnostics": 20,
-                "missing_elements": 23,
+                "missing_elements": 0,
                 "shape_mismatches": 0,
-                "missing_edges": 19,
+                "missing_edges": 0,
                 "svg_errors": 0,
             },
         )

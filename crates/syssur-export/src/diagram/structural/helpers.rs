@@ -3,9 +3,205 @@ use super::super::NodeMeta;
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
-    DefinitionGraph, ElementId, FeatureOrigin, InstanceNode, InstancePath, SysmlElementKind,
-    ViewFilter,
+    DefinitionGraph, ElementId, FeatureOrigin, InstanceNode, InstancePath, SemanticRelationship,
+    SysmlElementKind, ViewFilter,
 };
+
+pub(super) fn semantic_membership_relationships_by_source(
+    graph: &DefinitionGraph,
+) -> BTreeMap<String, Vec<&SemanticRelationship>> {
+    graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| {
+            relationship.kind == syssur_model::RelationshipKind::Membership
+                && matches!(
+                    relationship.metaclass.as_str(),
+                    "ReturnParameterMembership"
+                        | "SubjectMembership"
+                        | "FeatureMembership"
+                        | "VariantMembership"
+                        | "EndFeatureMembership"
+                        | "ViewRenderingMembership"
+                )
+        })
+        .fold(BTreeMap::new(), |mut out, relationship| {
+            let source = relationship
+                .source
+                .split("::")
+                .map(|segment| segment.trim().trim_matches(['\'', '"']))
+                .collect::<Vec<_>>()
+                .join("::");
+            out.entry(source).or_default().push(relationship);
+            out
+        })
+}
+
+struct MembershipCompartmentContext<'a> {
+    graph: &'a DefinitionGraph,
+    relationships_by_source: &'a BTreeMap<String, Vec<&'a SemanticRelationship>>,
+    rendered_ports: &'a BTreeSet<String>,
+    visible_semantic_ids: &'a BTreeSet<String>,
+}
+
+pub(super) fn append_semantic_membership_compartments<'a>(
+    graph: &'a DefinitionGraph,
+    relationships_by_source: &'a BTreeMap<String, Vec<&'a SemanticRelationship>>,
+    rendered_ports: &'a BTreeSet<String>,
+    visible_semantic_ids: &'a BTreeSet<String>,
+    owner: &ElementId,
+    path: Option<&str>,
+    attributes: &mut Vec<String>,
+) {
+    fn append_owned_features(
+        context: &MembershipCompartmentContext<'_>,
+        owner: &ElementId,
+        path: Option<&str>,
+        attributes: &mut Vec<String>,
+        visited: &mut BTreeSet<String>,
+        depth: usize,
+    ) {
+        if depth >= 8 || !visited.insert(owner.as_str().to_string()) {
+            return;
+        }
+        let normalize_id = |raw: &str| {
+            raw.split("::")
+                .map(|segment| segment.trim().trim_matches(['\'', '"']))
+                .collect::<Vec<_>>()
+                .join("::")
+        };
+        let normalized_owner = normalize_id(owner.as_str());
+        for relationship in context
+            .relationships_by_source
+            .get(&normalized_owner)
+            .into_iter()
+            .flatten()
+        {
+            let Some(target) = context
+                .graph
+                .semantic
+                .elements
+                .get(&ElementId::new(&relationship.target))
+            else {
+                continue;
+            };
+            let name = target.name.clone().unwrap_or_else(|| {
+                relationship
+                    .target
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            });
+            let display_name = path
+                .filter(|_| !name.is_empty())
+                .map_or_else(|| name.clone(), |path| format!("{path}.{name}"));
+            let type_name = target
+                .type_refs
+                .first()
+                .map(|type_ref| type_ref.short_name())
+                .filter(|type_name| !type_name.is_empty());
+            let prefix = if relationship.metaclass == "ReturnParameterMembership" {
+                "return"
+            } else if relationship.metaclass == "SubjectMembership" {
+                "subject"
+            } else {
+                ""
+            };
+            let is_compartment_only = !context.visible_semantic_ids.contains(target.id.as_str());
+            let rendering_already_represented = relationship.metaclass == "ViewRenderingMembership"
+                && context
+                    .graph
+                    .semantic
+                    .relationships
+                    .iter()
+                    .any(|reference| {
+                        reference.kind == syssur_model::RelationshipKind::ReferenceSubsetting
+                            && reference.source == relationship.target
+                            && attributes.iter().any(|existing| {
+                                let name = reference
+                                    .target
+                                    .rsplit("::")
+                                    .next()
+                                    .unwrap_or(&reference.target)
+                                    .trim_matches(['\'', '"']);
+                                existing
+                                    .split(|character: char| {
+                                        character.is_whitespace()
+                                            || matches!(
+                                                character,
+                                                ':' | '='
+                                                    | ','
+                                                    | ';'
+                                                    | '['
+                                                    | ']'
+                                                    | '('
+                                                    | ')'
+                                                    | '{'
+                                                    | '}'
+                                            )
+                                    })
+                                    .map(|token| token.trim_matches(['\'', '"']))
+                                    .any(|token| token == name)
+                            })
+                    });
+            let entry = match (display_name.is_empty(), type_name) {
+                (true, Some(type_name)) if !prefix.is_empty() => format!("{prefix} : {type_name}"),
+                (false, Some(type_name)) if !prefix.is_empty() => {
+                    format!("{prefix} {display_name} : {type_name}")
+                }
+                (false, None) if !prefix.is_empty() => format!("{prefix} {display_name}"),
+                (true, None) if !prefix.is_empty() => prefix.to_string(),
+                (_, Some(type_name)) => format!("{display_name} : {type_name}"),
+                (_, None) => display_name.clone(),
+            };
+            if (is_compartment_only || !prefix.is_empty())
+                && !(path.is_none() && context.rendered_ports.contains(&name))
+                && !rendering_already_represented
+                && !entry.is_empty()
+                && !attributes.iter().any(|existing| {
+                    existing
+                        .split(|character: char| {
+                            character.is_whitespace()
+                                || matches!(
+                                    character,
+                                    ':' | '=' | ',' | ';' | '[' | ']' | '(' | ')' | '{' | '}'
+                                )
+                        })
+                        .map(|token| token.trim_matches(['\'', '"']))
+                        .any(|token| {
+                            if path.is_none() {
+                                token == name
+                            } else {
+                                token == display_name
+                            }
+                        })
+                })
+            {
+                attributes.push(entry);
+            }
+            if is_compartment_only && !display_name.is_empty() {
+                append_owned_features(
+                    context,
+                    &target.id,
+                    Some(&display_name),
+                    attributes,
+                    visited,
+                    depth + 1,
+                );
+            }
+        }
+    }
+
+    let context = MembershipCompartmentContext {
+        graph,
+        relationships_by_source,
+        rendered_ports,
+        visible_semantic_ids,
+    };
+    append_owned_features(&context, owner, path, attributes, &mut BTreeSet::new(), 0);
+}
 
 pub(super) fn find_part_multiplicity(graph: &DefinitionGraph, id: &ElementId) -> Option<u32> {
     let base = id.as_str().split('#').next().unwrap_or(id.as_str());

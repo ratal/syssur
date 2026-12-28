@@ -509,6 +509,8 @@ impl SysmlEngine {
         extract::projection::build_semantic_graph_from_resolved(
             &mut resolved,
             &unit_files,
+            files,
+            external_libraries,
             &mut graph,
         );
         for (unit_idx, diag) in validate_model_with(&mut resolved, &model)

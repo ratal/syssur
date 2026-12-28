@@ -15,17 +15,17 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <g class="graphical-edge" data-edge-id="ItemSpec::Tank/ItemSpec::Tank::fuel-&gt;ItemSpec::Fuel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="119.0,181.5 119.0,259.5" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="119.0,259.5 113.5,248.5 124.5,248.5" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="122.8" cy="244.0" r="1.8" fill="#b45309" />
-    <circle cx="115.2" cy="244.0" r="1.8" fill="#b45309" />
-    </g>
     <g class="graphical-edge" data-edge-id="ItemSpec::Tank-&gt;ItemSpec::Tank/ItemSpec::Tank::fuel" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <polyline points="119.0,201.5 119.0,189.5 200.0,189.5 200.0,117.5 119.0,117.5 119.0,135.5" fill="none" stroke="#475569" stroke-width="1.6" />
     <circle cx="119.0" cy="195.5" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
     <line x1="116.0" y1="195.5" x2="122.0" y2="195.5" stroke="#475569" stroke-width="1.2" />
     <line x1="119.0" y1="192.5" x2="119.0" y2="198.5" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ItemSpec::Tank/ItemSpec::Tank::fuel-&gt;ItemSpec::Fuel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="119.0,181.5 119.0,259.5" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="119.0,259.5 113.5,248.5 124.5,248.5" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="122.8" cy="244.0" r="1.8" fill="#b45309" />
+    <circle cx="115.2" cy="244.0" r="1.8" fill="#b45309" />
     </g>
   </g>
   <g id="nodes">

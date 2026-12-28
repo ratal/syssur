@@ -152,9 +152,9 @@ and 111 compartments remain unsupported. The independent
 inventory is complete, but inventory coverage is not a renderer conformance
 claim.
 
-The strict 118-workspace graphical audit currently has 100 raw passes, one
-exact upstream-blocked workspace, and 17 local-gap workspaces: 23 missing
-elements, zero shape mismatches, and 19 missing edges. The full 94-file semantic differential also retains missing,
+The strict 118-workspace graphical audit currently has 116 raw passes and two
+exact upstream-blocked workspaces, with zero local-gap workspaces, missing
+elements, shape mismatches, missing edges, or SVG errors. The full 94-file semantic differential also retains missing,
 unexpected, and mismatched element/relationship facts. These are exact release
 blockers, not exceptions that may be counted as passing.
 

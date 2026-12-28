@@ -33,12 +33,6 @@
     <line x1="286.6" y1="238.0" x2="292.6" y2="238.0" stroke="#475569" stroke-width="1.2" />
     <line x1="289.6" y1="235.0" x2="289.6" y2="241.0" stroke="#475569" stroke-width="1.2" />
     </g>
-    <g class="graphical-edge" data-edge-id="OuterPkg::InnerUsages::frontWheel-&gt;OuterPkg::InnerDefs::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="163.8,236.0 163.8,358.0" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="163.8,358.0 158.3,347.0 169.3,347.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="167.6" cy="342.5" r="1.8" fill="#b45309" />
-    <circle cx="160.0" cy="342.5" r="1.8" fill="#b45309" />
-    </g>
     <g class="graphical-edge" data-edge-id="OuterPkg::InnerDefs-&gt;OuterPkg::InnerDefs::Wheel" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <polyline points="163.8,424.0 163.8,412.0 80.5,412.0 80.5,340.0 163.8,340.0 163.8,358.0" fill="none" stroke="#475569" stroke-width="1.6" />
     <circle cx="163.8" cy="418.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
@@ -54,6 +48,12 @@
     <circle cx="163.8" cy="250.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
     <line x1="160.8" y1="250.0" x2="166.8" y2="250.0" stroke="#475569" stroke-width="1.2" />
     <line x1="163.8" y1="247.0" x2="163.8" y2="253.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="OuterPkg::InnerUsages::frontWheel-&gt;OuterPkg::InnerDefs::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="163.8,236.0 163.8,358.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="163.8,358.0 158.3,347.0 169.3,347.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="167.6" cy="342.5" r="1.8" fill="#b45309" />
+    <circle cx="160.0" cy="342.5" r="1.8" fill="#b45309" />
     </g>
   </g>
   <g id="nodes">

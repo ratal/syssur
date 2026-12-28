@@ -14,18 +14,6 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <g class="graphical-edge" data-edge-id="PartSpec::vehicle/PartSpec::Chassis::frontLeft-&gt;PartSpec::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="137.7,372.0 137.7,390.0 38.0,390.0 38.0,502.0 94.7,502.0 94.7,520.0" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="94.7,520.0 89.2,509.0 100.2,509.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="98.5" cy="504.5" r="1.8" fill="#b45309" />
-    <circle cx="90.9" cy="504.5" r="1.8" fill="#b45309" />
-    </g>
-    <g class="graphical-edge" data-edge-id="PartSpec::vehicle/PartSpec::Chassis::frontRight-&gt;PartSpec::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="141.8,442.0 141.8,460.0 188.9,460.0 188.9,520.0" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="188.9,520.0 183.4,509.0 194.4,509.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="192.7" cy="504.5" r="1.8" fill="#b45309" />
-    <circle cx="185.1" cy="504.5" r="1.8" fill="#b45309" />
-    </g>
     <g class="graphical-edge" data-edge-id="PartSpec::Chassis-&gt;PartSpec::vehicle/PartSpec::Chassis::frontRight" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <polyline points="141.8,218.0 141.8,310.0 237.4,310.0 237.4,378.0 141.8,378.0 141.8,396.0" fill="none" stroke="#475569" stroke-width="1.6" />
     <circle cx="141.8" cy="224.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
@@ -37,6 +25,18 @@
     <circle cx="64.9" cy="224.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
     <line x1="61.9" y1="224.0" x2="67.9" y2="224.0" stroke="#475569" stroke-width="1.2" />
     <line x1="64.9" y1="221.0" x2="64.9" y2="227.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="PartSpec::vehicle/PartSpec::Chassis::frontLeft-&gt;PartSpec::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="137.7,372.0 137.7,390.0 38.0,390.0 38.0,502.0 94.7,502.0 94.7,520.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="94.7,520.0 89.2,509.0 100.2,509.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="98.5" cy="504.5" r="1.8" fill="#b45309" />
+    <circle cx="90.9" cy="504.5" r="1.8" fill="#b45309" />
+    </g>
+    <g class="graphical-edge" data-edge-id="PartSpec::vehicle/PartSpec::Chassis::frontRight-&gt;PartSpec::Wheel" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="141.8,442.0 141.8,460.0 188.9,460.0 188.9,520.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="188.9,520.0 183.4,509.0 194.4,509.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="192.7" cy="504.5" r="1.8" fill="#b45309" />
+    <circle cx="185.1" cy="504.5" r="1.8" fill="#b45309" />
     </g>
     <g class="graphical-edge" data-edge-id="PartSpec::vehicle-&gt;PartSpec::Chassis" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
     <polyline points="141.8,276.0 141.8,258.0 218.7,258.0 218.7,218.0" fill="none" stroke="#b45309" stroke-width="1.6" />

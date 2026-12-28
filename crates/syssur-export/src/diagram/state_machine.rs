@@ -280,6 +280,7 @@ pub(super) fn build_state_transition_layout(
         ctx.input,
         ctx.meta,
     );
+    super::structural::populate_semantic_membership_compartments(graph, ctx.input, ctx.meta);
     super::structural::emit_semantic_relationship_edges(graph, filter, ctx.input);
 }
 

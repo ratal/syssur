@@ -49,6 +49,34 @@
       "ports": []
     },
     {
+      "key": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::logical",
+      "label": "logical",
+      "shape": "GenericElement",
+      "parent": "AllocationSpec::LogicalToPhysical",
+      "is_def": false,
+      "stereotype": "«ref»",
+      "type_name": "Logical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::physical",
+      "label": "physical",
+      "shape": "GenericElement",
+      "parent": "AllocationSpec::LogicalToPhysical",
+      "is_def": false,
+      "stereotype": "«ref»",
+      "type_name": "Physical",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "AllocationSpec::Physical",
       "label": "Physical",
       "shape": "PartBlock",
@@ -166,6 +194,34 @@
       "source": "AllocationSpec::Logical",
       "target": "AllocationSpec::Logical/AllocationSpec::Logical::component",
       "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical",
+      "target": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::logical",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical",
+      "target": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::physical",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::logical",
+      "target": "AllocationSpec::Logical",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::LogicalToPhysical/AllocationSpec::LogicalToPhysical::physical",
+      "target": "AllocationSpec::Physical",
+      "kind": "FeatureTyping",
       "label": null,
       "guard": null
     },

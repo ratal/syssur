@@ -20,17 +20,17 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <g class="graphical-edge" data-edge-id="ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck-&gt;ConstraintSpec::MassLimit" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="159.0,211.0 159.0,289.0" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="159.0,289.0 153.5,278.0 164.5,278.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="162.8" cy="273.5" r="1.8" fill="#b45309" />
-    <circle cx="155.2" cy="273.5" r="1.8" fill="#b45309" />
-    </g>
     <g class="graphical-edge" data-edge-id="ConstraintSpec::Drone-&gt;ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <polyline points="159.0,231.0 159.0,219.0 280.0,219.0 280.0,149.0 159.0,149.0 159.0,167.0" fill="none" stroke="#475569" stroke-width="1.6" />
     <circle cx="159.0" cy="225.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
     <line x1="156.0" y1="225.0" x2="162.0" y2="225.0" stroke="#475569" stroke-width="1.2" />
     <line x1="159.0" y1="222.0" x2="159.0" y2="228.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck-&gt;ConstraintSpec::MassLimit" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="159.0,211.0 159.0,289.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="159.0,289.0 153.5,278.0 164.5,278.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="162.8" cy="273.5" r="1.8" fill="#b45309" />
+    <circle cx="155.2" cy="273.5" r="1.8" fill="#b45309" />
     </g>
   </g>
   <g id="nodes">

@@ -518,6 +518,29 @@ pub(crate) fn emit_semantic_relationship_edges(
                     .push(n.path.clone());
             }
         }
+        let semantic_elements_by_name: BTreeMap<String, Vec<&syssur_model::SemanticElement>> =
+            graph
+                .semantic
+                .elements
+                .values()
+                .fold(BTreeMap::new(), |mut out, element| {
+                    let names = element.name.iter().chain(element.short_name.iter());
+                    for name in names {
+                        let candidates = out.entry(name.clone()).or_insert_with(Vec::new);
+                        if !candidates
+                            .iter()
+                            .any(|candidate| candidate.id == element.id)
+                        {
+                            candidates.push(element);
+                        }
+                    }
+                    out
+                });
+        let source_files: std::collections::HashSet<&str> = input
+            .nodes
+            .iter()
+            .map(|node| node.span.file.as_str())
+            .collect();
         let visible_owner_path = |owner: &ElementId| -> Option<InstancePath> {
             let mut current = Some(owner);
             while let Some(candidate) = current {
@@ -549,14 +572,11 @@ pub(crate) fn emit_semantic_relationship_edges(
                     .rsplit('.')
                     .next()
                     .unwrap_or(raw);
-                let owned_candidates: Vec<_> = graph
-                    .semantic
-                    .elements
-                    .values()
-                    .filter(|element| {
-                        element.name.as_deref() == Some(short)
-                            || element.short_name.as_deref() == Some(short)
-                    })
+                let owned_candidates: Vec<_> = semantic_elements_by_name
+                    .get(short)
+                    .into_iter()
+                    .flatten()
+                    .copied()
                     .filter(|element| {
                         let mut current = Some(*element);
                         while let Some(candidate) = current {
@@ -585,12 +605,7 @@ pub(crate) fn emit_semantic_relationship_edges(
                         return Some((owner_path, false));
                     }
                 }
-                if !owned_candidates.is_empty()
-                    || graph.semantic.elements.values().any(|element| {
-                        element.name.as_deref() == Some(short)
-                            || element.short_name.as_deref() == Some(short)
-                    })
-                {
+                if !owned_candidates.is_empty() || semantic_elements_by_name.contains_key(short) {
                     return None;
                 }
             }
@@ -619,6 +634,11 @@ pub(crate) fn emit_semantic_relationship_edges(
             })
             .collect();
         for (ridx, rel) in graph.semantic.relationships.iter().enumerate() {
+            if rel.span.file.starts_with("<stdlib>")
+                || !source_files.contains(rel.span.file.as_str())
+            {
+                continue;
+            }
             let is_feature_rel = matches!(
                 rel.kind,
                 RelationshipKind::FeatureTyping
@@ -683,7 +703,12 @@ pub(crate) fn emit_semantic_relationship_edges(
                 }
             }
             if existing_edge_keys.contains(&(sk.clone(), dk.clone(), rel.kind))
-                || existing_edge_keys.contains(&(dk.clone(), sk.clone(), rel.kind))
+                || (matches!(
+                    rel.kind,
+                    RelationshipKind::Connection
+                        | RelationshipKind::Interface
+                        | RelationshipKind::Binding
+                ) && existing_edge_keys.contains(&(dk.clone(), sk.clone(), rel.kind)))
             {
                 continue;
             }

@@ -30,12 +30,6 @@
   <g id="lifelines">
   </g>
   <g id="edges">
-    <g class="graphical-edge" data-edge-id="OccurrenceSpec::Mission/OccurrenceSpec::Mission::pwrCmd-&gt;OccurrenceSpec::PwrCmd" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
-    <polyline points="125.0,242.0 125.0,470.0 249.2,470.0 249.2,602.0" fill="none" stroke="#b45309" stroke-width="1.6" />
-    <polygon points="249.2,602.0 243.7,591.0 254.7,591.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
-    <circle cx="253.0" cy="586.5" r="1.8" fill="#b45309" />
-    <circle cx="245.4" cy="586.5" r="1.8" fill="#b45309" />
-    </g>
     <g class="graphical-edge" data-edge-id="OccurrenceSpec::Mission-&gt;OccurrenceSpec::Mission::observer" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <path d="M 249.2,544.0 L 249.2,460.0 L 216.5,460.0 A 4.5,4.5 0 0,0 207.5,460.0 L 121.0,460.0 L 121.0,478.0" fill="none" stroke="#475569" stroke-width="1.6" />
     <circle cx="249.2" cy="538.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
@@ -53,6 +47,12 @@
     <circle cx="460.4" cy="288.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
     <line x1="457.4" y1="288.0" x2="463.4" y2="288.0" stroke="#475569" stroke-width="1.2" />
     <line x1="460.4" y1="285.0" x2="460.4" y2="291.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="OccurrenceSpec::Mission/OccurrenceSpec::Mission::pwrCmd-&gt;OccurrenceSpec::PwrCmd" data-kind="FeatureTyping" data-line="solid" data-arrow="HollowTriangleColon">
+    <polyline points="125.0,242.0 125.0,470.0 249.2,470.0 249.2,602.0" fill="none" stroke="#b45309" stroke-width="1.6" />
+    <polygon points="249.2,602.0 243.7,591.0 254.7,591.0" fill="#ffffff" stroke="#b45309" stroke-width="1.6" />
+    <circle cx="253.0" cy="586.5" r="1.8" fill="#b45309" />
+    <circle cx="245.4" cy="586.5" r="1.8" fill="#b45309" />
     </g>
     <g class="graphical-edge" data-edge-id="OccurrenceSpec::Mission::cruise-&gt;OccurrenceSpec::Mission::cruise::done" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
     <polyline points="332.2,454.0 332.2,442.0 226.0,442.0 226.0,333.0 332.2,333.0 332.2,351.0" fill="none" stroke="#475569" stroke-width="1.6" />

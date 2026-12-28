@@ -38,6 +38,7 @@ use filtered::{
     nest_occurrence_children, populate_filtered_structural_nodes, FilteredStructuralOpts,
 };
 pub(crate) use semantic_nodes::populate_semantic_fallback_nodes;
+pub(crate) use semantic_nodes::populate_semantic_membership_compartments;
 
 pub(super) fn build_structural_layout(
     graph: &DefinitionGraph,
@@ -58,6 +59,7 @@ pub(super) fn build_structural_layout(
         meta,
     );
     populate_semantic_fallback_nodes(graph, scope, view_kind, filter, input, meta);
+    populate_semantic_membership_compartments(graph, input, meta);
     relationships::emit(
         graph,
         scope,

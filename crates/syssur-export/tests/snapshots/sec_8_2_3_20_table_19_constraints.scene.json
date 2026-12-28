@@ -32,7 +32,10 @@
       "type_name": "MassLimit",
       "specializes": null,
       "multiplicity": null,
-      "attributes": [],
+      "attributes": [
+        "actualMass",
+        "maxMass"
+      ],
       "doc": null,
       "ports": []
     },

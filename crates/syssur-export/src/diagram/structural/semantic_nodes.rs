@@ -43,12 +43,81 @@ fn filter_matches_id(filter: &ViewFilter, id: &ElementId) -> bool {
     })
 }
 
-fn is_standalone_node(metaclass: &str) -> bool {
+fn normalize_semantic_scope_id(raw: &str) -> String {
+    raw.split("::")
+        .map(|segment| segment.trim().trim_matches(['\'', '"']))
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn legacy_scope_contains(
+    graph: &DefinitionGraph,
+    scope: &ElementId,
+    elem: &SemanticElement,
+) -> bool {
+    let expected = normalize_semantic_scope_id(scope.as_str());
+    let spans = graph
+        .packages
+        .values()
+        .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+        .map(|item| &item.span)
+        .chain(
+            graph
+                .part_defs
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        )
+        .chain(
+            graph
+                .top_level_parts
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        )
+        .chain(
+            graph
+                .actions
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        )
+        .chain(
+            graph
+                .states
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        )
+        .chain(
+            graph
+                .requirements
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        )
+        .chain(
+            graph
+                .generic_elements
+                .values()
+                .filter(|item| normalize_semantic_scope_id(item.id.as_str()) == expected)
+                .map(|item| &item.span),
+        );
+    spans.into_iter().any(|span| {
+        span.file == elem.span.file && span.start <= elem.span.start && elem.span.start <= span.end
+    })
+}
+
+fn is_standalone_node(elem: &SemanticElement, end_feature_targets: &BTreeSet<String>) -> bool {
+    let metaclass = elem.metaclass.as_str();
     let Some(spec) = spec_for_metaclass(metaclass) else {
         return false;
     };
     if spec.role != MetaclassRole::Node {
         return false;
+    }
+    if metaclass == "ReferenceUsage" {
+        return end_feature_targets.contains(elem.id.as_str());
     }
     !matches!(
         metaclass,
@@ -74,8 +143,16 @@ fn semantic_scope_allows(
     scope: &ViewScope,
     filter: Option<&ViewFilter>,
     elem: &SemanticElement,
+    renderable_reference_sources: &BTreeSet<String>,
 ) -> bool {
-    if elem.span.file.starts_with("<stdlib>") || elem.name.is_none() {
+    if elem.span.file.starts_with("<stdlib>") {
+        return false;
+    }
+    let has_renderable_reference = matches!(
+        elem.metaclass.as_str(),
+        "PerformActionUsage" | "ExhibitStateUsage" | "IncludeUseCaseUsage"
+    ) && renderable_reference_sources.contains(elem.id.as_str());
+    if elem.name.is_none() && !has_renderable_reference {
         return false;
     }
     if let Some(filter) = filter {
@@ -109,7 +186,7 @@ fn semantic_scope_allows(
                     .get(current)
                     .and_then(|parent| parent.owner.as_ref());
             }
-            false
+            legacy_scope_contains(graph, root, elem)
         }
     }
 }
@@ -128,24 +205,48 @@ fn semantic_ids_on_nodes(
                 .push(elem);
             acc
         });
-    let by_normalized: BTreeMap<String, &SemanticElement> = graph
+    let by_normalized: BTreeMap<String, Vec<&SemanticElement>> = graph
         .semantic
         .elements
         .values()
-        .map(|elem| (normalize_semantic_id(elem.id.as_str()), elem))
-        .collect();
+        .fold(BTreeMap::new(), |mut out, elem| {
+            out.entry(normalize_semantic_id(elem.id.as_str()))
+                .or_default()
+                .push(elem);
+            out
+        });
     let mut out = BTreeMap::new();
     for node in &input.nodes {
         let Some(leaf) = node.path.leaf() else {
             continue;
         };
-        let elem = by_normalized
+        let matches_shape = |elem: &&SemanticElement| {
+            spec_for_metaclass(&elem.metaclass).is_none_or(|spec| {
+                spec.shape == node.shape
+                    || (elem.metaclass == "PartUsage" && node.shape == NodeShape::ActorStickFigure)
+            })
+        };
+        let normalized = by_normalized
             .get(&normalize_semantic_id(leaf.as_str()))
+            .into_iter()
+            .flatten();
+        let elem = normalized
+            .clone()
             .copied()
+            .filter(matches_shape)
+            .find(|elem| {
+                elem.span.file == node.span.file
+                    && node.span.start <= elem.span.start
+                    && elem.span.start <= node.span.end
+            })
+            .or_else(|| normalized.copied().find(matches_shape))
             .or_else(|| {
                 by_span
                     .get(&(node.span.file.clone(), node.span.start, node.span.end))
-                    .and_then(|candidates| candidates.first().copied())
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .find(matches_shape)
             });
         if let Some(elem) = elem {
             out.entry(elem.id.as_str().to_string())
@@ -181,6 +282,14 @@ fn visible_semantic_owner(
     None
 }
 
+fn is_semantic_scope_root(scope: &ViewScope, owner: &ElementId) -> bool {
+    matches!(
+        scope,
+        ViewScope::AdHocRoot(root)
+            if normalize_semantic_id(root.as_str()) == normalize_semantic_id(owner.as_str())
+    )
+}
+
 pub(crate) fn populate_semantic_fallback_nodes(
     graph: &DefinitionGraph,
     scope: &ViewScope,
@@ -189,15 +298,35 @@ pub(crate) fn populate_semantic_fallback_nodes(
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
 ) {
+    let end_feature_targets: BTreeSet<String> = graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| relationship.metaclass == "EndFeatureMembership")
+        .map(|relationship| relationship.target.clone())
+        .collect();
+    let renderable_reference_sources: BTreeSet<String> = graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| {
+            matches!(
+                relationship.kind,
+                syssur_model::RelationshipKind::ReferenceSubsetting
+                    | syssur_model::RelationshipKind::Include
+            )
+        })
+        .map(|relationship| relationship.source.clone())
+        .collect();
     let mut paths_by_id = semantic_ids_on_nodes(graph, input);
     let mut pending: Vec<&SemanticElement> = graph
         .semantic
         .elements
         .values()
         .filter(|elem| {
-            is_standalone_node(&elem.metaclass)
+            is_standalone_node(elem, &end_feature_targets)
                 && standard_view_allows_metaclass(view_kind, &elem.metaclass)
-                && semantic_scope_allows(graph, scope, filter, elem)
+                && semantic_scope_allows(graph, scope, filter, elem, &renderable_reference_sources)
         })
         .filter(|elem| !paths_by_id.contains_key(elem.id.as_str()))
         .collect();
@@ -212,7 +341,11 @@ pub(crate) fn populate_semantic_fallback_nodes(
             .owner
             .as_ref()
             .and_then(|owner| visible_semantic_owner(graph, owner, &paths_by_id));
-        if elem.owner.is_some() && parent.is_none() {
+        if elem
+            .owner
+            .as_ref()
+            .is_some_and(|owner| parent.is_none() && !is_semantic_scope_root(scope, owner))
+        {
             unresolved.push(elem);
             continue;
         }
@@ -245,15 +378,19 @@ pub(crate) fn populate_semantic_fallback_nodes(
                 .owner
                 .as_ref()
                 .and_then(|owner| visible_semantic_owner(graph, owner, &paths_by_id));
-            let Some(parent) = parent else {
+            if elem
+                .owner
+                .as_ref()
+                .is_some_and(|owner| parent.is_none() && !is_semantic_scope_root(scope, owner))
+            {
                 next.push(elem);
                 continue;
-            };
+            }
             let spec = spec_for_metaclass(&elem.metaclass).expect("checked semantic node spec");
             push_semantic_element_node(
                 graph,
                 elem,
-                Some(parent),
+                parent,
                 spec.shape,
                 spec.stereotype,
                 input,
@@ -294,6 +431,133 @@ pub(crate) fn populate_semantic_fallback_nodes(
     }
 }
 
+pub(crate) fn populate_semantic_membership_compartments(
+    graph: &DefinitionGraph,
+    input: &LayoutInput,
+    meta: &mut BTreeMap<String, NodeMeta>,
+) {
+    let relationships_by_source =
+        super::helpers::semantic_membership_relationships_by_source(graph);
+    let visible_semantic_ids: BTreeSet<String> =
+        semantic_ids_on_nodes(graph, input).into_keys().collect();
+    let by_normalized: BTreeMap<String, Vec<&SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .fold(BTreeMap::new(), |mut out, element| {
+            out.entry(normalize_semantic_id(element.id.as_str()))
+                .or_default()
+                .push(element);
+            out
+        });
+    let by_file: BTreeMap<String, Vec<&SemanticElement>> =
+        graph
+            .semantic
+            .elements
+            .values()
+            .fold(BTreeMap::new(), |mut out, element| {
+                out.entry(element.span.file.clone())
+                    .or_default()
+                    .push(element);
+                out
+            });
+    for node in &input.nodes {
+        let Some(leaf) = node.path.leaf() else {
+            continue;
+        };
+        let Some(node_meta) = meta.get_mut(&node.path.canonical_key()) else {
+            continue;
+        };
+        let candidates: Vec<_> = graph
+            .semantic
+            .elements
+            .get(leaf)
+            .into_iter()
+            .chain(
+                by_normalized
+                    .get(&normalize_semantic_id(leaf.as_str()))
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            )
+            .collect();
+        let rendered_ports: BTreeSet<String> =
+            node.ports.iter().map(|port| port.name.clone()).collect();
+        for element in &candidates {
+            super::helpers::append_semantic_membership_compartments(
+                graph,
+                &relationships_by_source,
+                &rendered_ports,
+                &visible_semantic_ids,
+                &element.id,
+                None,
+                &mut node_meta.attributes,
+            );
+        }
+        let normalized_owners: BTreeSet<String> = candidates
+            .iter()
+            .map(|element| normalize_semantic_id(element.id.as_str()))
+            .collect();
+        for port in &node.ports {
+            for element in by_file
+                .get(&port.span.file)
+                .into_iter()
+                .flatten()
+                .filter(|element| {
+                    element.metaclass == "PortUsage"
+                        && element
+                            .name
+                            .as_deref()
+                            .is_some_and(|name| name == port.name)
+                        && ((port.span.start <= element.span.start
+                            && element.span.start <= port.span.end)
+                            || element.owner.as_ref().is_some_and(|owner| {
+                                normalized_owners.contains(&normalize_semantic_id(owner.as_str()))
+                            }))
+                })
+            {
+                super::helpers::append_semantic_membership_compartments(
+                    graph,
+                    &relationships_by_source,
+                    &rendered_ports,
+                    &visible_semantic_ids,
+                    &element.id,
+                    Some(&port.name),
+                    &mut node_meta.attributes,
+                );
+            }
+            for owner in &candidates {
+                let expected = format!("{}::{}", owner.id, port.name);
+                let normalized = normalize_semantic_id(&expected);
+                let exact = graph
+                    .semantic
+                    .elements
+                    .get(&ElementId::new(&expected))
+                    .into_iter();
+                let normalized = by_normalized
+                    .get(&normalized)
+                    .into_iter()
+                    .flatten()
+                    .copied();
+                for element in exact.chain(normalized) {
+                    if element.metaclass != "PortUsage" {
+                        continue;
+                    }
+                    super::helpers::append_semantic_membership_compartments(
+                        graph,
+                        &relationships_by_source,
+                        &rendered_ports,
+                        &visible_semantic_ids,
+                        &element.id,
+                        Some(&port.name),
+                        &mut node_meta.attributes,
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn push_semantic_element_node(
     graph: &DefinitionGraph,
     elem: &SemanticElement,
@@ -307,7 +571,34 @@ fn push_semantic_element_node(
         Some(parent) => parent.push(elem.id.clone()),
         None => InstancePath::root(elem.id.clone()),
     };
-    let label = elem.name.clone().unwrap_or_default();
+    let label = elem.name.clone().unwrap_or_else(|| {
+        graph
+            .semantic
+            .relationships
+            .iter()
+            .find(|relationship| {
+                relationship.source == elem.id.as_str()
+                    && matches!(
+                        relationship.kind,
+                        syssur_model::RelationshipKind::ReferenceSubsetting
+                            | syssur_model::RelationshipKind::Include
+                    )
+            })
+            .map(|relationship| {
+                relationship
+                    .target
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(&relationship.target)
+            })
+            .unwrap_or_else(|| {
+                elem.metaclass
+                    .rsplit("Usage")
+                    .next()
+                    .unwrap_or(&elem.metaclass)
+            })
+            .to_string()
+    });
     let type_name = elem.type_refs.first().map(|id| id.short_name().to_string());
     let specializes = (!elem.specializes.is_empty()).then(|| {
         elem.specializes

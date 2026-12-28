@@ -1,16 +1,52 @@
 //! Uniform OMG SysML v2.0 Section 8.3 projection from `sysmlv2_model::ResolvedModel`
 //! into `syssur_model::SemanticGraph` (compatible with `wasm32-unknown-unknown`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use sysmlv2_model::json::{ElementRef, ResolvedModel};
 use syssur_model::{
     CanonicalModel, DefinitionGraph, ElementId, RelationshipKind, SemanticElement,
     SemanticRelationship, Span,
 };
 
-fn span_from_resolved(resolved: &ResolvedModel, e: ElementRef) -> Option<Span> {
-    let (file, start, end) = resolved.declaration_position(e)?;
-    Some(Span::new(file, start as usize, end as usize))
+fn line_starts(source: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(
+            source
+                .match_indices('\n')
+                .map(|(offset, newline)| offset + newline.len()),
+        )
+        .collect()
+}
+
+fn line_col_to_byte_offset(
+    source: &str,
+    line_starts: &[usize],
+    line: usize,
+    column: usize,
+) -> usize {
+    let line_start = line_starts
+        .get(line.saturating_sub(1))
+        .copied()
+        .unwrap_or(source.len());
+    line_start
+        .saturating_add(column.saturating_sub(1))
+        .min(source.len())
+}
+
+fn span_from_resolved(
+    resolved: &ResolvedModel,
+    e: ElementRef,
+    source_files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+    line_starts_by_file: &BTreeMap<String, Vec<usize>>,
+) -> Option<Span> {
+    let (file, line, column) = resolved.declaration_position(e)?;
+    let source = source_files
+        .get(file)
+        .or_else(|| external_libraries.get(file))?;
+    let line_starts = line_starts_by_file.get(file)?;
+    let start = line_col_to_byte_offset(source, line_starts, line as usize, column as usize);
+    Some(Span::new(file, start, start))
 }
 
 fn canonical_id(resolved: &mut ResolvedModel, e: ElementRef) -> Option<ElementId> {
@@ -82,8 +118,15 @@ fn push_rel(
 pub(crate) fn build_semantic_graph_from_resolved(
     resolved: &mut ResolvedModel,
     unit_files: &[String],
+    source_files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
     graph: &mut DefinitionGraph,
 ) {
+    let line_starts_by_file: BTreeMap<String, Vec<usize>> = external_libraries
+        .iter()
+        .chain(source_files.iter())
+        .map(|(file, source)| (file.clone(), line_starts(source)))
+        .collect();
     let user_elems: Vec<ElementRef> = resolved.user_elements().collect();
     if user_elems.is_empty() {
         return;
@@ -93,7 +136,13 @@ pub(crate) fn build_semantic_graph_from_resolved(
 
     for &e in &user_elems {
         let metaclass = resolved.element_type(e).to_string();
-        let Some(span) = span_from_resolved(resolved, e) else {
+        let Some(span) = span_from_resolved(
+            resolved,
+            e,
+            source_files,
+            external_libraries,
+            &line_starts_by_file,
+        ) else {
             continue;
         };
         let owner = owner_id(resolved, e);
@@ -401,6 +450,7 @@ pub(crate) fn project_canonical_semantics(canonical: &CanonicalModel, graph: &mu
                 frontier.push(owner.clone());
             }
         }
+
         None
     };
     for relationship in canonical.semantic_relationships() {
@@ -445,5 +495,23 @@ pub(crate) fn project_canonical_semantics(canonical: &CanonicalModel, graph: &mu
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{line_col_to_byte_offset, line_starts};
+
+    #[test]
+    fn resolved_line_columns_are_converted_to_byte_offsets() {
+        let source = "first\n\u{03a9} action;\nlast\n";
+        let starts = line_starts(source);
+
+        assert_eq!(starts, vec![0, 6, 17, 22]);
+        assert_eq!(line_col_to_byte_offset(source, &starts, 1, 1), 0);
+        assert_eq!(line_col_to_byte_offset(source, &starts, 2, 1), 6);
+        assert_eq!(line_col_to_byte_offset(source, &starts, 2, 3), 8);
+        assert_eq!(line_col_to_byte_offset(source, &starts, 3, 1), 17);
+        assert_eq!(line_col_to_byte_offset(source, &starts, 9, 1), source.len());
     }
 }

@@ -286,6 +286,218 @@ fn semantic_relationship_fallback_does_not_cross_duplicate_name_scopes() {
 }
 
 #[test]
+fn unnamed_perform_action_reference_has_an_exact_graphical_endpoint() {
+    let files = BTreeMap::from([(
+        "perform-reference.sysml".to_string(),
+        r#"package PerformReference {
+    private import StandardViewDefinitions::*;
+    action target;
+    action def A {
+        action body {
+            perform target;
+        }
+    }
+    view all : GeneralView { expose PerformReference::**; }
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::SysmlView(ElementId::new("PerformReference::all")),
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "perform reference",
+    );
+    let target = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| {
+            node.label == "target"
+                && node
+                    .path
+                    .leaf()
+                    .is_some_and(|leaf| leaf.as_str() == "PerformReference::target")
+        })
+        .expect("referenced action");
+    let performed = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "target" && node.path.canonical_key().contains("body/"))
+        .expect("unnamed perform usage");
+    assert!(
+        diagram.input.edges.iter().any(|edge| {
+            edge.kind == RelationshipKind::ReferenceSubsetting
+                && edge.source_node == performed.path
+                && edge.target_node == target.path
+        }),
+        "perform reference must connect the exact nested usage to the referenced action"
+    );
+}
+
+#[test]
+fn package_owned_action_usage_is_a_top_level_graphical_node() {
+    let files = BTreeMap::from([(
+        "package-action.sysml".to_string(),
+        r#"package PackageAction {
+    action screen;
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("PackageAction")),
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "package action",
+    );
+    assert!(diagram.input.nodes.iter().any(|node| {
+        node.label == "screen"
+            && node
+                .path
+                .leaf()
+                .is_some_and(|leaf| leaf.as_str() == "PackageAction::screen")
+    }));
+}
+
+#[test]
+fn nested_compartment_only_features_keep_their_qualified_paths() {
+    let files = BTreeMap::from([(
+        "nested-features.sysml".to_string(),
+        r#"package NestedFeatures {
+    attribute def Request;
+    port def API {
+        port http {
+            out request : Request;
+        }
+    }
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("NestedFeatures")),
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "nested features",
+    );
+    let entries: Vec<_> = diagram
+        .notation
+        .nodes
+        .get("NestedFeatures::API")
+        .expect("port definition node")
+        .compartments
+        .iter()
+        .flat_map(|compartment| {
+            compartment
+                .entries
+                .iter()
+                .chain(compartment.visible_entries.iter())
+        })
+        .collect();
+    assert!(
+        entries.iter().any(|entry| entry.contains("http.request")),
+        "nested port feature is absent: {entries:?}"
+    );
+}
+
+#[test]
+fn enumeration_literals_keep_nested_redefined_features() {
+    let files = BTreeMap::from([(
+        "nested-enumeration.sysml".to_string(),
+        r#"package NestedEnumeration {
+    private import ScalarValues::*;
+    attribute def Classification {
+        attribute code : String;
+    }
+    enum def Kind :> Classification {
+        low {
+            :>> code = "low";
+        }
+    }
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("NestedEnumeration")),
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "nested enumeration",
+    );
+    let entries: Vec<_> = diagram
+        .notation
+        .nodes
+        .get("NestedEnumeration::Kind")
+        .expect("enumeration node")
+        .compartments
+        .iter()
+        .flat_map(|compartment| {
+            compartment
+                .entries
+                .iter()
+                .chain(compartment.visible_entries.iter())
+        })
+        .collect();
+    assert!(
+        entries.iter().any(|entry| entry.contains("low.code")),
+        "nested enumeration feature is absent: {entries:?}"
+    );
+}
+
+#[test]
+fn reverse_directed_successions_are_both_rendered() {
+    let files = BTreeMap::from([(
+        "reverse-successions.sysml".to_string(),
+        r#"package ReverseSuccessions {
+    action def Work {
+        action A;
+        action B;
+        first A then B;
+        first B then A;
+    }
+    view all : ActionFlowView { expose ReverseSuccessions::Work; }
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::AdHocRoot(ElementId::new("ReverseSuccessions::Work")),
+        ViewKind::ActionFlow,
+        default_direction_for_view(ViewKind::ActionFlow),
+        "reverse successions",
+    );
+    let first = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "A")
+        .expect("A");
+    let second = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "B")
+        .expect("B");
+    assert!(diagram.input.edges.iter().any(|edge| {
+        edge.kind == RelationshipKind::Succession
+            && edge.source_node == first.path
+            && edge.target_node == second.path
+    }));
+    assert!(diagram.input.edges.iter().any(|edge| {
+        edge.kind == RelationshipKind::Succession
+            && edge.source_node == second.path
+            && edge.target_node == first.path
+    }));
+}
+
+#[test]
 fn expose_scope_and_relationship_filter_are_not_bypassed() {
     let graph = parse_model();
     let diagram = scene(&graph, "interconnection", ViewKind::Interconnection);

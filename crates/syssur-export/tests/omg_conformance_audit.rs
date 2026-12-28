@@ -387,9 +387,58 @@ fn normalize_semantic_id(raw: &str) -> String {
     without_instance_suffix.to_string()
 }
 
+fn short_semantic_name(raw: &str) -> String {
+    raw.rsplit("::")
+        .next()
+        .unwrap_or(raw)
+        .trim_matches(['\'', '"'])
+        .to_string()
+}
+
+fn compartment_mentions(entry: &str, target: &str) -> bool {
+    let target = short_semantic_name(target);
+    let has_bounded_match = entry.match_indices(&target).any(|(start, _)| {
+        let before = entry[..start].chars().next_back();
+        let after = entry[start + target.len()..].chars().next();
+        let is_boundary = |value: Option<char>| {
+            value.is_none_or(|character| !character.is_alphanumeric() && character != '_')
+        };
+        is_boundary(before) && is_boundary(after)
+    });
+    entry
+        .split(|character: char| {
+            character.is_whitespace()
+                || matches!(
+                    character,
+                    ':' | '=' | ',' | ';' | '[' | ']' | '(' | ')' | '{' | '}'
+                )
+        })
+        .map(|token| token.trim_matches(['\'', '"']))
+        .any(|token| token == target || token.rsplit('.').next().is_some_and(|leaf| leaf == target))
+        || has_bounded_match
+}
+
+#[test]
+fn compartment_mentions_preserve_qualified_and_multiword_features() {
+    assert!(compartment_mentions(
+        "publish_message.target",
+        "publish_message.target"
+    ));
+    assert!(compartment_mentions(
+        "packet data field.user data field : String",
+        "packet data field.user data field"
+    ));
+    assert!(!compartment_mentions(
+        "packet data fields",
+        "packet data field"
+    ));
+}
+
 fn semantic_ids_for_scene(
     graph: &DefinitionGraph,
     scene: &DiagramScene,
+    by_file: &BTreeMap<String, Vec<&syssur_model::SemanticElement>>,
+    by_normalized: &BTreeMap<String, Vec<&syssur_model::SemanticElement>>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let input_by_key: BTreeMap<String, &syssur_layout::LayoutNodeSpec> = scene
         .input
@@ -397,26 +446,6 @@ fn semantic_ids_for_scene(
         .iter()
         .map(|node| (node.path.canonical_key(), node))
         .collect();
-    let by_span: BTreeMap<(String, usize, usize), Vec<&syssur_model::SemanticElement>> = graph
-        .semantic
-        .elements
-        .values()
-        .fold(BTreeMap::new(), |mut acc, elem| {
-            acc.entry((elem.span.file.clone(), elem.span.start, elem.span.end))
-                .or_default()
-                .push(elem);
-            acc
-        });
-    let by_normalized: BTreeMap<String, Vec<&syssur_model::SemanticElement>> = graph
-        .semantic
-        .elements
-        .values()
-        .fold(BTreeMap::new(), |mut acc, elem| {
-            acc.entry(normalize_semantic_id(elem.id.as_str()))
-                .or_default()
-                .push(elem);
-            acc
-        });
 
     scene
         .layout
@@ -426,21 +455,19 @@ fn semantic_ids_for_scene(
             let leaf = node.path.leaf()?;
             let input_node = input_by_key.get(key)?;
             let normalized_leaf = normalize_semantic_id(leaf.as_str());
-            let exact = graph.semantic.elements.get(leaf).map(|elem| vec![elem]);
-            let candidates = exact
-                .or_else(|| by_normalized.get(&normalized_leaf).cloned())
-                .or_else(|| {
-                    by_span
-                        .get(&(
-                            input_node.span.file.clone(),
-                            input_node.span.start,
-                            input_node.span.end,
-                        ))
-                        .cloned()
-                });
-            let ids: BTreeSet<String> = candidates
-                .unwrap_or_default()
+            let exact = graph.semantic.elements.get(leaf).into_iter();
+            let normalized = by_normalized.get(&normalized_leaf).into_iter().flatten();
+            let source_position = by_file
+                .get(&input_node.span.file)
                 .into_iter()
+                .flatten()
+                .filter(|elem| {
+                    let position = elem.span.start;
+                    input_node.span.start <= position && position <= input_node.span.end
+                });
+            let ids: BTreeSet<String> = exact
+                .chain(normalized.copied())
+                .chain(source_position.copied())
                 .filter(|elem| {
                     spec_for_metaclass(&elem.metaclass).is_none_or(|spec| {
                         spec.shape == node.shape
@@ -454,6 +481,48 @@ fn semantic_ids_for_scene(
                 })
                 .map(|elem| elem.id.as_str().to_string())
                 .collect();
+            (!ids.is_empty()).then(|| (key.clone(), ids))
+        })
+        .collect()
+}
+
+fn compartment_semantic_ids_for_scene(
+    scene: &DiagramScene,
+    by_file: &BTreeMap<String, Vec<&syssur_model::SemanticElement>>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let input_by_key: BTreeMap<String, &syssur_layout::LayoutNodeSpec> = scene
+        .input
+        .nodes
+        .iter()
+        .map(|node| (node.path.canonical_key(), node))
+        .collect();
+
+    scene
+        .notation
+        .nodes
+        .iter()
+        .filter_map(|(key, graphical_node)| {
+            let input_node = input_by_key.get(key)?;
+            let ids = by_file
+                .get(&input_node.span.file)
+                .into_iter()
+                .flatten()
+                .filter(|elem| {
+                    matches!(
+                        elem.metaclass.as_str(),
+                        "AttributeUsage" | "PortUsage" | "ReferenceUsage"
+                    ) && input_node.span.start <= elem.span.start
+                        && elem.span.start <= input_node.span.end
+                        && graphical_node.compartments.iter().any(|compartment| {
+                            compartment
+                                .entries
+                                .iter()
+                                .chain(compartment.visible_entries.iter())
+                                .any(|entry| compartment_mentions(entry, elem.id.as_str()))
+                        })
+                })
+                .map(|elem| elem.id.as_str().to_string())
+                .collect::<BTreeSet<_>>();
             (!ids.is_empty()).then(|| (key.clone(), ids))
         })
         .collect()
@@ -557,10 +626,120 @@ fn audit_workspace(
     let mut visible_ids: BTreeSet<String> = BTreeSet::new();
     let mut scene_edges: std::collections::HashSet<(String, String, RelationshipKind)> =
         std::collections::HashSet::new();
+    let mut compartment_memberships: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
     let mut scene_node_sets: Vec<BTreeSet<String>> = Vec::new();
+    let semantic_by_file: BTreeMap<String, Vec<&syssur_model::SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .fold(BTreeMap::new(), |mut out, element| {
+            out.entry(element.span.file.clone())
+                .or_default()
+                .push(element);
+            out
+        });
+    let semantic_by_normalized: BTreeMap<String, Vec<&syssur_model::SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .fold(BTreeMap::new(), |mut out, element| {
+            out.entry(normalize_semantic_id(element.id.as_str()))
+                .or_default()
+                .push(element);
+            out
+        });
+    let membership_relationships_by_source: BTreeMap<
+        String,
+        Vec<&syssur_model::SemanticRelationship>,
+    > = graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| relationship.kind == RelationshipKind::Membership)
+        .fold(BTreeMap::new(), |mut out, relationship| {
+            out.entry(relationship.source.clone())
+                .or_default()
+                .push(relationship);
+            out
+        });
+    let user_membership_relationships_by_file: BTreeMap<
+        String,
+        Vec<&syssur_model::SemanticRelationship>,
+    > = graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| relationship.kind == RelationshipKind::Membership)
+        .filter_map(|relationship| {
+            let source = graph
+                .semantic
+                .elements
+                .get(&ElementId::new(&relationship.source))?;
+            user_files
+                .contains(&source.span.file)
+                .then_some((source.span.file.clone(), relationship))
+        })
+        .fold(BTreeMap::new(), |mut out, (file, relationship)| {
+            out.entry(file).or_default().push(relationship);
+            out
+        });
+    let referenced_targets_by_source: BTreeMap<String, Vec<String>> = graph
+        .semantic
+        .relationships
+        .iter()
+        .filter(|relationship| relationship.kind == RelationshipKind::ReferenceSubsetting)
+        .fold(BTreeMap::new(), |mut out, relationship| {
+            out.entry(relationship.source.clone())
+                .or_default()
+                .push(relationship.target.clone());
+            out
+        });
+    let compartment_semantic_by_file: BTreeMap<String, Vec<&syssur_model::SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .filter(|element| membership_relationships_by_source.contains_key(element.id.as_str()))
+        .fold(BTreeMap::new(), |mut out, element| {
+            out.entry(element.span.file.clone())
+                .or_default()
+                .push(element);
+            out
+        });
 
     for scene in &scenes {
-        let semantic_ids = semantic_ids_for_scene(&graph, scene);
+        let semantic_ids =
+            semantic_ids_for_scene(&graph, scene, &semantic_by_file, &semantic_by_normalized);
+        let mut compartment_semantic_ids =
+            compartment_semantic_ids_for_scene(scene, &compartment_semantic_by_file);
+        for input_node in &scene.input.nodes {
+            let Some(owner_ids) = semantic_ids.get(&input_node.path.canonical_key()) else {
+                continue;
+            };
+            for owner in owner_ids {
+                for relationship in membership_relationships_by_source
+                    .get(owner)
+                    .into_iter()
+                    .flatten()
+                {
+                    if input_node
+                        .ports
+                        .iter()
+                        .any(|port| short_semantic_name(&relationship.target) == port.name)
+                        && graph
+                            .semantic
+                            .elements
+                            .get(&ElementId::new(&relationship.target))
+                            .is_some_and(|element| element.metaclass == "PortUsage")
+                    {
+                        compartment_semantic_ids
+                            .entry(input_node.path.canonical_key())
+                            .or_default()
+                            .insert(relationship.target.clone());
+                    }
+                }
+            }
+        }
         let mut this_scene_ids = BTreeSet::new();
         for (key, node) in &scene.layout.nodes {
             let stereo = scene.meta.get(key).map(|m| m.stereotype.clone());
@@ -579,6 +758,143 @@ fn audit_workspace(
                         .push((node.shape, stereo.clone()));
                     visible_ids.insert(id.clone());
                     this_scene_ids.insert(id.clone());
+                }
+            }
+        }
+        for node in scene.input.nodes.iter() {
+            let Some(parent) = node.parent.as_ref() else {
+                continue;
+            };
+            let parent_key = parent.canonical_key();
+            let child_key = node.path.canonical_key();
+            let sources = semantic_ids
+                .get(&parent_key)
+                .into_iter()
+                .flatten()
+                .chain(std::iter::once(&parent_key));
+            let targets = semantic_ids
+                .get(&child_key)
+                .into_iter()
+                .flatten()
+                .chain(std::iter::once(&child_key));
+            for source in sources {
+                for target in targets.clone() {
+                    scene_edges.insert((
+                        source.clone(),
+                        target.clone(),
+                        RelationshipKind::Membership,
+                    ));
+                }
+            }
+        }
+        for (key, graphical_node) in &scene.notation.nodes {
+            if let Some(input_node) = scene
+                .input
+                .nodes
+                .iter()
+                .find(|node| node.path.canonical_key() == *key)
+            {
+                for relationship in user_membership_relationships_by_file
+                    .get(&input_node.span.file)
+                    .into_iter()
+                    .flatten()
+                {
+                    let Some(source) = graph
+                        .semantic
+                        .elements
+                        .get(&ElementId::new(&relationship.source))
+                    else {
+                        continue;
+                    };
+                    if input_node.span.start > source.span.start
+                        || source.span.start > input_node.span.end
+                    {
+                        continue;
+                    }
+                    let qualified = format!(
+                        "{}.{}",
+                        short_semantic_name(&relationship.source),
+                        short_semantic_name(&relationship.target)
+                    );
+                    let represented = graphical_node.compartments.iter().any(|compartment| {
+                        compartment
+                            .entries
+                            .iter()
+                            .chain(compartment.visible_entries.iter())
+                            .any(|entry| compartment_mentions(entry, &qualified))
+                    });
+                    if represented {
+                        compartment_memberships
+                            .insert((relationship.source.clone(), relationship.target.clone()));
+                    }
+                }
+            }
+            let source_ids = semantic_ids
+                .get(key)
+                .into_iter()
+                .flatten()
+                .chain(compartment_semantic_ids.get(key).into_iter().flatten());
+            for source in source_ids {
+                for relationship in membership_relationships_by_source
+                    .get(source)
+                    .into_iter()
+                    .flatten()
+                {
+                    let represented = graphical_node.compartments.iter().any(|compartment| {
+                        compartment
+                            .entries
+                            .iter()
+                            .chain(compartment.visible_entries.iter())
+                            .any(|entry| {
+                                compartment_mentions(entry, &relationship.target)
+                                    || referenced_targets_by_source
+                                        .get(&relationship.target)
+                                        .into_iter()
+                                        .flatten()
+                                        .any(|target| compartment_mentions(entry, target))
+                            })
+                            || (relationship.metaclass == "OwningMembership"
+                                && graph
+                                    .semantic
+                                    .elements
+                                    .get(&ElementId::new(&relationship.target))
+                                    .is_some_and(|target| target.metaclass == "Documentation")
+                                && compartment.production == "documentation-compartment")
+                    });
+                    if represented {
+                        scene_edges.insert((
+                            relationship.source.clone(),
+                            relationship.target.clone(),
+                            RelationshipKind::Membership,
+                        ));
+                        compartment_memberships
+                            .insert((relationship.source.clone(), relationship.target.clone()));
+                    }
+                }
+            }
+        }
+        for input_node in &scene.input.nodes {
+            let Some(owner_ids) = semantic_ids.get(&input_node.path.canonical_key()) else {
+                continue;
+            };
+            for port in &input_node.ports {
+                for owner in owner_ids {
+                    for relationship in membership_relationships_by_source
+                        .get(owner)
+                        .into_iter()
+                        .flatten()
+                        .filter(|relationship| {
+                            short_semantic_name(&relationship.target) == port.name
+                        })
+                    {
+                        scene_edges.insert((
+                            relationship.source.clone(),
+                            relationship.target.clone(),
+                            RelationshipKind::Membership,
+                        ));
+                        compartment_memberships
+                            .insert((relationship.source.clone(), relationship.target.clone()));
+                    }
                 }
             }
         }
@@ -708,19 +1024,41 @@ fn audit_workspace(
             continue;
         }
         // Only require an edge if both endpoints are co-visible as nodes in at least one scene.
-        let covisible = scene_node_sets
-            .iter()
-            .any(|s| s.contains(&sn) && s.contains(&tn));
+        let compartment_membership = rel.kind == RelationshipKind::Membership
+            && compartment_memberships.contains(&(sn.clone(), tn.clone()));
+        let covisible = compartment_membership
+            || scene_node_sets
+                .iter()
+                .any(|s| s.contains(&sn) && s.contains(&tn));
         if !covisible {
             continue;
         }
-        let has_edge = scene_edges.contains(&(sn.clone(), tn.clone(), rel.kind));
+        let has_edge =
+            compartment_membership || scene_edges.contains(&(sn.clone(), tn.clone(), rel.kind));
         let role_membership_as_association =
             matches!(
                 rel.metaclass.as_str(),
                 "ActorMembership" | "SubjectMembership" | "StakeholderMembership"
             ) && scene_edges.contains(&(sn.clone(), tn.clone(), RelationshipKind::Connection));
-        if !has_edge && !role_membership_as_association {
+        let referenced_semantic_owner_as_edge = graph
+            .semantic
+            .elements
+            .get(&ElementId::new(&rel.source))
+            .and_then(|source| {
+                let represented_kind = match source.metaclass.as_str() {
+                    "RenderingUsage" => RelationshipKind::Dependency,
+                    "IncludeUseCaseUsage" => RelationshipKind::Include,
+                    _ => return None,
+                };
+                let owner = source.owner.as_ref()?;
+                Some(scene_edges.contains(&(
+                    owner.as_str().to_string(),
+                    rel.target.clone(),
+                    represented_kind,
+                )))
+            })
+            .unwrap_or(false);
+        if !has_edge && !role_membership_as_association && !referenced_semantic_owner_as_edge {
             missing_edges.push(format!(
                 "{} -> {} ({:?} / {})",
                 rel.source, rel.target, rel.kind, rel.metaclass

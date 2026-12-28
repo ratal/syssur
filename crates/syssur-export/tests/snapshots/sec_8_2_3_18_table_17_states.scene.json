@@ -14,7 +14,9 @@
       "specializes": null,
       "multiplicity": null,
       "attributes": [
-        "## state actions"
+        "## state actions",
+        "tStart",
+        "tStop"
       ],
       "doc": null,
       "ports": []
