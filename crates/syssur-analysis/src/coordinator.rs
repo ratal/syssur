@@ -6,7 +6,7 @@ use std::sync::Arc;
 use syssur_lang::{lint::LintOptions, LivePreviewMode};
 use syssur_model::DefinitionGraph;
 
-use crate::parse_and_analyze_workspace_live;
+use crate::parse_and_analyze_workspace_graph_live;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AnalysisRequest {
@@ -85,10 +85,11 @@ impl ParseAnalyzeCoordinator {
             }
         }
 
-        let parsed = parse_and_analyze_workspace_live(files, external_libraries, lint_options);
+        let parsed =
+            parse_and_analyze_workspace_graph_live(files, external_libraries, lint_options);
         self.advance_generation();
         let snapshot = Arc::new(WorkspaceAnalysisSnapshot {
-            graph: Arc::new(parsed.parsed.graph),
+            graph: Arc::new(parsed.graph),
             preview_mode: parsed.preview_mode,
             generation: self.generation,
         });
@@ -123,6 +124,7 @@ impl ParseAnalyzeCoordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use syssur_model::RelationshipKind;
 
     fn files(source: &str) -> BTreeMap<String, String> {
         BTreeMap::from([("model.sysml".to_string(), source.to_string())])
@@ -140,6 +142,26 @@ mod tests {
         assert!(warm.cache_hit);
         assert_eq!(warm.snapshot.generation(), cold.snapshot.generation());
         assert!(Arc::ptr_eq(&cold.snapshot, &warm.snapshot));
+    }
+
+    #[test]
+    fn graph_only_snapshots_preserve_resolved_semantic_relationships() {
+        let mut coordinator = ParseAnalyzeCoordinator::default();
+        let inputs = files("package Projection { part def Component; part sensor : Component; }\n");
+
+        let result = coordinator.analyze_live(&inputs, &BTreeMap::new(), &LintOptions::default());
+
+        assert!(result
+            .snapshot
+            .graph
+            .semantic
+            .relationships
+            .iter()
+            .any(|relationship| {
+                relationship.kind == RelationshipKind::FeatureTyping
+                    && relationship.source == "Projection::sensor"
+                    && relationship.target == "Projection::Component"
+            }));
     }
 
     #[test]

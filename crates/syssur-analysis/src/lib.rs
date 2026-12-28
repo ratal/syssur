@@ -25,7 +25,8 @@ pub use coordinator::{CoordinatedAnalysis, ParseAnalyzeCoordinator, WorkspaceAna
 
 use std::collections::{BTreeMap, BTreeSet};
 use syssur_lang::{
-    lint::LintOptions, LivePreviewMode, LiveWorkspaceParseResult, SysmlEngine, WorkspaceParseResult,
+    lint::LintOptions, LivePreviewMode, LiveWorkspaceGraphParseResult, LiveWorkspaceParseResult,
+    SysmlEngine, WorkspaceParseResult,
 };
 use syssur_model::{DefinitionGraph, SuspectImpact};
 
@@ -112,6 +113,20 @@ pub fn parse_and_analyze_workspace_live(
     let mut res = SysmlEngine::parse_workspace_live_preview(files, external_libraries, lint_opts);
     if res.preview_mode == LivePreviewMode::Exact {
         enrich_workspace_diagnostics(&mut res.parsed.graph, files, lint_opts.enabled);
+    }
+    res
+}
+
+/// Graph-only live-preview parsing for interactive consumers.
+pub fn parse_and_analyze_workspace_graph_live(
+    files: &BTreeMap<String, String>,
+    external_libraries: &BTreeMap<String, String>,
+    lint_opts: &LintOptions,
+) -> LiveWorkspaceGraphParseResult {
+    let mut res =
+        SysmlEngine::parse_workspace_graph_live_preview(files, external_libraries, lint_opts);
+    if res.preview_mode == LivePreviewMode::Exact {
+        enrich_workspace_diagnostics(&mut res.graph, files, lint_opts.enabled);
     }
     res
 }

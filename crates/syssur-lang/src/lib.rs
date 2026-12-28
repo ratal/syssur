@@ -418,6 +418,32 @@ pub struct LiveWorkspaceParseResult {
     pub preview_mode: LivePreviewMode,
 }
 
+/// Live graph result for consumers that do not need canonical interchange artifacts.
+pub struct LiveWorkspaceGraphParseResult {
+    pub graph: DefinitionGraph,
+    pub preview_mode: LivePreviewMode,
+}
+
+fn profile_rss_kib() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmRSS:"))
+                    .and_then(|value| value.split_whitespace().next())
+                    .and_then(|value| value.parse::<u64>().ok())
+            })
+            .unwrap_or(0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
 impl SysmlEngine {
     /// Parses all `.sysml` files, runs cross-file semantic validation and constraint
     /// evaluation via `sysmlv2-model` against the full OMG SysML v2 standard library,
@@ -441,6 +467,47 @@ impl SysmlEngine {
         external_libraries: &BTreeMap<String, String>,
         lint_opts: &lint::LintOptions,
     ) -> WorkspaceParseResult {
+        Self::parse_workspace_with_options_impl(files, external_libraries, lint_opts, true)
+    }
+
+    /// Parses a workspace for graph consumers without materializing canonical interchange data.
+    pub fn parse_workspace_graph_with_options(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+        lint_opts: &lint::LintOptions,
+    ) -> DefinitionGraph {
+        Self::parse_workspace_with_options_impl(files, external_libraries, lint_opts, false).graph
+    }
+
+    fn parse_workspace_with_options_impl(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+        lint_opts: &lint::LintOptions,
+        materialize_canonical: bool,
+    ) -> WorkspaceParseResult {
+        // Set SYSSUR_PROFILE_PARSE to print phase timings and Linux resident-memory samples.
+        #[cfg(not(target_arch = "wasm32"))]
+        let profile_parse = std::env::var_os("SYSSUR_PROFILE_PARSE").is_some();
+        #[cfg(target_arch = "wasm32")]
+        let profile_parse = false;
+        let profile_start = std::time::Instant::now();
+        let mut profile_last = profile_start;
+        macro_rules! profile_stage {
+            ($name:literal) => {
+                if profile_parse {
+                    let now = std::time::Instant::now();
+                    eprintln!(
+                        "[syssur-profile] {:<38} step={:>9.3}ms total={:>9.3}ms rss={:>8}KiB",
+                        $name,
+                        (now - profile_last).as_secs_f64() * 1000.0,
+                        (now - profile_start).as_secs_f64() * 1000.0,
+                        profile_rss_kib()
+                    );
+                    profile_last = now;
+                }
+            };
+        }
+
         let mut graph = DefinitionGraph::default();
         let mut parsed_units = BTreeMap::new();
         let mut model = Model::new();
@@ -448,6 +515,7 @@ impl SysmlEngine {
             .clone()
             .install(&mut model)
             .expect("install OMG SysML v2 stdlib");
+        profile_stage!("install prepared standard library");
 
         let mut unit_files: Vec<String> = vec![String::new(); model.unit_count()];
         let mut seen_diags: BTreeSet<(String, usize, usize, String)> = BTreeSet::new();
@@ -496,16 +564,19 @@ impl SysmlEngine {
             unit_files.push(file.clone());
             user_units.push((unit_idx, file.clone(), content.clone()));
         }
+        profile_stage!("parse and extract user sources");
         resolve_spatial_assemblies(&parsed_units, &mut graph);
         resolve_inherited_view_kinds(&mut graph);
         resolve_semantic_metadata_extensions(&mut graph);
         materialize_filtered_package_members(&mut graph);
         populate_element_uuids(&mut graph);
+        profile_stage!("resolve graph-only projections");
 
         // Cross-file referential & semantic validation + constraint checks in one resolve pass.
         let mut resolved = ResolvedModel::build(&model);
         extract::resolve::enrich_graph_from_resolved(&mut resolved, &unit_files, &mut graph);
         resolve_sequence::resolve_sequence_inheritance(&mut graph);
+        profile_stage!("build and enrich resolved model");
         extract::projection::build_semantic_graph_from_resolved(
             &mut resolved,
             &unit_files,
@@ -513,6 +584,7 @@ impl SysmlEngine {
             external_libraries,
             &mut graph,
         );
+        profile_stage!("build semantic graph projection");
         for (unit_idx, diag) in validate_model_with(&mut resolved, &model)
             .into_iter()
             .chain(validate_semantics_with(&mut resolved, &model))
@@ -537,6 +609,7 @@ impl SysmlEngine {
                 });
             }
         }
+        profile_stage!("validate model and semantics");
 
         // Run configurable style/hygiene/best-practice lint rules via sysmlv2-lint.
         let borrowed_units: Vec<(usize, &str, &str)> = user_units
@@ -555,6 +628,7 @@ impl SysmlEngine {
                 graph.diagnostics.push(lint_diag);
             }
         }
+        profile_stage!("run workspace lint");
 
         // Evaluate requirement & constraint verdicts via sysmlv2-model
         for check in constraint_checks(&model, &mut resolved)
@@ -581,11 +655,20 @@ impl SysmlEngine {
                 span: Span::new(file, check.span.start as usize, check.span.end as usize),
             });
         }
+        profile_stage!("evaluate constraints");
 
-        let mut canonical_model =
-            canonical::from_resolved(&mut resolved, &unit_files, &parsed_units);
-        canonical::set_diagnostics(&mut canonical_model, &graph.diagnostics);
-        extract::projection::project_canonical_semantics(&canonical_model, &mut graph);
+        let mut canonical_model = if materialize_canonical {
+            canonical::from_resolved(&mut resolved, &unit_files, &parsed_units)
+        } else {
+            CanonicalModel::default()
+        };
+        profile_stage!("build canonical model");
+        if materialize_canonical {
+            canonical::set_diagnostics(&mut canonical_model, &graph.diagnostics);
+            extract::projection::project_canonical_semantics(&canonical_model, &mut graph);
+        }
+        profile_stage!("project canonical semantics");
+        let _ = profile_last;
 
         WorkspaceParseResult {
             canonical: canonical_model,
@@ -640,6 +723,54 @@ impl SysmlEngine {
         preview.graph.diagnostics = raw.graph.diagnostics;
         LiveWorkspaceParseResult {
             parsed: preview,
+            preview_mode: LivePreviewMode::ShadowRepaired { repaired_files },
+        }
+    }
+
+    /// Live-preview graph parsing that avoids canonical interchange construction.
+    pub fn parse_workspace_graph_live_preview(
+        files: &BTreeMap<String, String>,
+        external_libraries: &BTreeMap<String, String>,
+        lint_opts: &lint::LintOptions,
+    ) -> LiveWorkspaceGraphParseResult {
+        let mut raw =
+            Self::parse_workspace_graph_with_options(files, external_libraries, lint_opts);
+        let error_files: Vec<String> = files
+            .iter()
+            .filter(|&(file, content)| draft_repair::source_has_syntax_errors(file, content))
+            .map(|(file, _)| file.clone())
+            .collect();
+
+        if error_files.is_empty() {
+            return LiveWorkspaceGraphParseResult {
+                graph: raw,
+                preview_mode: LivePreviewMode::Exact,
+            };
+        }
+
+        let mut shadow_files = files.clone();
+        let mut repaired_files = Vec::new();
+        for file in &error_files {
+            if let Some(content) = files.get(file) {
+                if let Some(repaired) = draft_repair::repair_incomplete_sysml_for_preview(content) {
+                    shadow_files.insert(file.clone(), repaired);
+                    repaired_files.push(file.clone());
+                }
+            }
+        }
+
+        if repaired_files.is_empty() {
+            return LiveWorkspaceGraphParseResult {
+                graph: raw,
+                preview_mode: LivePreviewMode::RawWithSyntaxErrors { error_files },
+            };
+        }
+
+        let mut preview =
+            Self::parse_workspace_graph_with_options(&shadow_files, external_libraries, lint_opts);
+        preview.diagnostics = std::mem::take(&mut raw.diagnostics);
+        LiveWorkspaceGraphParseResult {
+            graph: preview,
             preview_mode: LivePreviewMode::ShadowRepaired { repaired_files },
         }
     }
