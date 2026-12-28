@@ -66,16 +66,37 @@ jobs:
         include:
           - shard: app
             packages: "-p syssur-app"
-          - shard: language
+            targets: ""
+          - shard: language-unit
             packages: "-p syssur-lang"
+            targets: "--lib"
+          - shard: language-doc
+            packages: "-p syssur-lang"
+            targets: "--doc"
+          - shard: language-semantics
+            packages: "-p syssur-lang"
+            targets: "--test semantic_phase4 --test textual_production_conformance --test shape_items_coverage"
+          - shard: language-omg
+            packages: "-p syssur-lang"
+            targets: "--test omg_production_fixtures --test omg_connection_extraction --test omg_kerml_conformance"
+          - shard: language-interchange
+            packages: "-p syssur-lang"
+            targets: "--test interchange_phase5 --test kpar_conformance"
+          - shard: language-library
+            packages: "-p syssur-lang"
+            targets: "--test library_phase6 --test omg_stdlib_xmi_conformance"
           - shard: export
             packages: "-p syssur-export"
+            targets: ""
           - shard: analysis
             packages: "-p syssur-analysis"
+            targets: ""
           - shard: services
             packages: "-p syssur-cli -p syssur-server -p syssur-store -p syssur-alm"
+            targets: ""
           - shard: core
             packages: "-p syssur-model -p syssur-layout -p syssur-cmd -p syssur-collab -p syssur-auth -p syssur-migrate -p syssur-autosar -p syssur-sim -p syssur-docgen"
+            targets: ""
     steps:
       - uses: actions/checkout@v4
 
@@ -94,7 +115,7 @@ jobs:
           key: tests-${{ matrix.shard }}
 
       - name: Run workspace test shard
-        run: cargo test --locked ${{ matrix.packages }} -- --test-threads=2
+        run: cargo test --locked ${{ matrix.packages }} ${{ matrix.targets }} -- --test-threads=2
 
   postgres-integration:
     name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)

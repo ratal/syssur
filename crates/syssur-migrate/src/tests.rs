@@ -563,7 +563,7 @@ fn activity_control_nodes_flows_pins_swimlanes_and_operations_validate_cleanly()
         res.validation_diagnostics
     );
     assert!(
-        src.contains("action computePressure"),
+        src.contains("action def computePressure"),
         "operation missing:\n{src}"
     );
     assert!(
@@ -571,7 +571,7 @@ fn activity_control_nodes_flows_pins_swimlanes_and_operations_validate_cleanly()
         "op in param missing:\n{src}"
     );
     assert!(
-        src.contains("return bar : ScalarValues::Real;"),
+        src.contains("out bar : ScalarValues::Real;"),
         "op return param missing:\n{src}"
     );
     assert!(src.contains("first start;"), "got:\n{src}");

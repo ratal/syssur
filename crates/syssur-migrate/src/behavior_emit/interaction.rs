@@ -274,21 +274,20 @@ pub(crate) fn emit_operation(
         .collect();
 
     if params.is_empty() && !ctx.options.trace_ids {
-        let _ = writeln!(out, "{indent}action {local_v2};");
+        let _ = writeln!(out, "{indent}action def {local_v2};");
     } else {
-        let _ = writeln!(out, "{indent}action {local_v2} {{");
+        let _ = writeln!(out, "{indent}action def {local_v2} {{");
         let next = format!("{indent}    ");
         ctx.emit_migration_source(out, &next, el);
         let mut used = HashSet::new();
         for p in &params {
             let dir = match p.direction.as_deref().unwrap_or("in") {
-                "out" => "out",
+                "out" | "return" => "out",
                 "inout" => "inout",
-                "return" => "return",
                 _ => "in",
             };
             let base = if p.name.is_empty() {
-                if dir == "return" {
+                if p.direction.as_deref() == Some("return") {
                     "result".to_string()
                 } else {
                     "param".to_string()
@@ -311,7 +310,7 @@ pub(crate) fn emit_operation(
         MigrationVerdict::Mapped,
         qn,
         Some(current_file.to_string()),
-        "Operation mapped to typed SysML v2 `action`",
+        "Operation mapped to typed SysML v2 `action def`",
     );
 }
 

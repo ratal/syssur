@@ -45,6 +45,7 @@ pub async fn materialize_store_to_dir<S: ProjectStore + ?Sized>(
     target_dir: &Path,
 ) -> Result<BTreeMap<String, String>, StoreError> {
     let files = store.list_files(project_id).await?;
+    tokio::fs::create_dir_all(target_dir).await?;
     let mut written = BTreeMap::new();
     for f in files {
         let dest = prepare_safe_destination(target_dir, &f.file_path).await?;
