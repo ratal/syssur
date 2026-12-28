@@ -351,10 +351,23 @@ fn state_transition_view_renders_initial_node_and_transition_labels() {
         );
 
     assert_eq!(
-        layout.edges.len(),
+        layout
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == RelationshipKind::Transition)
+            .count(),
         9,
         "expected 1 initial edge + 8 transitions, got {}",
         layout.edges.len()
+    );
+    assert_eq!(
+        layout
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == RelationshipKind::Membership)
+            .count(),
+        6,
+        "expected one containment membership per state"
     );
     assert!(
         layout
