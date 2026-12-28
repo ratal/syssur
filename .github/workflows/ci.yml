@@ -20,7 +20,7 @@ env:
 
 jobs:
   test-and-build:
-    name: Workspace Tests & Native/WASM Builds
+    name: Workspace Quality & Native/WASM Builds
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +47,6 @@ jobs:
       - name: Prevent code-size regressions
         run: python3 tools/check_code_health.py --max-file-lines 1800 --max-fn-lines 1300 --fail-on-size-regressions
 
-      - name: Run workspace test suite
-        run: cargo test --locked --workspace
-
       - name: Build workspace (warnings denied)
         env:
           RUSTFLAGS: "-D warnings"
@@ -59,6 +56,45 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo build --locked -p syssur-app --target wasm32-unknown-unknown
+
+  workspace-tests:
+    name: Workspace Tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: app
+            packages: "-p syssur-app"
+          - shard: language
+            packages: "-p syssur-lang"
+          - shard: export
+            packages: "-p syssur-export"
+          - shard: analysis
+            packages: "-p syssur-analysis"
+          - shard: services
+            packages: "-p syssur-cli -p syssur-server -p syssur-store -p syssur-alm"
+          - shard: core
+            packages: "-p syssur-model -p syssur-layout -p syssur-cmd -p syssur-collab -p syssur-auth -p syssur-migrate -p syssur-autosar -p syssur-sim -p syssur-docgen"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-${{ matrix.shard }}
+
+      - name: Run workspace test shard
+        run: cargo test --locked ${{ matrix.packages }} -- --test-threads=2
 
   postgres-integration:
     name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)
