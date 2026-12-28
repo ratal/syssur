@@ -82,9 +82,11 @@ jobs:
           - shard: language-interchange
             packages: "-p syssur-lang"
             targets: "--test interchange_phase5 --test kpar_conformance"
+            threads: 1
           - shard: language-library
             packages: "-p syssur-lang"
             targets: "--test library_phase6 --test omg_stdlib_xmi_conformance"
+            threads: 1
           - shard: export
             packages: "-p syssur-export"
             targets: ""
@@ -115,7 +117,7 @@ jobs:
           key: tests-${{ matrix.shard }}
 
       - name: Run workspace test shard
-        run: cargo test --locked ${{ matrix.packages }} ${{ matrix.targets }} -- --test-threads=2
+        run: cargo test --locked ${{ matrix.packages }} ${{ matrix.targets }} -- --test-threads=${{ matrix.threads || 2 }}
 
   postgres-integration:
     name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)

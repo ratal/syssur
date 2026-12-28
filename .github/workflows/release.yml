@@ -113,7 +113,7 @@ jobs:
           cargo test -p syssur-lang --test textual_production_conformance
           cargo test -p syssur-export --test graphical_notation_conformance
           cargo test -p syssur-lang --test semantic_phase4
-          cargo test -p syssur-lang --test interchange_phase5
+          cargo test -p syssur-lang --test interchange_phase5 -- --test-threads=1
           cargo test -p syssur-server \
             omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end
           set +e

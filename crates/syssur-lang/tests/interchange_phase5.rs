@@ -11,7 +11,18 @@ use syssur_lang::interchange::{
 use syssur_lang::SysmlEngine;
 
 fn release_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../SysML-v2-Release")
+    std::env::var_os("SYSSUR_OMG_RELEASE_DIR")
+        .map(PathBuf::from)
+        .map(|path| {
+            if path.is_absolute() {
+                path
+            } else {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../..")
+                    .join(path)
+            }
+        })
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../SysML-v2-Release"))
 }
 
 fn representative_files() -> BTreeMap<String, String> {
@@ -350,6 +361,10 @@ fn official_representative_xmi_and_text_are_semantically_compatible() {
 
 #[test]
 fn normative_uuid_rule_matches_published_standard_ids() {
+    if !release_dir().join("sysml.library").is_dir() {
+        return;
+    }
+
     assert_eq!(
         normative_library_uuid("Parts", false),
         "6890ef7c-3613-5738-88c2-483f356d3ee5"

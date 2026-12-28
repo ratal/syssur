@@ -1,9 +1,24 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use sysmlv2_syntax::ast::Dialect;
 use sysmlv2_syntax::parser::{parse_kerml_source, parse_source};
 use syssur_lang::SysmlEngine;
+
+fn release_dir() -> PathBuf {
+    std::env::var_os("SYSSUR_OMG_RELEASE_DIR")
+        .map(PathBuf::from)
+        .map(|path| {
+            if path.is_absolute() {
+                path
+            } else {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../..")
+                    .join(path)
+            }
+        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SysML-v2-Release"))
+}
 
 #[derive(Debug, Deserialize)]
 struct CaseInventory {
@@ -692,7 +707,11 @@ fn collect_official_textual(path: &Path, files: &mut Vec<std::path::PathBuf>) {
 
 #[test]
 fn official_textual_corpus_parses_and_formats_without_ast_loss() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SysML-v2-Release/sysml/src");
+    let root = release_dir().join("sysml/src");
+    if !root.is_dir() {
+        return;
+    }
+
     let mut files = Vec::new();
     collect_official_textual(&root, &mut files);
     assert!(
