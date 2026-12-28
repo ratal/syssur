@@ -458,9 +458,14 @@ pub(super) fn emit_structural_extra_edges(
         }
     }
 
-    // Generic Section 8.3 SemanticRelationship pass (Strangler Fig onto `graph.semantic`).
-    // Emits any binary semantic relationship between two co-visible nodes not already
-    // represented by a specialized builder above.
+    emit_semantic_relationship_edges(graph, filter, input);
+}
+
+pub(crate) fn emit_semantic_relationship_edges(
+    graph: &DefinitionGraph,
+    filter: Option<&ViewFilter>,
+    input: &mut LayoutInput,
+) {
     if !graph.semantic.relationships.is_empty() {
         let mut existing_edge_keys: std::collections::HashSet<(String, String, RelationshipKind)> =
             input
@@ -475,39 +480,122 @@ pub(super) fn emit_structural_extra_edges(
                 })
                 .collect();
         let norm_sem = |raw: &str| -> String {
-            raw.split("::")
+            let normalized = raw
+                .split("::")
                 .map(|seg| seg.trim().trim_matches(|c| c == '\'' || c == '"'))
                 .collect::<Vec<_>>()
-                .join("::")
-                .to_ascii_lowercase()
+                .join("::");
+            normalized
+                .rsplit_once('#')
+                .filter(|(_, suffix)| {
+                    !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
+                })
+                .map_or(normalized.clone(), |(base, _)| base.to_string())
         };
         let node_by_id: BTreeMap<String, InstancePath> = input
             .nodes
             .iter()
             .filter_map(|n| Some((norm_sem(n.path.leaf()?.as_str()), n.path.clone())))
             .collect();
-        let mut node_by_label: BTreeMap<String, InstancePath> = BTreeMap::new();
+        let mut nodes_by_label: BTreeMap<String, Vec<InstancePath>> = BTreeMap::new();
         for n in &input.nodes {
-            let full_lbl = norm_sem(&n.label);
-            node_by_label
+            let full_lbl = norm_sem(&n.label).to_ascii_lowercase();
+            nodes_by_label
                 .entry(full_lbl.clone())
-                .or_insert_with(|| n.path.clone());
+                .or_default()
+                .push(n.path.clone());
             let base_lbl = full_lbl.split('[').next().unwrap_or(&full_lbl).trim();
             if base_lbl != full_lbl && !base_lbl.is_empty() {
-                node_by_label
+                nodes_by_label
                     .entry(base_lbl.to_string())
-                    .or_insert_with(|| n.path.clone());
+                    .or_default()
+                    .push(n.path.clone());
             }
             if let Some((_, tail)) = base_lbl.rsplit_once('.') {
-                node_by_label
+                nodes_by_label
                     .entry(tail.to_string())
-                    .or_insert_with(|| n.path.clone());
+                    .or_default()
+                    .push(n.path.clone());
             }
         }
-        let resolve_sem_node = |raw: &str| -> Option<InstancePath> {
+        let visible_owner_path = |owner: &ElementId| -> Option<InstancePath> {
+            let mut current = Some(owner);
+            while let Some(candidate) = current {
+                if let Some(path) = node_by_id.get(&norm_sem(candidate.as_str())) {
+                    return Some(path.clone());
+                }
+                current = graph
+                    .semantic
+                    .elements
+                    .get(candidate)
+                    .and_then(|element| element.owner.as_ref());
+            }
+            None
+        };
+        let resolve_sem_node = |raw: &str,
+                                owner: Option<&ElementId>,
+                                anchor_owner: bool|
+         -> Option<(InstancePath, bool)> {
             let low = norm_sem(raw);
             if let Some(p) = node_by_id.get(&low) {
-                return Some(p.clone());
+                return Some((p.clone(), true));
+            }
+            if let Some(owner) = owner {
+                let short = raw
+                    .trim()
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or(raw)
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(raw);
+                let owned_candidates: Vec<_> = graph
+                    .semantic
+                    .elements
+                    .values()
+                    .filter(|element| {
+                        element.name.as_deref() == Some(short)
+                            || element.short_name.as_deref() == Some(short)
+                    })
+                    .filter(|element| {
+                        let mut current = Some(*element);
+                        while let Some(candidate) = current {
+                            if candidate.id == *owner {
+                                return true;
+                            }
+                            current = candidate
+                                .owner
+                                .as_ref()
+                                .and_then(|id| graph.semantic.elements.get(id));
+                        }
+                        false
+                    })
+                    .filter_map(|element| {
+                        node_by_id
+                            .get(&norm_sem(element.id.as_str()))
+                            .cloned()
+                            .map(|path| (path, element.id.clone()))
+                    })
+                    .collect();
+                if owned_candidates.len() == 1 {
+                    return Some((owned_candidates[0].0.clone(), true));
+                }
+                if anchor_owner {
+                    if let Some(owner_path) = visible_owner_path(owner) {
+                        return Some((owner_path, false));
+                    }
+                }
+                if !owned_candidates.is_empty()
+                    || graph.semantic.elements.values().any(|element| {
+                        element.name.as_deref() == Some(short)
+                            || element.short_name.as_deref() == Some(short)
+                    })
+                {
+                    return None;
+                }
+            }
+            if low.contains("::") || graph.semantic.elements.contains_key(&ElementId::new(&low)) {
+                return None;
             }
             let short = raw
                 .trim()
@@ -517,7 +605,8 @@ pub(super) fn emit_structural_extra_edges(
                 .rsplit('.')
                 .next()
                 .unwrap_or(raw);
-            node_by_label.get(&norm_sem(short)).cloned()
+            let candidates = nodes_by_label.get(&norm_sem(short).to_ascii_lowercase())?;
+            (candidates.len() == 1).then(|| (candidates[0].clone(), false))
         };
         let node_parents: BTreeMap<String, Option<String>> = input
             .nodes
@@ -542,9 +631,18 @@ pub(super) fn emit_structural_extra_edges(
             if filter.is_some_and(|f| !f.allows_relationship(rel.kind)) {
                 continue;
             }
-            let (Some(src), Some(dst)) =
-                (resolve_sem_node(&rel.source), resolve_sem_node(&rel.target))
-            else {
+            let (Some((src, src_exact)), Some((dst, dst_exact))) = (
+                resolve_sem_node(
+                    &rel.source,
+                    rel.owner.as_ref(),
+                    rel.metaclass.ends_with("Membership"),
+                ),
+                resolve_sem_node(
+                    &rel.target,
+                    rel.owner.as_ref(),
+                    rel.metaclass.ends_with("Membership"),
+                ),
+            ) else {
                 continue;
             };
             if src == dst {
@@ -557,7 +655,7 @@ pub(super) fn emit_structural_extra_edges(
                 // peer nodes in the same container (avoiding spaghetti across nested parts).
                 let sp = node_parents.get(&sk).and_then(|p| p.as_deref());
                 let dp = node_parents.get(&dk).and_then(|p| p.as_deref());
-                if sp != dp
+                if (sp != dp && !(src_exact && dst_exact))
                     || sk.starts_with(&format!("{dk}/"))
                     || dk.starts_with(&format!("{sk}/"))
                     || existing_edge_keys.contains(&(

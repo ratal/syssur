@@ -7,6 +7,26 @@ struct ConnectionEdgeCtx<'a> {
     filter: Option<&'a ViewFilter>,
 }
 
+fn visible_path_for_id(nodes: &[LayoutNodeSpec], id: &ElementId) -> Option<InstancePath> {
+    let normalize = |raw: &str| {
+        raw.rsplit_once('#')
+            .filter(|(_, suffix)| {
+                !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
+            })
+            .map_or(raw, |(base, _)| base)
+            .to_string()
+    };
+    let expected = normalize(id.as_str());
+    nodes
+        .iter()
+        .find(|node| {
+            node.path
+                .leaf()
+                .is_some_and(|leaf| normalize(leaf.as_str()) == expected)
+        })
+        .map(|node| node.path.clone())
+}
+
 pub(super) fn emit(
     graph: &DefinitionGraph,
     scope: &ViewScope,
@@ -16,10 +36,16 @@ pub(super) fn emit(
     input: &mut LayoutInput,
     meta: &mut BTreeMap<String, NodeMeta>,
 ) {
-    let visible_by_short: BTreeMap<String, InstancePath> = input
-        .nodes
-        .iter()
-        .map(|n| (n.label.clone(), n.path.clone()))
+    let mut candidates_by_short: BTreeMap<String, Vec<InstancePath>> = BTreeMap::new();
+    for node in &input.nodes {
+        candidates_by_short
+            .entry(node.label.clone())
+            .or_default()
+            .push(node.path.clone());
+    }
+    let visible_by_short: BTreeMap<String, InstancePath> = candidates_by_short
+        .into_iter()
+        .filter_map(|(label, paths)| (paths.len() == 1).then(|| (label, paths[0].clone())))
         .collect();
 
     emit_connection_edges(
@@ -37,9 +63,9 @@ pub(super) fn emit(
     if view_kind == ViewKind::General {
         emit_trace_edges(graph, expanded_keys, input, meta);
         emit_requirement_edges(graph, expanded_keys, input);
-        emit_part_definition_edges(graph, &visible_by_short, expanded_keys, input);
-        emit_part_usage_edges(graph, filter, &visible_by_short, expanded_keys, input);
-        emit_generic_typing_edges(graph, &visible_by_short, expanded_keys, input);
+        emit_part_definition_edges(graph, input);
+        emit_part_usage_edges(graph, filter, input);
+        emit_generic_typing_edges(graph, input);
         finalize_edges(graph, filter, expanded_keys, input);
     }
 }
@@ -64,7 +90,7 @@ fn emit_connection_edges(
         ViewScope::SysmlView(_) | ViewScope::Workspace => None,
     };
 
-    for (idx, conn) in graph.connections.iter().enumerate() {
+    'connections: for (idx, conn) in graph.connections.iter().enumerate() {
         if conn.is_definition && view_kind == ViewKind::Interconnection {
             continue;
         }
@@ -85,8 +111,15 @@ fn emit_connection_edges(
             &input.nodes,
             visible_by_short,
         );
+        for (path, _, is_explicitly_scoped) in [&src_ep, &dst_ep].into_iter().flatten() {
+            if !is_explicitly_scoped
+                && !helpers::path_belongs_to_scope(graph, path, &conn.owner_scope)
+            {
+                continue 'connections;
+            }
+        }
         match (src_ep, dst_ep) {
-            (Some((src_node, src_port)), Some((dst_node, dst_port))) => {
+            (Some((src_node, src_port, _)), Some((dst_node, dst_port, _))) => {
                 if conn.kind == RelationshipKind::Allocate {
                     rendered_alloc_usage_ids.insert(conn.id.clone());
                 }
@@ -129,7 +162,7 @@ fn emit_connection_edges(
                     span: conn.span.clone(),
                 });
             }
-            (Some((src_node, None)), None) if conn.kind == RelationshipKind::Allocate => {
+            (Some((src_node, None, _)), None) if conn.kind == RelationshipKind::Allocate => {
                 let owner_short = conn.owner_scope.short_name();
                 let target_lbl = if graph.top_level_parts.contains_key(&conn.owner_scope)
                     && !owner_short.is_empty()
@@ -142,7 +175,7 @@ fn emit_connection_edges(
                 };
                 external_alloc_notes.push((src_node, format!("allocatedTo {target_lbl}")));
             }
-            (None, Some((dst_node, None))) if conn.kind == RelationshipKind::Allocate => {
+            (None, Some((dst_node, None, _))) if conn.kind == RelationshipKind::Allocate => {
                 external_alloc_notes
                     .push((dst_node, format!("allocatedFrom {}", conn.source_path)));
             }
@@ -394,27 +427,15 @@ fn emit_requirement_edges(
     }
 }
 
-fn emit_part_definition_edges(
-    graph: &DefinitionGraph,
-    visible_by_short: &BTreeMap<String, InstancePath>,
-    expanded_keys: &BTreeSet<String>,
-    input: &mut LayoutInput,
-) {
+fn emit_part_definition_edges(graph: &DefinitionGraph, input: &mut LayoutInput) {
     for (idx, pd) in graph.part_defs.values().enumerate() {
-        let def_path = InstancePath::root(pd.id.clone());
-        let sub_node = if expanded_keys.contains(&def_path.canonical_key()) {
-            Some(def_path)
-        } else {
-            visible_by_short.get(&pd.name).cloned()
-        };
+        let sub_node = visible_path_for_id(&input.nodes, &pd.id);
         if let Some(sub_node) = sub_node {
             for sup in &pd.specializes {
                 let sup_resolved = graph
                     .resolve_part_def(sup)
-                    .map(|s| InstancePath::root(s.id.clone()))
-                    .filter(|p| expanded_keys.contains(&p.canonical_key()));
-                let sup_node =
-                    sup_resolved.or_else(|| visible_by_short.get(sup.short_name()).cloned());
+                    .and_then(|s| visible_path_for_id(&input.nodes, &s.id));
+                let sup_node = sup_resolved;
                 if let Some(sup_node) = sup_node {
                     input.edges.push(LayoutEdgeSpec {
                         id: format!("spec#{idx}#{}", sup.short_name()),
@@ -437,15 +458,12 @@ fn emit_part_definition_edges(
 fn emit_part_usage_edges(
     graph: &DefinitionGraph,
     filter: Option<&ViewFilter>,
-    visible_by_short: &BTreeMap<String, InstancePath>,
-    expanded_keys: &BTreeSet<String>,
     input: &mut LayoutInput,
 ) {
     for (idx, p) in graph.top_level_parts.values().enumerate() {
-        let usage_path = InstancePath::root(p.id.clone());
-        if !expanded_keys.contains(&usage_path.canonical_key()) {
+        let Some(usage_path) = visible_path_for_id(&input.nodes, &p.id) else {
             continue;
-        }
+        };
         let usage_parent = input
             .nodes
             .iter()
@@ -458,9 +476,7 @@ fn emit_part_usage_edges(
             if let Some(ref td) = p.type_def {
                 let def_node = graph
                     .resolve_part_def(td)
-                    .map(|d| InstancePath::root(d.id.clone()))
-                    .filter(|dp| expanded_keys.contains(&dp.canonical_key()))
-                    .or_else(|| visible_by_short.get(td.short_name()).cloned());
+                    .and_then(|d| visible_path_for_id(&input.nodes, &d.id));
                 if let Some(def_node) = def_node {
                     if def_node != usage_path {
                         let def_parent = input
@@ -506,19 +522,14 @@ fn emit_part_usage_edges(
         if let Some((kind, target)) = origin_edge {
             if filter.is_none_or(|f| f.allows_relationship(kind)) {
                 let scope_prefix = p.id.as_str().rsplit_once("::").map(|(pr, _)| pr);
-                let target_node = Some(InstancePath::root(target.clone()))
-                    .filter(|tp| expanded_keys.contains(&tp.canonical_key()))
-                    .or_else(|| {
-                        scope_prefix
-                            .map(|pr| {
-                                InstancePath::root(ElementId::new(format!(
-                                    "{pr}::{}",
-                                    target.short_name()
-                                )))
-                            })
-                            .filter(|tp| expanded_keys.contains(&tp.canonical_key()))
+                let target_node = visible_path_for_id(&input.nodes, target).or_else(|| {
+                    scope_prefix.and_then(|pr| {
+                        visible_path_for_id(
+                            &input.nodes,
+                            &ElementId::new(format!("{pr}::{}", target.short_name())),
+                        )
                     })
-                    .or_else(|| visible_by_short.get(target.short_name()).cloned());
+                });
                 if let Some(target_node) = target_node {
                     let target_parent = input
                         .nodes
@@ -545,38 +556,26 @@ fn emit_part_usage_edges(
     }
 }
 
-fn emit_generic_typing_edges(
-    graph: &DefinitionGraph,
-    visible_by_short: &BTreeMap<String, InstancePath>,
-    expanded_keys: &BTreeSet<String>,
-    input: &mut LayoutInput,
-) {
+fn emit_generic_typing_edges(graph: &DefinitionGraph, input: &mut LayoutInput) {
     for (idx, elem) in graph.generic_elements.values().enumerate() {
-        let elem_path = InstancePath::root(elem.id.clone());
-        let sub_node = if expanded_keys.contains(&elem_path.canonical_key()) {
-            Some(elem_path)
-        } else {
-            visible_by_short.get(&elem.name).cloned()
-        };
+        let sub_node = visible_path_for_id(&input.nodes, &elem.id);
         let Some(sub_node) = sub_node else {
             continue;
         };
         let scope_prefix = elem.id.as_str().rsplit_once("::").map(|(p, _)| p);
         let resolve_target = |target: &ElementId| -> Option<InstancePath> {
-            let exact = InstancePath::root(target.clone());
-            if expanded_keys.contains(&exact.canonical_key()) {
+            if let Some(exact) = visible_path_for_id(&input.nodes, target) {
                 return Some(exact);
             }
             if let Some(prefix) = scope_prefix {
-                let sibling = InstancePath::root(ElementId::new(format!(
-                    "{prefix}::{}",
-                    target.short_name()
-                )));
-                if expanded_keys.contains(&sibling.canonical_key()) {
+                if let Some(sibling) = visible_path_for_id(
+                    &input.nodes,
+                    &ElementId::new(format!("{prefix}::{}", target.short_name())),
+                ) {
                     return Some(sibling);
                 }
             }
-            visible_by_short.get(target.short_name()).cloned()
+            None
         };
         let mut emitted_type_target: Option<InstancePath> = None;
         if let Some(ref tr) = elem.type_ref {

@@ -4,6 +4,7 @@ pub(crate) mod generic_nodes;
 pub(crate) mod helpers;
 mod relationships;
 mod scope;
+mod semantic_nodes;
 
 use generic_nodes::{
     collect_instantiated_part_defs, expand_case_element_children, is_case_element_kind,
@@ -31,10 +32,12 @@ use syssur_model::{
     SysmlElementKind, ViewFilter, ViewKind,
 };
 
+pub(crate) use edges::emit_semantic_relationship_edges;
 use edges::emit_structural_extra_edges;
 use filtered::{
     nest_occurrence_children, populate_filtered_structural_nodes, FilteredStructuralOpts,
 };
+pub(crate) use semantic_nodes::populate_semantic_fallback_nodes;
 
 pub(super) fn build_structural_layout(
     graph: &DefinitionGraph,
@@ -54,6 +57,7 @@ pub(super) fn build_structural_layout(
         input,
         meta,
     );
+    populate_semantic_fallback_nodes(graph, scope, view_kind, filter, input, meta);
     relationships::emit(
         graph,
         scope,

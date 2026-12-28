@@ -1,10 +1,35 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use sysmlv2_model::check::IMPLEMENTED_NORMATIVE_SEMANTIC_RULES;
+use sysmlv2_syntax::check::IMPLEMENTED_NORMATIVE_VALIDATION_RULES;
 use syssur_lang::SysmlEngine;
 use syssur_model::{DiagnosticSeverity, RelationshipKind};
 
 const PHASE4_CASES: &str =
     include_str!("../../../tools/omg-conformance/semantic_phase4_cases.json");
+
+fn with_unique_root_package(source: &str, name: &str) -> String {
+    let Some(package) = source.find("package ") else {
+        return source.to_string();
+    };
+    let name_start = package + "package ".len();
+    let name_end = source[name_start..]
+        .find(|character: char| !character.is_alphanumeric() && character != '_')
+        .map_or(source.len(), |offset| name_start + offset);
+    format!(
+        "{}package {name}{}",
+        &source[..package],
+        &source[name_end..]
+    )
+}
+
+fn registered_normative_rules() -> BTreeSet<&'static str> {
+    IMPLEMENTED_NORMATIVE_VALIDATION_RULES
+        .iter()
+        .chain(IMPLEMENTED_NORMATIVE_SEMANTIC_RULES)
+        .copied()
+        .collect()
+}
 
 #[test]
 fn registered_part2a_rules_have_positive_and_violating_fixtures() {
@@ -13,10 +38,15 @@ fn registered_part2a_rules_have_positive_and_violating_fixtures() {
     let mut rules = BTreeSet::new();
     let mut positive_files = BTreeMap::new();
     let mut violating_files = BTreeMap::new();
-    assert_eq!(cases.len(), 50, "Phase 4 exact-rule census changed");
+    assert_eq!(cases.len(), 52, "Phase 4 exact-rule census changed");
 
     for (index, case) in cases.iter().enumerate() {
         let rule = case["rule"].as_str().unwrap();
+        let extension = case["dialect"].as_str().unwrap_or("sysml");
+        assert!(
+            matches!(extension, "sysml" | "kerml"),
+            "{rule}: unknown fixture dialect {extension}"
+        );
         assert!(rules.insert(rule), "duplicate Phase 4 rule {rule}");
         assert!(
             case["requirement_ids"]
@@ -29,11 +59,11 @@ fn registered_part2a_rules_have_positive_and_violating_fixtures() {
         let violating = case["violating"].as_str().unwrap();
         assert_ne!(positive, violating, "{rule}: fixtures are not independent");
         positive_files.insert(
-            format!("positive_{index:02}.sysml"),
+            format!("positive_{index:02}.{extension}"),
             positive.replacen("package P", &format!("package Phase4Positive{index:02}"), 1),
         );
         violating_files.insert(
-            format!("violating_{index:02}.sysml"),
+            format!("violating_{index:02}.{extension}"),
             violating.replacen(
                 "package P",
                 &format!("package Phase4Violating{index:02}"),
@@ -50,8 +80,9 @@ fn registered_part2a_rules_have_positive_and_violating_fixtures() {
         .diagnostics;
     for (index, case) in cases.iter().enumerate() {
         let rule = case["rule"].as_str().unwrap();
-        let positive_file = format!("positive_{index:02}.sysml");
-        let violating_file = format!("violating_{index:02}.sysml");
+        let extension = case["dialect"].as_str().unwrap_or("sysml");
+        let positive_file = format!("positive_{index:02}.{extension}");
+        let violating_file = format!("violating_{index:02}.{extension}");
         let positive_for_case: Vec<_> = positive_diagnostics
             .iter()
             .filter(|diagnostic| diagnostic.span.file == positive_file)
@@ -63,11 +94,121 @@ fn registered_part2a_rules_have_positive_and_violating_fixtures() {
             "{rule}: positive fixture is not legal: {positive_for_case:?}"
         );
         assert!(
+            positive_for_case
+                .iter()
+                .all(|diagnostic| diagnostic.rule.as_deref() != Some(rule)),
+            "{rule}: positive fixture emitted the target diagnostic: {positive_for_case:?}"
+        );
+        assert!(
             violating_diagnostics
                 .iter()
                 .filter(|diagnostic| diagnostic.span.file == violating_file)
                 .filter_map(|diagnostic| diagnostic.rule.as_deref())
                 .any(|observed| observed == rule),
+            "{rule}: violating fixture did not emit the exact registered rule: {:#?}",
+            violating_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == violating_file)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn registered_rules_without_exact_inventory_dispatch_probe_fixtures() {
+    let registry: serde_json::Value = serde_json::from_str(PHASE4_CASES).unwrap();
+    let exact_rules: BTreeSet<&str> = registry["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| case["rule"].as_str().unwrap())
+        .collect();
+    let probes = registry["dispatch_probes"].as_array().unwrap();
+    let mut positive_files = BTreeMap::new();
+    let mut violating_files = BTreeMap::new();
+    let mut probe_rules = BTreeSet::new();
+    assert_eq!(probes.len(), 50, "Phase 4 dispatch probe census changed");
+
+    for (index, probe) in probes.iter().enumerate() {
+        let rule = probe["rule"].as_str().unwrap();
+        let extension = probe["dialect"].as_str().unwrap();
+        assert!(probe_rules.insert(rule), "duplicate Phase 4 probe {rule}");
+        assert!(
+            !exact_rules.contains(rule),
+            "{rule}: dispatch probe duplicates exact-inventory evidence"
+        );
+        assert!(
+            probe.get("requirement_ids").is_none(),
+            "{rule}: unsupported probe was labeled as requirement evidence"
+        );
+        assert_ne!(
+            probe["positive"], probe["violating"],
+            "{rule}: fixtures are not independent"
+        );
+        positive_files.insert(
+            format!("probe_positive_{index:02}.{extension}"),
+            with_unique_root_package(
+                probe["positive"].as_str().unwrap(),
+                &format!("Phase4ProbePositive{index:02}"),
+            ),
+        );
+        violating_files.insert(
+            format!("probe_violating_{index:02}.{extension}"),
+            with_unique_root_package(
+                probe["violating"].as_str().unwrap(),
+                &format!("Phase4ProbeViolating{index:02}"),
+            ),
+        );
+    }
+    let registered = registered_normative_rules();
+    let expected_probes: BTreeSet<&str> = registered
+        .iter()
+        .filter(|rule| !exact_rules.contains(**rule))
+        .copied()
+        .collect();
+    assert_eq!(
+        probe_rules, expected_probes,
+        "dispatch probes must cover exactly the registered rules without exact Part 2a requirement IDs"
+    );
+
+    let positive_diagnostics = SysmlEngine::parse_workspace(&positive_files)
+        .graph
+        .diagnostics;
+    let violating_diagnostics = SysmlEngine::parse_workspace(&violating_files)
+        .graph
+        .diagnostics;
+    for (index, probe) in probes.iter().enumerate() {
+        let rule = probe["rule"].as_str().unwrap();
+        let extension = probe["dialect"].as_str().unwrap();
+        let positive_file = format!("probe_positive_{index:02}.{extension}");
+        let violating_file = format!("probe_violating_{index:02}.{extension}");
+        assert!(
+            positive_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == positive_file)
+                .all(|diagnostic| diagnostic.rule.as_deref() != Some(rule)),
+            "{rule}: positive fixture emitted the target diagnostic: {:#?}",
+            positive_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == positive_file)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            positive_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == positive_file)
+                .all(|diagnostic| diagnostic.severity != DiagnosticSeverity::Error),
+            "{rule}: positive fixture is not legal: {:#?}",
+            positive_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == positive_file)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            violating_diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.span.file == violating_file)
+                .any(|diagnostic| diagnostic.rule.as_deref() == Some(rule)),
             "{rule}: violating fixture did not emit the exact registered rule: {:#?}",
             violating_diagnostics
                 .iter()

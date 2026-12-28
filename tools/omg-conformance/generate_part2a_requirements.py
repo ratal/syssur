@@ -246,13 +246,16 @@ def apply_phase4_evidence(
 
 
 def apply_phase3_evidence(requirements: list[dict]) -> None:
-    """Record only the five exact graphical standard-view policies."""
+    """Record the exact graphical standard-view policies."""
     verified_views = {
         "GeneralView",
         "InterconnectionView",
         "ActionFlowView",
         "StateTransitionView",
         "SequenceView",
+        "GeometryView",
+        "GridView",
+        "BrowserView",
     }
     for requirement in requirements:
         if (
@@ -271,7 +274,7 @@ def apply_phase3_evidence(requirements: list[dict]) -> None:
             {
                 "id": "phase3-standard-view-graphical-policy",
                 "tests": [
-                    "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+                    "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
                     "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
                     "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure",
                 ],
@@ -1565,6 +1568,9 @@ def build_inventory(
                     "ActionFlowView",
                     "StateTransitionView",
                     "SequenceView",
+                    "GeometryView",
+                    "GridView",
+                    "BrowserView",
                 }
                 for item in requirements
             ),

@@ -426,6 +426,9 @@ fn xml_escape(value: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace('\r', "&#xD;")
+        .replace('\n', "&#xA;")
+        .replace('\t', "&#x9;")
 }
 
 pub(crate) fn reference_ids(value: &Value) -> Vec<String> {
@@ -776,10 +779,13 @@ fn parse_xmi_node(
     let mut row = Map::new();
     row.insert("@id".into(), Value::String(id.clone()));
     row.insert("@type".into(), Value::String(metaclass));
-    if let Some(owner) = owner {
+    if let Some(owner) = &owner {
         row.insert(
             "owner".into(),
-            Value::Object(Map::from_iter([("@id".into(), Value::String(owner))])),
+            Value::Object(Map::from_iter([(
+                "@id".into(),
+                Value::String(owner.clone()),
+            )])),
         );
     }
     for attribute in node
@@ -800,7 +806,11 @@ fn parse_xmi_node(
     for child in node.children().filter(Node::is_element) {
         let property = child.tag_name().name();
         if xmi_type(child).is_some() && child.attribute("href").is_none() {
-            let child_owner = (property == "ownedRelationship").then(|| id.clone());
+            let child_owner = match property {
+                "ownedRelationship" => Some(id.clone()),
+                "ownedRelatedElement" => owner.clone(),
+                _ => None,
+            };
             let child_id =
                 parse_xmi_node(child, child_owner, rows, metamodel)?.expect("typed child");
             if property == "ownedRelatedElement" {

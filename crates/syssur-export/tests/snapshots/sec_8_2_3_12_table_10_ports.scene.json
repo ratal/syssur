@@ -70,7 +70,50 @@
       ],
       "doc": null,
       "ports": []
+    },
+    {
+      "key": "PortSpec::PowerPort/PortSpec::PowerPort::current",
+      "label": "current",
+      "shape": "GenericElement",
+      "parent": "PortSpec::PowerPort",
+      "is_def": false,
+      "stereotype": "«item»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "PortSpec::PowerPort/PortSpec::PowerPort::voltage",
+      "label": "voltage",
+      "shape": "GenericElement",
+      "parent": "PortSpec::PowerPort",
+      "is_def": false,
+      "stereotype": "«item»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "PortSpec::PowerPort",
+      "target": "PortSpec::PowerPort/PortSpec::PowerPort::current",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "PortSpec::PowerPort",
+      "target": "PortSpec::PowerPort/PortSpec::PowerPort::voltage",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

@@ -37,6 +37,20 @@
       "ports": []
     },
     {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::active/StateSpec::OperatingMode::active::monitor",
+      "label": "monitor",
+      "shape": "ActionBox",
+      "parent": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "is_def": false,
+      "stereotype": "«perform action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
       "label": "idle",
       "shape": "StateBox",
@@ -51,6 +65,34 @@
         "entry / initIdle",
         "exit / leaveIdle"
       ],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::initIdle",
+      "label": "initIdle",
+      "shape": "ActionBox",
+      "parent": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "is_def": false,
+      "stereotype": "«perform action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
+      "key": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::leaveIdle",
+      "label": "leaveIdle",
+      "shape": "ActionBox",
+      "parent": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "is_def": false,
+      "stereotype": "«perform action»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
       "doc": null,
       "ports": []
     },
@@ -71,6 +113,27 @@
   ],
   "edges": [
     {
+      "source": "StateSpec::OperatingMode",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::active/StateSpec::OperatingMode::active::monitor",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
       "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
       "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
       "kind": "Transition",
@@ -82,6 +145,20 @@
       "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::active",
       "kind": "Transition",
       "label": "StartCmd",
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::initIdle",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle",
+      "target": "StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::leaveIdle",
+      "kind": "Membership",
+      "label": null,
       "guard": null
     },
     {

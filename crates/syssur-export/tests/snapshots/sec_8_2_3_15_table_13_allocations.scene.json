@@ -170,37 +170,9 @@
       "guard": null
     },
     {
-      "source": "AllocationSpec::Logical",
-      "target": "AllocationSpec::l",
-      "kind": "ReferenceSubsetting",
-      "label": null,
-      "guard": null
-    },
-    {
-      "source": "AllocationSpec::LogicalToPhysical",
-      "target": "AllocationSpec::Logical",
-      "kind": "Membership",
-      "label": null,
-      "guard": null
-    },
-    {
-      "source": "AllocationSpec::LogicalToPhysical",
-      "target": "AllocationSpec::Physical",
-      "kind": "Membership",
-      "label": null,
-      "guard": null
-    },
-    {
       "source": "AllocationSpec::Physical",
       "target": "AllocationSpec::Physical/AllocationSpec::Physical::assembly",
       "kind": "Membership",
-      "label": null,
-      "guard": null
-    },
-    {
-      "source": "AllocationSpec::Physical",
-      "target": "AllocationSpec::p",
-      "kind": "ReferenceSubsetting",
       "label": null,
       "guard": null
     },
@@ -234,6 +206,13 @@
     },
     {
       "source": "AllocationSpec::l/AllocationSpec::l::component",
+      "target": "AllocationSpec::Logical/AllocationSpec::Logical::component",
+      "kind": "Redefinition",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::l/AllocationSpec::l::component",
       "target": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
       "kind": "Allocate",
       "label": "«allocate»",
@@ -255,8 +234,22 @@
     },
     {
       "source": "AllocationSpec::p/AllocationSpec::p::assembly",
+      "target": "AllocationSpec::Physical/AllocationSpec::Physical::assembly",
+      "kind": "Redefinition",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::p/AllocationSpec::p::assembly",
       "target": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
       "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "AllocationSpec::p/AllocationSpec::p::assembly/AllocationSpec::p::assembly::element",
+      "target": "AllocationSpec::Physical/AllocationSpec::Physical::assembly/AllocationSpec::Physical::assembly::element",
+      "kind": "Redefinition",
       "label": null,
       "guard": null
     }

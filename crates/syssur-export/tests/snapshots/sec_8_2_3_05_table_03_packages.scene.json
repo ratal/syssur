@@ -125,7 +125,7 @@
       "guard": null
     },
     {
-      "source": "OuterPkg::InnerUsages::Tyre",
+      "source": "OuterPkg::InnerUsages::frontWheel",
       "target": "OuterPkg::InnerDefs::Wheel",
       "kind": "FeatureTyping",
       "label": null,

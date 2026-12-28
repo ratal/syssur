@@ -1,62 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="368.0" height="506.5" viewBox="-28.0 -28.0 368.0 506.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="436.0" height="610.0" viewBox="-28.0 -28.0 436.0 610.0">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="368.0" height="506.5" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="436.0" height="610.0" fill="#ffffff" />
   <g id="containers">
     <g class="graphical-node" data-element-id="StateSpec::OperatingMode" data-metaclass="StateDefinition" data-production="state-def" data-shape="StateBox">
-    <rect x="32.0" y="32.0" width="248.0" height="386.5" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <rect x="32.0" y="32.0" width="316.0" height="490.0" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="44.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«state def» OperatingMode</text>
+    </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-metaclass="StateUsage" data-production="state" data-shape="StateBox">
+    <rect x="62.0" y="394.0" width="256.0" height="108.0" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <text x="74.0" y="410.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«parallel state» active</text>
+    <line x1="68.0" y1="453.4" x2="312.0" y2="453.4" stroke="#cbd5e1" stroke-width="1.1" stroke-dasharray="4 3" />
+    </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-metaclass="StateUsage" data-production="state" data-shape="StateBox">
+    <rect x="54.0" y="160.0" width="272.0" height="176.0" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+    <text x="66.0" y="176.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«state» idle</text>
     </g>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="348.0,277.0 344.0,277.0 344.0,248.0 326.0,248.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="342.0" cy="277.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="339.0" y1="277.0" x2="345.0" y2="277.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="342.0" y1="274.0" x2="342.0" y2="280.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <path d="M 190.0,522.0 L 190.0,510.0 L 334.0,510.0 L 334.0,372.5 L 289.7,372.5 A 4.5,4.5 0 0,0 280.7,372.5 L 190.0,372.5 L 190.0,394.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="190.0" cy="516.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="187.0" y1="516.0" x2="193.0" y2="516.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="190.0" y1="513.0" x2="190.0" y2="519.0" stroke="#475569" stroke-width="1.2" />
+    </g>
     <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::start-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-kind="Transition" data-line="solid" data-arrow="OpenV">
-    <polyline points="156.0,102.0 156.0,160.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="151.5,151.0 156.0,160.0 160.5,151.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="190.0,102.0 190.0,160.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="185.5,151.0 190.0,160.0 194.5,151.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::leaveIdle" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="190.0,336.0 190.0,324.0 312.0,324.0 312.0,254.0 190.0,254.0 190.0,272.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="190.0" cy="330.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="187.0" y1="330.0" x2="193.0" y2="330.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="190.0" y1="327.0" x2="190.0" y2="333.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::initIdle" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="326.0,248.0 314.0,248.0 314.0,226.0 296.0,226.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="320.0" cy="248.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="317.0" y1="248.0" x2="323.0" y2="248.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="320.0" y1="245.0" x2="320.0" y2="251.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::active/StateSpec::OperatingMode::active::monitor" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="190.0,502.0 190.0,490.0 312.0,490.0 312.0,420.0 190.0,420.0 190.0,438.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="190.0" cy="496.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="187.0" y1="496.0" x2="193.0" y2="496.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="190.0" y1="493.0" x2="190.0" y2="499.0" stroke="#475569" stroke-width="1.2" />
     </g>
     <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-kind="Transition" data-line="solid" data-arrow="OpenV">
-    <polyline points="110.5,257.5 110.5,297.5 84.6,297.5 84.6,315.5" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="80.1,306.5 84.6,315.5 89.1,306.5" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="94.8,336.0 94.8,376.0 100.4,376.0 100.4,394.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="95.9,385.0 100.4,394.0 104.9,385.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
     </g>
     <g class="graphical-edge" data-edge-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active-&gt;StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-kind="Transition" data-line="solid" data-arrow="OpenV">
-    <polyline points="227.4,315.5 227.4,275.5 201.5,275.5 201.5,257.5" fill="none" stroke="#7c3aed" stroke-width="1.6" />
-    <polyline points="206.0,266.5 201.5,257.5 197.0,266.5" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="279.6,394.0 279.6,379.5 285.2,379.5 285.2,336.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
+    <polyline points="289.7,345.0 285.2,336.0 280.7,345.0" fill="none" stroke="#7c3aed" stroke-width="1.6" />
     </g>
   </g>
   <g id="nodes">
-    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active" data-metaclass="" data-production="" data-shape="StateBox">
-    <rect x="54.0" y="315.5" width="204.0" height="83.0" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="156.0" y="329.1" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«parallel state»</text>
-    <text x="156.0" y="345.2" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">active</text>
-    <line x1="55.0" y1="353.5" x2="257.0" y2="353.5" stroke="#cbd5e1" stroke-width="1" />
-    <text x="156.0" y="366.7" font-size="9.5" fill="#334155" text-anchor="middle">state actions</text>
-    <g class="graphical-compartment-entry" data-compartment="state-actions-compartment">
-    <text x="62.0" y="380.0" font-size="10.5" fill="#1e293b" text-anchor="start">do / monitor</text>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::active/StateSpec::OperatingMode::active::monitor" data-metaclass="PerformActionUsage" data-production="perform-action-usage" data-shape="ActionBox">
+    <rect x="84.0" y="438.0" width="212.0" height="44.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="190.0" y="451.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«perform action»</text>
+    <text x="190.0" y="467.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">monitor</text>
     </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::initIdle" data-metaclass="PerformActionUsage" data-production="perform-action-usage" data-shape="ActionBox">
+    <rect x="76.0" y="204.0" width="220.0" height="44.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="186.0" y="217.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«perform action»</text>
+    <text x="186.0" y="233.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">initIdle</text>
     </g>
-    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle" data-metaclass="" data-production="" data-shape="StateBox">
-    <rect x="91.0" y="160.0" width="130.0" height="97.5" rx="14" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
-    <text x="156.0" y="173.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«state»</text>
-    <text x="156.0" y="189.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">idle</text>
-    <line x1="92.0" y1="198.0" x2="220.0" y2="198.0" stroke="#cbd5e1" stroke-width="1" />
-    <text x="156.0" y="211.2" font-size="9.5" fill="#334155" text-anchor="middle">state actions</text>
-    <g class="graphical-compartment-entry" data-compartment="state-actions-compartment">
-    <text x="99.0" y="224.5" font-size="10.5" fill="#1e293b" text-anchor="start">entry / initIdle</text>
-    </g>
-    <g class="graphical-compartment-entry" data-compartment="state-actions-compartment">
-    <text x="99.0" y="239.0" font-size="10.5" fill="#1e293b" text-anchor="start">exit / leaveIdle</text>
-    </g>
+    <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::idle/StateSpec::OperatingMode::idle::leaveIdle" data-metaclass="PerformActionUsage" data-production="perform-action-usage" data-shape="ActionBox">
+    <rect x="76.0" y="272.0" width="228.0" height="44.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
+    <text x="190.0" y="285.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«perform action»</text>
+    <text x="190.0" y="301.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">leaveIdle</text>
     </g>
     <g class="graphical-node" data-element-id="StateSpec::OperatingMode/StateSpec::OperatingMode::start" data-metaclass="" data-production="" data-shape="StartCircle">
-    <circle cx="156.0" cy="89.0" r="10.9" fill="#1e293b" />
+    <circle cx="190.0" cy="89.0" r="10.9" fill="#1e293b" />
     </g>
   </g>
   <g id="ports">
   </g>
   <g id="edge-labels">
-    <rect x="79.5" y="265.2" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="110.5" y="277.3" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StartCmd</text>
-    <rect x="199.6" y="283.2" width="55.6" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="227.4" y="295.3" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StopCmd</text>
+    <rect x="63.8" y="343.8" width="62.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="94.8" y="355.8" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StartCmd</text>
+    <rect x="257.4" y="345.5" width="55.6" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="285.2" y="357.5" font-size="10.5" fill="#7c3aed" text-anchor="middle" class="mono">StopCmd</text>
   </g>
 </svg>

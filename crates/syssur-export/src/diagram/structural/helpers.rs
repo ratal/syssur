@@ -507,7 +507,7 @@ pub(super) fn resolve_connection_endpoint(
     owner_scope: &ElementId,
     nodes: &[LayoutNodeSpec],
     visible_by_short: &BTreeMap<String, InstancePath>,
-) -> Option<(InstancePath, Option<String>)> {
+) -> Option<(InstancePath, Option<String>, bool)> {
     let full_segments: Vec<&str> = raw_path.split('.').filter(|s| !s.is_empty()).collect();
     if !full_segments.is_empty() {
         let owner_key = owner_scope.as_str();
@@ -520,14 +520,18 @@ pub(super) fn resolve_connection_endpoint(
                         .iter()
                         .any(|seg| seg.as_str() == owner_key || seg.short_name() == owner_short)
             }) {
-                return Some((found.path.clone(), None));
+                return Some((found.path.clone(), None, true));
             }
         }
         if let Some(found) = nodes
             .iter()
             .find(|n| path_matches_segments(&n.path, &full_segments))
         {
-            return Some((found.path.clone(), None));
+            return Some((
+                found.path.clone(),
+                None,
+                raw_path.contains("::") || full_segments.len() > 1,
+            ));
         }
         // Handle 3+ segment `part.port.feature` paths (e.g. `h.hallExit_to_Classroom.air`
         // in RoomModel.sysml) by anchoring to the owning visible node + its port.
@@ -543,21 +547,55 @@ pub(super) fn resolve_connection_endpoint(
                             })
                             && n.ports.iter().any(|p| p.name == port_name)
                     }) {
-                        return Some((found.path.clone(), Some(port_name.to_string())));
+                        return Some((found.path.clone(), Some(port_name.to_string()), true));
                     }
                 }
                 if let Some(found) = nodes.iter().find(|n| {
                     path_matches_segments(&n.path, prefix)
                         && n.ports.iter().any(|p| p.name == port_name)
                 }) {
-                    return Some((found.path.clone(), Some(port_name.to_string())));
+                    return Some((
+                        found.path.clone(),
+                        Some(port_name.to_string()),
+                        raw_path.contains("::") || full_segments.len() > 1,
+                    ));
                 }
             }
         }
     }
     let (part_ref, port_opt) = split_port_ref(raw_path);
     let node_path = resolve_connection_node_path(part_ref, owner_scope, nodes, visible_by_short)?;
-    Some((node_path, port_opt.map(str::to_string)))
+    Some((node_path, port_opt.map(str::to_string), false))
+}
+
+pub(super) fn path_belongs_to_scope(
+    graph: &DefinitionGraph,
+    path: &InstancePath,
+    scope: &ElementId,
+) -> bool {
+    let id_in_scope = |id: &ElementId| {
+        if id == scope {
+            return true;
+        }
+        id.as_str()
+            .strip_prefix(scope.as_str())
+            .is_some_and(|suffix| suffix.starts_with("::") || suffix.starts_with('.'))
+    };
+    if path.0.iter().any(id_in_scope) {
+        return true;
+    }
+    let mut current = path.leaf();
+    while let Some(id) = current {
+        if id_in_scope(id) {
+            return true;
+        }
+        current = graph
+            .semantic
+            .elements
+            .get(id)
+            .and_then(|element| element.owner.as_ref());
+    }
+    false
 }
 
 pub fn split_port_ref(path: &str) -> (&str, Option<&str>) {

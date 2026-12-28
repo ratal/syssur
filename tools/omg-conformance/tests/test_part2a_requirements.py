@@ -108,7 +108,7 @@ class Part2aRequirementsTests(unittest.TestCase):
         requirements = {item["id"]: item for item in self.inventory["requirements"]}
         cases_by_rule = {case["rule"]: case for case in cases}
         self.assertEqual(len(cases), len(cases_by_rule))
-        self.assertEqual(len(cases), 50)
+        self.assertEqual(len(cases), 52)
         for case in cases:
             self.assertTrue(case["positive"])
             self.assertTrue(case["violating"])
@@ -138,20 +138,29 @@ class Part2aRequirementsTests(unittest.TestCase):
             + checks["toolkit"]["implemented_semantic_checks"]
         )
         matching = set(checks["toolkit"]["implemented_checks_matching_part2a_pdf"])
-        self.assertEqual(set(cases_by_rule), matching)
-        self.assertEqual(phase4["case_count"], 50)
-        self.assertEqual(phase4["verified_rule_count"], 50)
+        self.assertTrue(set(cases_by_rule).issubset(registered))
+        self.assertTrue(matching.issubset(set(cases_by_rule)))
+        self.assertEqual(phase4["case_count"], 52)
+        self.assertEqual(phase4["verified_rule_count"], 52)
         self.assertEqual(phase4["partial_rule_count"], 0)
-        self.assertEqual(phase4["registered_unimplemented_rule_count"], 52)
+        self.assertEqual(phase4["registered_unimplemented_rule_count"], 50)
         self.assertEqual(
             phase4["verified_requirement_count"],
             sum(len(case["requirement_ids"]) for case in cases),
         )
         self.assertEqual(
             phase4["registered_unimplemented_rules"],
-            sorted(registered - matching),
+            sorted(registered - set(cases_by_rule)),
         )
         self.assertEqual(phase4["part2a_matching_unaddressed_rules"], [])
+        probes = registry["dispatch_probes"]
+        probe_rules = {probe["rule"] for probe in probes}
+        self.assertEqual(len(probes), len(probe_rules))
+        self.assertEqual(len(probes), 50)
+        self.assertFalse(probe_rules & set(cases_by_rule))
+        self.assertEqual(probe_rules, registered - set(cases_by_rule))
+        self.assertTrue(all(probe["positive"] for probe in probes))
+        self.assertTrue(all(probe["violating"] for probe in probes))
 
     def test_phase_one_and_phase_two_only_record_executed_evidence(self):
         self.assertIn("not a conformance", self.inventory["scope_note"])
@@ -193,7 +202,7 @@ class Part2aRequirementsTests(unittest.TestCase):
         self.assertEqual(phase3["independent_alternative_count"], 902)
         self.assertEqual(phase3["independent_compartment_count"], 130)
         self.assertEqual(phase3["independent_glyph_count"], 272)
-        self.assertEqual(phase3["verified_standard_view_count"], 5)
+        self.assertEqual(phase3["verified_standard_view_count"], 8)
         self.assertEqual(phase3["verified_compartment_count"], 20)
         verified_views = [
             r
@@ -208,6 +217,9 @@ class Part2aRequirementsTests(unittest.TestCase):
                 "ActionFlowView",
                 "StateTransitionView",
                 "SequenceView",
+                "GeometryView",
+                "GridView",
+                "BrowserView",
             },
         )
         phase6 = [r for r in self.inventory["requirements"] if r["type"] == "library-representation"]

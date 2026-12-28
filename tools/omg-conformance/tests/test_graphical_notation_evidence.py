@@ -116,8 +116,12 @@ class GraphicalNotationEvidenceTests(unittest.TestCase):
                 for item in unsupported
             )
         )
+        standard_views = [
+            item for item in graphical if item["type"] == "standard-view"
+        ]
+        self.assertEqual(len(standard_views), 8)
         self.assertTrue(
-            any(item["type"] == "standard-view" for item in unsupported)
+            all(item["status"] == "verified" for item in standard_views)
         )
 
 

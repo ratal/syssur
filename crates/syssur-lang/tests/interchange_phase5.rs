@@ -188,6 +188,100 @@ fn xmi_round_trips_primitive_array_properties() {
 }
 
 #[test]
+fn official_analysis_tooling_xmi_preserves_ownership_types_and_membership() {
+    let release = release_dir();
+    let relative = "Domain Libraries/Analysis/AnalysisTooling.sysmlx";
+    let base_path = release.join("sysml.library.xmi").join(relative);
+    if !base_path.is_file() {
+        return;
+    }
+    let implied_path = release.join("sysml.library.xmi.implied").join(relative);
+    let base = import_xmi_canonical(&std::fs::read_to_string(base_path).unwrap()).unwrap();
+    let implied = import_xmi_canonical(&std::fs::read_to_string(implied_path).unwrap()).unwrap();
+
+    assert_eq!(base.elements.len(), 29);
+    assert_eq!(implied.elements.len(), 52);
+    assert_eq!(
+        base.elements
+            .values()
+            .filter(|element| element.is_relationship())
+            .count(),
+        16
+    );
+    assert_eq!(
+        implied
+            .elements
+            .values()
+            .filter(|element| element.is_relationship())
+            .count(),
+        36
+    );
+    assert_eq!(
+        base.elements
+            .values()
+            .filter(|element| element.owner.is_some())
+            .count(),
+        28
+    );
+    assert_eq!(
+        implied
+            .elements
+            .values()
+            .filter(|element| element.owner.is_some())
+            .count(),
+        51
+    );
+
+    let root_id = "2155f7ec-e913-5664-be0c-eabc33cc6f99";
+    let package_id = "4e927f98-8d7d-5bd1-a1ea-81cc460b41e3";
+    let definition_id = "0159651d-d06c-586b-8811-22900cdc37c2";
+    let feature_id = "2baff8ef-aae1-57c9-838d-46abee0109e5";
+    let membership_id = "a99cc3b6-9349-539a-bf20-73fe7a26e332";
+    let typing_id = "00f67ab4-ad99-5536-b204-b7f85b01e002";
+    let string_id = "76028d3d-69a4-5e12-9002-ce403e0244bd";
+
+    let package = &base.elements[package_id];
+    assert_eq!(package.owner.as_deref(), Some(root_id));
+    assert_eq!(package.name.as_deref(), Some("AnalysisTooling"));
+    let definition = &base.elements[definition_id];
+    assert_eq!(definition.owner.as_deref(), Some(package_id));
+    assert_eq!(definition.name.as_deref(), Some("ToolExecution"));
+    let feature = &base.elements[feature_id];
+    assert_eq!(feature.owner.as_deref(), Some(definition_id));
+    assert_eq!(feature.name.as_deref(), Some("toolName"));
+    assert_eq!(
+        base.elements[membership_id].owner.as_deref(),
+        Some(definition_id)
+    );
+    assert_eq!(
+        base.elements[membership_id].owned_related_elements,
+        [feature_id.to_string()]
+    );
+    assert_eq!(
+        base.elements[typing_id]
+            .relationship_endpoints
+            .get("typedFeature")
+            .cloned(),
+        Some(vec![feature_id.to_string()])
+    );
+    assert_eq!(
+        base.elements[typing_id]
+            .relationship_endpoints
+            .get("type")
+            .cloned(),
+        Some(vec![string_id.to_string()])
+    );
+
+    canonical_models_equivalent(&base, &implied)
+        .expect("official base XMI must be an explicit subset of implied XMI");
+    let xmi = syssur_lang::interchange::export_xmi_from_canonical(&base)
+        .expect("AnalysisTooling XMI export");
+    let round_trip = import_xmi_canonical(&xmi).expect("AnalysisTooling XMI re-import");
+    canonical_models_equivalent(&base, &round_trip)
+        .expect("AnalysisTooling XMI round trip must preserve explicit facts");
+}
+
+#[test]
 fn official_representative_xmi_and_text_are_semantically_compatible() {
     let release = release_dir();
     let xmi_directory = release.join("sysml.library.xmi");

@@ -23,6 +23,23 @@
       "ports": []
     },
     {
+      "key": "AnalysisSpec::RangeAnalysis/AnalysisSpec::RangeAnalysis::rangeObjective",
+      "label": "rangeObjective",
+      "shape": "RequirementCard",
+      "parent": "AnalysisSpec::RangeAnalysis",
+      "is_def": false,
+      "stereotype": "«requirement»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [
+        "## doc",
+        "Maximize vehicle range on a single charge."
+      ],
+      "doc": "Maximize vehicle range on a single charge. ",
+      "ports": []
+    },
+    {
       "key": "AnalysisSpec::RangeAnalysis::vehicle",
       "label": "vehicle",
       "shape": "GenericElement",
@@ -66,6 +83,13 @@
     }
   ],
   "edges": [
+    {
+      "source": "AnalysisSpec::RangeAnalysis",
+      "target": "AnalysisSpec::RangeAnalysis/AnalysisSpec::RangeAnalysis::rangeObjective",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
     {
       "source": "AnalysisSpec::RangeAnalysis",
       "target": "AnalysisSpec::RangeAnalysis::vehicle",

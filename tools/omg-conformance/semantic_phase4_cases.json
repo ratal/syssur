@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "harness": "crates/syssur-lang/tests/semantic_phase4.rs::registered_part2a_rules_have_positive_and_violating_fixtures",
+  "dispatch_probe_harness": "crates/syssur-lang/tests/semantic_phase4.rs::registered_rules_without_exact_inventory_dispatch_probe_fixtures",
   "cases": [
     {
       "rule": "validateActorMembershipOwningType",
@@ -73,6 +74,20 @@
       "requirement_ids": ["P2A-7013688093525EAB874F", "P2A-A0562D07E61DE33933F0"],
       "positive": "package P { action def A { fork f; } }",
       "violating": "package P { constraint def C { fork f; } }"
+    },
+    {
+      "rule": "validateConnectorBinarySpecialization",
+      "requirement_ids": ["P2A-A4E5FC6CD420795E8E76"],
+      "dialect": "kerml",
+      "positive": "package P { class T { feature x : T; feature y : T; feature z : T; connector c : Links::BinaryLink (x, y); } }",
+      "violating": "package P { class T { feature x : T; feature y : T; feature z : T; connector c : Links::BinaryLink (x, y, z); } }"
+    },
+    {
+      "rule": "validateCrossSubsettingCrossedFeature",
+      "requirement_ids": ["P2A-0B1AB3272D97C6ECC7A6"],
+      "dialect": "kerml",
+      "positive": "package P { class A; assoc S { end a : A; end b : A; } }",
+      "violating": "package P { class A; assoc S { end a : A; end b : A crosses a; } }"
     },
     {
       "rule": "validateDecisionNodeIncomingSuccessions",
@@ -301,6 +316,308 @@
       "requirement_ids": ["P2A-696F4DB5DD8D0D58E001"],
       "positive": "package P { rendering def R; view def V; view v : V { render rendering r : R; } }",
       "violating": "package P { rendering def R; view def V; view v : V { render rendering r1 : R; render rendering r2 : R; } }"
+    }
+  ],
+  "dispatch_probes": [
+    {
+      "rule": "validateAssociationBinarySpecialization",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; class C; assoc Bin specializes Links::BinaryLink { end a : A; end b : B; } }",
+      "violating": "package P { class A; class B; class C; assoc Bin specializes Links::BinaryLink { end a : A; end b : B; end c : C; } }"
+    },
+    {
+      "rule": "validateAssociationEndTypes",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; assoc L { end a : A; end b : B; } }",
+      "violating": "package P { class A; class B; assoc L { end a : A, B; end b : B; } }"
+    },
+    {
+      "rule": "validateAssociationRelatedTypes",
+      "dialect": "kerml",
+      "positive": "package P { class T; assoc A { end a : T; end b : T; } }",
+      "violating": "package P { class T; assoc A { end a : T; } }"
+    },
+    {
+      "rule": "validateBehaviorSpecialization",
+      "dialect": "kerml",
+      "positive": "package P { behavior S; behavior B specializes S; }",
+      "violating": "package P { struct S; behavior B specializes S; }"
+    },
+    {
+      "rule": "validateBindingConnectorIsBinary",
+      "dialect": "kerml",
+      "positive": "package P { class A; class C { feature x : A; feature y : A; feature z : A; binding b of x = y { } } }",
+      "violating": "package P { class A; class C { feature x : A; feature y : A; feature z : A; binding b of x = y { end feature e references z; } } }"
+    },
+    {
+      "rule": "validateClassSpecialization",
+      "dialect": "kerml",
+      "positive": "package P { class D; class C specializes D; }",
+      "violating": "package P { datatype D; class C specializes D; }"
+    },
+    {
+      "rule": "validateConnectorRelatedFeatures",
+      "dialect": "sysml",
+      "positive": "package P { part def B; part b0 : B; part p { abstract connection { end ::> b0; } } }",
+      "violating": "package P { part def B; part b0 : B; part p { connection { end ::> b0; } } }"
+    },
+    {
+      "rule": "validateConstructorExpressionNoDuplicateFeatureRedefinition",
+      "dialect": "kerml",
+      "positive": "package P { class T; class C { feature x : T; } feature t : T; feature c : C = new C(x = t); }",
+      "violating": "package P { class T; class C { feature x : T; } feature t : T; feature c : C = new C(x = t, x = t); }"
+    },
+    {
+      "rule": "validateCrossSubsettingCrossingFeature",
+      "dialect": "kerml",
+      "positive": "package P { class A { feature p : A; feature q : A ; } }",
+      "violating": "package P { class A { feature p : A; feature q : A crosses p; } }"
+    },
+    {
+      "rule": "validateDataTypeSpecialization",
+      "dialect": "kerml",
+      "positive": "package P { datatype C; datatype D specializes C; }",
+      "violating": "package P { class C; datatype D specializes C; }"
+    },
+    {
+      "rule": "validateExpressionResultExpressionMembership",
+      "dialect": "kerml",
+      "positive": "package P { function F1 { 1 } function F2 { 2 } expr e : F1; }",
+      "violating": "package P { function F1 { 1 } function F2 { 2 } expr e : F1, F2; }"
+    },
+    {
+      "rule": "validateExpressionResultParameterMembership",
+      "dialect": "kerml",
+      "positive": "package P { expr e { return r1 : ScalarValues::Integer; } }",
+      "violating": "package P { expr e { return r1 : ScalarValues::Integer; return r2 : ScalarValues::Integer; } }"
+    },
+    {
+      "rule": "validateFeatureChainingFeatureConformance",
+      "dialect": "kerml",
+      "positive": "package P { class B { feature y : B; } class A specializes B { alias z for B::y; } class K { feature k : A; feature r references k.z; } }",
+      "violating": "package P { class B { feature y : B; } class A { alias z for B::y; } class K { feature k : A; feature r references k.z; } }"
+    },
+    {
+      "rule": "validateFeatureChainingFeatureNotOne",
+      "dialect": "kerml",
+      "positive": "package P { class A { feature b; } feature a : A; feature c chains a.b; }",
+      "violating": "package P { class A { feature b; } feature a : A; feature c chains a; }"
+    },
+    {
+      "rule": "validateFeatureChainingFeaturesNotSelf",
+      "dialect": "kerml",
+      "positive": "package K12ChainThroughSelf { class C { feature a : C; feature b chains a.a; } }",
+      "violating": "package K12ChainThroughSelf { class C { feature a : C; feature b chains a.b; } }"
+    },
+    {
+      "rule": "validateFeatureConstantIsVariable",
+      "dialect": "sysml",
+      "positive": "package P { private import ScalarValues::*; part def A { constant attribute x : Integer; } }",
+      "violating": "package P { private import ScalarValues::*; attribute def A { constant attribute x : Integer; } }"
+    },
+    {
+      "rule": "validateFeatureCrossFeatureSpecialization",
+      "dialect": "kerml",
+      "positive": "package K19CrossFeatureNotSpecializing { class A { feature x : A; feature y : A subsets x; } assoc S { end a : A; end b : A crosses a.x; } assoc T specializes S { end a2 : A redefines a; end b2 : A redefines b crosses a2.y; } }",
+      "violating": "package K19CrossFeatureNotSpecializing { class A { feature x : A; feature y : A; } assoc S { end a : A; end b : A crosses a.x; } assoc T specializes S { end a2 : A redefines a; end b2 : A redefines b crosses a2.y; } }"
+    },
+    {
+      "rule": "validateFeatureCrossFeatureType",
+      "dialect": "kerml",
+      "positive": "package P { class X; class A { feature ax : B; } class B { feature bx : A; } assoc L { end a : A crosses b.bx; end b : B crosses a.ax; } }",
+      "violating": "package P { class X; class A { feature ax : A; } class B { feature bx : X; } assoc L { end a : A crosses b.bx; end b : B crosses a.ax; } }"
+    },
+    {
+      "rule": "validateFeatureIsVariable",
+      "dialect": "kerml",
+      "positive": "package P { class D { var feature x : ScalarValues::Integer; } }",
+      "violating": "package P { datatype D { var feature x : ScalarValues::Integer; } }"
+    },
+    {
+      "rule": "validateFeatureOwnedCrossSubsetting",
+      "dialect": "kerml",
+      "positive": "package P { class A { feature x : A; feature y : A; } assoc S { end a : A; end b : A crosses a.x; } }",
+      "violating": "package P { class A { feature x : A; feature y : A; } assoc S { end a : A; end b : A crosses a.x crosses a.y; } }"
+    },
+    {
+      "rule": "validateFeatureOwnedReferenceSubsetting",
+      "dialect": "kerml",
+      "positive": "package P { class C { feature a; feature b; feature c references a; } }",
+      "violating": "package P { class C { feature a; feature b; feature c references a references b; } }"
+    },
+    {
+      "rule": "validateFeaturePortionNotVariable",
+      "dialect": "kerml",
+      "positive": "package P { class C { portion feature p : C; } }",
+      "violating": "package P { class C { portion var feature p : C; } }"
+    },
+    {
+      "rule": "validateFeatureReferenceExpressionReferentIsFeature",
+      "dialect": "kerml",
+      "positive": "package P { class A; feature f : ScalarValues::Boolean = true; }",
+      "violating": "package P { class A; feature f : ScalarValues::Boolean = A; }"
+    },
+    {
+      "rule": "validateFeatureValueIsInitial",
+      "dialect": "kerml",
+      "positive": "package P { datatype D; class C { var feature f : D := null; } }",
+      "violating": "package P { datatype D; class C { feature f : D := null; } }"
+    },
+    {
+      "rule": "validateFeatureValueOverriding",
+      "dialect": "kerml",
+      "positive": "package P { private import ScalarValues::Integer; class C { feature a : Integer default = 1; } class D specializes C { feature :>> a = 2; } }",
+      "violating": "package P { private import ScalarValues::Integer; class C { feature a : Integer = 1; } class D specializes C { feature :>> a = 2; } }"
+    },
+    {
+      "rule": "validateFunctionResultExpressionMembership",
+      "dialect": "kerml",
+      "positive": "package P { function F1 { 1 } function F2 { 2 } function F3 specializes F1; }",
+      "violating": "package P { function F1 { 1 } function F2 { 2 } function F3 specializes F1, F2; }"
+    },
+    {
+      "rule": "validateFunctionResultParameterMembership",
+      "dialect": "kerml",
+      "positive": "package P { function F { return r1 : ScalarValues::Integer; } }",
+      "violating": "package P { function F { return r1 : ScalarValues::Integer; return r2 : ScalarValues::Integer; } }"
+    },
+    {
+      "rule": "validateImportTopLevelVisibility",
+      "dialect": "kerml",
+      "positive": "private import ScalarValues::*; package P;",
+      "violating": "public import ScalarValues::*; package P;"
+    },
+    {
+      "rule": "validateInstantiationExpressionInstantiatedType",
+      "dialect": "kerml",
+      "positive": "package P { class Q; feature c = new Q(); }",
+      "violating": "package P { package Q; feature c = new Q(); }"
+    },
+    {
+      "rule": "validateInvocationExpressionInstantiatedType",
+      "dialect": "kerml",
+      "positive": "package P { function A; feature f = A(); }",
+      "violating": "package P { class A; feature f = A(); }"
+    },
+    {
+      "rule": "validateInvocationExpressionNoDuplicateParameterRedefinition",
+      "dialect": "kerml",
+      "positive": "package P { class T; function F { in x : T; return r : T; } feature t : T; feature f : T = F(x = t); }",
+      "violating": "package P { class T; function F { in x : T; return r : T; } feature t : T; feature f : T = F(x = t, x = t); }"
+    },
+    {
+      "rule": "validateInvocationExpressionParameterRedefinition",
+      "dialect": "kerml",
+      "positive": "package P { function F { in x : ScalarValues::Integer; return : ScalarValues::Integer; x } feature r : ScalarValues::Integer = F(x = 1); }",
+      "violating": "package P { function F { in x : ScalarValues::Integer; return : ScalarValues::Integer; x } feature r : ScalarValues::Integer = F(y = 1); }"
+    },
+    {
+      "rule": "validateMetadataFeatureAnnotatedElement",
+      "dialect": "kerml",
+      "positive": "package P { metaclass M specializes Metaobjects::Metaobject { feature redefines annotatedElement : KerML::Class; } #M class C; }",
+      "violating": "package P { metaclass M specializes Metaobjects::Metaobject { feature redefines annotatedElement : KerML::Feature; } #M class C; }"
+    },
+    {
+      "rule": "validateMetadataFeatureBody",
+      "dialect": "kerml",
+      "positive": "package P { metaclass M { feature x : ScalarValues::Integer; } feature y : ScalarValues::Integer; class C { @M { x = 1; } } }",
+      "violating": "package P { metaclass M { feature x : ScalarValues::Integer; } feature y : ScalarValues::Integer; class C { @M { z = 1; } } }"
+    },
+    {
+      "rule": "validateMetadataFeatureMetaclass",
+      "dialect": "kerml",
+      "positive": "package P { metaclass NotAMetaclass; class C { @NotAMetaclass; } }",
+      "violating": "package P { class NotAMetaclass; class C { @NotAMetaclass; } }"
+    },
+    {
+      "rule": "validateMultiplicityRangeBoundResultTypes",
+      "dialect": "kerml",
+      "positive": "package P { class C { feature f [2]; } }",
+      "violating": "package P { class C { feature f [\"two\"]; } }"
+    },
+    {
+      "rule": "validateNamespaceDistinguishibility",
+      "dialect": "kerml",
+      "positive": "package P { class A; }",
+      "violating": "package P { class A; class A; }"
+    },
+    {
+      "rule": "validateRedefinitionDirectionConformance",
+      "dialect": "kerml",
+      "positive": "package P { class A { in feature x; } class B specializes A { in feature y redefines x; } }",
+      "violating": "package P { class A { in feature x; } class B specializes A { out feature y redefines x; } }"
+    },
+    {
+      "rule": "validateRedefinitionEndConformance",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; assoc L { end a : A; end b : B; } assoc M specializes L { end feature c redefines a; } }",
+      "violating": "package P { class A; class B; assoc L { end a : A; end b : B; } assoc M specializes L { feature c redefines a; } }"
+    },
+    {
+      "rule": "validateRedefinitionFeaturingTypes",
+      "dialect": "kerml",
+      "positive": "package P { feature x; class C { feature y redefines x; } }",
+      "violating": "package P { feature x; feature y redefines x; }"
+    },
+    {
+      "rule": "validateResultExpressionMembershipOwningType",
+      "dialect": "kerml",
+      "positive": "package P { function C { 1 } }",
+      "violating": "package P { class C { 1 } }"
+    },
+    {
+      "rule": "validateReturnParameterMembershipOwningType",
+      "dialect": "kerml",
+      "positive": "package P { datatype Count; function Counter { return total : Count; } }",
+      "violating": "package P { datatype Count; classifier Counter { return total : Count; } }"
+    },
+    {
+      "rule": "validateStructureSpecialization",
+      "dialect": "kerml",
+      "positive": "package P { struct B; struct S specializes B; }",
+      "violating": "package P { behavior B; struct S specializes B; }"
+    },
+    {
+      "rule": "validateSubsettingConstantConformance",
+      "dialect": "kerml",
+      "positive": "package K14VariableSubsetsConstant { class C specializes Occurrences::Occurrence { const feature a : C; const feature b : C subsets a; } }",
+      "violating": "package K14VariableSubsetsConstant { class C specializes Occurrences::Occurrence { const feature a : C; var feature b : C subsets a; } }"
+    },
+    {
+      "rule": "validateSubsettingFeaturingTypes",
+      "dialect": "kerml",
+      "positive": "package P { class A { feature x; } class B specializes A { feature y subsets A::x; } }",
+      "violating": "package P { class A { feature x; } class B { feature y subsets A::x; } }"
+    },
+    {
+      "rule": "validateSubsettingUniquenessConformance",
+      "dialect": "kerml",
+      "positive": "package P { class A { feature x [*]; } class B specializes A { feature y [*] subsets x; } }",
+      "violating": "package P { class A { feature x [*]; } class B specializes A { feature y [*] nonunique subsets x; } }"
+    },
+    {
+      "rule": "validateTypeDifferencingTypesNotSelf",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; class D differences A, B; }",
+      "violating": "package P { class A; class D differences D, A; }"
+    },
+    {
+      "rule": "validateTypeIntersectingTypesNotSelf",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; class D intersects A, B; }",
+      "violating": "package P { class A; class D intersects D, A; }"
+    },
+    {
+      "rule": "validateTypeOwnedMultiplicity",
+      "dialect": "kerml",
+      "positive": "package P { class C { multiplicity m1 [1]; } }",
+      "violating": "package P { class C { multiplicity m1 [1]; multiplicity m2 [2]; } }"
+    },
+    {
+      "rule": "validateTypeUnioningTypesNotSelf",
+      "dialect": "kerml",
+      "positive": "package P { class A; class B; class D unions A, B; }",
+      "violating": "package P { class A; class D unions D, A; }"
     }
   ]
 }

@@ -36,13 +36,34 @@
       ],
       "doc": null,
       "ports": []
+    },
+    {
+      "key": "ItemSpec::Tank/ItemSpec::Tank::fuel",
+      "label": "fuel",
+      "shape": "GenericElement",
+      "parent": "ItemSpec::Tank",
+      "is_def": false,
+      "stereotype": "«item»",
+      "type_name": "Fuel",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
     }
   ],
   "edges": [
     {
       "source": "ItemSpec::Tank",
-      "target": "ItemSpec::Fuel",
+      "target": "ItemSpec::Tank/ItemSpec::Tank::fuel",
       "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ItemSpec::Tank/ItemSpec::Tank::fuel",
+      "target": "ItemSpec::Fuel",
+      "kind": "FeatureTyping",
       "label": null,
       "guard": null
     }

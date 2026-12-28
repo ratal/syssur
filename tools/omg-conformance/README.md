@@ -144,19 +144,24 @@ revision/file/offset
 scoped blockers in `upstream_known_gaps.json`.
 
 Phase 3 currently verifies 292 exact requirement rows through 110
-requirement-keyed native-notation/SVG cases, plus the five graphical standard
+requirement-keyed native-notation/SVG cases, plus all eight graphical standard
 views. That evidence covers 112 BNF alternatives, 108 glyph styles,
 46 stereotypes, six cardinalities, and 20 compartments. The remaining 790 BNF
 alternatives, 163 glyph styles, all 336 composite labels, 26 stereotypes, 84 cardinalities,
-111 compartments, and three standard views remain unsupported. The independent
+and 111 compartments remain unsupported. The independent
 inventory is complete, but inventory coverage is not a renderer conformance
 claim.
 
-The strict 118-workspace graphical audit currently passes 15 workspaces and has
-103 local-gap workspaces: 2,216 missing elements, zero shape mismatches, and 21
-missing edges. The full 94-file semantic differential also retains missing,
+The strict 118-workspace graphical audit currently has 100 raw passes, one
+exact upstream-blocked workspace, and 17 local-gap workspaces: 23 missing
+elements, zero shape mismatches, and 19 missing edges. The full 94-file semantic differential also retains missing,
 unexpected, and mismatched element/relationship facts. These are exact release
 blockers, not exceptions that may be counted as passing.
+
+Phase 4 now has 52 exact positive/violating rule fixtures covering 68
+requirements. Fifty additional registered rules have dispatch-only probes, but
+remain explicitly outside verified evidence until they have exact
+requirement-keyed behavioral oracles.
 
 Phase 6 proves exact bundled source identity, zero official-library diagnostics,
 all Clause 9 domain coverage, normative roots, KPAR aggregate semantics, and

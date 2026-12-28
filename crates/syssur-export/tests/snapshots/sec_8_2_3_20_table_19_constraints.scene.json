@@ -23,6 +23,20 @@
       "ports": []
     },
     {
+      "key": "ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck",
+      "label": "massCheck",
+      "shape": "ConstraintCard",
+      "parent": "ConstraintSpec::Drone",
+      "is_def": false,
+      "stereotype": "«assert constraint»",
+      "type_name": "MassLimit",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "ConstraintSpec::MassLimit",
       "label": "MassLimit",
       "shape": "ConstraintCard",
@@ -41,5 +55,20 @@
       "ports": []
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "source": "ConstraintSpec::Drone",
+      "target": "ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "ConstraintSpec::Drone/ConstraintSpec::Drone::massCheck",
+      "target": "ConstraintSpec::MassLimit",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    }
+  ]
 }

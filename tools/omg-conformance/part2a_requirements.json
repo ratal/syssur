@@ -134,8 +134,8 @@
     },
     {
       "path": "tools/omg-conformance/generate_part2a_requirements.py",
-      "sha256": "6bbff7f230c2c80cc115a376034025554b1fd0c473b4a338d1671d6d2859e59e",
-      "bytes": 78104
+      "sha256": "e4f7ee275cdb522cfe466a7de17c5d03a481b3c9f716af53ec5e66e9d9989f97",
+      "bytes": 78259
     },
     {
       "path": "tools/omg-conformance/graphical_notation_evidence.json",
@@ -159,8 +159,8 @@
     },
     {
       "path": "tools/omg-conformance/semantic_phase4_cases.json",
-      "sha256": "60547d15f0e49149ef64f3f269f9d6016f40dc69ecb445d7b32a52de96b2b34f",
-      "bytes": 16993
+      "sha256": "1585c66ab25efc691a754b3a2c05fc7d558360136d60e9a11ca28ee6224af51c",
+      "bytes": 32820
     }
   ],
   "crosschecks": {
@@ -2386,7 +2386,7 @@
       "independent_alternative_count": 902,
       "independent_compartment_count": 130,
       "independent_glyph_count": 272,
-      "verified_standard_view_count": 5,
+      "verified_standard_view_count": 8,
       "verified_compartment_count": 20,
       "requirement_keyed_case_count": 110,
       "requirement_keyed_verified_count": 292,
@@ -2410,14 +2410,14 @@
       "excluded_relationships": 1
     },
     "phase4_semantic": {
-      "case_count": 50,
+      "case_count": 52,
       "syntax_rule_count": 20,
-      "semantic_rule_count": 35,
-      "verified_rule_count": 50,
-      "verified_requirement_count": 66,
+      "semantic_rule_count": 37,
+      "verified_rule_count": 52,
+      "verified_requirement_count": 68,
       "partial_rule_count": 0,
       "registered_rule_count": 102,
-      "registered_unimplemented_rule_count": 52,
+      "registered_unimplemented_rule_count": 50,
       "registered_unimplemented_rules": [
         "validateAssociationBinarySpecialization",
         "validateAssociationEndTypes",
@@ -2425,10 +2425,8 @@
         "validateBehaviorSpecialization",
         "validateBindingConnectorIsBinary",
         "validateClassSpecialization",
-        "validateConnectorBinarySpecialization",
         "validateConnectorRelatedFeatures",
         "validateConstructorExpressionNoDuplicateFeatureRedefinition",
-        "validateCrossSubsettingCrossedFeature",
         "validateCrossSubsettingCrossingFeature",
         "validateDataTypeSpecialization",
         "validateExpressionResultExpressionMembership",
@@ -8984,7 +8982,7 @@
         {
           "id": "phase3-standard-view-graphical-policy",
           "tests": [
-            "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
           ],
@@ -9351,12 +9349,23 @@
         "negative or violating semantic outcome",
         "independent relationship/value oracle"
       ],
-      "status": "unsupported",
+      "status": "verified",
       "status_reviewed": true,
-      "status_reason": "Phase 0 inventories the normative obligation; no conformance verdict is assigned in this phase.",
+      "status_reason": "An independent legal fixture and a separate violating fixture exercise this exact registered normative rule through Syssur's syntax/semantic diagnostic dispatch. This verifies only the bounded rule dispatch contract, not all semantics in the owning clause.",
       "details": {
         "semantic_constraint": "validateCrossSubsettingCrossedFeature"
-      }
+      },
+      "implementation_evidence": [
+        {
+          "id": "phase4-exact-normative-rule",
+          "tests": [
+            "crates/syssur-lang/tests/semantic_phase4.rs::registered_part2a_rules_have_positive_and_violating_fixtures"
+          ],
+          "scope": "Exact rule identity, independent positive model with no error, independent violating model, and source-attributed diagnostic from the registered syntax or semantic pass.",
+          "registry": "tools/omg-conformance/semantic_phase4_cases.json",
+          "rule": "validateCrossSubsettingCrossedFeature"
+        }
+      ]
     },
     {
       "id": "P2A-0B1CB7986678F50F60AB",
@@ -14837,12 +14846,23 @@
         "normative default compartment or presentation",
         "negative view-membership case"
       ],
-      "status": "unsupported",
+      "status": "verified",
       "status_reviewed": true,
-      "status_reason": "Phase 0 inventories the normative obligation; no conformance verdict is assigned in this phase.",
+      "status_reason": "The exact normative StandardViewDefinitions name is checked against scene construction, native notation IR, allowed and forbidden node/edge policies, scope/expose filtering, and SVG structure.",
       "details": {
         "view": "GridView"
-      }
+      },
+      "implementation_evidence": [
+        {
+          "id": "phase3-standard-view-graphical-policy",
+          "tests": [
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
+          ],
+          "scope": "Independent pinned StandardViewDefinitions source identity, exact view kind, expose scope, metaclass and relationship allow/deny policy, native scene structure, and SVG nodes/edges/compartments."
+        }
+      ]
     },
     {
       "id": "P2A-14E2DDA76B5E97232ECB",
@@ -45435,12 +45455,23 @@
         "normative default compartment or presentation",
         "negative view-membership case"
       ],
-      "status": "unsupported",
+      "status": "verified",
       "status_reviewed": true,
-      "status_reason": "Phase 0 inventories the normative obligation; no conformance verdict is assigned in this phase.",
+      "status_reason": "The exact normative StandardViewDefinitions name is checked against scene construction, native notation IR, allowed and forbidden node/edge policies, scope/expose filtering, and SVG structure.",
       "details": {
         "view": "BrowserView"
-      }
+      },
+      "implementation_evidence": [
+        {
+          "id": "phase3-standard-view-graphical-policy",
+          "tests": [
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
+          ],
+          "scope": "Independent pinned StandardViewDefinitions source identity, exact view kind, expose scope, metaclass and relationship allow/deny policy, native scene structure, and SVG nodes/edges/compartments."
+        }
+      ]
     },
     {
       "id": "P2A-4C7E47DCC7D2FD9790F4",
@@ -53438,7 +53469,7 @@
         {
           "id": "phase3-standard-view-graphical-policy",
           "tests": [
-            "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
           ],
@@ -77242,7 +77273,7 @@
         {
           "id": "phase3-standard-view-graphical-policy",
           "tests": [
-            "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
           ],
@@ -94427,12 +94458,23 @@
         "negative or violating semantic outcome",
         "independent relationship/value oracle"
       ],
-      "status": "unsupported",
+      "status": "verified",
       "status_reviewed": true,
-      "status_reason": "Phase 0 inventories the normative obligation; no conformance verdict is assigned in this phase.",
+      "status_reason": "An independent legal fixture and a separate violating fixture exercise this exact registered normative rule through Syssur's syntax/semantic diagnostic dispatch. This verifies only the bounded rule dispatch contract, not all semantics in the owning clause.",
       "details": {
         "semantic_constraint": "validateConnectorBinarySpecialization"
-      }
+      },
+      "implementation_evidence": [
+        {
+          "id": "phase4-exact-normative-rule",
+          "tests": [
+            "crates/syssur-lang/tests/semantic_phase4.rs::registered_part2a_rules_have_positive_and_violating_fixtures"
+          ],
+          "scope": "Exact rule identity, independent positive model with no error, independent violating model, and source-attributed diagnostic from the registered syntax or semantic pass.",
+          "registry": "tools/omg-conformance/semantic_phase4_cases.json",
+          "rule": "validateConnectorBinarySpecialization"
+        }
+      ]
     },
     {
       "id": "P2A-A4F8E9CE56FE3395A74B",
@@ -103070,7 +103112,7 @@
         {
           "id": "phase3-standard-view-graphical-policy",
           "tests": [
-            "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
           ],
@@ -131659,7 +131701,7 @@
         {
           "id": "phase3-standard-view-graphical-policy",
           "tests": [
-            "crates/syssur-export/tests/graphical_notation_conformance.rs::five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
             "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
           ],
@@ -138564,12 +138606,23 @@
         "normative default compartment or presentation",
         "negative view-membership case"
       ],
-      "status": "unsupported",
+      "status": "verified",
       "status_reviewed": true,
-      "status_reason": "Phase 0 inventories the normative obligation; no conformance verdict is assigned in this phase.",
+      "status_reason": "The exact normative StandardViewDefinitions name is checked against scene construction, native notation IR, allowed and forbidden node/edge policies, scope/expose filtering, and SVG structure.",
       "details": {
         "view": "GeometryView"
-      }
+      },
+      "implementation_evidence": [
+        {
+          "id": "phase3-standard-view-graphical-policy",
+          "tests": [
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::standard_views_enforce_allowed_and_forbidden_nodes_and_edges",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::expose_scope_and_relationship_filter_are_not_bypassed",
+            "crates/syssur-export/tests/graphical_notation_conformance.rs::native_scene_and_svg_preserve_exact_graphical_structure"
+          ],
+          "scope": "Independent pinned StandardViewDefinitions source identity, exact view kind, expose scope, metaclass and relationship allow/deny policy, native scene structure, and SVG nodes/edges/compartments."
+        }
+      ]
     },
     {
       "id": "P2A-F630D460D4E33DA30B4A",

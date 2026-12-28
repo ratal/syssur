@@ -37,6 +37,20 @@
       "ports": []
     },
     {
+      "key": "ReqSpec::EnergyReq/ReqSpec::EnergyReq::safetyTeam",
+      "label": "safetyTeam",
+      "shape": "PartBlock",
+      "parent": "ReqSpec::EnergyReq",
+      "is_def": false,
+      "stereotype": "«part»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "ReqSpec::SafetyConcern",
       "label": "SafetyConcern",
       "shape": "ConstraintCard",
@@ -80,7 +94,7 @@
     },
     {
       "source": "ReqSpec::EnergyReq",
-      "target": "ReqSpec::Battery",
+      "target": "ReqSpec::EnergyReq/ReqSpec::EnergyReq::safetyTeam",
       "kind": "Membership",
       "label": null,
       "guard": null

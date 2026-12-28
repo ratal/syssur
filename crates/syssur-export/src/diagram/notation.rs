@@ -200,7 +200,12 @@ pub fn build_graphical_scene(
     let mut edge_occurrences: BTreeMap<String, usize> = BTreeMap::new();
     for node in &input.nodes {
         let key = node.path.canonical_key();
-        let element_id = key.split('#').next().unwrap_or(&key).to_string();
+        let element_id = node
+            .path
+            .leaf()
+            .map(|id| id.as_str().split('#').next().unwrap_or(id.as_str()))
+            .unwrap_or(&key)
+            .to_string();
         let semantic = graph.semantic.elements.get(&ElementId::new(&element_id));
         let metaclass = semantic.map(|element| element.metaclass.clone());
         let node_meta = meta.get(&key);

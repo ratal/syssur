@@ -18,12 +18,12 @@
     </g>
   </g>
   <g id="nodes">
-    <g class="graphical-node" data-element-id="ConnectionSpec::a2/ConnectionSpec::a2::aa" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ConnectionSpec::a2/ConnectionSpec::a2::aa" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="96.0" y="76.0" width="130.0" height="56.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="161.0" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="161.0" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">aa</text>
     </g>
-    <g class="graphical-node" data-element-id="ConnectionSpec::a2/ConnectionSpec::a2::snd" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ConnectionSpec::a2/ConnectionSpec::a2::snd" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="76.0" y="190.0" width="170.0" height="88.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="161.0" y="203.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="161.0" y="219.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">snd : Snd</text>

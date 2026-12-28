@@ -8,19 +8,19 @@
     </g>
   </g>
   <g id="lifelines">
-    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer" data-metaclass="" data-production="" data-shape="Lifeline">
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::consumer" data-metaclass="PartUsage" data-production="part" data-shape="Lifeline">
     <rect x="612.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="672.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="672.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">consumer</text>
     <line x1="672.0" y1="124.0" x2="672.0" y2="298.0" stroke="#475569" stroke-width="1.3" stroke-dasharray="6 4" />
     </g>
-    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer" data-metaclass="" data-production="" data-shape="Lifeline">
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::producer" data-metaclass="PartUsage" data-production="part" data-shape="Lifeline">
     <rect x="60.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="120.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="120.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">producer</text>
     <line x1="120.0" y1="124.0" x2="120.0" y2="298.0" stroke="#475569" stroke-width="1.3" stroke-dasharray="6 4" />
     </g>
-    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server" data-metaclass="" data-production="" data-shape="Lifeline">
+    <g class="graphical-node" data-element-id="FlowMsgSpec::PubSubSequence/FlowMsgSpec::PubSubSequence::server" data-metaclass="PartUsage" data-production="part" data-shape="Lifeline">
     <rect x="336.0" y="80.0" width="120.0" height="44.0" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="396.0" y="93.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part»</text>
     <text x="396.0" y="109.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">server</text>

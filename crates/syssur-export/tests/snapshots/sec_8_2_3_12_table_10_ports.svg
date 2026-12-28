@@ -1,43 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="460.2" height="291.0" viewBox="-28.0 -28.0 460.2 291.0">
+<svg xmlns="http://www.w3.org/2000/svg" width="501.4" height="386.0" viewBox="-28.0 -28.0 501.4 386.0">
   <style>text { font-family: "Ubuntu Light", "Ubuntu", sans-serif; } .mono { font-family: "Hack", monospace; }</style>
-  <rect x="-28.0" y="-28.0" width="460.2" height="291.0" fill="#ffffff" />
+  <rect x="-28.0" y="-28.0" width="501.4" height="386.0" fill="#ffffff" />
   <g id="containers">
+    <g class="graphical-node" data-element-id="PortSpec::PowerPort" data-metaclass="PortDefinition" data-production="port-def" data-shape="GenericElement">
+    <rect x="32.0" y="32.0" width="174.0" height="180.0" rx="0.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.3" />
+    <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«port def» PowerPort</text>
+    <line x1="33.0" y1="61.0" x2="205.0" y2="61.0" stroke="#cbd5e1" stroke-width="1" />
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <text x="40.0" y="75.0" font-size="10.5" fill="#1e293b" text-anchor="start">out item current</text>
+    </g>
+    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
+    <text x="40.0" y="89.5" font-size="10.5" fill="#1e293b" text-anchor="start">in item voltage</text>
+    </g>
+    </g>
   </g>
   <g id="lifelines">
   </g>
   <g id="edges">
+    <g class="graphical-edge" data-edge-id="PortSpec::PowerPort-&gt;PortSpec::PowerPort/PortSpec::PowerPort::voltage" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="119.0,212.0 119.0,200.0 200.0,200.0 200.0,128.0 119.0,128.0 119.0,146.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="119.0" cy="206.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="116.0" y1="206.0" x2="122.0" y2="206.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="119.0" y1="203.0" x2="119.0" y2="209.0" stroke="#475569" stroke-width="1.2" />
+    </g>
+    <g class="graphical-edge" data-edge-id="PortSpec::PowerPort-&gt;PortSpec::PowerPort/PortSpec::PowerPort::current" data-kind="Membership" data-line="solid" data-arrow="CirclePlusStart">
+    <polyline points="206.0,122.0 202.0,122.0 202.0,99.0 184.0,99.0" fill="none" stroke="#475569" stroke-width="1.6" />
+    <circle cx="200.0" cy="122.0" r="5.0" fill="#ffffff" stroke="#475569" stroke-width="1.4" />
+    <line x1="197.0" y1="122.0" x2="203.0" y2="122.0" stroke="#475569" stroke-width="1.2" />
+    <line x1="200.0" y1="119.0" x2="200.0" y2="125.0" stroke="#475569" stroke-width="1.2" />
+    </g>
   </g>
   <g id="nodes">
     <g class="graphical-node" data-element-id="PortSpec::Battery" data-metaclass="PartDefinition" data-production="part-def" data-shape="PartBlock">
-    <rect x="204.8" y="32.0" width="167.4" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
-    <text x="288.5" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
-    <text x="288.5" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Battery : Battery</text>
+    <rect x="246.0" y="32.0" width="167.4" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="329.7" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="329.7" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Battery : Battery</text>
     </g>
     <g class="graphical-node" data-element-id="PortSpec::Inverter" data-metaclass="PartDefinition" data-production="part-def" data-shape="PartBlock">
-    <rect x="32.0" y="157.0" width="183.8" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
-    <text x="123.9" y="170.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
-    <text x="123.9" y="186.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Inverter : Inverter</text>
+    <rect x="32.0" y="252.0" width="183.8" height="46.0" rx="0.0" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3" />
+    <text x="123.9" y="265.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«part def»</text>
+    <text x="123.9" y="281.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">Inverter : Inverter</text>
     </g>
-    <g class="graphical-node" data-element-id="PortSpec::PowerPort" data-metaclass="PortDefinition" data-production="port-def" data-shape="GenericElement">
-    <rect x="32.0" y="32.0" width="132.8" height="85.0" rx="0.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
-    <text x="98.4" y="45.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«port def»</text>
-    <text x="98.4" y="61.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">PowerPort</text>
-    <line x1="33.0" y1="71.0" x2="163.8" y2="71.0" stroke="#cbd5e1" stroke-width="1" />
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
-    <text x="40.0" y="85.0" font-size="10.5" fill="#1e293b" text-anchor="start">out item current</text>
+    <g class="graphical-node" data-element-id="PortSpec::PowerPort/PortSpec::PowerPort::current" data-metaclass="ItemUsage" data-production="item" data-shape="GenericElement">
+    <rect x="54.0" y="76.0" width="130.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="119.0" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«item»</text>
+    <text x="119.0" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">current</text>
     </g>
-    <g class="graphical-compartment-entry" data-compartment="attributes-compartment">
-    <text x="40.0" y="99.5" font-size="10.5" fill="#1e293b" text-anchor="start">in item voltage</text>
-    </g>
+    <g class="graphical-node" data-element-id="PortSpec::PowerPort/PortSpec::PowerPort::voltage" data-metaclass="ItemUsage" data-production="item" data-shape="GenericElement">
+    <rect x="54.0" y="146.0" width="130.0" height="46.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.3" />
+    <text x="119.0" y="159.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«item»</text>
+    <text x="119.0" y="175.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">voltage</text>
     </g>
   </g>
   <g id="ports">
-    <rect x="284.0" y="73.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="296.5" y="92.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← powerOut: PowerPort</text>
-    <rect x="119.4" y="152.5" width="9.0" height="9.0" fill="#ea580c" stroke="#475569" stroke-width="1" />
-    <text x="131.9" y="150.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← powerIn: PowerPort</text>
-    <rect x="27.5" y="175.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
-    <text x="24.0" y="183.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">↔ diagBus</text>
+    <rect x="325.2" y="73.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="337.7" y="92.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← powerOut: PowerPort</text>
+    <rect x="119.4" y="247.5" width="9.0" height="9.0" fill="#ea580c" stroke="#475569" stroke-width="1" />
+    <text x="131.9" y="245.2" font-size="9.5" fill="#64748b" text-anchor="start" class="mono">← powerIn: PowerPort</text>
+    <rect x="27.5" y="270.5" width="9.0" height="9.0" fill="#2563eb" stroke="#475569" stroke-width="1" />
+    <text x="24.0" y="278.2" font-size="9.5" fill="#64748b" text-anchor="end" class="mono">↔ diagBus</text>
   </g>
   <g id="edge-labels">
   </g>

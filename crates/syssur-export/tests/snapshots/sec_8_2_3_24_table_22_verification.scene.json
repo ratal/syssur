@@ -34,6 +34,20 @@
       "ports": []
     },
     {
+      "key": "VerifySpec::ThermalTest/VerifySpec::ThermalTest::thermalObj",
+      "label": "thermalObj",
+      "shape": "RequirementCard",
+      "parent": "VerifySpec::ThermalTest",
+      "is_def": false,
+      "stereotype": "«requirement»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "VerifySpec::runThermal",
       "label": "runThermal",
       "shape": "GenericElement",
@@ -54,6 +68,13 @@
       "target": "VerifySpec::ThermalReq",
       "kind": "Verify",
       "label": "«verify»",
+      "guard": null
+    },
+    {
+      "source": "VerifySpec::ThermalTest",
+      "target": "VerifySpec::ThermalTest/VerifySpec::ThermalTest::thermalObj",
+      "kind": "Membership",
+      "label": null,
       "guard": null
     },
     {

@@ -63,12 +63,33 @@
       ],
       "doc": null,
       "ports": []
+    },
+    {
+      "key": "StructureOverview::SignalPort/StructureOverview::SignalPort::sig",
+      "label": "sig",
+      "shape": "GenericElement",
+      "parent": "StructureOverview::SignalPort",
+      "is_def": false,
+      "stereotype": "«item»",
+      "type_name": null,
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
     }
   ],
   "edges": [
     {
       "source": "StructureOverview::Controller",
       "target": "StructureOverview::Controller/StructureOverview::Controller::core",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "StructureOverview::SignalPort",
+      "target": "StructureOverview::SignalPort/StructureOverview::SignalPort::sig",
       "kind": "Membership",
       "label": null,
       "guard": null

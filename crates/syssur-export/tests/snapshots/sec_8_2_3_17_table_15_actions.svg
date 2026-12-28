@@ -6,7 +6,7 @@
     <rect x="32.0" y="32.0" width="415.6" height="394.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="42.0" y="48.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action def» RunMission</text>
     </g>
-    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::execute" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::execute" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="76.0" y="200.0" width="327.6" height="120.0" rx="10.0" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
     <text x="86.0" y="216.8" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">«action» execute</text>
     </g>
@@ -39,7 +39,7 @@
     <text x="235.8" y="257.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«send action»</text>
     <text x="235.8" y="273.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">send status via this to validate</text>
     </g>
-    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::validate" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ActionSpec::RunMission/ActionSpec::RunMission::validate" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="154.8" y="76.0" width="170.0" height="66.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="239.8" y="89.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="239.8" y="105.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">validate</text>

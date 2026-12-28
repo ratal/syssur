@@ -374,6 +374,91 @@ fn build_workspace_scenes(
     scenes
 }
 
+fn normalize_semantic_id(raw: &str) -> String {
+    let unquoted = raw
+        .split("::")
+        .map(|segment| segment.trim().trim_matches(['\'', '"']))
+        .collect::<Vec<_>>()
+        .join("::");
+    let without_instance_suffix = unquoted
+        .rsplit_once('#')
+        .filter(|(_, suffix)| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
+        .map_or(unquoted.as_str(), |(base, _)| base);
+    without_instance_suffix.to_string()
+}
+
+fn semantic_ids_for_scene(
+    graph: &DefinitionGraph,
+    scene: &DiagramScene,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let input_by_key: BTreeMap<String, &syssur_layout::LayoutNodeSpec> = scene
+        .input
+        .nodes
+        .iter()
+        .map(|node| (node.path.canonical_key(), node))
+        .collect();
+    let by_span: BTreeMap<(String, usize, usize), Vec<&syssur_model::SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .fold(BTreeMap::new(), |mut acc, elem| {
+            acc.entry((elem.span.file.clone(), elem.span.start, elem.span.end))
+                .or_default()
+                .push(elem);
+            acc
+        });
+    let by_normalized: BTreeMap<String, Vec<&syssur_model::SemanticElement>> = graph
+        .semantic
+        .elements
+        .values()
+        .fold(BTreeMap::new(), |mut acc, elem| {
+            acc.entry(normalize_semantic_id(elem.id.as_str()))
+                .or_default()
+                .push(elem);
+            acc
+        });
+
+    scene
+        .layout
+        .nodes
+        .iter()
+        .filter_map(|(key, node)| {
+            let leaf = node.path.leaf()?;
+            let input_node = input_by_key.get(key)?;
+            let normalized_leaf = normalize_semantic_id(leaf.as_str());
+            let exact = graph.semantic.elements.get(leaf).map(|elem| vec![elem]);
+            let candidates = exact
+                .or_else(|| by_normalized.get(&normalized_leaf).cloned())
+                .or_else(|| {
+                    by_span
+                        .get(&(
+                            input_node.span.file.clone(),
+                            input_node.span.start,
+                            input_node.span.end,
+                        ))
+                        .cloned()
+                });
+            let ids: BTreeSet<String> = candidates
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|elem| {
+                    spec_for_metaclass(&elem.metaclass).is_none_or(|spec| {
+                        spec.shape == node.shape
+                            || (elem.metaclass == "PartUsage"
+                                && node.shape == NodeShape::ActorStickFigure
+                                && scene
+                                    .meta
+                                    .get(key)
+                                    .is_some_and(|meta| meta.stereotype.contains("actor")))
+                    })
+                })
+                .map(|elem| elem.id.as_str().to_string())
+                .collect();
+            (!ids.is_empty()).then(|| (key.clone(), ids))
+        })
+        .collect()
+}
+
 fn audit_workspace(
     src_root: &Path,
     ws: &AuditWorkspace,
@@ -475,6 +560,7 @@ fn audit_workspace(
     let mut scene_node_sets: Vec<BTreeSet<String>> = Vec::new();
 
     for scene in &scenes {
+        let semantic_ids = semantic_ids_for_scene(&graph, scene);
         let mut this_scene_ids = BTreeSet::new();
         for (key, node) in &scene.layout.nodes {
             let stereo = scene.meta.get(key).map(|m| m.stereotype.clone());
@@ -482,9 +568,19 @@ fn audit_workspace(
             shapes_by_id
                 .entry(exact_id.clone())
                 .or_default()
-                .push((node.shape, stereo));
+                .push((node.shape, stereo.clone()));
             visible_ids.insert(exact_id.clone());
             this_scene_ids.insert(exact_id);
+            if let Some(ids) = semantic_ids.get(key) {
+                for id in ids {
+                    shapes_by_id
+                        .entry(id.clone())
+                        .or_default()
+                        .push((node.shape, stereo.clone()));
+                    visible_ids.insert(id.clone());
+                    this_scene_ids.insert(id.clone());
+                }
+            }
         }
         let edge_ep_map: BTreeMap<&str, (String, String)> = scene
             .input
@@ -501,6 +597,21 @@ fn audit_workspace(
             if let Some((sk, tk)) = edge_ep_map.get(edge.id.as_str()) {
                 if !sk.is_empty() && !tk.is_empty() {
                     scene_edges.insert((sk.clone(), tk.clone(), edge.kind));
+                    for source in semantic_ids
+                        .get(sk)
+                        .into_iter()
+                        .flatten()
+                        .chain(std::iter::once(sk))
+                    {
+                        for target in semantic_ids
+                            .get(tk)
+                            .into_iter()
+                            .flatten()
+                            .chain(std::iter::once(tk))
+                        {
+                            scene_edges.insert((source.clone(), target.clone(), edge.kind));
+                        }
+                    }
                 }
             }
         }

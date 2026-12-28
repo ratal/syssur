@@ -25,6 +25,20 @@
       "ports": []
     },
     {
+      "key": "OccurrenceSpec::Mission/OccurrenceSpec::Mission::pwrCmd",
+      "label": "pwrCmd",
+      "shape": "GenericElement",
+      "parent": "OccurrenceSpec::Mission",
+      "is_def": false,
+      "stereotype": "«item»",
+      "type_name": "PwrCmd",
+      "specializes": null,
+      "multiplicity": null,
+      "attributes": [],
+      "doc": null,
+      "ports": []
+    },
+    {
       "key": "OccurrenceSpec::Mission::cruise",
       "label": "cruise",
       "shape": "GenericElement",
@@ -107,6 +121,13 @@
   "edges": [
     {
       "source": "OccurrenceSpec::Mission",
+      "target": "OccurrenceSpec::Mission/OccurrenceSpec::Mission::pwrCmd",
+      "kind": "Membership",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "OccurrenceSpec::Mission",
       "target": "OccurrenceSpec::Mission::cruise",
       "kind": "Membership",
       "label": null,
@@ -120,9 +141,9 @@
       "guard": null
     },
     {
-      "source": "OccurrenceSpec::Mission",
+      "source": "OccurrenceSpec::Mission/OccurrenceSpec::Mission::pwrCmd",
       "target": "OccurrenceSpec::PwrCmd",
-      "kind": "Membership",
+      "kind": "FeatureTyping",
       "label": null,
       "guard": null
     },

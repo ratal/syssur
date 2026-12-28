@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, NodeShape};
 use syssur_model::{
     DefinitionGraph, ElementId, FeatureOrigin, InstancePath, RelationshipKind, StateNode,
-    ViewFilter,
+    ViewFilter, ViewKind,
 };
 
 struct StateCollectCtx<'a> {
@@ -272,6 +272,15 @@ pub(super) fn build_state_transition_layout(
             });
         }
     }
+    super::structural::populate_semantic_fallback_nodes(
+        graph,
+        scope,
+        ViewKind::StateTransition,
+        filter,
+        ctx.input,
+        ctx.meta,
+    );
+    super::structural::emit_semantic_relationship_edges(graph, filter, ctx.input);
 }
 
 fn collect_state_nodes_recursive(

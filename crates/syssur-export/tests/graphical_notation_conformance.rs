@@ -53,6 +53,9 @@ package Notation {
     view actionFlow : ActionFlowView { expose Notation::Work; }
     view stateTransition : StateTransitionView { expose Notation::Operating; }
     view sequence : SequenceView { expose Notation::Exchange; }
+    view geometry : GeometryView { expose Notation::**; }
+    view grid : GridView { expose Notation::**; }
+    view browser : BrowserView { expose Notation::**; }
 }
 "#
         .to_string(),
@@ -112,7 +115,7 @@ fn native_scene_and_svg_preserve_exact_graphical_structure() {
 }
 
 #[test]
-fn five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges() {
+fn standard_views_enforce_allowed_and_forbidden_nodes_and_edges() {
     let graph = parse_model();
     for (name, kind) in [
         ("general", ViewKind::General),
@@ -120,8 +123,12 @@ fn five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges() {
         ("actionFlow", ViewKind::ActionFlow),
         ("stateTransition", ViewKind::StateTransition),
         ("sequence", ViewKind::Sequence),
+        ("geometry", ViewKind::Geometry),
+        ("grid", ViewKind::Grid),
+        ("browser", ViewKind::Browser),
     ] {
         let diagram = scene(&graph, name, kind);
+        assert!(!diagram.input.nodes.is_empty(), "{name} is an empty scene");
         for node in diagram.notation.nodes.values() {
             if let Some(metaclass) = &node.metaclass {
                 assert!(
@@ -137,6 +144,10 @@ fn five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges() {
                 edge.kind
             );
         }
+        let svg = export_svg(&diagram, &SvgOptions::default());
+        assert!(svg.contains("<svg"), "{name} omitted SVG output");
+        syssur_export::parse_svg_tree(&svg, None)
+            .unwrap_or_else(|error| panic!("{name} emitted invalid SVG: {error}"));
     }
     assert!(!standard_view_allows_metaclass(
         ViewKind::ActionFlow,
@@ -146,6 +157,132 @@ fn five_standard_views_enforce_allowed_and_forbidden_nodes_and_edges() {
         ViewKind::Sequence,
         RelationshipKind::Allocate
     ));
+}
+
+#[test]
+fn semantic_relationship_fallback_does_not_cross_duplicate_name_scopes() {
+    let files = BTreeMap::from([(
+        "duplicate-scopes.sysml".to_string(),
+        r#"package DuplicateScopes {
+    private import StandardViewDefinitions::*;
+    package P1 {
+        part def Base;
+        part def Child specializes Base;
+        part x;
+        part y;
+        connection link connect x to y;
+    }
+    package P2 {
+        part def Base;
+        part def Child;
+        part x;
+        part y;
+    }
+    view p2 : GeneralView { expose P2::**; }
+    view mixed : GeneralView {
+        expose P1::x;
+        expose P2::y;
+    }
+    view partial : GeneralView {
+        expose P1;
+        expose P1::x;
+    }
+}"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+    let diagram = build_scene_for_scope(
+        &graph,
+        &ViewScope::SysmlView(ElementId::new("DuplicateScopes::p2")),
+        ViewKind::General,
+        default_direction_for_view(ViewKind::General),
+        "duplicate scopes",
+    );
+
+    assert!(
+        diagram.input.nodes.iter().any(|node| node.label == "Base"),
+        "visible P2::Base must be rendered"
+    );
+    assert!(
+        diagram.input.nodes.iter().any(|node| node.label == "Child"),
+        "visible P2::Child must be rendered"
+    );
+    let visible_base = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "Base")
+        .expect("visible Base");
+    let visible_child = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "Child")
+        .expect("visible Child");
+    assert!(
+        diagram.input.edges.iter().all(|edge| {
+            edge.kind != RelationshipKind::Specialization
+                || edge.source_node != visible_child.path
+                || edge.target_node != visible_base.path
+        }),
+        "hidden P1 specialization must not bind visible P2::Child to P2::Base; edges={:#?}",
+        diagram
+            .input
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == RelationshipKind::Specialization)
+            .collect::<Vec<_>>()
+    );
+    let visible_x = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "x")
+        .expect("visible x");
+    let visible_y = diagram
+        .input
+        .nodes
+        .iter()
+        .find(|node| node.label == "y")
+        .expect("visible y");
+    assert!(
+        diagram.input.edges.iter().all(|edge| {
+            edge.kind != RelationshipKind::Connection
+                || edge.source_node != visible_x.path
+                || edge.target_node != visible_y.path
+        }),
+        "hidden P1 connection must not bind visible P2::x to P2::y"
+    );
+
+    for (view_name, source_label, target_label) in [("mixed", "x", "y"), ("partial", "x", "P1")] {
+        let diagram = build_scene_for_scope(
+            &graph,
+            &ViewScope::SysmlView(ElementId::new(format!("DuplicateScopes::{view_name}"))),
+            ViewKind::General,
+            default_direction_for_view(ViewKind::General),
+            view_name,
+        );
+        let source = diagram
+            .input
+            .nodes
+            .iter()
+            .find(|node| node.label == source_label)
+            .expect("visible source");
+        let target = diagram
+            .input
+            .nodes
+            .iter()
+            .find(|node| node.label == target_label)
+            .expect("visible target");
+        assert!(
+            diagram.input.edges.iter().all(|edge| {
+                edge.kind != RelationshipKind::Connection
+                    || edge.source_node != source.path
+                    || edge.target_node != target.path
+            }),
+            "hidden or missing endpoint must not be redirected in {view_name}"
+        );
+    }
 }
 
 #[test]
@@ -173,6 +310,142 @@ fn expose_scope_and_relationship_filter_are_not_bypassed() {
                     && actual.target_node.canonical_key() == edge.target_element_id
                     && actual.kind == edge.kind
             )));
+}
+
+#[test]
+fn semantic_scene_fallback_keeps_nested_features_and_standard_view_scope() {
+    let files = BTreeMap::from([(
+        "nested-scene.sysml".to_string(),
+        r#"
+package SceneGaps {
+    private import StandardViewDefinitions::*;
+    port def FuelPort;
+    part def Hub;
+    part def Vehicle {
+        part hub : Hub;
+        port fuelPort : FuelPort;
+    }
+    part vehicle : Vehicle {
+        part nested : Hub;
+        port configuredFuelPort : FuelPort {
+            in item fuelCommand;
+        }
+    }
+    action def Build {
+        action prepare {
+            action inspect;
+        }
+    }
+    state def Operating {
+        state active {
+            state ready;
+        }
+    }
+    use case def EnterVehicle {
+        actor driver;
+    }
+    use case enterVehicle : EnterVehicle;
+    view parts : GeneralView { expose SceneGaps::vehicle::**; }
+    view actions : ActionFlowView { expose SceneGaps::Build::**; }
+    view states : StateTransitionView { expose SceneGaps::Operating::**; }
+    view cases : GeneralView {
+        expose SceneGaps::EnterVehicle;
+        expose SceneGaps::enterVehicle;
+    }
+}
+"#
+        .to_string(),
+    )]);
+    let graph = SysmlEngine::parse_workspace_with_libraries(&files, &BTreeMap::new()).graph;
+
+    let view = |name: &str, kind: ViewKind| {
+        build_scene_for_scope(
+            &graph,
+            &ViewScope::SysmlView(ElementId::new(format!("SceneGaps::{name}"))),
+            kind,
+            default_direction_for_view(kind),
+            name,
+        )
+    };
+    let has_semantic_id = |diagram: &syssur_export::DiagramScene, id: &str| {
+        diagram
+            .notation
+            .nodes
+            .values()
+            .any(|node| node.element_id == id)
+    };
+
+    let parts = view("parts", ViewKind::General);
+    assert!(
+        has_semantic_id(&parts, "SceneGaps::vehicle::nested"),
+        "parts nodes: {:?}",
+        parts
+            .notation
+            .nodes
+            .values()
+            .map(|node| (&node.element_id, &node.metaclass))
+            .collect::<Vec<_>>()
+    );
+    assert!(has_semantic_id(
+        &parts,
+        "SceneGaps::vehicle::configuredFuelPort::fuelCommand"
+    ));
+    assert!(!parts.input.nodes.iter().any(|node| {
+        node.path
+            .leaf()
+            .is_some_and(|id| id.as_str().contains("Build") || id.as_str().contains("Operating"))
+    }));
+
+    let actions = view("actions", ViewKind::ActionFlow);
+    assert!(has_semantic_id(
+        &actions,
+        "SceneGaps::Build::prepare::inspect"
+    ));
+    assert!(actions.input.nodes.iter().all(|node| {
+        parts_forbidden_in_action_flow(&node.shape)
+            && actions
+                .notation
+                .nodes
+                .get(&node.path.canonical_key())
+                .is_some_and(|notation| {
+                    notation.metaclass.as_deref().is_none_or(|metaclass| {
+                        standard_view_allows_metaclass(ViewKind::ActionFlow, metaclass)
+                    })
+                })
+    }));
+
+    let states = view("states", ViewKind::StateTransition);
+    assert!(has_semantic_id(
+        &states,
+        "SceneGaps::Operating::active::ready"
+    ));
+    assert!(states
+        .notation
+        .nodes
+        .values()
+        .all(|node| node.metaclass.as_deref().is_none_or(|metaclass| {
+            standard_view_allows_metaclass(ViewKind::StateTransition, metaclass)
+        })));
+
+    let cases = view("cases", ViewKind::General);
+    assert!(cases.input.edges.iter().any(|edge| {
+        edge.kind == RelationshipKind::Membership
+            && edge
+                .source_node
+                .leaf()
+                .is_some_and(|id| id.as_str() == "SceneGaps::EnterVehicle")
+            && edge
+                .target_node
+                .leaf()
+                .is_some_and(|id| id.as_str() == "SceneGaps::EnterVehicle::driver")
+    }));
+}
+
+fn parts_forbidden_in_action_flow(shape: &syssur_layout::NodeShape) -> bool {
+    !matches!(
+        shape,
+        syssur_layout::NodeShape::PartBlock | syssur_layout::NodeShape::PackageFolder
+    )
 }
 
 #[test]

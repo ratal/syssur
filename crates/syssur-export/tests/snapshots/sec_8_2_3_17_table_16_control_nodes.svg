@@ -48,31 +48,31 @@
     </g>
   </g>
   <g id="nodes">
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1" data-metaclass="" data-production="" data-shape="DecideDiamond">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::d1" data-metaclass="DecisionNode" data-production="decision-node" data-shape="DecideDiamond">
     <polygon points="202.0,410.0 219.0,427.0 202.0,444.0 185.0,427.0" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
     </g>
     <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::done" data-metaclass="" data-production="" data-shape="DoneBullseye">
     <circle cx="202.0" cy="608.0" r="12.3" fill="none" stroke="#1e293b" stroke-width="2" />
     <circle cx="202.0" cy="608.0" r="6.9" fill="#1e293b" />
     </g>
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1" data-metaclass="" data-production="" data-shape="ForkJoinBar">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::f1" data-metaclass="ForkNode" data-production="fork-node" data-shape="ForkJoinBar">
     <rect x="132.0" y="163.5" width="140.0" height="7.0" rx="2" fill="#1e293b" />
     </g>
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1" data-metaclass="" data-production="" data-shape="ForkJoinBar">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::j1" data-metaclass="JoinNode" data-production="join-node" data-shape="ForkJoinBar">
     <rect x="132.0" y="341.5" width="140.0" height="7.0" rx="2" fill="#1e293b" />
     </g>
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1" data-metaclass="" data-production="" data-shape="MergeDiamond">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::m1" data-metaclass="MergeNode" data-production="merge-node" data-shape="MergeDiamond">
     <polygon points="180.0,502.0 197.0,519.0 180.0,536.0 163.0,519.0" fill="#f8fafc" stroke="#475569" stroke-width="1.5" />
     </g>
     <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::start" data-metaclass="" data-production="" data-shape="StartCircle">
     <circle cx="202.0" cy="89.0" r="10.9" fill="#1e293b" />
     </g>
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepA" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="220.0" y="232.0" width="130.0" height="48.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="285.0" y="245.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="285.0" y="261.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">stepA</text>
     </g>
-    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB" data-metaclass="" data-production="" data-shape="ActionBox">
+    <g class="graphical-node" data-element-id="ControlNodeSpec::Pipeline/ControlNodeSpec::Pipeline::stepB" data-metaclass="ActionUsage" data-production="action" data-shape="ActionBox">
     <rect x="54.0" y="232.0" width="130.0" height="48.0" rx="10.0" fill="#f8fafc" stroke="#475569" stroke-width="1.4" />
     <text x="119.0" y="245.6" font-size="10.0" fill="#1d4ed8" text-anchor="middle">«action»</text>
     <text x="119.0" y="261.8" font-size="12.5" fill="#0f172a" text-anchor="middle" font-weight="bold">stepB</text>

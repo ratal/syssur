@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use syssur_layout::{LayoutEdgeSpec, LayoutInput, LayoutNodeSpec, LayoutPortSpec, NodeShape};
 use syssur_model::{
     ActionNode, ActionNodeKind, DefinitionGraph, ElementId, FeatureOrigin, InstancePath, PortUsage,
-    RelationshipKind, ViewFilter,
+    RelationshipKind, ViewFilter, ViewKind,
 };
 
 pub(super) fn build_action_flow_layout(
@@ -78,6 +78,7 @@ pub(super) fn build_action_flow_layout(
     let path_by_scope_name = state.path_by_scope_name;
     let path_by_name = state.path_by_name;
     let input = state.input;
+    let collected_meta = state.meta;
 
     for (idx, succ) in graph.successions.iter().enumerate() {
         if !visible_scopes.contains(&succ.owner_scope) {
@@ -192,6 +193,15 @@ pub(super) fn build_action_flow_layout(
             });
         }
     }
+    super::structural::populate_semantic_fallback_nodes(
+        graph,
+        scope,
+        ViewKind::ActionFlow,
+        filter,
+        input,
+        collected_meta,
+    );
+    super::structural::emit_semantic_relationship_edges(graph, filter, input);
 }
 
 fn ensure_action_pin(

@@ -123,6 +123,20 @@
       "kind": "FeatureTyping",
       "label": null,
       "guard": null
+    },
+    {
+      "source": "PartSpec::vehicle/PartSpec::Chassis::frontLeft",
+      "target": "PartSpec::Wheel",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
+    },
+    {
+      "source": "PartSpec::vehicle/PartSpec::Chassis::frontRight",
+      "target": "PartSpec::Wheel",
+      "kind": "FeatureTyping",
+      "label": null,
+      "guard": null
     }
   ]
 }
