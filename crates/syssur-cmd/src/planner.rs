@@ -246,7 +246,7 @@ fn create_sysml_element_edit(
             start: insert_at,
             end: insert_at,
             replacement: format!(
-                "{prefix}\n{kw} {fname} {{\n    import StandardViewDefinitions::*;\n}}\n"
+                "{prefix}\n{kw} {fname} {{\n    private import StandardViewDefinitions::*;\n}}\n"
             ),
         });
     }
@@ -256,7 +256,7 @@ fn create_sysml_element_edit(
             let body = doc.unwrap_or("Comment text");
             format!("    comment {fname} /* {body} */\n")
         }
-        "import" => format!("    import {fname}::*;\n"),
+        "import" => format!("    private import {fname}::*;\n"),
         "alias" => {
             let tgt = type_ref.unwrap_or("Target");
             format!("    alias {fname} for {tgt};\n")

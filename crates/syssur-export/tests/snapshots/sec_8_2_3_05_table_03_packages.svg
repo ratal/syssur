@@ -76,7 +76,7 @@
   <g id="ports">
   </g>
   <g id="edge-labels">
-    <rect x="126.2" y="272.8" width="75.1" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
-    <text x="163.8" y="284.8" font-size="10.5" fill="#0369a1" text-anchor="middle" class="mono">«import» *</text>
+    <rect x="100.2" y="272.8" width="127.2" height="16.5" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9" />
+    <text x="163.8" y="284.8" font-size="10.5" fill="#0369a1" text-anchor="middle" class="mono">«private import» *</text>
   </g>
 </svg>

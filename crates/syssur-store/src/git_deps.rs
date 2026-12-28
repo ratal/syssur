@@ -745,7 +745,7 @@ mod tests {
         std::fs::write(
             mid_repo.join("drivetrain.sysml"),
             format!(
-                "@GitDependency {{\n    name = \"base-motor\";\n    repo = \"{base_url}\";\n    rev = \"v1.0.0\";\n    subdir = \"models\";\n}}\npackage MidDrivetrain {{\n    import BaseMotor::*;\n    part def Gearbox {{ part m : MotorV1; }}\n}}\n",
+                "@GitDependency {{\n    name = \"base-motor\";\n    repo = \"{base_url}\";\n    rev = \"v1.0.0\";\n    subdir = \"models\";\n}}\npackage MidDrivetrain {{\n    private import BaseMotor::*;\n    part def Gearbox {{ part m : MotorV1; }}\n}}\n",
             ),
         )
         .unwrap();

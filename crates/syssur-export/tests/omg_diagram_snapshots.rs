@@ -322,7 +322,7 @@ package OuterPkg {
         part def Wheel;
     }
     package InnerUsages {
-        import InnerDefs::*;
+        private import InnerDefs::*;
         alias Tyre for InnerDefs::Wheel;
         part frontWheel : Tyre;
     }

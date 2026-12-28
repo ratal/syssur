@@ -662,7 +662,7 @@ fn suggest_package_filename_and_extract_package_to_new_file() {
     );
 
     let src = "\
-import ScalarValues::*;
+private import ScalarValues::*;
 
 package System {
     private import SI::*;
@@ -697,7 +697,7 @@ package System {
     assert!(!created.existed_before);
     assert!(created.exists_after);
     assert!(created.after.starts_with("package Propulsion {\n"));
-    assert!(created.after.contains("import ScalarValues::*;"));
+    assert!(created.after.contains("private import ScalarValues::*;"));
     assert!(created.after.contains("private import SI::*;"));
     assert!(created
         .after
@@ -718,7 +718,7 @@ package System {
     assert!(all_deltas[1].existed_before && all_deltas[1].exists_after);
 
     // 2. Top-level semicolon package extraction expands braces for imports
-    let top_src = "import ScalarValues::*;\n\npackage EmptyPkg;\npackage Other {}\n";
+    let top_src = "private import ScalarValues::*;\n\npackage EmptyPkg;\npackage Other {}\n";
     let top_deltas = plan_extract_package_to_file(
         "main.sysml",
         top_src,
@@ -731,7 +731,7 @@ package System {
     .unwrap();
     assert!(top_deltas[0]
         .after
-        .contains("package EmptyPkg {\n    import ScalarValues::*;\n}"));
+        .contains("package EmptyPkg {\n    private import ScalarValues::*;\n}"));
     assert!(!top_deltas[1].after.contains("EmptyPkg"));
 
     // 3. Rejects invalid filenames

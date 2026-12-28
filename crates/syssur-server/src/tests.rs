@@ -675,7 +675,7 @@ async fn oslc_provider_trs_and_alm_proxy_work_end_to_end() {
             project_id: "rover".into(),
             file_path: "reqs.sysml".into(),
             content: r#"package ReqPkg {
-import ScalarValues::*;
+private import ScalarValues::*;
 requirement <'R-10'> MaxRange {
     doc /* Minimum range 50 km. */
     attribute rangeKm : Real;
@@ -735,7 +735,7 @@ constraint def SpeedCap {
     let parsed = SysmlEngine::parse_workspace(&BTreeMap::from([(
         "reqs.sysml".to_string(),
         r#"package ReqPkg {
-import ScalarValues::*;
+private import ScalarValues::*;
 requirement <'R-10'> MaxRange {
     attribute rangeKm : Real;
     require constraint { rangeKm >= 50.0 }

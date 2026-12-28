@@ -324,9 +324,9 @@ package AebSafetyHARA {
                     (
                         "views.sysml",
                         r#"package AebViews {
-    import StandardViewDefinitions::*;
-    import AebArchitecture::*;
-    import AebSafetyHARA::*;
+    private import StandardViewDefinitions::*;
+    private import AebArchitecture::*;
+    private import AebSafetyHARA::*;
 
     view architecture : InterconnectionView {
         expose AebArchitecture::aebSystem::**;
@@ -1000,7 +1000,7 @@ package ConnectedVehicleSecurityAndSafety {
                 "new-project",
                 vec![(
                     "model.sysml",
-                    "package Model {\n    import StandardViewDefinitions::*;\n\n    view Overview : GeneralView {\n        expose Model::**;\n    }\n}\n",
+                    "package Model {\n    private import StandardViewDefinitions::*;\n\n    view Overview : GeneralView {\n        expose Model::**;\n    }\n}\n",
                 )],
             ),
         }

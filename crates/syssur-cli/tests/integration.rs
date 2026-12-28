@@ -868,7 +868,7 @@ async fn cli_resolves_pinned_cross_repo_git_deps_and_synced_forge_policy() {
     std::fs::write(
         app_ws.join("vehicle.sysml"),
         format!(
-            "@GitDependency {{\n    name = \"remote-power\";\n    repo = \"file://{}\";\n    rev = \"v1.0.0\";\n}}\npackage AppVehicle {{\n    import RemotePower::*;\n    part def EV {{\n        part battery : HighVoltagePack;\n    }}\n}}\n",
+            "@GitDependency {{\n    name = \"remote-power\";\n    repo = \"file://{}\";\n    rev = \"v1.0.0\";\n}}\n            package AppVehicle {{\n    private import RemotePower::*;\n    part def EV {{\n        part battery : HighVoltagePack;\n    }}\n}}\n",
             lib_repo.display()
         ),
     )
@@ -935,7 +935,7 @@ async fn alm_cli_reqif_roundtrip_and_codebeamer_sync_work_end_to_end() {
     std::fs::write(
         root.join("reqs.sysml"),
         r#"package Requirements {
-    import ScalarValues::*;
+    private import ScalarValues::*;
     requirement <'R-1'> MassLimit {
         doc /* Vehicle mass under 1800 kg. */
         attribute massKg : Real;

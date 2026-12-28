@@ -131,7 +131,7 @@ pub fn evaluate_expression(
         if scope_owned.is_none() {
             model.add_source(
                 "__syssur_eval_ctx.sysml".to_string(),
-                "package __SyssurEvalCtx { import SI::*; import ScalarValues::*; }\n",
+                "package __SyssurEvalCtx { private import SI::*; private import ScalarValues::*; }\n",
             );
             expr_scope_fallback_unit = true;
         }

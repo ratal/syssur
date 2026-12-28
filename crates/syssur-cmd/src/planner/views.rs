@@ -16,7 +16,7 @@ pub(super) fn plan(cmd: &SyssurCommand, current_text: &str) -> Result<TextEdit, 
                 start: insert_at,
                 end: insert_at,
                 replacement: format!(
-                    "{prefix}\npackage {fname} {{\n    import StandardViewDefinitions::*;\n}}\n"
+                    "{prefix}\npackage {fname} {{\n    private import StandardViewDefinitions::*;\n}}\n"
                 ),
             })
         }

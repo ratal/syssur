@@ -13,7 +13,7 @@ fn parse_test_model() -> DefinitionGraph {
         "model.sysml".to_string(),
         r#"
 package RoverModel {
-    import StandardViewDefinitions::*;
+    private import StandardViewDefinitions::*;
 
     attribute def MassValue;
     port def PowerPort {
@@ -344,7 +344,7 @@ fn svg_export_colors_packages_grey_part_defs_blue_and_part_usages_green() {
         "colors.sysml".to_string(),
         r#"
 package ColorDemo {
-    import StandardViewDefinitions::*;
+    private import StandardViewDefinitions::*;
     package SubPkg {
         part def Inner;
     }

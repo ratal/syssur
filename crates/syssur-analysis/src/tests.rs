@@ -14,8 +14,8 @@ fn evaluates_expressions_units_and_interval_solver() {
     files.insert(
         "calc.sysml".into(),
         r#"package CalcDemo {
-    import ScalarValues::*;
-    import SI::*;
+    private import ScalarValues::*;
+    private import SI::*;
     attribute lengthM : Real = 2.5;
     attribute limitM : Real;
     requirement MaxLen {

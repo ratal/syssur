@@ -14,7 +14,7 @@ fn parse_model() -> syssur_model::DefinitionGraph {
         "notation.sysml".to_string(),
         r#"
 package Notation {
-    import StandardViewDefinitions::*;
+    private import StandardViewDefinitions::*;
     port def Link;
     part def Subsystem {
         doc /* Unicode: Ω — 日本語 */

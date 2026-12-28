@@ -114,7 +114,7 @@
       "source": "OuterPkg::InnerUsages",
       "target": "OuterPkg::InnerDefs",
       "kind": "Import",
-      "label": "«import» *",
+      "label": "«private import» *",
       "guard": null
     },
     {

@@ -155,7 +155,7 @@ fn three_way_sync_engine_pulls_pushes_resolves_conflicts_and_keeps_valid_sysml()
         "reqs.sysml".into(),
         format!(
             r#"package ReqPkg {{
-    import ScalarValues::*;
+    public import ScalarValues::*;
     requirement <'CB-4001'> BatteryVoltage {{
         doc /* Nominal voltage 400 V. */
         attribute customTag : String;

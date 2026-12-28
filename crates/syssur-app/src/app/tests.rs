@@ -1414,7 +1414,7 @@ fn explorer_cross_file_move_updates_both_files_with_atomic_undo_redo() {
 fn explorer_extract_package_to_new_file_with_imports_and_atomic_undo_redo() {
     let mut app = SyssurApp::default();
     let initial = "\
-import ScalarValues::*;
+private import ScalarValues::*;
 
 package System {
     package Propulsion {
@@ -1468,7 +1468,7 @@ package System {
     let new_src = app.collab.files["propulsion.sysml"].text();
     let old_src = app.collab.files["model.sysml"].text();
     assert!(new_src.starts_with("package Propulsion {\n"));
-    assert!(new_src.contains("import ScalarValues::*;"));
+    assert!(new_src.contains("private import ScalarValues::*;"));
     assert!(new_src
         .contains("    part def Thruster {\n        attribute thrustN : Real = 500.0;\n    }"));
     assert!(!old_src.contains("package Propulsion"));
