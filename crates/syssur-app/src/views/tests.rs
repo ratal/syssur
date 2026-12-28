@@ -1821,11 +1821,7 @@ fn tables_5_to_26_stereotypes_and_shapes_match_sysml_v2_spec() {
             "«attribute def»",
             NodeShape::GenericElement,
         ),
-        (
-            "SpecTables::Color",
-            "«enumeration def»",
-            NodeShape::GenericElement,
-        ),
+        ("SpecTables::Color", "«enum def»", NodeShape::GenericElement),
         ("SpecTables::Fuel", "«item def»", NodeShape::GenericElement),
         (
             "SpecTables::PowerCalc",
