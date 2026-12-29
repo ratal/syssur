@@ -2,6 +2,55 @@ use crate::types::{Point2, Rect2};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
+const MAX_ROUTE_OBSTACLES: usize = 48;
+
+fn rect_distance_to_segment_box(rect: Rect2, start: Point2, end: Point2) -> f32 {
+    let lo_x = start.x.min(end.x);
+    let hi_x = start.x.max(end.x);
+    let lo_y = start.y.min(end.y);
+    let hi_y = start.y.max(end.y);
+    let dx = if rect.x > hi_x {
+        rect.x - hi_x
+    } else if rect.x + rect.w < lo_x {
+        lo_x - (rect.x + rect.w)
+    } else {
+        0.0
+    };
+    let dy = if rect.y > hi_y {
+        rect.y - hi_y
+    } else if rect.y + rect.h < lo_y {
+        lo_y - (rect.y + rect.h)
+    } else {
+        0.0
+    };
+    dx * dx + dy * dy
+}
+
+pub(crate) fn select_route_obstacles(
+    start: Point2,
+    end: Point2,
+    obstacles: &[Rect2],
+) -> Vec<Rect2> {
+    if obstacles.len() <= MAX_ROUTE_OBSTACLES {
+        return obstacles.to_vec();
+    }
+    let mut ranked: Vec<(u32, usize, Rect2)> = obstacles
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(index, rect)| {
+            (
+                rect_distance_to_segment_box(rect, start, end).to_bits(),
+                index,
+                rect,
+            )
+        })
+        .collect();
+    ranked.sort_by_key(|(distance, index, _)| (*distance, *index));
+    ranked.truncate(MAX_ROUTE_OBSTACLES);
+    ranked.into_iter().map(|(_, _, rect)| rect).collect()
+}
+
 pub(crate) fn is_ancestor_key(ancestor: &str, descendant: &str) -> bool {
     descendant.len() > ancestor.len()
         && descendant.starts_with(ancestor)

@@ -28,6 +28,57 @@ use routing::{
 use sequence::layout_sequence_diagram;
 use std::collections::BTreeMap;
 
+#[cfg(not(target_arch = "wasm32"))]
+struct LayoutProfiler {
+    enabled: bool,
+    nodes: usize,
+    edges: usize,
+    started: std::time::Instant,
+    last: std::time::Instant,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct LayoutProfiler;
+
+impl LayoutProfiler {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn new(nodes: usize, edges: usize) -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            enabled: std::env::var_os("SYSSUR_PROFILE_LAYOUT").is_some(),
+            nodes,
+            edges,
+            started: now,
+            last: now,
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn new(_nodes: usize, _edges: usize) -> Self {
+        Self
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn stage(&mut self, name: &str) {
+        if !self.enabled {
+            return;
+        }
+        let now = std::time::Instant::now();
+        eprintln!(
+            "[syssur-layout-profile] {:<24} step={:>9.3}ms total={:>9.3}ms nodes={} edges={}",
+            name,
+            (now - self.last).as_secs_f64() * 1000.0,
+            (now - self.started).as_secs_f64() * 1000.0,
+            self.nodes,
+            self.edges
+        );
+        self.last = now;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn stage(&mut self, _name: &str) {}
+}
+
 /// Computes stable semantic canonical keys for every edge in `edges` (`src[.port]->dst[.port]`,
 /// disambiguating parallel multi-edges cleanly).
 pub fn compute_canonical_edge_keys(edges: &[LayoutEdgeSpec]) -> Vec<String> {
@@ -114,6 +165,7 @@ pub fn compute_layout_with_full_overrides(
     if input.nodes.is_empty() {
         return LayoutOutput::default();
     }
+    let mut profiler = LayoutProfiler::new(input.nodes.len(), input.edges.len());
 
     // 1. Canonical AST-span pre-sort for nodes and edges + apply size overrides before Dagre.
     let mut nodes = input.nodes.clone();
@@ -134,6 +186,7 @@ pub fn compute_layout_with_full_overrides(
     let mut edges = input.edges.clone();
     edges.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.id.cmp(&b.id)));
     let canonical_edge_keys = compute_canonical_edge_keys(&edges);
+    profiler.stage("clone and sort");
 
     if nodes.iter().any(|n| n.shape == NodeShape::Lifeline) {
         return layout_sequence_diagram(
@@ -158,9 +211,11 @@ pub fn compute_layout_with_full_overrides(
     // 2. Partition into connected components (keeping compound trees intact) and lay each out
     // with Dagre, then pack multiple disconnected components deterministically without overlap.
     let ordered_components = partition_components(&nodes, &node_keys, &edges, &edge_keys);
+    profiler.stage("partition components");
     let target_aspect =
         effective_aspect_ratio(overrides.aspect_ratio.unwrap_or(input.target_aspect_ratio));
     let base_rects = pack_components_on_shelves(ordered_components, input.direction, target_aspect);
+    profiler.stage("dagre and component pack");
 
     let has_compound = nodes.iter().any(|n| n.parent.is_some());
 
@@ -208,6 +263,7 @@ pub fn compute_layout_with_full_overrides(
     if has_compound {
         expand_compound_parents(&nodes, &node_keys, &node_by_key, &mut positioned_nodes);
     }
+    profiler.stage("position nodes");
 
     let mut obstacles = Vec::with_capacity(nodes.len());
     let mut min_x = f32::MAX;
@@ -249,6 +305,7 @@ pub fn compute_layout_with_full_overrides(
         },
         &mut positioned_nodes,
     );
+    profiler.stage("pin ports");
 
     // 4. Route edges orthogonally between distributed anchors / pinned ports around block
     // obstacles, or honor manually adjusted orthogonal bend points from `overrides.edge_waypoints`.
@@ -262,6 +319,7 @@ pub fn compute_layout_with_full_overrides(
         direction: input.direction,
         edge_anchors: &overrides.edge_anchors,
     });
+    profiler.stage("resolve edge anchors");
     let mut routed_edges = Vec::with_capacity(edges.len());
     let mut manual_flags = Vec::with_capacity(edges.len());
     let mut active_obstacles = Vec::with_capacity(obstacles.len());
@@ -317,12 +375,13 @@ pub fn compute_layout_with_full_overrides(
             }
 
             let lane_offset = ((idx % 5) as f32 - 2.0) * 8.0;
+            let route_obstacles = routing::select_route_obstacles(start, end, &active_obstacles);
             route_orthogonal_astar(
                 start,
                 start_dir,
                 end,
                 end_dir,
-                &active_obstacles,
+                &route_obstacles,
                 global_bounds,
                 lane_offset,
             )
@@ -339,8 +398,10 @@ pub fn compute_layout_with_full_overrides(
             waypoints,
         });
     }
+    profiler.stage("route edges");
 
     separate_overlapping_orthogonal_lanes(&mut routed_edges, &manual_flags, &obstacles);
+    profiler.stage("separate edge lanes");
 
     let bounds = if min_x < max_x && min_y < max_y {
         Rect2 {
@@ -353,11 +414,13 @@ pub fn compute_layout_with_full_overrides(
         Rect2::default()
     };
 
-    LayoutOutput {
+    let output = LayoutOutput {
         nodes: positioned_nodes,
         edges: routed_edges,
         bounds,
-    }
+    };
+    profiler.stage("finish output");
+    output
 }
 
 fn offset_colliding_unpinned_nodes(

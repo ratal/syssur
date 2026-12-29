@@ -2182,3 +2182,39 @@ fn edge_anchor_overrides_round_trip_dsl_and_pin_endpoints() {
         "expected end pinned to Right@0.75 of {rb:?}, got {p_last:?}"
     );
 }
+
+#[test]
+fn route_obstacle_selection_caps_work_and_prefers_the_endpoint_corridor() {
+    let mut obstacles = Vec::new();
+    for i in 0..48 {
+        obstacles.push(Rect2 {
+            x: 20.0 + i as f32 * 12.0,
+            y: 10.0,
+            w: 5.0,
+            h: 5.0,
+        });
+    }
+    for i in 0..32 {
+        obstacles.push(Rect2 {
+            x: 20.0 + i as f32 * 12.0,
+            y: 1_000.0,
+            w: 5.0,
+            h: 5.0,
+        });
+    }
+
+    let selected = crate::routing::select_route_obstacles(
+        Point2 { x: 0.0, y: 0.0 },
+        Point2 { x: 620.0, y: 0.0 },
+        &obstacles,
+    );
+    let repeated = crate::routing::select_route_obstacles(
+        Point2 { x: 0.0, y: 0.0 },
+        Point2 { x: 620.0, y: 0.0 },
+        &obstacles,
+    );
+
+    assert_eq!(selected.len(), 48);
+    assert_eq!(selected, repeated);
+    assert!(selected.iter().all(|rect| rect.y < 100.0));
+}
