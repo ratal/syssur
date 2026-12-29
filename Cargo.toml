@@ -89,7 +89,7 @@ sqlx = { version = "0.9", default-features = false, features = [
 clap = { version = "4", features = ["derive", "env"] }
 rhai = { version = "1.21", features = ["sync", "serde"] }
 # Same version as axum's WebSocket stack, to avoid compiling tungstenite twice.
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 epaint_default_fonts = "0.38"
 resvg = { version = "0.51", default-features = false, features = ["fontdb"] }
 tiny-skia = "0.12"
