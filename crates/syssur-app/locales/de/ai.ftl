@@ -52,3 +52,5 @@ ai-choose-model = Modell wählen
 ai-context-length-label = Kontextlänge:
 ai-context-length-auto = Auto (Ollama-Standard)
 ai-context-length-tip = An Ollama gesendetes Kontextfenster (num_ctx). Auf 0 / Auto setzen, um den Server-Standard zu verwenden.
+ai-allow-all-tools = Agent darf jedes Werkzeug ohne Rückfrage ausführen
+ai-allow-all-tools-tip = Umfasst Shell-Befehle mit Ihren Benutzerrechten, auch außerhalb der Arbeitsbereichskopie. Wenn deaktiviert, kann der Agent nur Dateien bearbeiten.

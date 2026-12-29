@@ -61,35 +61,39 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    use eframe::wasm_bindgen::JsCast as _;
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
-    let web_options = eframe::WebOptions::default();
     wasm_bindgen_futures::spawn_local(async {
-        let document = web_sys::window()
-            .expect("no window")
-            .document()
-            .expect("no document");
-        let canvas = document
-            .get_element_by_id("syssur_canvas")
-            .expect("missing syssur_canvas")
-            .dyn_into::<web_sys::HtmlCanvasElement>()
-            .expect("not a canvas");
-        let start_result = eframe::WebRunner::new()
-            .start(
-                canvas,
-                web_options,
-                Box::new(|_cc| Ok(Box::new(SyssurApp::new_web()))),
-            )
-            .await;
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            log::error!("Syssur requires a browser window with a document");
+            return;
+        };
+        let result = start_web_app(&document).await;
+        if let Err(message) = &result {
+            log::error!("{message}");
+        }
         if let Some(loading) = document.get_element_by_id("syssur_loading") {
-            match start_result {
+            match result {
                 Ok(()) => loading.remove(),
-                Err(err) => {
-                    loading.set_text_content(Some(&format!(
-                        "Failed to start Syssur WebGL canvas: {err:?}"
-                    )));
-                }
+                Err(message) => loading.set_text_content(Some(&message)),
             }
         }
     });
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start_web_app(document: &web_sys::Document) -> Result<(), String> {
+    use eframe::wasm_bindgen::JsCast as _;
+    let canvas = document
+        .get_element_by_id("syssur_canvas")
+        .ok_or("Failed to start Syssur: the page has no #syssur_canvas element")?
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .map_err(|_| "Failed to start Syssur: #syssur_canvas is not a <canvas> element")?;
+    eframe::WebRunner::new()
+        .start(
+            canvas,
+            eframe::WebOptions::default(),
+            Box::new(|_cc| Ok(Box::new(SyssurApp::new_web()))),
+        )
+        .await
+        .map_err(|err| format!("Failed to start Syssur WebGL canvas: {err:?}"))
 }

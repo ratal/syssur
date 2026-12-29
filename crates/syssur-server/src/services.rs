@@ -6,23 +6,127 @@ use std::future::Future;
 use std::sync::atomic::AtomicU64;
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{watch, Mutex, Notify};
 use tokio::task::AbortHandle;
 
 const DEFAULT_CACHE_CAPACITY: usize = 256;
 const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(30);
 const DEFAULT_TRS_EVENT_LIMIT: usize = 1_000;
 
+/// Messages a WebSocket peer may have outstanding before it is considered stalled.
+const PEER_QUEUE_CAPACITY: usize = 1_024;
+
+/// Sending half of a peer's bounded outbound queue.
+///
+/// Dropping a single CRDT delta would silently desynchronize the peer, so a full queue
+/// disconnects it instead. On reconnect, the `Hello` handshake transfers what it missed.
+#[derive(Clone)]
+pub(crate) struct PeerSender {
+    queue: mpsc::Sender<String>,
+    disconnect: Arc<Notify>,
+}
+
+impl PeerSender {
+    pub(crate) fn channel() -> (Self, mpsc::Receiver<String>) {
+        Self::with_capacity(PEER_QUEUE_CAPACITY)
+    }
+
+    fn with_capacity(capacity: usize) -> (Self, mpsc::Receiver<String>) {
+        let (queue, receiver) = mpsc::channel(capacity);
+        let sender = Self {
+            queue,
+            disconnect: Arc::new(Notify::new()),
+        };
+        (sender, receiver)
+    }
+
+    /// Queues `message` without waiting, so one stalled peer cannot delay the others.
+    pub(crate) fn send(&self, message: String) {
+        match self.queue.try_send(message) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                warn!("disconnecting WebSocket peer with a full outbound queue");
+                self.disconnect();
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                tracing::debug!("discarded message for disconnected peer");
+            }
+        }
+    }
+
+    /// Queues `message`, waiting for space. For the peer's own task answering a bulk request.
+    pub(crate) async fn send_waiting(&self, message: String) {
+        if self.queue.send(message).await.is_err() {
+            tracing::debug!("discarded message for disconnected peer");
+        }
+    }
+
+    pub(crate) fn disconnect(&self) {
+        self.disconnect.notify_one();
+    }
+
+    pub(crate) async fn disconnected(&self) {
+        self.disconnect.notified().await;
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct PeerSession {
     pub(crate) user: UserIdentity,
-    pub(crate) direct_tx: mpsc::UnboundedSender<String>,
+    pub(crate) direct_tx: PeerSender,
+}
+
+/// Room files and the graph parsed from them, at one set of CRDT versions.
+pub(crate) struct RoomSnapshot {
+    pub(crate) versions: BTreeMap<String, Vec<u8>>,
+    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) graph: syssur_model::DefinitionGraph,
 }
 
 pub(crate) struct RoomState {
     pub(crate) collab: Mutex<ProjectCollab>,
     pub(crate) sessions: Mutex<HashMap<u64, PeerSession>>,
+    snapshot: Mutex<Option<Arc<RoomSnapshot>>>,
     next_session_id: AtomicU64,
+}
+
+impl RoomState {
+    /// Returns the parsed room, re-parsing only after a file's CRDT version has changed.
+    ///
+    /// Callers must not hold `collab`. Concurrent callers share a single parse.
+    pub(crate) async fn snapshot(&self) -> Arc<RoomSnapshot> {
+        let mut cached = self.snapshot.lock().await;
+        let (versions, texts) = {
+            let collab = self.collab.lock().await;
+            let versions = collab.encode_versions();
+            if let Some(hit) = cached.as_ref().filter(|hit| hit.versions == versions) {
+                return hit.clone();
+            }
+            (versions, collab.snapshot_texts())
+        };
+        let parse = move || {
+            let graph = SysmlEngine::parse_workspace_graph_with_options(
+                &texts,
+                &BTreeMap::new(),
+                &syssur_lang::lint::LintOptions::default(),
+            );
+            Arc::new(RoomSnapshot {
+                versions,
+                texts,
+                graph,
+            })
+        };
+        let snapshot = match tokio::task::spawn_blocking(parse).await {
+            Ok(snapshot) => snapshot,
+            Err(err) => match err.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // Blocking tasks are only cancelled while the runtime shuts down.
+                Err(_) => std::future::pending().await,
+            },
+        };
+        *cached = Some(snapshot.clone());
+        snapshot
+    }
 }
 
 #[derive(Clone, Default)]
@@ -88,6 +192,7 @@ impl RoomService {
         let room = Arc::new(RoomState {
             collab: Mutex::new(collab),
             sessions: Mutex::new(HashMap::new()),
+            snapshot: Mutex::new(None),
             next_session_id: AtomicU64::new(1),
         });
         rooms.insert(project_id.to_string(), room.clone());
@@ -100,7 +205,7 @@ impl RoomService {
         store: &StoreBackend,
         project_id: &str,
         user: UserIdentity,
-        direct_tx: mpsc::UnboundedSender<String>,
+        direct_tx: PeerSender,
     ) -> Result<(Arc<RoomState>, u64), String> {
         let room = self.get_or_load(store, project_id).await?;
         Ok(self.join_loaded(project_id, room, user, direct_tx).await)
@@ -111,7 +216,7 @@ impl RoomService {
         project_id: &str,
         room: Arc<RoomState>,
         user: UserIdentity,
-        direct_tx: mpsc::UnboundedSender<String>,
+        direct_tx: PeerSender,
     ) -> (Arc<RoomState>, u64) {
         let mut rooms = self.rooms.lock().await;
         let active = rooms.entry(project_id.to_string()).or_insert(room).clone();
@@ -687,7 +792,7 @@ mod tests {
             let rooms = rooms.clone();
             let store = store.clone();
             joins.push(tokio::spawn(async move {
-                let (sender, _receiver) = mpsc::unbounded_channel();
+                let (sender, _receiver) = PeerSender::channel();
                 let mut user = UserIdentity::anonymous();
                 user.subject = format!("user-{index}");
                 rooms.join(&store, "shared", user, sender).await.unwrap()
@@ -709,6 +814,50 @@ mod tests {
         }
         assert!(rooms.leave("shared", &sessions[7].0, sessions[7].1).await);
         assert_eq!(rooms.len().await, 0);
+    }
+
+    #[tokio::test]
+    async fn full_peer_queue_requests_disconnect_instead_of_growing() {
+        let (sender, mut receiver) = PeerSender::with_capacity(2);
+        for index in 0..3 {
+            sender.send(index.to_string());
+        }
+        tokio::time::timeout(Duration::from_secs(1), sender.disconnected())
+            .await
+            .expect("overflow should request a disconnect");
+        assert_eq!(receiver.recv().await.as_deref(), Some("0"));
+        assert_eq!(receiver.recv().await.as_deref(), Some("1"));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn room_snapshot_is_reused_until_a_file_changes() {
+        let store: StoreBackend = SqliteStore::connect("sqlite::memory:")
+            .await
+            .unwrap()
+            .into();
+        let room = RoomService::default()
+            .get_or_load(&store, "cached")
+            .await
+            .unwrap();
+        room.collab
+            .lock()
+            .await
+            .open_file("a.sysml", "package A;")
+            .unwrap();
+
+        let first = room.snapshot().await;
+        assert!(Arc::ptr_eq(&first, &room.snapshot().await));
+
+        room.collab
+            .lock()
+            .await
+            .set_file_text("a.sysml", "package B;")
+            .unwrap();
+        let second = room.snapshot().await;
+        assert_eq!(second.texts["a.sysml"], "package B;");
+        assert!(second.graph.packages.values().any(|p| p.name == "B"));
+        assert!(!second.graph.packages.values().any(|p| p.name == "A"));
     }
 
     #[tokio::test]

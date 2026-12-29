@@ -1,7 +1,7 @@
 //! Server-side multi-layer RBAC policy resolver, Admin Policy REST API,
 //! Forge-to-DB policy persistence, and persistent Audit Log (`audit_logs`).
 
-use crate::{broadcast_policy_refresh, with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{broadcast_policy_refresh, with_identity, AppState, AuthenticatedUser};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -12,12 +12,15 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 use syssur_auth::{
-    resolve_policy_for_identity, AuthMode, LocalPolicy, OidcClaimMapping, PackageVisibility,
-    ProjectPolicyDocument, Role, SubjectPolicyRule, UserIdentity,
+    resolve_policy_for_identity, AuthMode, LocalPolicy, OidcClaimMapping, OriginPolicy,
+    PackageVisibility, ProjectPolicyDocument, Role, SubjectPolicyRule, UserIdentity,
 };
 use syssur_store::forge::{ForgePermissionSyncResult, ForgeRole, ForgeVisibility};
 use syssur_store::{AuditLogEntry, ClusterEvent, ProjectStore, StoredProjectPolicy};
 use tracing::{info, warn};
+
+/// Operator opt-in for running native FMU libraries and external solver scripts.
+pub(crate) const NATIVE_EXECUTION_ENV: &str = "SYSSUR_ENABLE_NATIVE_EXECUTION";
 
 /// Server-wide RBAC configuration loaded from environment variables.
 #[derive(Clone, Debug)]
@@ -27,6 +30,8 @@ pub(crate) struct ServerPolicyConfig {
     pub(crate) default_role: Role,
     pub(crate) default_visibility: PackageVisibility,
     pub(crate) pg_sync_enabled: bool,
+    pub(crate) origins: OriginPolicy,
+    pub(crate) native_execution: bool,
 }
 
 impl ServerPolicyConfig {
@@ -43,11 +48,18 @@ impl ServerPolicyConfig {
             default_role,
             default_visibility: PackageVisibility::WhiteBox,
             pg_sync_enabled: true,
+            origins: OriginPolicy::default(),
+            native_execution: false,
         }
     }
 
     pub(crate) fn from_env(mode: AuthMode) -> Result<Self, String> {
         let mut cfg = Self::for_auth_mode(mode);
+        cfg.origins = OriginPolicy::from_env()?;
+        if let Ok(raw) = std::env::var(NATIVE_EXECUTION_ENV) {
+            let value = raw.trim().to_ascii_lowercase();
+            cfg.native_execution = matches!(value.as_str(), "1" | "true" | "on" | "yes");
+        }
 
         if let Ok(raw_role) = std::env::var("SYSSUR_DEFAULT_ROLE") {
             let trimmed = raw_role.trim();
@@ -229,7 +241,7 @@ pub(crate) async fn forbidden_response(
         },
     )
     .await;
-    with_cors_and_identity(
+    with_identity(
         (
             StatusCode::FORBIDDEN,
             Json(json!({
@@ -429,7 +441,7 @@ pub(crate) async fn api_get_project_policy(
         None
     };
 
-    with_cors_and_identity(
+    with_identity(
         Json(ProjectPolicyResponse {
             project_id,
             effective_policy,
@@ -464,7 +476,7 @@ pub(crate) async fn api_put_project_policy(
     match save_and_broadcast_policy(&state, &project_id, doc, &user, "policy.update").await {
         Ok(saved) => {
             let effective_policy = resolve_user_policy(&state, &project_id, &user).await;
-            with_cors_and_identity(
+            with_identity(
                 Json(ProjectPolicyResponse {
                     project_id,
                     effective_policy,
@@ -474,7 +486,7 @@ pub(crate) async fn api_put_project_policy(
                 &user,
             )
         }
-        Err(err) => with_cors_and_identity(
+        Err(err) => with_identity(
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": err })),
@@ -516,7 +528,7 @@ pub(crate) async fn api_get_project_audit(
     }
 
     match state.store.query_audit_logs(&project_id, query.limit).await {
-        Ok(entries) => with_cors_and_identity(
+        Ok(entries) => with_identity(
             Json(json!({
                 "project_id": project_id,
                 "entries": entries,
@@ -524,7 +536,7 @@ pub(crate) async fn api_get_project_audit(
             .into_response(),
             &user,
         ),
-        Err(err) => with_cors_and_identity(
+        Err(err) => with_identity(
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": err.to_string() })),

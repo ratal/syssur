@@ -1,6 +1,4 @@
-use crate::{
-    apply_file_updates_to_room, rbac, with_cors_and_identity, AppState, AuthenticatedUser,
-};
+use crate::{apply_file_updates_to_room, rbac, with_identity, AppState, AuthenticatedUser};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -15,7 +13,7 @@ use syssur_alm::{
     SyncActionKind,
 };
 use syssur_auth::Role;
-use syssur_cmd::TextEdit;
+use syssur_cmd::apply_workspace_edits;
 use syssur_lang::SysmlEngine;
 use tracing::{info, warn};
 
@@ -87,37 +85,6 @@ pub(crate) fn verify_hmac_sha256(secret: &str, body: &[u8], signature_header: &s
     ring::hmac::verify(&key, body, &sig_bytes).is_ok()
 }
 
-fn apply_edits_to_files(
-    files: &BTreeMap<String, String>,
-    edits: &[TextEdit],
-) -> Vec<(String, String)> {
-    let mut by_file: BTreeMap<String, Vec<&TextEdit>> = BTreeMap::new();
-    for edit in edits {
-        by_file.entry(edit.file.clone()).or_default().push(edit);
-    }
-    let mut updates = Vec::new();
-    for (file, mut file_edits) in by_file {
-        let before = files.get(&file).cloned().unwrap_or_default();
-        let mut after = before.clone();
-        file_edits.sort_by_key(|e| std::cmp::Reverse((e.start, e.end)));
-        for edit in file_edits {
-            let mut end = edit.end.min(after.len());
-            while end > 0 && !after.is_char_boundary(end) {
-                end -= 1;
-            }
-            let mut start = edit.start.min(end);
-            while start > 0 && !after.is_char_boundary(start) {
-                start -= 1;
-            }
-            after.replace_range(start..end, &edit.replacement);
-        }
-        if !files.contains_key(&file) || after != before {
-            updates.push((file, after));
-        }
-    }
-    updates
-}
-
 fn resolve_automation_config(profile: &AlmConnectionProfile) -> AlmAutomationConfig {
     profile.automation.clone().unwrap_or_default()
 }
@@ -161,10 +128,8 @@ async fn run_project_alm_sync_locked(
         .map_err(|e| format!("Failed to acquire ALM lock: {e}"))?;
 
     let room = crate::get_or_load_room(state, project_id).await?;
-    let mut working_files = {
-        let collab = room.collab.lock().await;
-        collab.snapshot_texts()
-    };
+    let initial = room.snapshot().await;
+    let mut working_files = initial.texts.clone();
 
     let auto_cfg = resolve_automation_config(&profile);
     let resolved_creds = AlmSecretStore::load_default().resolve_credentials(&profile, &credentials);
@@ -193,10 +158,10 @@ async fn run_project_alm_sync_locked(
     let conflict_strategy = auto_cfg.conflict_strategy;
     let tracker_count = mappings.len();
 
-    let (all_edits, pulled, pushed, conflicts, errors) =
+    let (changed_files, pulled, pushed, conflicts, errors) =
         tokio::task::spawn_blocking(move || -> Result<_, String> {
             let conn = build_connector(&profile_c, &creds_c).map_err(|e| e.to_string())?;
-            let mut total_edits = Vec::new();
+            let mut changed_files = BTreeMap::new();
             let mut total_pulled = 0usize;
             let mut total_pushed = 0usize;
             let mut total_conflicts = 0usize;
@@ -235,16 +200,13 @@ async fn run_project_alm_sync_locked(
                 total_conflicts += plan_conflicts;
                 total_errors.extend(report.warnings.clone());
 
-                if !report.text_edits.is_empty() {
-                    let updates = apply_edits_to_files(&working_files, &report.text_edits);
-                    for (f, txt) in updates {
-                        working_files.insert(f, txt);
-                    }
-                    total_edits.extend(report.text_edits);
-                }
+                let changed = apply_workspace_edits(&working_files, &report.text_edits)
+                    .map_err(|e| e.to_string())?;
+                working_files.extend(changed.clone());
+                changed_files.extend(changed);
             }
             Ok((
-                total_edits,
+                changed_files,
                 total_pulled,
                 total_pushed,
                 total_conflicts,
@@ -254,11 +216,16 @@ async fn run_project_alm_sync_locked(
         .await
         .map_err(|e| format!("ALM sync task join error: {e}"))??;
 
-    let orig_files = {
-        let collab = room.collab.lock().await;
-        collab.snapshot_texts()
-    };
-    let updates = apply_edits_to_files(&orig_files, &all_edits);
+    let current = room.snapshot().await;
+    if let Some(file) = changed_files
+        .keys()
+        .find(|file| current.texts.get(*file) != initial.texts.get(*file))
+    {
+        return Err(format!(
+            "'{file}' was edited while ALM items were being fetched; no local changes were applied, retry the sync"
+        ));
+    }
+    let updates: Vec<(String, String)> = changed_files.into_iter().collect();
     if !updates.is_empty() {
         let base_iri = format!("http://localhost:8090/oslc/projects/{project_id}/resources");
         let commit_msg = format!(
@@ -303,22 +270,19 @@ async fn run_project_alm_sync_locked(
     Ok(rec)
 }
 
+/// Webhook senders cannot obtain a user token, so the HMAC signature is their only credential
+/// and is mandatory.
 pub(crate) async fn api_alm_webhook(
     Path((project_id, connection)): Path<(String, String)>,
     State(state): State<AppState>,
-    AuthenticatedUser(user): AuthenticatedUser,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let reg_opt = state.alm.registration(&project_id, &connection).await;
     let Some(entry) = reg_opt else {
-        return with_cors_and_identity(
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": format!("No ALM automation registered for ({project_id}, {connection})") })),
-            )
-                .into_response(),
-            &user,
+        return webhook_error(
+            StatusCode::NOT_FOUND,
+            format!("No ALM automation registered for ({project_id}, {connection})"),
         );
     };
 
@@ -330,26 +294,27 @@ pub(crate) async fn api_alm_webhook(
         .or_else(|| std::env::var("SYSSUR_ALM_WEBHOOK_SECRET").ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-
-    if let Some(secret_val) = secret {
-        let sig = headers
-            .get("x-codebeamer-signature")
-            .or_else(|| headers.get("x-hub-signature-256"))
-            .or_else(|| headers.get("x-syssur-signature"))
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if !verify_hmac_sha256(&secret_val, &body, sig) {
-            return with_cors_and_identity(
-                (
-                    StatusCode::UNAUTHORIZED,
-                    Json(
-                        json!({ "error": "Invalid or missing ALM webhook HMAC-SHA256 signature" }),
-                    ),
-                )
-                    .into_response(),
-                &user,
-            );
-        }
+    let Some(secret) = secret else {
+        warn!(
+            project_id,
+            connection, "rejected ALM webhook: no webhook secret is configured"
+        );
+        return webhook_error(
+            StatusCode::FORBIDDEN,
+            "ALM webhooks are disabled until SYSSUR_ALM_WEBHOOK_SECRET or the profile's webhook_secret_env is set",
+        );
+    };
+    let signature = headers
+        .get("x-codebeamer-signature")
+        .or_else(|| headers.get("x-hub-signature-256"))
+        .or_else(|| headers.get("x-syssur-signature"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !verify_hmac_sha256(&secret, &body, signature) {
+        return webhook_error(
+            StatusCode::UNAUTHORIZED,
+            "Invalid or missing ALM webhook HMAC-SHA256 signature",
+        );
     }
 
     let tracker_filter = serde_json::from_slice::<Value>(&body).ok().and_then(|v| {
@@ -372,12 +337,13 @@ pub(crate) async fn api_alm_webhook(
     )
     .await
     {
-        Ok(rec) => with_cors_and_identity(Json(rec).into_response(), &user),
-        Err(err) => with_cors_and_identity(
-            (StatusCode::BAD_GATEWAY, Json(json!({ "error": err }))).into_response(),
-            &user,
-        ),
+        Ok(rec) => Json(rec).into_response(),
+        Err(err) => webhook_error(StatusCode::BAD_GATEWAY, err),
     }
+}
+
+fn webhook_error(status: StatusCode, message: impl Into<String>) -> Response {
+    (status, Json(json!({ "error": message.into() }))).into_response()
 }
 
 pub(crate) async fn api_alm_automation_list(
@@ -402,7 +368,7 @@ pub(crate) async fn api_alm_automation_list(
         })
         .collect();
     let runs = state.alm.runs().await;
-    with_cors_and_identity(
+    with_identity(
         Json(json!({ "registrations": entries, "runs": runs })).into_response(),
         &user,
     )
@@ -416,7 +382,7 @@ pub(crate) async fn api_alm_automation_register(
     let pid = req.project_id.trim().to_string();
     let cname = req.profile.name.trim().to_string();
     if pid.is_empty() || cname.is_empty() {
-        return with_cors_and_identity(
+        return with_identity(
             (
                 StatusCode::BAD_REQUEST,
                 Json(json!({ "error": "project_id and profile.name must be non-empty" })),
@@ -458,7 +424,7 @@ pub(crate) async fn api_alm_automation_register(
         },
     )
     .await;
-    with_cors_and_identity(
+    with_identity(
         Json(json!({ "registered": true, "project_id": pid, "connection": cname })).into_response(),
         &user,
     )
@@ -499,13 +465,13 @@ pub(crate) async fn api_alm_automation_delete(
             },
         )
         .await;
-        with_cors_and_identity(
+        with_identity(
             Json(json!({ "deleted": true, "project_id": project_id, "connection": connection }))
                 .into_response(),
             &user,
         )
     } else {
-        with_cors_and_identity(
+        with_identity(
             (
                 StatusCode::NOT_FOUND,
                 Json(json!({ "error": "ALM automation registration not found" })),

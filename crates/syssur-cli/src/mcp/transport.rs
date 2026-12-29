@@ -152,11 +152,74 @@ pub async fn run_stdio(state: Arc<McpServerState>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn mcp_http_router(state: Arc<McpServerState>) -> Router {
+/// Access rules for the Streamable HTTP transport.
+#[derive(Clone, Debug, Default)]
+pub struct McpHttpAccess {
+    pub origins: OriginPolicy,
+    /// Bearer token required on `/mcp`.
+    pub token: Option<String>,
+}
+
+pub fn mcp_http_router(state: Arc<McpServerState>, access: McpHttpAccess) -> Router {
     Router::new()
         .route("/health", get(http_health))
         .route("/mcp", post(http_mcp_post))
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(access),
+            enforce_http_access,
+        ))
         .with_state(state)
+}
+
+async fn enforce_http_access(
+    State(access): State<Arc<McpHttpAccess>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    match check_http_access(&access, req.headers(), req.uri().path()) {
+        Ok(()) => next.run(req).await,
+        Err(rejection) => rejection.into_response(),
+    }
+}
+
+/// Validates `Origin` as the MCP Streamable HTTP transport requires, then the bearer token.
+fn check_http_access(
+    access: &McpHttpAccess,
+    headers: &HeaderMap,
+    path: &str,
+) -> Result<(), (StatusCode, String)> {
+    let header = |name| headers.get(name).map(|value| value.to_str().unwrap_or(""));
+    access
+        .origins
+        .check(header(header::ORIGIN), header(header::HOST))
+        .map_err(|message| {
+            warn!(%message, "rejected untrusted MCP request");
+            (StatusCode::FORBIDDEN, message)
+        })?;
+    let Some(expected) = access.token.as_deref().filter(|_| path == "/mcp") else {
+        return Ok(());
+    };
+    let provided = header(header::AUTHORIZATION)
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if tokens_match(expected, provided) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::UNAUTHORIZED,
+            "missing or invalid bearer token".to_string(),
+        ))
+    }
+}
+
+/// Compares without stopping at the first difference, so timing reveals only the length.
+fn tokens_match(expected: &str, provided: &str) -> bool {
+    expected.len() == provided.len()
+        && expected
+            .bytes()
+            .zip(provided.bytes())
+            .fold(0, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }
 
 pub(crate) async fn http_health() -> Json<Value> {
@@ -183,16 +246,33 @@ pub(crate) async fn http_mcp_post(
     }
 }
 
-pub async fn run_http(state: Arc<McpServerState>, addr: &str) -> Result<(), String> {
+/// Serves MCP over HTTP. A non-loopback `addr` requires `token`.
+pub async fn run_http(
+    state: Arc<McpServerState>,
+    addr: &str,
+    token: Option<String>,
+) -> Result<(), String> {
     let sock: SocketAddr = addr
         .parse()
         .map_err(|e| format!("Invalid bind address '{addr}': {e}"))?;
+    let token = token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if token.is_none() && !sock.ip().is_loopback() {
+        return Err(format!(
+            "Refusing to serve the workspace on {addr} without authentication: set SYSSUR_MCP_TOKEN or bind to 127.0.0.1"
+        ));
+    }
+    let access = McpHttpAccess {
+        origins: OriginPolicy::from_env()?.requiring_known_host(token.is_none()),
+        token,
+    };
     let listener = tokio::net::TcpListener::bind(sock)
         .await
         .map_err(|e| format!("Failed to bind {addr}: {e}"))?;
     let local = listener.local_addr().map_err(|e| e.to_string())?;
     info!("syssur-mcp listening on http://{local}/mcp");
-    if let Err(e) = axum::serve(listener, mcp_http_router(state)).await {
+    if let Err(e) = axum::serve(listener, mcp_http_router(state, access)).await {
         warn!("MCP HTTP server exited with error: {e}");
         return Err(e.to_string());
     }

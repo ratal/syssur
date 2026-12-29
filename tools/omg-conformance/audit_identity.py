@@ -163,7 +163,7 @@ def derive_toolkit() -> dict:
     revision: str | None = None
     packages: list[dict[str, str]] = []
     pattern = re.compile(
-        r"source = \"git\+https://github\.com/Open-MBEE/sysml-toolkit\.git\?branch=main#([0-9a-f]{40})\""
+        r"source = \"git\+https://github\.com/Open-MBEE/sysml-toolkit\.git(?:\?[^#\"]*)?#([0-9a-f]{40})\""
     )
     for block in blocks:
         if "name = \"sysmlv2-" not in block:

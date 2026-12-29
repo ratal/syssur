@@ -52,3 +52,5 @@ ai-choose-model = Choose model
 ai-context-length-label = Context length:
 ai-context-length-auto = Auto (Ollama default)
 ai-context-length-tip = Context window (num_ctx) sent to Ollama. Set to 0 / Auto to use Ollama's server default.
+ai-allow-all-tools = Let the agent run any tool without asking
+ai-allow-all-tools-tip = Includes shell commands with your user permissions, outside the workspace copy. When off, the agent can only edit files.

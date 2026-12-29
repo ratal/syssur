@@ -81,7 +81,7 @@ pub(super) async fn call(
                     step_size_s: args.get("dt").and_then(Value::as_f64).unwrap_or(0.25),
                     parameters: BTreeMap::new(),
                 };
-                match syssur_sim::fmi::run_fmu_bytes_typed(&bytes, &cfg) {
+                match syssur_sim::fmi::run_fmu_bytes(&bytes, &cfg) {
                     Ok(res) => hybrid_ok(json!(res)),
                     Err(e) => hybrid_err(e.to_string()),
                 }

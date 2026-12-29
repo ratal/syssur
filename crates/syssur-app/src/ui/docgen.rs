@@ -183,12 +183,12 @@ pub(crate) fn show_docgen_modal(
                     .max_height(490.0)
                     .show(&mut cols[0], |ui| {
                         // 1. Metadata
-                        ui.label(RichText::new("Metadata & Language").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::DocGenMetadata)).strong());
                         egui::Grid::new("docgen_meta_grid")
                             .num_columns(2)
                             .spacing([8.0, 4.0])
                             .show(ui, |ui| {
-                                ui.label("Title:");
+                                ui.label(tr(locale, TextKey::DocGenTitle));
                                 if ui
                                     .add(
                                         TextEdit::singleline(&mut state.spec.title)
@@ -200,7 +200,7 @@ pub(crate) fn show_docgen_modal(
                                 }
                                 ui.end_row();
 
-                                ui.label("Doc ID / Ver:");
+                                ui.label(tr(locale, TextKey::DocGenIdVersion));
                                 ui.horizontal(|ui| {
                                     ui.add(
                                         TextEdit::singleline(&mut state.spec.doc_id)
@@ -213,14 +213,14 @@ pub(crate) fn show_docgen_modal(
                                 });
                                 ui.end_row();
 
-                                ui.label("Author:");
+                                ui.label(tr(locale, TextKey::DocGenAuthor));
                                 ui.add(
                                     TextEdit::singleline(&mut state.spec.author)
                                         .desired_width(280.0),
                                 );
                                 ui.end_row();
 
-                                ui.label("Language:");
+                                ui.label(tr(locale, TextKey::DocGenLanguage));
                                 let prev_loc = state.spec.locale;
                                 egui::ComboBox::from_id_salt("docgen_locale_combo")
                                     .selected_text(state.spec.locale.display_name())
@@ -244,7 +244,7 @@ pub(crate) fn show_docgen_modal(
                         ui.separator();
 
                         // 2. Page, Theme, Logo & Corporate .docx Template
-                        ui.label(RichText::new("Layout, Branding & Corporate Template").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::DocGenLayout)).strong());
                         ui.horizontal_wrapped(|ui| {
                             ui.selectable_value(&mut state.spec.page.size, PageSize::A4, "A4");
                             ui.selectable_value(&mut state.spec.page.size, PageSize::Letter, "Letter");
@@ -252,27 +252,27 @@ pub(crate) fn show_docgen_modal(
                             ui.selectable_value(
                                 &mut state.spec.page.orientation,
                                 PageOrientation::Portrait,
-                                "Portrait",
+                                tr(locale, TextKey::DocGenPortrait),
                             );
                             ui.selectable_value(
                                 &mut state.spec.page.orientation,
                                 PageOrientation::Landscape,
-                                "Landscape",
+                                tr(locale, TextKey::DocGenLandscape),
                             );
                             ui.separator();
                             ui.selectable_value(
                                 &mut state.spec.theme.diagram_theme,
                                 ExportTheme::Light,
-                                "Diag: Light",
+                                tr(locale, TextKey::DocGenDiagramLight),
                             );
                             ui.selectable_value(
                                 &mut state.spec.theme.diagram_theme,
                                 ExportTheme::Dark,
-                                "Diag: Dark",
+                                tr(locale, TextKey::DocGenDiagramDark),
                             );
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Brand #hex:");
+                            ui.label(tr(locale, TextKey::DocGenBrandColor));
                             ui.add(
                                 TextEdit::singleline(&mut state.spec.theme.primary_color)
                                     .desired_width(82.0),
@@ -314,11 +314,11 @@ pub(crate) fn show_docgen_modal(
                         ui.separator();
 
                         // 3. Package Scope
-                        ui.label(RichText::new("Scope & Packages").strong());
+                        ui.label(RichText::new(tr(locale, TextKey::DocGenScope)).strong());
                         if ui
                             .checkbox(
                                 &mut state.spec.scope.exclude_libraries,
-                                "Exclude standard libraries",
+                                tr(locale, TextKey::DocGenExcludeLibraries),
                             )
                             .changed()
                         {
@@ -364,8 +364,8 @@ pub(crate) fn show_docgen_modal(
 
                         // 4. Composable Sections (Toggle & Reorder)
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Sections").strong());
-                            if ui.small_button("+ Custom text").clicked() {
+                            ui.label(RichText::new(tr(locale, TextKey::DocGenSections)).strong());
+                            if ui.small_button(tr(locale, TextKey::DocGenAddText)).clicked() {
                                 let mut s = SectionSpec::new(SectionKind::CustomMarkdown);
                                 s.id = format!("custom_{}", state.spec.sections.len() + 1);
                                 s.title = Some("Introduction".to_string());
@@ -442,7 +442,7 @@ pub(crate) fn show_docgen_modal(
 
                 // RIGHT COLUMN: Real-Time Outline Preview & 1-Click Exports
                 cols[1].vertical(|ui| {
-                    ui.label(RichText::new("Live Document Outline Preview").strong());
+                    ui.label(RichText::new(tr(locale, TextKey::DocGenPreview)).strong());
                     ui.label(
                         RichText::new(format!(
                             "{} chapter(s) • {} table(s) ({} rows) • {} vector figure(s) • ~{} page(s)",
@@ -507,7 +507,7 @@ pub(crate) fn show_docgen_modal(
                         });
 
                     ui.separator();
-                    ui.label(RichText::new("Export Deliverable (100% Vector Diagrams)").strong());
+                    ui.label(RichText::new(tr(locale, TextKey::DocGenExportHeading)).strong());
                     ui.horizontal_wrapped(|ui| {
                         for (fmt, key) in [
                             (DocOutputFormat::Docx, TextKey::DocGenExportDocx),

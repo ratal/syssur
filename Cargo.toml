@@ -24,6 +24,10 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/ratal/syssur"
+rust-version = "1.100"
+# Git dependencies make these crates unpublishable on crates.io.
+publish = false
 
 [workspace.lints.rust]
 warnings = "deny"
@@ -49,13 +53,15 @@ syssur-docgen = { path = "crates/syssur-docgen" }
 autosar-data = "0.24"
 roxmltree = "0.21"
 flate2 = "1"
-fmi-schema = "0.8"
-fmi = { version = "0.8", default-features = false, features = ["fmi2", "fmi3"] }
+# Upstream main: the published fmi 0.8 pins zip 8, which has open RUSTSEC/GHSA advisories.
+# Return to crates.io once a release requiring zip >= 9.0.5 is published.
+fmi-schema = { git = "https://github.com/jondo2010/rust-fmi.git", rev = "4bbde9eace170ab5a29d95a7d0c1e4c64697e1a4" }
+fmi = { git = "https://github.com/jondo2010/rust-fmi.git", rev = "4bbde9eace170ab5a29d95a7d0c1e4c64697e1a4", default-features = false, features = ["fmi2", "fmi3"] }
 
-sysmlv2-syntax = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", branch = "main" }
-sysmlv2-model = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", branch = "main" }
-sysmlv2-lint = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", branch = "main" }
-sysmlv2-solve = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", branch = "main" }
+sysmlv2-syntax = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "15baacf60668eb8cb88a494005c5ff7058b35103" }
+sysmlv2-model = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "15baacf60668eb8cb88a494005c5ff7058b35103" }
+sysmlv2-lint = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "15baacf60668eb8cb88a494005c5ff7058b35103" }
+sysmlv2-solve = { git = "https://github.com/Open-MBEE/sysml-toolkit.git", rev = "15baacf60668eb8cb88a494005c5ff7058b35103" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
@@ -82,7 +88,8 @@ sqlx = { version = "0.9", default-features = false, features = [
 ] }
 clap = { version = "4", features = ["derive", "env"] }
 rhai = { version = "1.21", features = ["sync", "serde"] }
-tokio-tungstenite = "0.30"
+# Same version as axum's WebSocket stack, to avoid compiling tungstenite twice.
+tokio-tungstenite = "0.29"
 epaint_default_fonts = "0.38"
 resvg = { version = "0.51", default-features = false, features = ["fontdb"] }
 tiny-skia = "0.12"

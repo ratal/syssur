@@ -92,7 +92,7 @@ pub fn sqlite_migrations() -> &'static [(i32, &'static [&'static str])] {
 
 type LocalLockMap = Arc<Mutex<HashMap<(String, String), Arc<Mutex<()>>>>>;
 
-/// SQLite-backed store using ANSI-compatible DDL matching [`PostgresStore`].
+/// SQLite-backed store using ANSI-compatible DDL matching [`PostgresStore`](crate::PostgresStore).
 #[derive(Clone)]
 pub struct SqliteStore {
     pool: SqlitePool,

@@ -12,7 +12,7 @@ pub(crate) async fn ws_handler(
             .into_response(),
         Err(err) => {
             warn!(project_id, error = %err, "failed to load WebSocket room");
-            with_cors_and_identity(
+            with_identity(
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
@@ -34,21 +34,29 @@ pub(crate) async fn get_or_load_room(
     state.rooms.get_or_load(&state.store, project_id).await
 }
 
-pub(crate) fn send_sync(tx: &mpsc::UnboundedSender<String>, msg: &SyncMessage) {
-    match serde_json::to_string(msg) {
-        Ok(json) => {
-            if tx.send(json).is_err() {
-                tracing::debug!("discarded sync message for disconnected peer");
-            }
-        }
-        Err(err) => warn!(error = %err, "failed to serialize sync message"),
+/// Longest time one outbound message may take before the peer is considered stalled.
+const PEER_SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn encode_sync(msg: &SyncMessage) -> Option<String> {
+    serde_json::to_string(msg)
+        .inspect_err(|err| warn!(error = %err, "failed to serialize sync message"))
+        .ok()
+}
+
+pub(crate) fn send_sync(tx: &PeerSender, msg: &SyncMessage) {
+    if let Some(json) = encode_sync(msg) {
+        tx.send(json);
     }
 }
 
-pub(crate) fn send_policy_info(
-    tx: &mpsc::UnboundedSender<String>,
-    policy: &syssur_auth::LocalPolicy,
-) {
+/// Like [`send_sync`], but waits for queue space instead of disconnecting the peer.
+async fn send_sync_waiting(tx: &PeerSender, msg: &SyncMessage) {
+    if let Some(json) = encode_sync(msg) {
+        tx.send_waiting(json).await;
+    }
+}
+
+pub(crate) fn send_policy_info(tx: &PeerSender, policy: &syssur_auth::LocalPolicy) {
     send_sync(
         tx,
         &SyncMessage::PolicyInfo {
@@ -66,11 +74,8 @@ pub(crate) async fn broadcast_policy_refresh(state: &AppState, project_id: &str)
     let Some(room) = room_opt else {
         return;
     };
-    let all_texts = {
-        let collab = room.collab.lock().await;
-        collab.snapshot_texts()
-    };
-    let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+    let snapshot = room.snapshot().await;
+    let (all_texts, graph) = (&snapshot.texts, &snapshot.graph);
     let peers: Vec<PeerSession> = {
         let guard = room.sessions.lock().await;
         guard.values().cloned().collect()
@@ -79,8 +84,7 @@ pub(crate) async fn broadcast_policy_refresh(state: &AppState, project_id: &str)
         let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
         send_policy_info(&peer.direct_tx, &policy);
         for file in all_texts.keys() {
-            if let FileProjection::BlackBox(summary) =
-                project_file_for_policy(&graph, file, &policy)
+            if let FileProjection::BlackBox(summary) = project_file_for_policy(graph, file, &policy)
             {
                 send_sync(
                     &peer.direct_tx,
@@ -126,9 +130,7 @@ pub(crate) async fn fanout_file_update(
         let policy = rbac::resolve_user_policy(state, project_id, &peer.user).await;
         match project_file_for_policy(graph, file, &policy) {
             FileProjection::WhiteBox => {
-                if peer.direct_tx.send(raw_delta_json.clone()).is_err() {
-                    tracing::debug!("discarded file update for disconnected peer");
-                }
+                peer.direct_tx.send(raw_delta_json.clone());
             }
             FileProjection::BlackBox(summary) => {
                 send_sync(
@@ -191,9 +193,7 @@ pub(crate) async fn fanout_all_peers(room: &RoomState, msg: &SyncMessage) {
         guard.values().cloned().collect()
     };
     for peer in peers {
-        if peer.direct_tx.send(json.clone()).is_err() {
-            tracing::debug!("discarded broadcast for disconnected peer");
-        }
+        peer.direct_tx.send(json.clone());
     }
 }
 
@@ -226,9 +226,9 @@ pub(crate) fn spawn_cluster_event_relay(state: AppState) {
                         .await;
                     match snapshot {
                         Ok(Some(snap)) => {
-                            let (delta_bytes, all_texts) = {
+                            let delta_bytes = {
                                 let mut collab = room.collab.lock().await;
-                                let bytes = if !snap.crdt_snapshot.is_empty() {
+                                if !snap.crdt_snapshot.is_empty() {
                                     if let Err(err) =
                                         collab.import_file_delta(&file_path, &snap.crdt_snapshot)
                                     {
@@ -272,17 +272,16 @@ pub(crate) fn spawn_cluster_event_relay(state: AppState) {
                                             continue;
                                         }
                                     }
-                                };
-                                (bytes, collab.snapshot_texts())
+                                }
                             };
-                            let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+                            let snapshot = room.snapshot().await;
                             fanout_file_update(
                                 &task_state,
                                 &room,
                                 &project_id,
                                 &file_path,
                                 &delta_bytes,
-                                &graph,
+                                &snapshot.graph,
                             )
                             .await;
                         }
@@ -406,7 +405,8 @@ pub(crate) async fn apply_file_updates_to_room(
         fanout_file_update(state, &room, project_id, file, bytes, &parsed.graph).await;
     }
     if commit_git {
-        let repo_dir = state.git_root.join(project_id);
+        let repo_dir = project_repo_dir(&state.git_root, project_id)
+            .map_err(|e| format!("Git auto-commit failed: {e}"))?;
         let email = format!("{author_name}@syssur.local");
         state
             .store
@@ -431,7 +431,7 @@ pub(crate) async fn handle_socket(
     loaded_room: Arc<RoomState>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (direct_tx, mut direct_rx) = mpsc::unbounded_channel::<String>();
+    let (direct_tx, mut direct_rx) = PeerSender::channel();
     let (room, session_id) = state
         .rooms
         .join_loaded(&project_id, loaded_room, user.clone(), direct_tx.clone())
@@ -448,18 +448,14 @@ pub(crate) async fn handle_socket(
     // Send server's filtered Hello VersionVector map immediately on connect (WhiteBox files only).
     {
         let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
-        let (all_versions, all_texts) = {
-            let collab = room.collab.lock().await;
-            (collab.encode_versions(), collab.snapshot_texts())
-        };
-        let graph = SysmlEngine::parse_workspace(&all_texts).graph;
+        let snapshot = room.snapshot().await;
         let mut allowed_versions = BTreeMap::new();
-        for (file, vv) in all_versions {
+        for (file, vv) in &snapshot.versions {
             if matches!(
-                project_file_for_policy(&graph, &file, &policy),
+                project_file_for_policy(&snapshot.graph, file, &policy),
                 FileProjection::WhiteBox
             ) {
-                allowed_versions.insert(file, vv);
+                allowed_versions.insert(file.clone(), vv.clone());
             }
         }
         send_sync(
@@ -470,16 +466,27 @@ pub(crate) async fn handle_socket(
         );
     }
 
+    let sender_handle = direct_tx.clone();
     let send_task = state.tasks.spawn("websocket-sender", async move {
         while let Some(msg) = direct_rx.recv().await {
-            if ws_tx.send(Message::Text(msg.into())).await.is_err() {
+            let sent =
+                tokio::time::timeout(PEER_SEND_TIMEOUT, ws_tx.send(Message::Text(msg.into())));
+            if !matches!(sent.await, Ok(Ok(()))) {
                 break;
             }
         }
+        sender_handle.disconnect();
     });
 
     loop {
-        let text = match ws_rx.next().await {
+        let received = tokio::select! {
+            received = ws_rx.next() => received,
+            () = direct_tx.disconnected() => {
+                info!(project_id = %project_id, session_id, "closing websocket: outbound delivery stopped");
+                break;
+            }
+        };
+        let text = match received {
             Some(Ok(Message::Text(text))) => text,
             Some(Ok(Message::Close(frame))) => {
                 tracing::debug!(?frame, "websocket close frame received");
@@ -510,10 +517,10 @@ pub(crate) async fn handle_socket(
             SyncMessage::Hello { versions } => {
                 let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
                 send_policy_info(&direct_tx, &policy);
-                let (all_texts, missing) = {
+                let snapshot = room.snapshot().await;
+                let missing = {
                     let collab = room.collab.lock().await;
-                    let texts = collab.snapshot_texts();
-                    let deltas = match collab.compute_missing_deltas(&versions) {
+                    match collab.compute_missing_deltas(&versions) {
                         Ok(deltas) => deltas,
                         Err(err) => {
                             warn!(
@@ -524,29 +531,28 @@ pub(crate) async fn handle_socket(
                             );
                             Vec::new()
                         }
-                    };
-                    (texts, deltas)
+                    }
                 };
-                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
                 for (file, bytes) in missing {
                     if matches!(
-                        project_file_for_policy(&graph, &file, &policy),
+                        project_file_for_policy(&snapshot.graph, &file, &policy),
                         FileProjection::WhiteBox
                     ) {
-                        send_sync(&direct_tx, &SyncMessage::Delta { file, bytes });
+                        send_sync_waiting(&direct_tx, &SyncMessage::Delta { file, bytes }).await;
                     }
                 }
-                for file in all_texts.keys() {
+                for file in snapshot.texts.keys() {
                     if let FileProjection::BlackBox(summary) =
-                        project_file_for_policy(&graph, file, &policy)
+                        project_file_for_policy(&snapshot.graph, file, &policy)
                     {
-                        send_sync(
+                        send_sync_waiting(
                             &direct_tx,
                             &SyncMessage::ReadOnlySnapshot {
                                 file: file.clone(),
                                 content: summary,
                             },
-                        );
+                        )
+                        .await;
                     }
                 }
             }
@@ -581,7 +587,8 @@ pub(crate) async fn handle_socket(
                 }
 
                 // Pre-validate package visibility and Verifier scope before mutating room CRDT.
-                let (pre_texts, old_file_text, old_file_snap) = {
+                let pre_snapshot = room.snapshot().await;
+                let (old_file_text, old_file_snap) = {
                     let collab = room.collab.lock().await;
                     let old_text = collab
                         .files
@@ -589,7 +596,7 @@ pub(crate) async fn handle_socket(
                         .map(FileDoc::text)
                         .unwrap_or_default();
                     let old_snap = collab.files.get(file).map(|doc| doc.export_snapshot());
-                    (collab.snapshot_texts(), old_text, old_snap)
+                    (old_text, old_snap)
                 };
                 let old_file_snap = match old_file_snap {
                     Some(Ok(snapshot)) => Some(snapshot),
@@ -611,7 +618,6 @@ pub(crate) async fn handle_socket(
                     }
                     None => None,
                 };
-                let pre_graph = SysmlEngine::parse_workspace(&pre_texts).graph;
                 let scope = if policy.role == Role::Verifier {
                     WriteScope::VerificationOnly
                 } else {
@@ -620,7 +626,7 @@ pub(crate) async fn handle_socket(
 
                 // Check existing packages in the target file.
                 let mut deny_reason: Option<String> = None;
-                let existing_pkgs = packages_in_file(&pre_graph, file);
+                let existing_pkgs = packages_in_file(&pre_snapshot.graph, file);
                 if existing_pkgs.is_empty() {
                     if let Err(err) = policy.can_write(None, scope) {
                         deny_reason = Some(err);
@@ -831,7 +837,19 @@ pub(crate) async fn handle_socket(
                     );
                     continue;
                 }
-                let repo_dir = state.git_root.join(&project_id);
+                let repo_dir = match project_repo_dir(&state.git_root, &project_id) {
+                    Ok(dir) => dir,
+                    Err(err) => {
+                        send_sync(
+                            &direct_tx,
+                            &SyncMessage::Error {
+                                code: "commit_failed".to_string(),
+                                message: err.to_string(),
+                            },
+                        );
+                        continue;
+                    }
+                };
                 let commit_result = if user.authenticated {
                     let (author_name, author_email) = user.git_author();
                     info!(
@@ -888,13 +906,12 @@ pub(crate) async fn handle_socket(
             }
             SyncMessage::SnapshotRequest { file } => {
                 let policy = rbac::resolve_user_policy(&state, &project_id, &user).await;
-                let (all_texts, snap_bytes) = {
+                let snapshot = room.snapshot().await;
+                let snap_bytes = {
                     let collab = room.collab.lock().await;
-                    let snap = collab.files.get(&file).map(FileDoc::export_snapshot);
-                    (collab.snapshot_texts(), snap)
+                    collab.files.get(&file).map(FileDoc::export_snapshot)
                 };
-                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
-                match project_file_for_policy(&graph, &file, &policy) {
+                match project_file_for_policy(&snapshot.graph, &file, &policy) {
                     FileProjection::WhiteBox => match snap_bytes {
                         Some(Ok(bytes)) => {
                             send_sync(&direct_tx, &SyncMessage::Delta { file, bytes });
@@ -954,12 +971,8 @@ pub(crate) async fn handle_socket(
                         presence.color_rgb = color_for_user_id(&user.subject);
                     }
                 }
-                let all_texts = {
-                    let collab = room.collab.lock().await;
-                    collab.snapshot_texts()
-                };
-                let graph = SysmlEngine::parse_workspace(&all_texts).graph;
-                fanout_presence(&state, &room, &project_id, &presence, &graph).await;
+                let snapshot = room.snapshot().await;
+                fanout_presence(&state, &room, &project_id, &presence, &snapshot.graph).await;
             }
             SyncMessage::CommitResult { .. }
             | SyncMessage::PolicyInfo { .. }

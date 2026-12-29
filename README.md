@@ -39,11 +39,11 @@
 | **macOS (`arm64`)** | App bundle + CLI (`.zip`) | [**syssur-macos-arm64.zip**](https://github.com/ratal/syssur/releases/download/latest/syssur-macos-arm64.zip) | Unzip, open `Syssur.app` *(if Gatekeeper warns: `xattr -cr Syssur.app`)* |
 | **VS Code Extension** | Prebuilt WASM Webview (`.vsix`) | [**syssur-vscode.vsix**](https://github.com/ratal/syssur/releases/download/latest/syssur-vscode.vsix) | `code --install-extension syssur-vscode.vsix` |
 
-All packages bundle the full suite (**`syssur-app`** desktop GUI, **`syssur`** CLI, **`syssur-mcp`** MCP server, and **`syssur-server`** collaboration/ALM/simulation server) with SHA-256 verification via [**SHA256SUMS.txt**](https://github.com/ratal/syssur/releases/download/latest/SHA256SUMS.txt) and tagged builds on the [Releases](https://github.com/ratal/syssur/releases) page. The browser build runs 100% client-side via WebAssembly + WebGL — including 7 built-in presets (**Rover System**, **Doorbell System**, **Automotive AEB Safety (ISO 26262)**, **Connected Vehicle TARA (ISO 21434)**, **Vehicle Product Line (MBPLE)**, **AUTOSAR Vehicle ECU (ARXML)**, and **EV Thermal & Cruise SIL (FMI / Trade Study)**), Codebeamer/OSLC/ReqIF sync via `syssur-server` or VS Code extension host, and optional `syssur-server` WebSocket CRDT collaboration & native FMU/Z3/solver bridging.
+All packages bundle the full suite (**`syssur-app`** desktop GUI, **`syssur`** CLI, **`syssur-mcp`** MCP server, and **`syssur-server`** collaboration/ALM/simulation server) with SHA-256 verification via [**SHA256SUMS.txt**](https://github.com/ratal/syssur/releases/download/latest/SHA256SUMS.txt) and tagged builds on the [Releases](https://github.com/ratal/syssur/releases) page. Verify where a download was built with `gh attestation verify <file> --repo ratal/syssur`. The browser build runs 100% client-side via WebAssembly + WebGL — including 7 built-in presets (**Rover System**, **Doorbell System**, **Automotive AEB Safety (ISO 26262)**, **Connected Vehicle TARA (ISO 21434)**, **Vehicle Product Line (MBPLE)**, **AUTOSAR Vehicle ECU (ARXML)**, and **EV Thermal & Cruise SIL (FMI / Trade Study)**), Codebeamer/OSLC/ReqIF sync via `syssur-server` or VS Code extension host, and optional `syssur-server` WebSocket CRDT collaboration & native FMU/Z3/solver bridging.
 
 > **Code Signing Policy:** Free Windows code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing governance and privacy details.
 
-See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture and [CHANGELOG.md](CHANGELOG.md) for release history.
+See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture, [CHANGELOG.md](CHANGELOG.md) for release history, and [SECURITY.md](SECURITY.md) before exposing `syssur-server` or `syssur mcp --http` to a network.
 
 ## Key Features
 
@@ -93,7 +93,7 @@ Each workspace crate includes its own `README.md` with module structure, target 
 
 ```bash
 # Run the full workspace test suite
-cargo test --workspace
+cargo test --locked --workspace
 
 # Launch the desktop GUI
 cargo run -p syssur-app
@@ -142,6 +142,10 @@ cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system export
 cargo run -p syssur-cli --bin syssur -- --workspace examples/rover-system mcp --mode hybrid
 
 # Start the collaborative sync & verification server (SQLite default, or PostgreSQL HA via SYSSUR_DB)
+cargo run -p syssur-server
+
+# Same, but also accept the hosted web app and allow native FMUs / external solvers
+SYSSUR_ALLOWED_ORIGINS=https://ratal.github.io SYSSUR_ENABLE_NATIVE_EXECUTION=true \
 cargo run -p syssur-server
 
 # Start syssur-server backed by PostgreSQL + OIDC/JWT authentication & fail-closed RBAC enforced

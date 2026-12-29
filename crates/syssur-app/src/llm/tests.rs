@@ -581,6 +581,42 @@ fn detect_parsers_and_priority_pick_cli_then_local_then_env() {
 }
 
 #[test]
+fn cli_agents_only_edit_files_unless_all_tools_are_allowed() {
+    use super::cli_agent::build_cli_invocation;
+    for (preset, edit_only, unrestricted) in [
+        (
+            LlmProviderPreset::AntigravityCli,
+            ["--mode", "accept-edits"],
+            "--dangerously-skip-permissions",
+        ),
+        (
+            LlmProviderPreset::GeminiCli,
+            ["--approval-mode", "auto_edit"],
+            "--yolo",
+        ),
+        (
+            LlmProviderPreset::CopilotCli,
+            ["--allow-tool", "write"],
+            "--allow-all-tools",
+        ),
+    ] {
+        let mut cfg = LlmConfig::default();
+        cfg.apply_preset(preset);
+        let args = build_cli_invocation(&cfg, "p", "/tmp/w", None)
+            .unwrap()
+            .args;
+        assert!(args.windows(2).any(|w| w == edit_only), "{args:?}");
+        assert!(!args.iter().any(|a| a == unrestricted), "{args:?}");
+
+        cfg.cli_allow_all_tools = true;
+        let args = build_cli_invocation(&cfg, "p", "/tmp/w", None)
+            .unwrap()
+            .args;
+        assert!(args.iter().any(|a| a == unrestricted), "{args:?}");
+    }
+}
+
+#[test]
 fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     use super::cli_agent::{
         build_cli_invocation, diff_workspace_files, parse_cli_stdout, parse_stderr_status,
@@ -596,9 +632,6 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     let inv_agy =
         build_cli_invocation(&cfg, "Create vehicle model", "/tmp/w0", Some("conv_1")).unwrap();
     assert_eq!(inv_agy.program, "/home/user/.local/bin/agy");
-    assert!(inv_agy
-        .args
-        .contains(&"--dangerously-skip-permissions".to_string()));
     assert!(inv_agy
         .args
         .windows(2)
@@ -655,7 +688,6 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
     let inv_gem = build_cli_invocation(&cfg, "Check reqs", "/tmp/w1", None).unwrap();
     assert_eq!(inv_gem.program, "gemini");
     assert!(inv_gem.args.contains(&"--skip-trust".to_string()));
-    assert!(inv_gem.args.contains(&"--yolo".to_string()));
     assert!(inv_gem
         .args
         .windows(2)
@@ -735,7 +767,6 @@ fn cli_agent_invocation_output_parsing_and_workspace_diff() {
         .args
         .windows(2)
         .any(|w| w == ["--output-format", "json"]));
-    assert!(inv_cp.args.contains(&"--allow-all-tools".to_string()));
     assert!(inv_cp
         .args
         .windows(2)

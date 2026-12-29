@@ -6,8 +6,9 @@ use super::{
     annotations_for_element, badges_for_element, filter_allows_element, generic_element_metaclass,
     view_filter_for_scope, ViewScope,
 };
+use crate::i18n::{tr, Locale, TextKey};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_model::{DefinitionGraph, ElementId, PackageNode, ViewFilter};
 
 #[derive(Clone, Debug, Default)]
@@ -48,6 +49,38 @@ fn matches_scope_or_filter(
             false
         }
     }
+}
+
+/// Iterates over the elements nested at any depth below `parent`.
+///
+/// Qualified names sort descendants next to each other, so this visits only them.
+fn descendants<'a, T>(
+    elements: &'a BTreeMap<ElementId, T>,
+    parent: &ElementId,
+) -> impl Iterator<Item = (&'a ElementId, &'a T)> {
+    let prefix = format!("{}::", parent.as_str());
+    elements
+        .range(ElementId::new(prefix.as_str())..)
+        .take_while(move |(id, _)| id.as_str().starts_with(&prefix))
+}
+
+/// Iterates over the elements directly contained in `parent`.
+fn direct_members<'a, T>(
+    elements: &'a BTreeMap<ElementId, T>,
+    parent: &ElementId,
+) -> impl Iterator<Item = &'a T> {
+    let prefix_len = parent.as_str().len() + 2;
+    descendants(elements, parent)
+        .filter(move |(id, _)| !id.as_str()[prefix_len..].contains("::"))
+        .map(|(_, element)| element)
+}
+
+fn is_root_package(graph: &DefinitionGraph, id: &ElementId) -> bool {
+    !id.as_str().match_indices("::").any(|(end, _)| {
+        graph
+            .packages
+            .contains_key(&ElementId::new(&id.as_str()[..end]))
+    })
 }
 
 fn matches_query(query_lower: &str, name: &str, extra: &str) -> bool {
@@ -120,108 +153,64 @@ fn render_package_subtree(
     if !visited_pkgs.insert(pkg.id.clone()) {
         return;
     }
-    let pkg_prefix = format!("{}::", pkg.id.as_str());
-    let mut child_pkgs: Vec<&PackageNode> = graph
-        .packages
-        .values()
-        .filter(|other| {
-            other
-                .id
-                .as_str()
-                .strip_prefix(&pkg_prefix)
-                .is_some_and(|rest| !rest.contains("::"))
-        })
-        .collect();
+    let mut child_pkgs: Vec<&PackageNode> = direct_members(&graph.packages, &pkg.id).collect();
     child_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
 
-    let is_direct_member = |id: &ElementId| -> bool {
-        id.as_str()
-            .strip_prefix(&pkg_prefix)
-            .is_some_and(|rest| !rest.contains("::"))
-    };
-
-    let part_defs: Vec<_> = graph
-        .part_defs
-        .values()
-        .filter(|d| {
-            is_direct_member(&d.id)
-                && matches_scope_or_filter(graph, scope, filter, &d.id, "PartDefinition")
-        })
+    let part_defs: Vec<_> = direct_members(&graph.part_defs, &pkg.id)
+        .filter(|d| matches_scope_or_filter(graph, scope, filter, &d.id, "PartDefinition"))
         .filter(|d| matches_query(query_lower, &d.name, "part def"))
         .collect();
-    let parts: Vec<_> = graph
-        .top_level_parts
-        .values()
-        .filter(|p| {
-            is_direct_member(&p.id)
-                && matches_scope_or_filter(graph, scope, filter, &p.id, "PartUsage")
-        })
+    let parts: Vec<_> = direct_members(&graph.top_level_parts, &pkg.id)
+        .filter(|p| matches_scope_or_filter(graph, scope, filter, &p.id, "PartUsage"))
         .filter(|p| matches_query(query_lower, &p.name, "part"))
         .collect();
-    let reqs: Vec<_> = graph
-        .requirements
-        .values()
+    let reqs: Vec<_> = direct_members(&graph.requirements, &pkg.id)
         .filter(|r| {
             let mc = if r.is_usage {
                 "RequirementUsage"
             } else {
                 "RequirementDefinition"
             };
-            is_direct_member(&r.id) && matches_scope_or_filter(graph, scope, filter, &r.id, mc)
+            matches_scope_or_filter(graph, scope, filter, &r.id, mc)
         })
         .filter(|r| matches_query(query_lower, &r.name, "requirement"))
         .collect();
-    let actions: Vec<_> = graph
-        .actions
-        .values()
+    let actions: Vec<_> = direct_members(&graph.actions, &pkg.id)
         .filter(|a| {
             let mc = if a.is_def {
                 "ActionDefinition"
             } else {
                 "ActionUsage"
             };
-            is_direct_member(&a.id) && matches_scope_or_filter(graph, scope, filter, &a.id, mc)
+            matches_scope_or_filter(graph, scope, filter, &a.id, mc)
         })
         .filter(|a| matches_query(query_lower, &a.name, "action"))
         .collect();
-    let states: Vec<_> = graph
-        .states
-        .values()
+    let states: Vec<_> = direct_members(&graph.states, &pkg.id)
         .filter(|s| {
             let mc = if s.is_def {
                 "StateDefinition"
             } else {
                 "StateUsage"
             };
-            is_direct_member(&s.id) && matches_scope_or_filter(graph, scope, filter, &s.id, mc)
+            matches_scope_or_filter(graph, scope, filter, &s.id, mc)
         })
         .filter(|s| matches_query(query_lower, &s.name, "state"))
         .collect();
-    let views: Vec<_> = graph
-        .views
-        .values()
+    let views: Vec<_> = direct_members(&graph.views, &pkg.id)
         .filter(|v| {
             let mc = if v.is_usage {
                 "ViewUsage"
             } else {
                 "ViewDefinition"
             };
-            is_direct_member(&v.id) && matches_scope_or_filter(graph, scope, filter, &v.id, mc)
+            matches_scope_or_filter(graph, scope, filter, &v.id, mc)
         })
         .filter(|v| matches_query(query_lower, &v.name, "view"))
         .collect();
-    let generics: Vec<_> = graph
-        .generic_elements
-        .values()
+    let generics: Vec<_> = direct_members(&graph.generic_elements, &pkg.id)
         .filter(|g| {
-            is_direct_member(&g.id)
-                && matches_scope_or_filter(
-                    graph,
-                    scope,
-                    filter,
-                    &g.id,
-                    generic_element_metaclass(g),
-                )
+            matches_scope_or_filter(graph, scope, filter, &g.id, generic_element_metaclass(g))
         })
         .filter(|g| {
             matches_query(
@@ -395,6 +384,7 @@ pub(crate) fn show_browser_view(
     graph: &DefinitionGraph,
     scope: &ViewScope,
     state: &mut BrowserViewState,
+    locale: Locale,
 ) -> Option<ElementId> {
     let mut selected_element = None;
     let filter = view_filter_for_scope(graph, scope);
@@ -406,15 +396,18 @@ pub(crate) fn show_browser_view(
         ui.add(
             TextEdit::singleline(&mut state.search)
                 .desired_width(220.0)
-                .hint_text("Filter hierarchy..."),
+                .hint_text(tr(locale, TextKey::ExpFilterHint)),
         );
         if !state.search.is_empty() && ui.small_button("×").clicked() {
             state.search.clear();
         }
-        if ui.button("Expand All").clicked() {
+        if ui.button(tr(locale, TextKey::ExplorerExpandAll)).clicked() {
             expand_click = Some(true);
         }
-        if ui.button("Collapse All").clicked() {
+        if ui
+            .button(tr(locale, TextKey::ExplorerCollapseAll))
+            .clicked()
+        {
             expand_click = Some(false);
         }
     });
@@ -426,15 +419,7 @@ pub(crate) fn show_browser_view(
     let mut root_pkgs: Vec<&PackageNode> = graph
         .packages
         .values()
-        .filter(|pkg| {
-            !graph.packages.keys().any(|other| {
-                other != &pkg.id
-                    && pkg
-                        .id
-                        .as_str()
-                        .starts_with(&format!("{}::", other.as_str()))
-            })
-        })
+        .filter(|pkg| is_root_package(graph, &pkg.id))
         .collect();
     root_pkgs.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
 
@@ -448,32 +433,15 @@ pub(crate) fn show_browser_view(
             expand_override: override_this_frame,
         };
         for pkg in root_pkgs {
-            let matches_subtree =
-                matches_scope_or_filter(graph, scope, filter.as_ref(), &pkg.id, "Package")
-                    || graph.part_defs.keys().any(|id| {
-                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                            && matches_scope_or_filter(
-                                graph,
-                                scope,
-                                filter.as_ref(),
-                                id,
-                                "PartDefinition",
-                            )
-                    })
-                    || graph.top_level_parts.keys().any(|id| {
-                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                            && matches_scope_or_filter(
-                                graph,
-                                scope,
-                                filter.as_ref(),
-                                id,
-                                "PartUsage",
-                            )
-                    })
-                    || graph.packages.keys().any(|id| {
-                        id.as_str().starts_with(&format!("{}::", pkg.id.as_str()))
-                            && matches_scope_or_filter(graph, scope, filter.as_ref(), id, "Package")
-                    });
+            let matches = |id: &ElementId, metaclass: &str| {
+                matches_scope_or_filter(graph, scope, filter.as_ref(), id, metaclass)
+            };
+            let matches_subtree = matches(&pkg.id, "Package")
+                || descendants(&graph.part_defs, &pkg.id)
+                    .any(|(id, _)| matches(id, "PartDefinition"))
+                || descendants(&graph.top_level_parts, &pkg.id)
+                    .any(|(id, _)| matches(id, "PartUsage"))
+                || descendants(&graph.packages, &pkg.id).any(|(id, _)| matches(id, "Package"));
             if matches_subtree {
                 render_package_subtree(
                     ui,
@@ -487,4 +455,37 @@ pub(crate) fn show_browser_view(
     });
 
     selected_element
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descendant_ranges_match_a_linear_scan() {
+        let ids = [
+            "A", "A::B", "A::B::C", "A::D", "A-x", "A:", "AB", "AB::C", "Z",
+        ];
+        let elements: BTreeMap<ElementId, &str> =
+            ids.iter().map(|id| (ElementId::new(*id), *id)).collect();
+        for parent in ids {
+            let prefix = format!("{parent}::");
+            let nested: Vec<&str> = elements
+                .values()
+                .copied()
+                .filter(|id| id.starts_with(&prefix))
+                .collect();
+            let direct: Vec<&str> = nested
+                .iter()
+                .copied()
+                .filter(|id| !id[prefix.len()..].contains("::"))
+                .collect();
+
+            let parent = ElementId::new(parent);
+            let found: Vec<&str> = descendants(&elements, &parent).map(|(_, id)| *id).collect();
+            assert_eq!(found, nested, "{parent}");
+            let found: Vec<&str> = direct_members(&elements, &parent).copied().collect();
+            assert_eq!(found, direct, "{parent}");
+        }
+    }
 }

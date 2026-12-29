@@ -8,7 +8,7 @@ use syssur_cli::analysis::{
     impact_analysis, lint_report, to_sarif, traceability_report, verify_report,
 };
 use syssur_cli::code_mode::{execute_script, search_api, CodeModeLimits};
-use syssur_cli::mcp::{handle_jsonrpc, mcp_http_router, McpMode, McpServerState};
+use syssur_cli::mcp::{handle_jsonrpc, mcp_http_router, McpHttpAccess, McpMode, McpServerState};
 use syssur_cli::policy::{AccessPolicy, LocalPolicy, PackageVisibility, Role};
 use syssur_cli::workspace::{WorkspaceSession, WorkspaceSource};
 use tower::util::ServiceExt;
@@ -433,7 +433,7 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
         .iter()
         .any(|r| r["uri"] == "sysml://file/power.sysml"));
 
-    let router = mcp_http_router(state_code.clone());
+    let router = mcp_http_router(state_code.clone(), McpHttpAccess::default());
     let req = Request::builder()
         .method("POST")
         .uri("/mcp")
@@ -451,6 +451,32 @@ async fn mcp_protocol_code_and_hybrid_modes_resources_and_http() {
     let http_resp = router.oneshot(req).await.unwrap();
     assert_eq!(http_resp.status(), StatusCode::OK);
     assert!(http_resp.headers().contains_key("mcp-session-id"));
+
+    let secured = mcp_http_router(
+        state_code.clone(),
+        McpHttpAccess {
+            token: Some("s3cret".into()),
+            ..McpHttpAccess::default()
+        },
+    );
+    for (header, value, expected) in [
+        ("authorization", "Bearer s3cret", StatusCode::OK),
+        ("authorization", "Bearer s3creT", StatusCode::UNAUTHORIZED),
+        ("x-unrelated", "1", StatusCode::UNAUTHORIZED),
+        ("origin", "https://evil.example", StatusCode::FORBIDDEN),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .header("content-type", "application/json")
+            .header(header, value)
+            .body(Body::from(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }).to_string(),
+            ))
+            .unwrap();
+        let resp = secured.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), expected, "{header}: {value}");
+    }
 
     // 3. Hybrid Mode (2 + 18 = 20 tools)
     let state_hybrid = McpServerState::new(

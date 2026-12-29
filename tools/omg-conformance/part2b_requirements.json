@@ -9,9 +9,9 @@
       "sha256": "865cc248df33928200257869a8d230672bbedd94fd539a5502991543e54e4f05"
     },
     "toolkit": "15baacf60668eb8cb88a494005c5ff7058b35103",
-    "part2a_requirements_sha256": "1dbd4a85ad84134a4f9c62e2600db98f5af9ebdb0406e9f76dd0b1d68984cb04",
-    "canonical_model_sha256": "6e5c2443625b2fe90055c093831b6bf7e4076c41f508d73d3e5f1ce64688f91c",
-    "canonical_metamodel_sha256": "ef084534eb12d1f883fe82d27b905a1323642739fdd11e3caaad2d31c367ee8f",
+    "part2a_requirements_sha256": "194519fdac936f539f50938f28351bc3961e307d661305c76396cc195ad8734d",
+    "canonical_model_sha256": "558cca28cd8cb27c97999207f5ae5b2d4c0fa8094f1477a5819f7d37d4d23430",
+    "canonical_metamodel_sha256": "76705c0441b1816ed8f40febf5dd04725884aed24e75e85bb93b54ad655f12ec",
     "sysml_v1_library_sha256": "86389ad05bb2ee647eb93e94e616af6a69bd3a28ae78c65deeeb1a0289841339",
     "generator_version": "1.1.0"
   },

@@ -811,8 +811,8 @@ fn parse_xmi_node(
                 "ownedRelatedElement" => owner.clone(),
                 _ => None,
             };
-            let child_id =
-                parse_xmi_node(child, child_owner, rows, metamodel)?.expect("typed child");
+            let child_id = parse_xmi_node(child, child_owner, rows, metamodel)?
+                .ok_or_else(|| format!("XMI element `{property}` has no xmi:type"))?;
             if property == "ownedRelatedElement" {
                 if let Some(child) = rows.get_mut(&child_id) {
                     child.insert(

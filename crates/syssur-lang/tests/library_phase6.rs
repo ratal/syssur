@@ -137,11 +137,10 @@ fn toolkit_revision() -> Option<String> {
         .ok()?
         .lines()
         .find_map(|line| {
-            line.strip_prefix(
-                "source = \"git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#",
-            )?
-            .strip_suffix('"')
-            .map(str::to_string)
+            let source =
+                line.strip_prefix("source = \"git+https://github.com/Open-MBEE/sysml-toolkit.git")?;
+            let (_, revision) = source.strip_suffix('"')?.split_once('#')?;
+            Some(revision.to_string())
         })
 }
 

@@ -98,8 +98,6 @@ pub fn evaluate_expression(
         };
     }
 
-    let files_owned = files.clone();
-    let libs_owned = external_libraries.clone();
     let expr_owned = expr_trimmed.clone();
     let scope_owned = scope_clean.clone();
 
@@ -111,7 +109,7 @@ pub fn evaluate_expression(
             .find(|d| matches!(d.severity, sysmlv2_syntax::diag::Severity::Error))
             .map(|d| d.message.clone());
 
-        let (mut model, _unit_files) = match build_workspace_model(&files_owned, &libs_owned) {
+        let (mut model, _unit_files) = match build_workspace_model(files, external_libraries) {
             Ok(v) => v,
             Err(err) => {
                 return EvalResult {
@@ -231,9 +229,6 @@ pub fn verify_workspace_with_solver(
         SolverConfig,
     };
 
-    let files_owned = files.clone();
-    let libs_owned = external_libraries.clone();
-
     run_with_large_stack(move || {
         let solver_cfg = SolverConfig::default();
         let z3_ver = if use_z3 {
@@ -249,15 +244,15 @@ pub fn verify_workspace_with_solver(
         };
 
         let parsed = syssur_lang::SysmlEngine::parse_workspace_with_options(
-            &files_owned,
-            &libs_owned,
+            files,
+            external_libraries,
             &syssur_lang::lint::LintOptions {
                 enabled: false,
                 config_json: None,
             },
         );
         let asil_specs = crate::safety_smt::extract_asil_decomposition_specs(&parsed.graph);
-        let mut solver_files = files_owned.clone();
+        let mut solver_files = files.clone();
         if let Some(asil_unit) = crate::safety_smt::synthesize_asil_smt_unit(&asil_specs) {
             solver_files.insert(
                 crate::safety_smt::ASIL_SMT_VIRTUAL_FILE.to_string(),
@@ -265,7 +260,7 @@ pub fn verify_workspace_with_solver(
             );
         }
 
-        let (model, unit_files) = match build_workspace_model(&solver_files, &libs_owned) {
+        let (model, unit_files) = match build_workspace_model(&solver_files, external_libraries) {
             Ok(pair) => pair,
             Err(err) => {
                 return SmtVerifyResponse {

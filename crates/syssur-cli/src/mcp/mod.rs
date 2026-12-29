@@ -13,9 +13,10 @@ use crate::policy::{
     AccessPolicy, PackageVisibility, WriteScope,
 };
 use crate::workspace::{unified_diff, WorkspaceSession};
-use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::IntoResponse;
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
@@ -29,6 +30,7 @@ use std::sync::Arc;
 use syssur_alm::{
     export_reqif_bytes, AlmItemKind, AlmWorkspaceConfig, ConflictResolution, SyncDirection,
 };
+use syssur_auth::OriginPolicy;
 use syssur_cmd::{apply_text_edit, plan_text_edit};
 use syssur_migrate::{
     migrate_bytes_with_notation, plan_workspace_merge, CollisionStrategy, ImportMode,
@@ -48,7 +50,7 @@ use self::schema::build_tools_list;
 use self::tools_alm_migrate::{call_alm_mcp_tool, call_migrate_mcp_tool};
 use self::tools_hybrid::call_hybrid_tool;
 use self::transport::{list_resources, read_resource};
-pub use self::transport::{mcp_http_router, run_http, run_stdio};
+pub use self::transport::{mcp_http_router, run_http, run_stdio, McpHttpAccess};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]

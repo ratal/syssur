@@ -23,7 +23,7 @@ The machine-readable, intentionally partial coverage contract is
 
 ## Transformation Pipeline
 - **Structural, Requirements & Parametrics (`src/transform/`)**: Packages, Blocks (`part def`), Classes (`occurrence def`), Associations/AssociationClasses (`connection def` with typed ends), InformationItems (`item def`), Part/Value/Reference/Shared properties, Ports (`InterfaceBlock` → `port def`, `ProxyPort`/`FullPort`/`FlowPort` with `~` conjugation), Connectors/ItemFlows, ValueTypes/Units, Signals (`item def`), Enumerations, ConstraintBlocks and executable common-subset constraints (`assert constraint` result expression), Requirements & traceability (`satisfy`, embedded TestCase `verify`, DeriveReqt derivation connections, and explicitly classified Trace/fallback Verify/Allocation dependencies), Instances/Slots, Generalization/Subsetting/Redefinition, and opt-in `@MigrationSource(xmiId=...)`.
-- **Behavioral Mapping (`src/behavior_emit.rs`)**:
+- **Behavioral Mapping (`src/behavior_emit/`)**:
   - `StateMachine` → `state def` (including orthogonal `parallel` regions, `entry`/`do`/`exit`, pseudostates, transitions, and auto-synthesized signal `item def`s).
   - `Activity` → `action def` (parameters, `decide`/`merge`/`fork`/`join`, call/opaque/accept/send actions, pins, `ControlFlow`, `ObjectFlow`, swimlane partitions).
   - `Interaction` → `SequenceView`-compatible `occurrence def` (lifelines, ordered `event occurrence`s, messages, `alt`/`opt`/`loop`/`par` combined fragments).

@@ -118,6 +118,19 @@ fn sanitize_name(raw: &str) -> String {
     }
 }
 
+/// Rejects repository URLs and revisions that `git` would parse as command-line options.
+///
+/// Both come from untrusted models and API requests, and options such as
+/// `--upload-pack=<cmd>` make `git fetch` execute an arbitrary command.
+fn validate_git_operand(field: &str, value: &str) -> Result<(), StoreError> {
+    if value.is_empty() || value.starts_with('-') || value.contains(char::is_control) {
+        return Err(StoreError::Git(format!(
+            "invalid Git dependency {field} {value:?}"
+        )));
+    }
+    Ok(())
+}
+
 fn derive_dep_name(repo: &str) -> String {
     let trimmed = repo.trim().trim_end_matches('/');
     let tail = trimmed
@@ -362,6 +375,7 @@ async fn run_git_cmd(
 ) -> Result<(bool, String, String), StoreError> {
     let mut cmd = tokio::process::Command::new("git");
     cmd.arg("-c").arg("protocol.file.allow=always");
+    cmd.arg("-c").arg("protocol.ext.allow=never");
     for cfg in extra_configs {
         cmd.arg("-c").arg(cfg);
     }
@@ -430,6 +444,8 @@ async fn ensure_bare_repo_at_rev(
     cache_root: &Path,
     offline: bool,
 ) -> Result<(std::path::PathBuf, String), StoreError> {
+    validate_git_operand("repo", repo_url)?;
+    validate_git_operand("rev", rev)?;
     tokio::fs::create_dir_all(cache_root).await?;
     let hash = fnv1a64(repo_url.as_bytes());
     let repo_dir = cache_root.join(format!("{}-{hash:016x}.git", sanitize_name(dep_name)));
@@ -681,6 +697,34 @@ mod tests {
         git_in(dir, &["init"]).await;
         git_in(dir, &["config", "user.name", "Syssur Test"]).await;
         git_in(dir, &["config", "user.email", "test@syssur.local"]).await;
+    }
+
+    #[tokio::test]
+    async fn option_like_repo_and_rev_never_reach_git() {
+        let root = std::env::temp_dir().join(format!("syssur_git_opts_{}", std::process::id()));
+        let source = root.join("source");
+        init_temp_git_repo(&source).await;
+        git_in(&source, &["commit", "--allow-empty", "-m", "init"]).await;
+        let marker = root.join("executed");
+        let injected = format!("--upload-pack=touch {}; git-upload-pack", marker.display());
+
+        for (repo, rev) in [
+            (source.display().to_string(), injected.clone()),
+            (injected, "main".to_string()),
+        ] {
+            let spec = GitDependencySpec {
+                name: "evil".into(),
+                repo,
+                rev,
+                subdir: None,
+                packages: Vec::new(),
+                visibility: None,
+            };
+            let result = resolve_dependencies(&[spec], &root.join("cache"), false, 1).await;
+            assert!(matches!(result, Err(StoreError::Git(_))), "{result:?}");
+        }
+        assert!(!marker.exists(), "git executed an injected command");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

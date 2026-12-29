@@ -9,12 +9,14 @@ pub(super) fn show(viewer: &mut CenterTabViewer<'_>, ui: &mut Ui, tab_id: usize)
         .filter(|m| !m.is_diagram_canvas());
     if let Some(special_mode) = non_canvas_mode {
         let graph = &viewer.app.graph;
+        let locale = viewer.app.settings.locale;
         let mut picked_id = None;
         let mut status_msg = None;
         if let Some(vtab) = viewer.app.view_tabs.get_mut(&tab_id) {
             match special_mode {
                 TabViewMode::Browser => {
-                    picked_id = show_browser_view(ui, graph, &vtab.scope, &mut vtab.browser_state);
+                    picked_id =
+                        show_browser_view(ui, graph, &vtab.scope, &mut vtab.browser_state, locale);
                 }
                 TabViewMode::Grid => {
                     let act = show_grid_view(ui, graph, &vtab.scope, &mut vtab.grid_state);

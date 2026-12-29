@@ -151,7 +151,8 @@ fn run_export(request: ExportRequest<'_>) -> Result<(), String> {
                 split_by_ecu,
                 root_package_name: name,
             };
-            let result = syssur_autosar::export_arxml(filtered.as_ref(), &options)?;
+            let result = syssur_autosar::export_arxml(filtered.as_ref(), &options)
+                .map_err(|e| e.to_string())?;
             export_arxml(result, out, split_by_ecu)
         }
         ExportFormat::Docx | ExportFormat::Pdf | ExportFormat::Html | ExportFormat::Md => {

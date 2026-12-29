@@ -245,6 +245,9 @@ pub struct LlmConfig {
     pub cli_command: String,
     #[serde(default)]
     pub cli_extra_args: String,
+    /// Lets CLI agents run every tool, including shell commands, without confirmation.
+    #[serde(default)]
+    pub cli_allow_all_tools: bool,
     #[serde(default)]
     pub ollama_num_ctx: u32,
 }
@@ -265,18 +268,30 @@ impl Default for LlmConfig {
             max_tool_steps: default_max_tool_steps(),
             cli_command: String::new(),
             cli_extra_args: String::new(),
+            cli_allow_all_tools: false,
             ollama_num_ctx: 0,
         }
     }
 }
 
 impl LlmConfig {
+    /// Whether the preset distinguishes editing files from running arbitrary tools.
+    pub fn supports_allow_all_tools(&self) -> bool {
+        matches!(
+            self.preset,
+            LlmProviderPreset::AntigravityCli
+                | LlmProviderPreset::GeminiCli
+                | LlmProviderPreset::CopilotCli
+        )
+    }
+
     pub fn apply_preset(&mut self, preset: LlmProviderPreset) {
         self.preset = preset;
         self.base_url = preset.default_base_url().to_string();
         self.model = preset.default_model().to_string();
         self.cli_command.clear();
         self.cli_extra_args.clear();
+        self.cli_allow_all_tools = false;
     }
 
     /// Falls back to a runtime-compatible preset if the currently selected preset

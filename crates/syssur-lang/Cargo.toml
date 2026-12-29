@@ -1,8 +1,12 @@
 [package]
 name = "syssur-lang"
+description = "SysML v2 parsing, semantic extraction and OMG interchange formats"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,182 @@
+//! Browser `Origin` / `Host` validation shared by the HTTP, WebSocket and MCP endpoints.
+//!
+//! Any web page can make a visitor's browser send requests to a server on that visitor's
+//! machine. Without these checks, a server running with authentication disabled is
+//! reachable from every site the user opens, either directly or through DNS rebinding.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+/// Comma-separated list of additional browser origins allowed to call the server.
+pub const ALLOWED_ORIGINS_ENV: &str = "SYSSUR_ALLOWED_ORIGINS";
+
+/// Decides which browser origins and `Host` headers a local-first server accepts.
+///
+/// Loopback origins (any port) and VS Code webviews are always accepted. Every other
+/// origin must be configured. Native clients send no `Origin` header and are unaffected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OriginPolicy {
+    allowed: BTreeSet<String>,
+    require_known_host: bool,
+}
+
+impl OriginPolicy {
+    /// Reads additional origins from [`ALLOWED_ORIGINS_ENV`].
+    pub fn from_env() -> Result<Self, String> {
+        Self::from_list(&std::env::var(ALLOWED_ORIGINS_ENV).unwrap_or_default())
+    }
+
+    /// Parses a comma-separated list of `scheme://host[:port]` origins.
+    pub fn from_list(raw: &str) -> Result<Self, String> {
+        let mut allowed = BTreeSet::new();
+        for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let origin = entry.trim_end_matches('/').to_ascii_lowercase();
+            let valid = split_origin(&origin).is_some_and(|(scheme, authority)| {
+                matches!(scheme, "http" | "https")
+                    && !authority.is_empty()
+                    && !authority.contains(['/', '*', '@', '?', '#'])
+            });
+            if !valid {
+                return Err(format!(
+                    "{ALLOWED_ORIGINS_ENV}: '{entry}' is not an http(s)://host[:port] origin (wildcards are not supported)"
+                ));
+            }
+            allowed.insert(origin);
+        }
+        Ok(Self {
+            allowed,
+            require_known_host: false,
+        })
+    }
+
+    /// Also rejects requests whose `Host` is neither loopback nor a configured origin.
+    ///
+    /// Same-origin `GET`s carry no `Origin`, so this is what stops a DNS-rebinding page
+    /// from reading data. Enable it when listening on loopback without authentication.
+    #[must_use]
+    pub fn requiring_known_host(mut self, required: bool) -> Self {
+        self.require_known_host = required;
+        self
+    }
+
+    /// Whether a browser page served from `origin` may call this server.
+    pub fn allows_origin(&self, origin: &str) -> bool {
+        let origin = origin.trim().to_ascii_lowercase();
+        let Some((scheme, authority)) = split_origin(&origin) else {
+            return false;
+        };
+        match scheme {
+            "vscode-webview" => true,
+            "http" | "https" => is_loopback_authority(authority) || self.allowed.contains(&origin),
+            _ => false,
+        }
+    }
+
+    /// Whether a request addressed to `host` (the `Host` header) may be served.
+    pub fn allows_host(&self, host: Option<&str>) -> bool {
+        if !self.require_known_host {
+            return true;
+        }
+        let Some(host) = host.map(|h| h.trim().to_ascii_lowercase()) else {
+            return true;
+        };
+        is_loopback_authority(&host)
+            || self
+                .allowed
+                .iter()
+                .filter_map(|origin| split_origin(origin))
+                .any(|(_, authority)| authority == host)
+    }
+
+    /// Checks both headers, returning a user-facing explanation when the request is rejected.
+    pub fn check(&self, origin: Option<&str>, host: Option<&str>) -> Result<(), String> {
+        let mut problem = String::new();
+        if let Some(origin) = origin.filter(|origin| !self.allows_origin(origin)) {
+            let _ = write!(problem, "origin {origin:?} is not allowed");
+        } else if !self.allows_host(host) {
+            let _ = write!(problem, "host {:?} is not allowed", host.unwrap_or(""));
+        }
+        if problem.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{problem}; add it to {ALLOWED_ORIGINS_ENV}"))
+        }
+    }
+}
+
+fn split_origin(origin: &str) -> Option<(&str, &str)> {
+    origin.split_once("://")
+}
+
+/// Accepts `localhost`, `127.0.0.0/8` and `[::1]`, each with an optional port.
+fn is_loopback_authority(authority: &str) -> bool {
+    if let Ok(addr) = authority.parse::<std::net::SocketAddr>() {
+        return addr.ip().is_loopback();
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !host.ends_with(':') && port.parse::<u16>().is_ok() => host,
+        _ => authority,
+    };
+    host == "localhost"
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_webviews_and_configured_origins_are_allowed() {
+        let policy =
+            OriginPolicy::from_list("https://ratal.github.io/, https://Model.example:8443")
+                .expect("valid origins");
+        for allowed in [
+            "http://localhost",
+            "http://localhost:8080",
+            "https://127.0.0.1:9000",
+            "http://[::1]:8080",
+            "vscode-webview://0abc",
+            "https://ratal.github.io",
+            "https://model.example:8443",
+        ] {
+            assert!(policy.allows_origin(allowed), "{allowed}");
+        }
+        for rejected in [
+            "null",
+            "",
+            "https://evil.example",
+            "http://localhost.evil.example",
+            "http://127.0.0.1.evil.example",
+            "http://localhost@evil.example",
+            "http://ratal.github.io",
+            "https://model.example",
+            "file://localhost",
+        ] {
+            assert!(!policy.allows_origin(rejected), "{rejected}");
+        }
+    }
+
+    #[test]
+    fn known_host_check_blocks_dns_rebinding() {
+        let open = OriginPolicy::from_list("https://model.example").expect("valid origin");
+        assert!(open.allows_host(Some("evil.example:8090")));
+
+        let strict = open.requiring_known_host(true);
+        for allowed in ["127.0.0.1:8090", "localhost", "[::1]:8090", "model.example"] {
+            assert!(strict.allows_host(Some(allowed)), "{allowed}");
+        }
+        assert!(!strict.allows_host(Some("evil.example:8090")));
+        assert!(strict.check(None, Some("evil.example:8090")).is_err());
+    }
+
+    #[test]
+    fn wildcards_and_malformed_origins_are_configuration_errors() {
+        for invalid in ["*", "https://*.example", "model.example", "https://a/path"] {
+            assert!(OriginPolicy::from_list(invalid).is_err(), "{invalid}");
+        }
+    }
+}

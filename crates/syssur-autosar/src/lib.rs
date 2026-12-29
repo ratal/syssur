@@ -8,6 +8,23 @@ mod extract;
 use autosar_data::AutosarVersion;
 use serde::{Deserialize, Serialize};
 use syssur_model::DefinitionGraph;
+use thiserror::Error;
+
+/// Failure while producing or validating AUTOSAR ARXML.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum ArxmlError {
+    /// The model could not be expressed in the requested AUTOSAR schema.
+    #[error("{0}")]
+    Build(String),
+    /// A document violates the AUTOSAR XSD.
+    #[error("Strict ARXML validation failed for {filename}: {source}")]
+    Validation {
+        filename: String,
+        #[source]
+        source: autosar_data::AutosarDataError,
+    },
+}
 
 /// Target AUTOSAR platform architecture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,22 +138,26 @@ pub struct ArxmlExportResult {
 pub fn export_arxml(
     graph: &DefinitionGraph,
     options: &ArxmlExportOptions,
-) -> Result<ArxmlExportResult, String> {
+) -> Result<ArxmlExportResult, ArxmlError> {
     let extracted = extract::extract_autosar_model(graph);
     match options.platform {
         ArxmlPlatform::Classic => classic::build_classic_arxml(&extracted, options),
         ArxmlPlatform::Adaptive => adaptive::build_adaptive_arxml(&extracted, options),
     }
+    .map_err(ArxmlError::Build)
 }
 
 /// Validates an exported set of ARXML buffers strictly against `autosar-data`'s embedded XSD rules.
-pub fn validate_arxml_strict(files: &[ArxmlFileOutput]) -> Result<usize, String> {
+pub fn validate_arxml_strict(files: &[ArxmlFileOutput]) -> Result<usize, ArxmlError> {
     let model = autosar_data::AutosarModel::new();
     let mut warnings_total = 0usize;
     for f in files {
         let (_, warns) = model
             .load_buffer(f.content.as_bytes(), &f.filename, true)
-            .map_err(|e| format!("Strict ARXML validation failed for {}: {e}", f.filename))?;
+            .map_err(|source| ArxmlError::Validation {
+                filename: f.filename.clone(),
+                source,
+            })?;
         warnings_total += warns.len();
     }
     Ok(warnings_total)

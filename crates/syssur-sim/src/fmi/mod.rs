@@ -204,14 +204,9 @@ impl CoSimMaster {
     }
 }
 
-/// Runs a raw `.fmu` archive: uses `fmi-tools/rust-fmi` on Native when native binaries exist,
-/// or falls back gracefully with full manifest inspection + virtual plant execution if pure-XML.
-pub fn run_fmu_bytes(archive_bytes: &[u8], cfg: &FmuRunConfig) -> Result<FmuRunResult, String> {
-    run_fmu_bytes_typed(archive_bytes, cfg).map_err(|e| e.to_string())
-}
-
-/// Strict FMU execution API that preserves the failure category.
-pub fn run_fmu_bytes_typed(
+/// Runs a raw `.fmu` archive. Archives with native binaries load and execute them in this
+/// process, so only pass trusted input; pure-XML archives run on the built-in virtual plant.
+pub fn run_fmu_bytes(
     archive_bytes: &[u8],
     cfg: &FmuRunConfig,
 ) -> Result<FmuRunResult, SimulationError> {

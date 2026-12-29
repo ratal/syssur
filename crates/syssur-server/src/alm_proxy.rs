@@ -1,4 +1,4 @@
-use crate::{rbac, with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{rbac, with_identity, AppState, AuthenticatedUser};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -69,7 +69,7 @@ pub(crate) struct AlmSyncHttpRequest {
 }
 
 fn err_response(status: StatusCode, msg: String, user: &crate::UserIdentity) -> Response {
-    with_cors_and_identity(
+    with_identity(
         (status, Json(json!({ "error": msg }))).into_response(),
         user,
     )
@@ -91,7 +91,7 @@ pub(crate) async fn api_alm_test(
     .await;
 
     match res {
-        Ok(Ok(payload)) => with_cors_and_identity(Json(payload).into_response(), &user),
+        Ok(Ok(payload)) => with_identity(Json(payload).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
         Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
     }
@@ -110,7 +110,7 @@ pub(crate) async fn api_alm_fields(
     .await;
 
     match res {
-        Ok(Ok(payload)) => with_cors_and_identity(Json(payload).into_response(), &user),
+        Ok(Ok(payload)) => with_identity(Json(payload).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
         Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
     }
@@ -157,7 +157,7 @@ pub(crate) async fn api_alm_diff(
     .await;
 
     match res {
-        Ok(Ok(plan)) => with_cors_and_identity(Json(plan).into_response(), &user),
+        Ok(Ok(plan)) => with_identity(Json(plan).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
         Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
     }
@@ -229,7 +229,7 @@ pub(crate) async fn api_alm_sync(
                 },
             )
             .await;
-            with_cors_and_identity(Json(report).into_response(), &user)
+            with_identity(Json(report).into_response(), &user)
         }
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
         Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),

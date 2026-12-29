@@ -6,3 +6,5 @@ tsconfig.json
 **/*.ts
 !out/**
 node_modules/**
+eslint.config.mjs
+package-lock.json

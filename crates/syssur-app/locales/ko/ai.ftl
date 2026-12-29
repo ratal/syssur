@@ -51,3 +51,5 @@ ai-choose-model = 모델 선택
 ai-context-length-label = 컨텍스트 길이:
 ai-context-length-auto = 자동 (Ollama 기본값)
 ai-context-length-tip = Ollama에 전송할 컨텍스트 창(num_ctx). 서버 기본값을 사용하려면 0 / 자동으로 설정하세요.
+ai-allow-all-tools = 에이전트가 확인 없이 모든 도구를 실행하도록 허용
+ai-allow-all-tools-tip = 작업 공간 사본 외부에서도 사용자 권한으로 셸 명령을 실행할 수 있습니다. 끄면 에이전트는 파일 편집만 할 수 있습니다.

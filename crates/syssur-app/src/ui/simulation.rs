@@ -609,7 +609,7 @@ fn show_fmi_and_rhai_sil(
                     step_size_s: state.step_size_s,
                     parameters: BTreeMap::new(),
                 };
-                match syssur_sim::fmi::run_fmu_bytes_typed(bytes, &cfg) {
+                match syssur_sim::fmi::run_fmu_bytes(bytes, &cfg) {
                     Ok(res) => {
                         state.status_msg = Some(format!(
                             "FMU {} finished ({} steps, {} CAN frames)",

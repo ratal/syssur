@@ -9,6 +9,10 @@ Embedded WebAssembly SysML v2 modeling workbench inside VS Code — zero Rust to
 - **Codebeamer & OSLC Extension-Host Bridge**: Connect directly to corporate Codebeamer / OSLC servers through the VS Code extension host without CORS blocks or running `syssur-server`.
 - **9-Locale Interface**: English, Français, Deutsch, Español, Italiano, Português (Brasil), 日本語, 简体中文, 한국어.
 
+The workbench may connect to any `https://` or `wss://` server, and to `localhost`
+without encryption. To use an unencrypted server elsewhere, add its hostname to
+`syssur.network.allowedInsecureHosts`.
+
 Workspace scans are cached between editor changes, and ordinary content edits
 use delta messages instead of resending the entire workspace. Full scans use
 bounded concurrency and can be tuned with `syssur.workspace.maxFiles`,
@@ -26,7 +30,7 @@ instead of silently returning a partial snapshot.
 2. Compile and package the extension:
    ```bash
    cd vscode-syssur
-   npm install
+   npm ci
    npm run compile
    npm test
    npx @vscode/vsce package

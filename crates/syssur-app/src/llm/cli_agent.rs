@@ -128,8 +128,10 @@ pub fn build_cli_invocation(
                 "stream-json".to_string(),
                 "--mode".to_string(),
                 "accept-edits".to_string(),
-                "--dangerously-skip-permissions".to_string(),
             ]);
+            if cfg.cli_allow_all_tools {
+                args.push("--dangerously-skip-permissions".to_string());
+            }
             if !model.is_empty() {
                 args.push("--model".to_string());
                 args.push(model.to_string());
@@ -167,8 +169,12 @@ pub fn build_cli_invocation(
                 "--output-format".to_string(),
                 "stream-json".to_string(),
                 "--skip-trust".to_string(),
-                "--yolo".to_string(),
             ]);
+            if cfg.cli_allow_all_tools {
+                args.push("--yolo".to_string());
+            } else {
+                args.extend(["--approval-mode".to_string(), "auto_edit".to_string()]);
+            }
             if !model.is_empty() {
                 args.push("-m".to_string());
                 args.push(model.to_string());
@@ -197,10 +203,14 @@ pub fn build_cli_invocation(
                 prompt.to_string(),
                 "--output-format".to_string(),
                 "json".to_string(),
-                "--allow-all-tools".to_string(),
                 "--add-dir".to_string(),
                 mirror_dir.to_string(),
             ]);
+            if cfg.cli_allow_all_tools {
+                args.push("--allow-all-tools".to_string());
+            } else {
+                args.extend(["--allow-tool".to_string(), "write".to_string()]);
+            }
             if !model.is_empty() {
                 args.push("--model".to_string());
                 args.push(model.to_string());

@@ -169,7 +169,7 @@ async fn http_post_json(
 }
 
 #[tokio::test]
-async fn api_v1_verify_and_eval_endpoints_return_cors_json() {
+async fn api_v1_verify_and_eval_endpoints_return_json() {
     let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
     let git_root = std::env::temp_dir().join(format!("syssur_api_git_{}", std::process::id()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -188,9 +188,9 @@ async fn api_v1_verify_and_eval_endpoints_return_cors_json() {
     .to_string();
     let (status, headers, payload) = http_post_json(addr, "/api/v1/verify", &verify_body).await;
     assert_eq!(status, 200);
-    assert!(headers
+    assert!(!headers
         .to_ascii_lowercase()
-        .contains("access-control-allow-origin: *"));
+        .contains("access-control-allow-origin"));
     let verified: syssur_analysis::eval::SmtVerifyResponse =
         serde_json::from_str(&payload).expect("valid SmtVerifyResponse JSON");
     assert_eq!(verified.satisfied, 1);
@@ -217,6 +217,157 @@ async fn api_v1_verify_and_eval_endpoints_return_cors_json() {
 
     server_task.abort();
     let _ = std::fs::remove_dir_all(&git_root);
+}
+
+/// Sends a raw request head and returns the status with the lower-cased response head.
+async fn send_request_head(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut req = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        req.push_str(&format!("{name}: {value}\r\n"));
+    }
+    req.push_str("\r\n");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let raw = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+    let head = raw.split("\r\n\r\n").next().unwrap_or("").to_string();
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (status, head)
+}
+
+async fn serve_with_policy(
+    auth: TokenValidator,
+    configure: impl FnOnce(&mut rbac::ServerPolicyConfig),
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let mut policy_cfg = rbac::ServerPolicyConfig::for_auth_mode(auth.mode());
+    configure(&mut policy_cfg);
+    let root = std::env::temp_dir().join(format!("syssur_srv_policy_{}", std::process::id()));
+    let app = build_router_with_policy(store.into(), root.clone(), root, auth, policy_cfg);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, server)
+}
+
+#[tokio::test]
+async fn untrusted_browser_origins_are_rejected_on_http_and_websocket() {
+    let (addr, server) = serve_with_policy(TokenValidator::disabled(), |cfg| {
+        cfg.origins = syssur_auth::OriginPolicy::from_list("https://app.example")
+            .unwrap()
+            .requiring_known_host(true);
+    })
+    .await;
+    let host = addr.to_string();
+    let upgrade = [
+        ("Host", host.as_str()),
+        ("Upgrade", "websocket"),
+        ("Sec-WebSocket-Version", "13"),
+        ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ];
+
+    for (method, path) in [
+        ("OPTIONS", "/api/v1/sim/fmu/run"),
+        ("GET", "/api/v1/auth/me"),
+        ("GET", "/ws/projects/demo"),
+    ] {
+        let mut headers = upgrade.to_vec();
+        headers.push(("Origin", "https://evil.example"));
+        let (status, head) = send_request_head(addr, method, path, &headers).await;
+        assert_eq!(status, 403, "{method} {path}: {head}");
+        assert!(!head.contains("access-control-allow-origin"), "{head}");
+    }
+
+    let trusted = [("Host", host.as_str()), ("Origin", "https://app.example")];
+    let (status, head) = send_request_head(addr, "OPTIONS", "/api/v1/sim/fmu/run", &trusted).await;
+    assert_eq!(status, 204);
+    assert!(head.contains("access-control-allow-origin: https://app.example"));
+    assert!(head.contains("vary: origin"));
+
+    // DNS rebinding: same-origin GETs carry no Origin, only the attacker's Host.
+    let (status, _) = send_request_head(
+        addr,
+        "GET",
+        "/api/v1/auth/me",
+        &[("Host", "evil.example:8090")],
+    )
+    .await;
+    assert_eq!(status, 403);
+    let (status, _) =
+        send_request_head(addr, "GET", "/api/v1/auth/me", &[("Host", host.as_str())]).await;
+    assert_eq!(status, 200);
+    server.abort();
+}
+
+fn fmu_with_native_binary() -> String {
+    use base64::Engine as _;
+    use syssur_sim::fmi::{archive, zip_util};
+    let archive =
+        archive::build_fmi3_virtual_archive("NativePlant", &[("y", "output", 0.0)], true).unwrap();
+    let mut entries = zip_util::read_zip_entries(&archive).unwrap();
+    entries.insert(
+        "binaries/x86_64-linux/NativePlant.so".into(),
+        b"not loaded".to_vec(),
+    );
+    let entries: Vec<(&str, &[u8])> = entries
+        .iter()
+        .map(|(name, data)| (name.as_str(), data.as_slice()))
+        .collect();
+    base64::engine::general_purpose::STANDARD.encode(zip_util::write_zip_entries(&entries).unwrap())
+}
+
+#[tokio::test]
+async fn native_execution_needs_operator_opt_in_and_editor_role() {
+    let fmu_run = serde_json::json!({ "fmu_base64": fmu_with_native_binary() }).to_string();
+    let solver_run = serde_json::json!({
+        "backend": "HttpJson",
+        "script_or_expression": "x",
+        "inputs": {}
+    })
+    .to_string();
+    let requests = [
+        ("/api/v1/sim/fmu/run", &fmu_run),
+        ("/api/v1/sim/solver/eval", &solver_run),
+    ];
+
+    let (addr, server) = serve_with_policy(TokenValidator::disabled(), |_| {}).await;
+    for (path, body) in requests {
+        let (status, _, payload) = http_post_json(addr, path, body).await;
+        assert_eq!(status, 403, "{path}: {payload}");
+        assert!(payload.contains("native_execution_disabled"), "{payload}");
+    }
+    server.abort();
+
+    let (addr, server) = serve_with_policy(TokenValidator::disabled(), |cfg| {
+        cfg.native_execution = true;
+        cfg.default_role = Role::Viewer;
+    })
+    .await;
+    for (path, body) in requests {
+        let (status, _, payload) = http_post_json(addr, path, body).await;
+        assert_eq!(status, 403, "{path}: {payload}");
+        assert!(payload.contains("requires role 'editor'"), "{payload}");
+    }
+    server.abort();
+
+    let (addr, server) = serve_with_policy(TokenValidator::disabled(), |cfg| {
+        cfg.native_execution = true;
+    })
+    .await;
+    let (status, _, _) = http_post_json(addr, "/api/v1/sim/solver/eval", &solver_run).await;
+    assert_eq!(status, 200);
+    server.abort();
 }
 
 async fn http_get(addr: std::net::SocketAddr, path: &str) -> (u16, String, String) {
@@ -575,6 +726,11 @@ async fn oidc_jwt_auth_enforces_http_and_ws_and_propagates_identity() {
     assert!(v_headers
         .to_ascii_lowercase()
         .contains("x-syssur-subject: usr-alice-99"));
+
+    // URL tokens are for WebSocket upgrades only
+    let (query_token_status, _, _) =
+        http_get(addr, &format!("/api/v1/auth/me?access_token={jwt}")).await;
+    assert_eq!(query_token_status, 401);
 
     // 4. WebSocket connection via ?access_token= AND Authorization: Bearer header
     let ws_url_query = format!("ws://{addr}/ws/projects/auth-proj?access_token={jwt}");
@@ -1015,8 +1171,7 @@ async fn oslc_delegated_dialogs_field_proxy_and_alm_webhook_automation_work_end_
     assert_eq!(fields_arr.len(), 2);
     assert_eq!(fields_arr[1]["custom"].as_bool(), Some(true));
 
-    // Register automation with webhook secret env var
-    std::env::set_var("SYSSUR_TEST_CB_WH_SECRET", "top-secret-hmac");
+    // Register automation whose webhook secret env var is only set after the first delivery
     let reg_url = format!("{base_http}/api/v1/alm/automation/register");
     let base_http_c = base_http.clone();
     tokio::task::spawn_blocking(move || {
@@ -1053,9 +1208,20 @@ async fn oslc_delegated_dialogs_field_proxy_and_alm_webhook_automation_work_end_
         let r = ehttp::fetch_blocking(&req).unwrap();
         assert_eq!(r.status, 200);
 
-        // Invalid signature rejected with 401
         let wh_url = format!("{base_http_c}/api/v1/alm/webhooks/rover/cb");
         let wh_payload = serde_json::to_vec(&serde_json::json!({ "trackerId": 77 })).unwrap();
+
+        // Unsigned deliveries are refused while no secret is configured
+        let mut unsigned_req = ehttp::Request::new(
+            ehttp::Method::POST,
+            wh_url.clone(),
+            ehttp::Headers::new(&[("Content-Type", "application/json")]),
+        );
+        unsigned_req.body = wh_payload.clone();
+        assert_eq!(ehttp::fetch_blocking(&unsigned_req).unwrap().status, 403);
+        std::env::set_var("SYSSUR_TEST_CB_WH_SECRET", "top-secret-hmac");
+
+        // Invalid signature rejected with 401
         let mut bad_req = ehttp::Request::new(
             ehttp::Method::POST,
             wh_url.clone(),

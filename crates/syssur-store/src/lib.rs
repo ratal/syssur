@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use syssur_model::TraceLink;
 use thiserror::Error;
 use tokio::sync::{broadcast, OwnedMutexGuard};
@@ -130,6 +130,24 @@ pub fn validate_project_file_path(file_path: &str) -> Result<(), StoreError> {
     } else {
         Err(StoreError::InvalidMutation(format!(
             "invalid project file path '{file_path}'"
+        )))
+    }
+}
+
+/// Resolves the Git working directory of `project_id` below `root`.
+///
+/// Project IDs arrive percent-decoded from request paths, so `..` or absolute
+/// segments must not be able to select a repository outside `root`.
+pub fn project_repo_dir(root: &Path, project_id: &str) -> Result<PathBuf, StoreError> {
+    let contained = validate_project_file_path(project_id).is_ok()
+        && Path::new(project_id)
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+    if contained {
+        Ok(root.join(project_id))
+    } else {
+        Err(StoreError::InvalidMutation(format!(
+            "invalid project id {project_id:?}"
         )))
     }
 }

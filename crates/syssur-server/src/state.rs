@@ -41,9 +41,13 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
             .headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok());
-        let query_token = parts.uri.query().and_then(|q| {
-            extract_query_param(q, "access_token").or_else(|| extract_query_param(q, "token"))
-        });
+        let query_token = parts
+            .uri
+            .query()
+            .filter(|_| accepts_query_token(parts))
+            .and_then(|q| {
+                extract_query_param(q, "access_token").or_else(|| extract_query_param(q, "token"))
+            });
 
         match state
             .auth
@@ -64,15 +68,31 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
                     header::WWW_AUTHENTICATE,
                     HeaderValue::from_static("Bearer realm=\"syssur\""),
                 );
-                Err(with_cors(resp))
+                Err(resp)
             }
         }
     }
 }
 
+/// URL tokens leak through logs, history and `Referer`, so they are accepted only where a
+/// browser cannot set `Authorization`: WebSocket upgrades and embedded OSLC dialogs.
+fn accepts_query_token(parts: &Parts) -> bool {
+    let is_websocket = parts
+        .headers
+        .get(header::UPGRADE)
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"));
+    let path = parts.uri.path();
+    let is_dialog = parts.method == Method::GET
+        && path.starts_with("/oslc/projects/")
+        && path.contains("/dialogs/");
+    is_websocket || is_dialog
+}
+
 pub(crate) fn extract_query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
-        let (k, v) = pair.split_once('=')?;
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
         if k == key {
             return Some(percent_decode(v));
         }
@@ -86,8 +106,10 @@ pub(crate) fn percent_decode(raw: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = &raw[i + 1..i + 3];
-            if let Ok(b) = u8::from_str_radix(hex, 16) {
+            let byte = raw
+                .get(i + 1..i + 3)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            if let Some(b) = byte {
                 out.push(b);
                 i += 3;
                 continue;

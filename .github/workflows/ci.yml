@@ -12,8 +12,6 @@ concurrency:
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,7 +21,7 @@ jobs:
     name: Workspace Quality & Native/WASM Builds
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Linux GUI system libraries
         run: |
@@ -31,12 +29,12 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config
 
       - name: Install Rust toolchain & wasm32 target
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Verify Rust formatting
         run: cargo fmt --all -- --check
@@ -44,8 +42,15 @@ jobs:
       - name: Run strict workspace Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+      - name: Build API documentation (warnings denied)
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --workspace --no-deps
+
       - name: Prevent code-size regressions
-        run: python3 tools/check_code_health.py --max-file-lines 1800 --max-fn-lines 1300 --fail-on-size-regressions
+        run: |
+          python3 -m unittest discover -s tools -p 'test_*.py'
+          python3 tools/check_code_health.py --max-file-lines 1800 --max-fn-lines 650 --fail-on-size-regressions
 
       - name: Build workspace (warnings denied)
         env:
@@ -100,7 +105,7 @@ jobs:
             packages: "-p syssur-model -p syssur-layout -p syssur-cmd -p syssur-collab -p syssur-auth -p syssur-migrate -p syssur-autosar -p syssur-sim -p syssur-docgen"
             targets: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Linux GUI system libraries
         run: |
@@ -108,16 +113,50 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev pkg-config
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: tests-${{ matrix.shard }}
 
       - name: Run workspace test shard
         run: cargo test --locked ${{ matrix.packages }} ${{ matrix.targets }} -- --test-threads=${{ matrix.threads || 2 }}
+
+  # Informational until the suites have a track record on these platforms.
+  platform-tests:
+    name: Core Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: platform-tests
+
+      - name: Run platform-sensitive crate tests
+        run: cargo test --locked -p syssur-model -p syssur-cmd -p syssur-auth -p syssur-store -p syssur-sim
+
+  dependency-policy:
+    name: Dependency Advisories, Licenses & Sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --locked --all-features
 
   postgres-integration:
     name: PostgreSQL Store Integration (Migrations, LISTEN/NOTIFY & Advisory Locks)
@@ -137,14 +176,14 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Run PostgreSQL integration tests
         env:
@@ -152,13 +191,13 @@ jobs:
         run: cargo test --locked -p syssur-store postgres_store_snapshots_policies_audit_notify_and_advisory_locks -- --nocapture
 
   version-and-vscode-checks:
-    name: Version Sync & VS Code Bridge Tests
+    name: Version Sync & VS Code Extension
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
@@ -168,21 +207,31 @@ jobs:
       - name: Run version script tests
         run: node --test scripts/bump-version.test.mjs
 
-      - name: Run VS Code extension bridge tests
-        run: node --test vscode-syssur/test/bridge.test.mjs
+      - name: Lint, compile, and test the VS Code extension
+        working-directory: vscode-syssur
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run lint
+          npm run compile
+          npm test
 
   sysml-model-checks:
     name: Dogfood SysML v2 Example Models
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build syssur CLI
         run: cargo build --locked --release -p syssur-cli --bin syssur
@@ -198,7 +247,7 @@ jobs:
           ./target/release/syssur --workspace examples/doorbell-system check --format sarif > doorbell-system.sarif
 
       - name: Upload SARIF artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sysml-sarif-reports
           path: |
@@ -206,14 +255,14 @@ jobs:
             doorbell-system.sarif
 
       - name: Upload rover-system SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         continue-on-error: true
         with:
           sarif_file: rover-system.sarif
           category: syssur-rover-system
 
       - name: Upload doorbell-system SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         continue-on-error: true
         with:
           sarif_file: doorbell-system.sarif

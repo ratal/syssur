@@ -22,7 +22,7 @@ pub(crate) use versioning::{
     commit_diff, commit_diff_to, get_change, get_commit, list_changes, list_commits, merge_branch,
 };
 
-use crate::{oslc, rbac, with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{oslc, rbac, with_identity, AppState, AuthenticatedUser};
 use axum::extract::{OriginalUri, Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};

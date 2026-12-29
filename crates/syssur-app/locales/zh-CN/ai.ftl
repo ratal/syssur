@@ -51,3 +51,5 @@ ai-choose-model = 选择模型
 ai-context-length-label = 上下文长度：
 ai-context-length-auto = 自动（Ollama 默认）
 ai-context-length-tip = 发送给 Ollama 的上下文窗口 (num_ctx)。设为 0 / 自动以使用服务器默认值。
+ai-allow-all-tools = 允许代理无需确认即可运行任何工具
+ai-allow-all-tools-tip = 包括以您的用户权限在工作区副本之外运行 shell 命令。关闭时，代理只能编辑文件。

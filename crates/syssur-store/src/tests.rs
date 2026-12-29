@@ -4,6 +4,27 @@ use std::time::Duration;
 use syssur_model::{ElementId, RelationshipKind, Span};
 
 #[test]
+fn project_repo_dir_stays_below_the_root() {
+    let root = Path::new("/srv/repos");
+    assert_eq!(
+        project_repo_dir(root, "rover-system").unwrap(),
+        root.join("rover-system")
+    );
+    for escaping in [
+        "",
+        ".",
+        "..",
+        "../other",
+        "a/../../b",
+        "/etc",
+        "a/.git",
+        "a\\b",
+    ] {
+        assert!(project_repo_dir(root, escaping).is_err(), "{escaping:?}");
+    }
+}
+
+#[test]
 fn sqlite_and_postgres_migrations_end_at_the_latest_version() {
     let sqlite_versions: Vec<i32> = sqlite_migrations()
         .iter()

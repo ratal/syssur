@@ -3,6 +3,7 @@
 
 mod attributes;
 mod command;
+mod edits;
 mod format;
 mod history;
 mod planner;
@@ -14,6 +15,7 @@ mod views;
 mod tests;
 
 pub use command::{CommandError, SyssurCommand, TextEdit};
+pub use edits::{apply_text_edits, apply_workspace_edits};
 pub use format::{format_sysml_name, format_sysml_path};
 pub use history::{CommandHistory, FileTextDelta, HistoryEntry};
 pub use planner::{apply_text_edit, plan_text_edit};

@@ -3,6 +3,7 @@
 
 pub mod claims;
 pub mod jwk;
+pub mod origin;
 pub mod policy;
 pub mod validator;
 
@@ -11,6 +12,7 @@ pub use jwk::{
     fetch_jwks, fetch_oidc_discovery, sign_hs_jwt, verify_hmac, verify_with_jwk, Jwk, JwkSet,
     JwtAlgorithm, OidcDiscoveryDocument,
 };
+pub use origin::OriginPolicy;
 pub use policy::{
     resolve_policy_for_identity, AccessPolicy, LocalPolicy, OidcClaimMapping, PackageVisibility,
     PolicyFileSpec, ProjectPolicyDocument, Role, SubjectPolicyRule, WriteScope,

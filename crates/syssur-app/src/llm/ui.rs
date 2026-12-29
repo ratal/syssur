@@ -614,6 +614,17 @@ pub fn show_ai_settings_panel(
                     state.user_modified_config = true;
                 }
             });
+            if state.config.supports_allow_all_tools()
+                && ui
+                    .checkbox(
+                        &mut state.config.cli_allow_all_tools,
+                        tr(locale, TextKey::AiAllowAllTools),
+                    )
+                    .on_hover_text(tr(locale, TextKey::AiAllowAllToolsTip))
+                    .changed()
+            {
+                state.user_modified_config = true;
+            }
         } else {
             ui.horizontal(|ui| {
                 ui.label(tr(locale, TextKey::AiBaseUrlLabel));

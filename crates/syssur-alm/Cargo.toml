@@ -1,8 +1,12 @@
 [package]
 name = "syssur-alm"
+description = "Bidirectional ALM synchronization for SysML v2 models (Codebeamer, OSLC-RM, ReqIF)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

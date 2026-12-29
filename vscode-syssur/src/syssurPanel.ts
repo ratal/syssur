@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import { AlmBridgeConfig, executeAlmHttpRequest } from "./almFetchBridge";
 import { listCopilotModels, LmApiAdapter, LmChatModelHandle, sendLmTurn } from "./lmBridge";
 import { AppToHostMessage, HostFileEntry, HostToAppMessage } from "./protocol";
+import { buildWorkbenchCsp } from "./webviewCsp";
 import { WorkspaceFileScanner } from "./workspaceScanner";
 import {
   byteOffsetToLineChar,
@@ -533,8 +534,8 @@ export class SyssurPanel {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
-  <style>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}';" />
+  <style nonce="${nonce}">
     body { font-family: var(--vscode-font-family, sans-serif); padding: 24px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
     code { background: var(--vscode-textCodeBlock-background); padding: 2px 6px; border-radius: 4px; }
   </style>
@@ -548,15 +549,19 @@ export class SyssurPanel {
 
     const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, "media", jsFile));
     const wasmUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, "media", wasmFile));
+    const insecureHosts = vscode.workspace
+      .getConfiguration("syssur.network")
+      .get<string[]>("allowedInsecureHosts", []);
+    const csp = buildWorkbenchCsp(webview.cspSource, nonce, insecureHosts);
 
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src ${webview.cspSource} https: http: ws: wss:; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' 'wasm-unsafe-eval'; font-src ${webview.cspSource} data:; worker-src blob: ${webview.cspSource};" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <title>Syssur — SysML v2 Workbench</title>
-  <style>
+  <style nonce="${nonce}">
     html, body {
       margin: 0;
       padding: 0;

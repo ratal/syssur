@@ -1,15 +1,14 @@
 use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use syssur_alm::{
     build_connector, compute_sync_plan, execute_sync, export_reqif_bytes,
     extract_local_alm_records, parse_reqif_bytes, plan_sysml_edits, AlmCredentials, AlmItemKind,
     AlmProviderKind, AlmSecretStore, AlmWorkspaceConfig, AppliedItemUpdate, ConflictResolution,
     SyncActionKind, SyncDirection, SyncExecutionReport, SyncPlan, TrackerMapping,
 };
-use syssur_cmd::TextEdit;
+use syssur_cmd::{apply_workspace_edits, TextEdit};
 use syssur_lang::SysmlEngine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -184,35 +183,59 @@ pub fn load_workspace_sysml_files(ws_root: &Path) -> Result<BTreeMap<String, Str
     Ok(out)
 }
 
-pub fn apply_edits_to_disk(ws_root: &Path, edits: &[TextEdit]) -> Result<usize, String> {
-    let mut grouped: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
-    for ed in edits {
-        grouped.entry(ed.file.clone()).or_default().push(ed.clone());
+/// Resolves an edit target below `ws_root`, rejecting `..`, absolute paths and symlinks that
+/// lead outside the workspace.
+fn resolve_edit_target(ws_root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let outside = || format!("Refusing to write '{rel}': path is outside the workspace");
+    let is_relative = !rel.is_empty()
+        && Path::new(rel)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !is_relative {
+        return Err(outside());
     }
-    let mut touched = 0usize;
-    for (rel, mut file_edits) in grouped {
-        file_edits.sort_by(|a, b| b.start.cmp(&a.start).then_with(|| b.end.cmp(&a.end)));
-        let full = ws_root.join(&rel);
-        let mut src = if full.exists() {
-            std::fs::read_to_string(&full)
-                .map_err(|e| format!("Failed to read {}: {e}", full.display()))?
-        } else {
-            String::new()
-        };
-        for ed in file_edits {
-            if ed.start <= ed.end && ed.end <= src.len() {
-                src.replace_range(ed.start..ed.end, &ed.replacement);
-            }
+    let full = ws_root.join(rel);
+    let root = std::fs::canonicalize(ws_root)
+        .map_err(|e| format!("Failed to resolve {}: {e}", ws_root.display()))?;
+    let existing = full
+        .ancestors()
+        .find(|path| path.symlink_metadata().is_ok())
+        .unwrap_or(ws_root);
+    match std::fs::canonicalize(existing) {
+        Ok(resolved) if resolved.starts_with(&root) => Ok(full),
+        _ => Err(outside()),
+    }
+}
+
+/// Applies `edits` below `ws_root` and returns the number of files written.
+///
+/// Every edit is validated before the first file is written.
+pub fn apply_edits_to_disk(ws_root: &Path, edits: &[TextEdit]) -> Result<usize, String> {
+    let mut targets = BTreeMap::new();
+    let mut sources = BTreeMap::new();
+    for edit in edits {
+        if targets.contains_key(&edit.file) {
+            continue;
         }
+        let full = resolve_edit_target(ws_root, &edit.file)?;
+        if full.exists() {
+            let source = std::fs::read_to_string(&full)
+                .map_err(|e| format!("Failed to read {}: {e}", full.display()))?;
+            sources.insert(edit.file.clone(), source);
+        }
+        targets.insert(edit.file.clone(), full);
+    }
+    let changed = apply_workspace_edits(&sources, edits).map_err(|e| e.to_string())?;
+    for (file, text) in &changed {
+        let full = &targets[file];
         if let Some(parent) = full.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create dir {}: {e}", parent.display()))?;
         }
-        std::fs::write(&full, src)
+        std::fs::write(full, text)
             .map_err(|e| format!("Failed to write {}: {e}", full.display()))?;
-        touched += 1;
     }
-    Ok(touched)
+    Ok(changed.len())
 }
 
 mod commands;
@@ -339,12 +362,9 @@ fn execute_direction(
             .map_err(|e| e.to_string())?;
             if !rep.text_edits.is_empty() {
                 apply_edits_to_disk(ws_root, &rep.text_edits)?;
-                for ed in &rep.text_edits {
-                    let entry = working_files.entry(ed.file.clone()).or_default();
-                    if ed.start <= ed.end && ed.end <= entry.len() {
-                        entry.replace_range(ed.start..ed.end, &ed.replacement);
-                    }
-                }
+                let changed = apply_workspace_edits(&working_files, &rep.text_edits)
+                    .map_err(|e| e.to_string())?;
+                working_files.extend(changed);
             }
             total_reports.push(rep);
         }
@@ -447,39 +467,6 @@ pub(crate) fn workspace_root_from_source(
         crate::workspace::WorkspaceSource::DiskFile(file) => file.parent().map(Path::to_path_buf),
         _ => None,
     }
-}
-
-pub(crate) fn apply_text_edits_to_map(
-    files: &BTreeMap<String, String>,
-    edits: &[TextEdit],
-) -> (BTreeMap<String, String>, Vec<String>) {
-    let mut by_file: BTreeMap<String, Vec<&TextEdit>> = BTreeMap::new();
-    for ed in edits {
-        by_file.entry(ed.file.clone()).or_default().push(ed);
-    }
-    let mut next_files = files.clone();
-    let mut changed = Vec::new();
-    for (file, mut file_edits) in by_file {
-        let before = next_files.get(&file).cloned().unwrap_or_default();
-        let mut after = before.clone();
-        file_edits.sort_by_key(|e| std::cmp::Reverse((e.start, e.end)));
-        for ed in file_edits {
-            let mut end = ed.end.min(after.len());
-            while end > 0 && !after.is_char_boundary(end) {
-                end -= 1;
-            }
-            let mut start = ed.start.min(end);
-            while start > 0 && !after.is_char_boundary(start) {
-                start -= 1;
-            }
-            after.replace_range(start..end, &ed.replacement);
-        }
-        if !next_files.contains_key(&file) || after != before {
-            next_files.insert(file.clone(), after);
-            changed.push(file);
-        }
-    }
-    (next_files, changed)
 }
 
 fn filter_denied_packages(
@@ -623,9 +610,10 @@ pub(crate) fn mcp_alm_sync_blocking(req: McpAlmSyncRequest) -> StagedAlmResult<s
                     &updates,
                 )
                 .map_err(|e| e.to_string())?;
-                let (next_files, changed) = apply_text_edits_to_map(&working_files, &edits);
-                working_files = next_files;
-                all_changed.extend(changed);
+                let changed =
+                    apply_workspace_edits(&working_files, &edits).map_err(|e| e.to_string())?;
+                all_changed.extend(changed.keys().cloned());
+                working_files.extend(changed);
                 plans.push(plan);
             } else {
                 let rep = execute_sync(
@@ -637,10 +625,10 @@ pub(crate) fn mcp_alm_sync_blocking(req: McpAlmSyncRequest) -> StagedAlmResult<s
                 )
                 .map_err(|e| e.to_string())?;
                 if !rep.text_edits.is_empty() {
-                    let (next_files, changed) =
-                        apply_text_edits_to_map(&working_files, &rep.text_edits);
-                    working_files = next_files;
-                    all_changed.extend(changed);
+                    let changed = apply_workspace_edits(&working_files, &rep.text_edits)
+                        .map_err(|e| e.to_string())?;
+                    all_changed.extend(changed.keys().cloned());
+                    working_files.extend(changed);
                 }
                 reports.push(rep);
             }
@@ -700,8 +688,11 @@ pub(crate) fn mcp_reqif_import_staged(
     let updates = plan_to_applied_updates(&plan, &mapping);
     let edits = plan_sysml_edits(files, graph, &mapping, AlmProviderKind::ReqIf, &updates)
         .map_err(|e| e.to_string())?;
-    let (next_files, changed) = apply_text_edits_to_map(files, &edits);
-    Ok((imported_count, next_files, changed))
+    let changed = apply_workspace_edits(files, &edits).map_err(|e| e.to_string())?;
+    let changed_names = changed.keys().cloned().collect();
+    let mut next_files = files.clone();
+    next_files.extend(changed);
+    Ok((imported_count, next_files, changed_names))
 }
 
 pub(crate) fn collect_reqif_export_records(
@@ -737,4 +728,54 @@ pub(crate) fn collect_reqif_export_records(
         }
     }
     records
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn insert(file: &str, start: usize) -> TextEdit {
+        TextEdit {
+            file: file.into(),
+            start,
+            end: start,
+            replacement: "// synced\n".into(),
+        }
+    }
+
+    #[test]
+    fn edits_cannot_leave_the_workspace_and_apply_all_or_nothing() {
+        let base = std::env::temp_dir().join(format!("syssur_alm_edits_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.sysml"), "package A;\n").unwrap();
+        let outside = base.join("outside.sysml");
+
+        let mut escaping = vec![
+            "../outside.sysml".to_string(),
+            outside.display().to_string(),
+        ];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&base, root.join("link")).unwrap();
+            escaping.push("link/outside.sysml".into());
+        }
+        for file in escaping {
+            let edits = [insert("a.sysml", 0), insert(&file, 0)];
+            assert!(apply_edits_to_disk(&root, &edits).is_err(), "{file}");
+        }
+        let out_of_range = [insert("a.sysml", 0), insert("a.sysml", 999)];
+        assert!(apply_edits_to_disk(&root, &out_of_range).is_err());
+        assert!(!outside.exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.sysml")).unwrap(),
+            "package A;\n"
+        );
+
+        let valid = [insert("a.sysml", 0), insert("sub/new.sysml", 0)];
+        assert_eq!(apply_edits_to_disk(&root, &valid).unwrap(), 2);
+        assert!(root.join("sub/new.sysml").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

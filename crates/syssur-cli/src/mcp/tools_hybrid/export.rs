@@ -41,7 +41,7 @@ pub(super) async fn call(
             };
             match syssur_autosar::export_arxml(filtered.as_ref(), &opts) {
                 Ok(res) => hybrid_ok(json!(res)),
-                Err(e) => hybrid_err(e),
+                Err(e) => hybrid_err(e.to_string()),
             }
         }
         "generate_document" => {

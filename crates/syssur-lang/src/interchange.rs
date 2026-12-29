@@ -81,19 +81,25 @@ fn build_model_with_libraries(
     Ok(model)
 }
 
+/// Runs `f` on a thread whose stack is large enough for deeply nested models.
+///
+/// Panics from `f` resume on the calling thread.
 pub fn run_with_large_stack<F, R>(f: F) -> R
 where
-    F: FnOnce() -> R + Send + 'static,
-    R: Send + 'static,
+    F: FnOnce() -> R + Send,
+    R: Send,
 {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::thread::Builder::new()
-            .name("syssur-interchange".to_string())
-            .stack_size(16 * 1024 * 1024)
-            .spawn(f)
-            .map(|h| h.join().expect("interchange worker panicked"))
-            .unwrap_or_else(|_| unreachable!("fallback impossible after FnOnce move"))
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("syssur-interchange".to_string())
+                .stack_size(16 * 1024 * 1024)
+                .spawn_scoped(scope, f)
+                .expect("failed to spawn the interchange thread")
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -106,10 +112,8 @@ pub fn export_compact_json(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let files = files.clone();
-    let libs = external_libraries.clone();
-    run_with_large_stack(move || {
-        let model = build_model_with_libraries(&files, &libs)?;
+    run_with_large_stack(|| {
+        let model = build_model_with_libraries(files, external_libraries)?;
         let json = model_to_compact_json(&model);
         let canonical = validate_compact_interchange_json(&json)?;
         let normalized = phase5::canonical_to_interchange_json(&canonical, false)?;
@@ -122,10 +126,8 @@ pub fn export_full_json(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let files = files.clone();
-    let libs = external_libraries.clone();
-    run_with_large_stack(move || {
-        let model = build_model_with_libraries(&files, &libs)?;
+    run_with_large_stack(|| {
+        let model = build_model_with_libraries(files, external_libraries)?;
         let json = model_to_full_json(&model);
         let canonical = validate_full_interchange_json(&json)?;
         let normalized = phase5::canonical_to_interchange_json(&canonical, true)?;
@@ -139,7 +141,8 @@ pub fn import_interchange_json(json_str: &str) -> Result<Vec<(String, String)>, 
         serde_json::from_str(json_str).map_err(|e| format!("Invalid interchange JSON: {e}"))?;
     let mut val = compact_json_for_lift(&supplied)?;
     // Normalize omitted owning inverse references if needed (e.g. Flexo MMS payloads).
-    let _ = complete_owning_references(&mut val);
+    complete_owning_references(&mut val)
+        .map_err(|e| format!("Inconsistent element ownership in interchange JSON: {e}"))?;
 
     run_with_large_stack(move || {
         let mut model = Model::new();
@@ -194,10 +197,8 @@ pub fn export_xmi(
     } else {
         SYSML_KPAR_METAMODEL
     };
-    let files = files.clone();
-    let libs = external_libraries.clone();
-    let canonical = run_with_large_stack(move || -> Result<_, String> {
-        let model = build_model_with_libraries(&files, &libs)?;
+    let canonical = run_with_large_stack(|| -> Result<_, String> {
+        let model = build_model_with_libraries(files, external_libraries)?;
         Ok(crate::canonical::from_full_json(&model_to_compact_json(
             &model,
         )))
@@ -210,10 +211,8 @@ pub fn export_rdf_turtle(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let files = files.clone();
-    let libs = external_libraries.clone();
-    run_with_large_stack(move || {
-        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(&files, &libs);
+    run_with_large_stack(|| {
+        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(files, external_libraries);
         Ok(crate::rdf::export_rdf_turtle(&parsed.graph, None))
     })
 }
@@ -223,10 +222,8 @@ pub fn export_json_ld(
     files: &BTreeMap<String, String>,
     external_libraries: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let files = files.clone();
-    let libs = external_libraries.clone();
-    run_with_large_stack(move || {
-        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(&files, &libs);
+    run_with_large_stack(|| {
+        let parsed = crate::SysmlEngine::parse_workspace_with_libraries(files, external_libraries);
         Ok(crate::rdf::export_json_ld(&parsed.graph, None))
     })
 }
@@ -987,10 +984,10 @@ pub fn import_kpar(bytes: &[u8]) -> Result<KparArchive, String> {
                 "SHA-256 checksum mismatch for `{name}` in .kpar archive (expected {expected_hex}, got {actual_hex})"
             ));
         }
-        files.push((
-            name.clone(),
-            source_files.get(&name).expect("decoded model file").clone(),
-        ));
+        let source = source_files
+            .get(&name)
+            .ok_or_else(|| format!("Model file `{name}` in .kpar archive was not decoded"))?;
+        files.push((name.clone(), source.clone()));
     }
     let expected_index = kpar_root_index(&source_files, model_kind)?;
     if metadata_index != expected_index {

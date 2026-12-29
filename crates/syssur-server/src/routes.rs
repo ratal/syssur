@@ -1,34 +1,74 @@
 use crate::*;
 
-pub(crate) fn with_cors(mut resp: Response) -> Response {
+/// Rejects requests from untrusted browser origins and adds CORS headers for trusted ones.
+///
+/// This runs before routing, so it also covers WebSocket upgrades, which browsers do not
+/// subject to CORS.
+pub(crate) async fn enforce_origin_policy(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let policy = &state.policy_cfg.origins;
+    let origin = req.headers().get(header::ORIGIN).cloned();
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| req.uri().authority().map(|a| a.as_str()));
+    // A header that is not valid text can never match an allowed origin.
+    let origin_text = origin.as_ref().map(|v| v.to_str().unwrap_or(""));
+    if let Err(message) = policy.check(origin_text, host) {
+        warn!(path = req.uri().path(), %message, "rejected untrusted browser request");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "untrusted_origin", "message": message })),
+        )
+            .into_response();
+    }
+
+    let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, PUT, DELETE, OPTIONS"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static(
-            "content-type, authorization, x-codebeamer-signature, x-hub-signature-256, x-syssur-signature",
-        ),
-    );
+    headers.append(header::VARY, HeaderValue::from_static("Origin"));
+    if let Some(origin) = origin {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET, POST, PUT, DELETE, OPTIONS"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("content-type, authorization"),
+        );
+    }
     resp
 }
 
-pub(crate) fn with_cors_and_identity(mut resp: Response, user: &UserIdentity) -> Response {
+pub(crate) fn with_identity(mut resp: Response, user: &UserIdentity) -> Response {
     if let Ok(val) = HeaderValue::from_str(&user.subject) {
         resp.headers_mut()
             .insert(HeaderName::from_static("x-syssur-subject"), val);
     }
-    with_cors(resp)
+    resp
 }
 
-pub(crate) async fn cors_preflight() -> Response {
-    with_cors(StatusCode::NO_CONTENT.into_response())
+/// Answers `OPTIONS`; [`enforce_origin_policy`] adds the CORS headers.
+pub(crate) async fn cors_preflight() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+fn native_execution_disabled(user: &UserIdentity, operation: &'static str) -> Response {
+    crate::diagnostics::api_error(
+        StatusCode::FORBIDDEN,
+        "native_execution_disabled",
+        format!(
+            "This server does not run native FMUs or external solver scripts. The operator can enable it with {}=true.",
+            rbac::NATIVE_EXECUTION_ENV
+        ),
+        operation,
+        "native execution is disabled",
+        user,
+    )
 }
 
 pub(crate) fn default_true() -> bool {
@@ -59,7 +99,7 @@ pub(crate) struct EvalHttpRequest {
 }
 
 pub(crate) async fn api_auth_me(AuthenticatedUser(user): AuthenticatedUser) -> Response {
-    with_cors_and_identity(Json(&user).into_response(), &user)
+    with_identity(Json(&user).into_response(), &user)
 }
 
 pub(crate) async fn api_project_sessions(
@@ -79,7 +119,7 @@ pub(crate) async fn api_project_sessions(
         }
         None => Vec::new(),
     };
-    with_cors_and_identity(Json(sessions).into_response(), &user)
+    with_identity(Json(sessions).into_response(), &user)
 }
 
 pub(crate) async fn filter_submitted_files(
@@ -120,7 +160,7 @@ pub(crate) async fn api_verify(
     })
     .await
     {
-        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Ok(res) => with_identity(Json(res).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "verification_worker_failed",
@@ -149,7 +189,7 @@ pub(crate) async fn api_eval(
     })
     .await
     {
-        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Ok(res) => with_identity(Json(res).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "evaluation_worker_failed",
@@ -168,22 +208,29 @@ pub(crate) struct FmuInspectHttpRequest {
 
 #[derive(Deserialize)]
 pub(crate) struct FmuRunHttpRequest {
+    #[serde(default)]
+    pub(crate) project_id: Option<String>,
     pub(crate) fmu_base64: String,
     #[serde(default)]
     pub(crate) config: syssur_sim::fmi::FmuRunConfig,
 }
 
-pub(crate) async fn api_sim_capabilities(AuthenticatedUser(user): AuthenticatedUser) -> Response {
+pub(crate) async fn api_sim_capabilities(
+    State(state): State<AppState>,
+    AuthenticatedUser(user): AuthenticatedUser,
+) -> Response {
     info!(subject = %user.subject, "GET /api/v1/sim/capabilities");
-    match tokio::task::spawn_blocking(|| {
+    let native_execution = state.policy_cfg.native_execution;
+    match tokio::task::spawn_blocking(move || {
         serde_json::json!({
-            "native_fmi": true,
+            "native_fmi": native_execution,
+            "native_execution": native_execution,
             "solvers": syssur_sim::solvers::probe_solver_capabilities(),
         })
     })
     .await
     {
-        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Ok(res) => with_identity(Json(res).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "simulation_capability_worker_failed",
@@ -202,7 +249,7 @@ pub(crate) async fn api_sim_fmu_inspect(
     info!(subject = %user.subject, "POST /api/v1/sim/fmu/inspect");
     use base64::Engine as _;
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
-        return with_cors_and_identity(
+        return with_identity(
             (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
             &user,
         );
@@ -210,8 +257,8 @@ pub(crate) async fn api_sim_fmu_inspect(
     match tokio::task::spawn_blocking(move || syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes))
         .await
     {
-        Ok(Ok(manifest)) => with_cors_and_identity(Json(manifest).into_response(), &user),
-        Ok(Err(e)) => with_cors_and_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
+        Ok(Ok(manifest)) => with_identity(Json(manifest).into_response(), &user),
+        Ok(Err(e)) => with_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "fmu_inspection_worker_failed",
@@ -224,27 +271,44 @@ pub(crate) async fn api_sim_fmu_inspect(
 }
 
 pub(crate) async fn api_sim_fmu_run(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<FmuRunHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, "POST /api/v1/sim/fmu/run");
+    let target = req.project_id.as_deref().unwrap_or_default();
+    if let Err(resp) =
+        rbac::require_min_role(&state, target, &user, Role::Editor, "sim.fmu_run", target).await
+    {
+        return *resp;
+    }
     use base64::Engine as _;
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
-        return with_cors_and_identity(
+        return with_identity(
             (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
             &user,
         );
     };
-    match tokio::task::spawn_blocking(move || syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config))
-        .await
+    let native_execution = state.policy_cfg.native_execution;
+    match tokio::task::spawn_blocking(move || {
+        // Archives without native binaries run on the built-in virtual plant.
+        let has_native_code = syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)
+            .is_ok_and(|manifest| !manifest.native_binaries.is_empty());
+        if has_native_code && !native_execution {
+            return None;
+        }
+        Some(syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config))
+    })
+    .await
     {
-        Ok(Ok(res)) => with_cors_and_identity(Json(res).into_response(), &user),
-        Ok(Err(error)) => crate::diagnostics::api_error(
+        Ok(None) => native_execution_disabled(&user, "run_fmu"),
+        Ok(Some(Ok(res))) => with_identity(Json(res).into_response(), &user),
+        Ok(Some(Err(error))) => crate::diagnostics::api_typed_error(
             StatusCode::BAD_REQUEST,
             "fmu_run_failed",
             "The FMU could not be run with the supplied configuration.",
             "run_fmu",
-            error,
+            &error,
             &user,
         ),
         Err(error) => crate::diagnostics::api_typed_error(
@@ -258,15 +322,43 @@ pub(crate) async fn api_sim_fmu_run(
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct SolverEvalHttpRequest {
+    #[serde(default)]
+    pub(crate) project_id: Option<String>,
+    #[serde(flatten)]
+    pub(crate) request: syssur_sim::solvers::SolverRequest,
+}
+
 pub(crate) async fn api_sim_solver_eval(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
-    Json(req): Json<syssur_sim::solvers::SolverRequest>,
+    Json(SolverEvalHttpRequest {
+        project_id,
+        request: req,
+    }): Json<SolverEvalHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, backend = ?req.backend, "POST /api/v1/sim/solver/eval");
+    let target = project_id.as_deref().unwrap_or_default();
+    if let Err(resp) = rbac::require_min_role(
+        &state,
+        target,
+        &user,
+        Role::Editor,
+        "sim.solver_eval",
+        target,
+    )
+    .await
+    {
+        return *resp;
+    }
+    if !state.policy_cfg.native_execution {
+        return native_execution_disabled(&user, "evaluate_external_solver");
+    }
     match tokio::task::spawn_blocking(move || syssur_sim::solvers::evaluate_external_solver(&req))
         .await
     {
-        Ok(res) => with_cors_and_identity(Json(res).into_response(), &user),
+        Ok(res) => with_identity(Json(res).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "solver_worker_failed",
@@ -280,6 +372,8 @@ pub(crate) async fn api_sim_solver_eval(
 
 #[derive(Deserialize)]
 pub(crate) struct DepsResolveHttpRequest {
+    #[serde(default)]
+    pub(crate) project_id: Option<String>,
     #[serde(default)]
     pub(crate) files: BTreeMap<String, String>,
     #[serde(default)]
@@ -300,10 +394,17 @@ pub(crate) async fn api_deps_resolve(
     Json(req): Json<DepsResolveHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/deps/resolve");
+    // Resolution makes this host fetch repositories chosen by the caller.
+    let target = req.project_id.as_deref().unwrap_or_default();
+    if let Err(resp) =
+        rbac::require_min_role(&state, target, &user, Role::Editor, "deps.resolve", target).await
+    {
+        return *resp;
+    }
     let mut specs = match discover_dependencies(None, &req.files) {
         Ok(s) => s,
         Err(err) => {
-            return with_cors_and_identity(
+            return with_identity(
                 (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
                 &user,
             );
@@ -318,7 +419,7 @@ pub(crate) async fn api_deps_resolve(
         }
     }
     match resolve_dependencies(&specs, &state.deps_cache, req.offline, req.max_depth).await {
-        Ok(report) => with_cors_and_identity(Json(report).into_response(), &user),
+        Ok(report) => with_identity(Json(report).into_response(), &user),
         Err(error) => crate::diagnostics::api_typed_error(
             StatusCode::BAD_GATEWAY,
             "dependency_resolution_failed",
@@ -375,7 +476,7 @@ pub(crate) async fn api_forge_sync_permissions(
                 }
                 state.policies.put_permissions(&pid, result.clone()).await;
             }
-            with_cors_and_identity(Json(result).into_response(), &user)
+            with_identity(Json(result).into_response(), &user)
         }
         Err(error) => crate::diagnostics::api_error(
             StatusCode::BAD_GATEWAY,
@@ -406,8 +507,8 @@ pub(crate) async fn api_forge_get_permissions(
         return *resp;
     }
     match state.policies.get_permissions(&project_id).await {
-        Some(res) => with_cors_and_identity(Json(res).into_response(), &user),
-        None => with_cors_and_identity(
+        Some(res) => with_identity(Json(res).into_response(), &user),
+        None => with_identity(
             (StatusCode::NOT_FOUND, "No synced permissions for project").into_response(),
             &user,
         ),

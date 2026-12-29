@@ -13,9 +13,10 @@ mod services;
 
 use anyhow::Context;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
-use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -41,7 +42,9 @@ use syssur_store::forge::{sync_forge_permissions, ForgePermissionSyncResult, For
 use syssur_store::git_deps::{
     discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
 };
-use syssur_store::{ClusterEvent, ProjectStore, StoreBackend, StoredFileSnapshot};
+use syssur_store::{
+    project_repo_dir, ClusterEvent, ProjectStore, StoreBackend, StoredFileSnapshot,
+};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -51,8 +54,8 @@ mod state;
 mod tests;
 mod ws;
 
+pub(crate) use self::routes::with_identity;
 use self::routes::*;
-pub(crate) use self::routes::{with_cors, with_cors_and_identity};
 use self::services::*;
 use self::state::*;
 pub(crate) use self::state::{AppState, AuthenticatedUser};
@@ -115,13 +118,14 @@ async fn run() -> anyhow::Result<()> {
     let auth = TokenValidator::new(auth_config)
         .map_err(anyhow::Error::msg)
         .context("initialize token validator")?;
-    let policy_cfg = rbac::ServerPolicyConfig::from_env(auth.mode())
+    let mut policy_cfg = rbac::ServerPolicyConfig::from_env(auth.mode())
         .map_err(anyhow::Error::msg)
-        .context("load server RBAC policy config")?;
+        .context("load server policy config")?;
     info!(
         auth_mode = auth.mode().as_str(),
         default_role = policy_cfg.default_role.as_str(),
         default_visibility = policy_cfg.default_visibility.as_str(),
+        native_execution = policy_cfg.native_execution,
         issuer = ?auth.config().issuer,
         "initialized syssur-server auth & RBAC"
     );
@@ -136,13 +140,29 @@ async fn run() -> anyhow::Result<()> {
         "connected project store"
     );
 
-    let (app, state) =
-        build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg);
-
     let addr = std::env::var("SYSSUR_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .with_context(|| format!("bind server listener at {addr}"))?;
+    let is_loopback = listener
+        .local_addr()
+        .context("read server listener address")?
+        .ip()
+        .is_loopback();
+    let requires_token = auth.mode() == AuthMode::Required;
+    policy_cfg.origins = policy_cfg
+        .origins
+        .requiring_known_host(is_loopback && !requires_token);
+    if !is_loopback && !requires_token {
+        warn!(
+            auth_mode = auth.mode().as_str(),
+            "listening on {addr} without mandatory authentication; anyone who can reach this address can use the server"
+        );
+    }
+
+    let (app, state) =
+        build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg);
+
     info!(
         version = syssur_model::version::APP_VERSION,
         git_sha = syssur_model::version::GIT_SHA,
@@ -523,6 +543,10 @@ pub(crate) fn build_router_with_policy_and_state(
                 .post(omg_api::post_query_results_project)
                 .options(cors_preflight),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            enforce_origin_policy,
+        ))
         .with_state(state.clone());
     (router, state)
 }

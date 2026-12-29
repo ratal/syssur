@@ -1,3 +1,9 @@
+//! Renders SysML v2 views to SVG, PNG, PlantUML and Mermaid.
+//!
+//! [`diagram`] builds a laid-out scene from a model graph and a view; the [`svg`] and
+//! [`png`] renderers draw it. User-provided names are XML-escaped, and the same input
+//! produces the same SVG on native and WebAssembly targets.
+
 pub mod diagram;
 pub mod mermaid;
 pub mod plantuml;

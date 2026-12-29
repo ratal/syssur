@@ -55,10 +55,10 @@ fn git_dirty(path: &Path) -> bool {
 fn toolkit_revision() -> Option<String> {
     let lock = std::fs::read_to_string(repo_root().join("Cargo.lock")).ok()?;
     lock.lines().find_map(|line| {
-        let marker = "source = \"git+https://github.com/Open-MBEE/sysml-toolkit.git?branch=main#";
-        line.strip_prefix(marker)?
-            .strip_suffix('"')
-            .map(str::to_string)
+        let source =
+            line.strip_prefix("source = \"git+https://github.com/Open-MBEE/sysml-toolkit.git")?;
+        let (_, revision) = source.strip_suffix('"')?.split_once('#')?;
+        Some(revision.to_string())
     })
 }
 

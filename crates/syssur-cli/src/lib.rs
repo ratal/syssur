@@ -1,3 +1,11 @@
+//! Headless SysML v2 tooling behind the `syssur` and `syssur-mcp` binaries.
+//!
+//! - [`workspace`] loads models from disk, SQLite or a live `syssur-server`.
+//! - [`analysis`], [`doc`], [`alm`] and [`migrate`] implement the CLI workflows.
+//! - [`mcp`] serves the Model Context Protocol over stdio or Streamable HTTP, and
+//!   [`code_mode`] runs its sandboxed Rhai scripts.
+//! - [`policy`] applies roles and package visibility to all of the above.
+
 pub mod alm;
 pub mod analysis;
 pub mod code_mode;
@@ -206,9 +214,18 @@ pub struct McpArgs {
     #[arg(long, value_enum, default_value_t = McpMode::Code)]
     pub mode: McpMode,
 
-    /// Serve Streamable HTTP MCP endpoint on <ADDR> (e.g. 127.0.0.1:8091) instead of stdio
+    /// Serve Streamable HTTP MCP endpoint on `<ADDR>` (e.g. 127.0.0.1:8091) instead of stdio
     #[arg(long)]
     pub http: Option<String>,
+
+    /// Bearer token HTTP clients must send; required when `<ADDR>` is not a loopback address
+    #[arg(
+        long,
+        env = "SYSSUR_MCP_TOKEN",
+        hide_env_values = true,
+        requires = "http"
+    )]
+    pub http_token: Option<String>,
 
     /// Rhai script execution wall-clock timeout in milliseconds
     #[arg(long, default_value_t = 5_000)]
@@ -237,7 +254,7 @@ pub async fn launch_mcp(ws: &WorkspaceCliArgs, mcp: &McpArgs) -> Result<(), McpL
     };
     let state = Arc::new(McpServerState::new(session, policy, mcp.mode, limits));
     if let Some(ref addr) = mcp.http {
-        run_http(state, addr)
+        run_http(state, addr, mcp.http_token.clone())
             .await
             .map_err(McpLaunchError::Transport)
     } else {

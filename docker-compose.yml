@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syssur}
       POSTGRES_DB: ${POSTGRES_DB:-syssur}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - syssur_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -36,8 +36,11 @@ services:
       SYSSUR_DEFAULT_VISIBILITY: "${SYSSUR_DEFAULT_VISIBILITY:-white-box}"
       SYSSUR_OIDC_ISSUER: "${SYSSUR_OIDC_ISSUER:-}"
       SYSSUR_OIDC_AUDIENCE: "${SYSSUR_OIDC_AUDIENCE:-}"
+      SYSSUR_ALLOWED_ORIGINS: "${SYSSUR_ALLOWED_ORIGINS:-}"
+      SYSSUR_ENABLE_NATIVE_EXECUTION: "${SYSSUR_ENABLE_NATIVE_EXECUTION:-false}"
     ports:
-      - "${SYSSUR_PORT:-8090}:8090"
+      # Authentication is off by default, so publish on loopback unless told otherwise.
+      - "${SYSSUR_BIND:-127.0.0.1}:${SYSSUR_PORT:-8090}:8090"
     volumes:
       - .:/app
       - syssur_server_data:/data

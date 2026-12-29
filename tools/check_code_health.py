@@ -27,6 +27,25 @@ FN_RE = re.compile(
 )
 
 
+# Rust tokens whose text may contain braces that do not delimit a block. `'` starts either a
+# character literal or a lifetime, so only complete character literals are matched.
+NON_CODE_RE = re.compile(
+    r"""
+      //[^\n]*
+    | /\*.*?\*/
+    | \bb?r(?P<hashes>\#*)".*?"(?P=hashes)
+    | "(?:\\.|[^"\\])*"
+    | '(?:\\(?:u\{[^}]*\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    """,
+    re.DOTALL | re.VERBOSE,
+)
+
+
+def strip_non_code(source: str) -> str:
+    """Blanks comments and literals while keeping every line number unchanged."""
+    return NON_CODE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), source)
+
+
 def is_test_or_data_file(rel: str) -> bool:
     parts = rel.split("/")
     if "tests" in parts or rel.endswith("/tests.rs") or rel.endswith("_tests.rs"):
@@ -36,8 +55,8 @@ def is_test_or_data_file(rel: str) -> bool:
     return False
 
 
-def scan_functions(path: Path) -> list[tuple[int, str, int]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
+def scan_functions(source: str) -> list[tuple[int, str, int]]:
+    lines = strip_non_code(source).split("\n")
     out: list[tuple[int, str, int]] = []
     i = 0
     while i < len(lines):
@@ -139,7 +158,7 @@ def main() -> int:
             if not is_test_or_data_file(rel):
                 if nlines > args.max_file_lines:
                     large_files.append((nlines, rel))
-                for flen, fname, fline in scan_functions(f):
+                for flen, fname, fline in scan_functions(txt):
                     if flen > args.max_fn_lines:
                         long_fns.append((flen, rel, fline, fname))
 

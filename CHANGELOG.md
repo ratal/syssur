@@ -5,6 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- **Command execution through Git dependencies (`syssur-store`):** A `@GitDependency` or `syssur-deps.json` `rev` such as `--upload-pack=<cmd>` was executed when a model was opened or `/api/v1/deps/resolve` was called. Repository and revision values that `git` would parse as options are now rejected.
+- **Cross-site access to `syssur-server`:** Any website could call a local server, including its code-execution routes. Only loopback origins, VS Code webviews and `SYSSUR_ALLOWED_ORIGINS` are accepted, on HTTP and WebSocket.
+- **Native code execution (`syssur-server`):** Native FMUs and external solver scripts require `SYSSUR_ENABLE_NATIVE_EXECUTION=true` and the `Editor` role.
+- **MCP over HTTP (`syssur-cli`):** `Origin` is validated, `SYSSUR_MCP_TOKEN` adds bearer authentication, and non-loopback addresses are refused without it.
+- **ALM (`syssur-server`, `syssur-cli`):** Webhooks require an HMAC signature. ALM edits cannot write outside the workspace.
+- **Project IDs (`syssur-server`):** IDs containing `..` can no longer select a Git repository outside `SYSSUR_GIT_DIR`.
+- **Dependencies:** Updated `zip` (GHSA-m665-v7pm-7grj, GHSA-hjqx-j4rw-g7xv, GHSA-9hj8-73fh-9963, GHSA-q7v9-x93c-xqv3, GHSA-8hxf-qr8p-62x4), `serde_json` (RUSTSEC-2026-0649, -0650, -0659) and `zbus` (RUSTSEC-2026-0724).
+
+### Changed
+- **Breaking (`syssur-server`):** Web apps on other origins, including the hosted one, need `SYSSUR_ALLOWED_ORIGINS`. `?access_token=` works only for WebSocket upgrades and OSLC dialogs. Running FMUs, solvers and dependency resolution needs the `Editor` role.
+- **Breaking (`syssur-app`):** Antigravity, Gemini and Copilot CLI agents only edit files unless *Let the agent run any tool without asking* is enabled.
+- **Breaking (`vscode-syssur`):** Unencrypted servers other than `localhost` must be listed in `syssur.network.allowedInsecureHosts`.
+- **Breaking (Rust API):** `syssur_sim::fmi::run_fmu_bytes` returns `SimulationError` and replaces `run_fmu_bytes_typed`; `syssur_autosar` functions return `ArxmlError`.
+- **`docker-compose.yml`:** Ports are published on loopback; set `SYSSUR_BIND` or `POSTGRES_BIND` to change that.
+- **Performance:** The server reuses a room's parsed model until a file changes, instead of re-parsing on every connection and cursor move. The model browser and command palette no longer rescan the whole model every frame.
+
+### Fixed
+- **WebSocket (`syssur-server`):** A client that stops reading is disconnected instead of growing an unbounded queue.
+- **ALM sync:** Edits from several trackers are applied at the right offsets, and a sync no longer overwrites a file edited while it was running. Invalid or overlapping edits are reported instead of skipped.
+- **Import (`syssur-lang`):** Interchange JSON with conflicting element ownership is rejected instead of being partially imported.
+- **Web app (`syssur-app`):** Startup problems are shown on the page instead of only panicking in the console.
+
 ### Added
 - **SysML v2 Modeling Core (`syssur-model`, `syssur-lang`, `syssur-layout`, `syssur-cmd`):** Full OMG SysML v2 `2026-10` Standard Library support, Clause 7/8 extraction, deterministic layout with border port pinning, orthogonal routing, `@DiagramLayout` `v2` pure absolute anchoring (with automatic `dagre` fallback for unpinned nodes), and span-anchored undo/redo.
 - **Desktop & Browser/WASM Workbench (`syssur-app`):** Dockable `egui`/`wgpu` IDE shell across 9 locales (`en-US`, `fr`, `de`, `es`, `it`, `pt-BR`, `ja`, `zh-CN`, `ko`), AST-highlighted `.sysml` editor with `sysmlv2-lint` Quick Fixes, Verification & Expression/Unit dashboard, Command Palette, full `AppSettings` persistence, refined Activity Rail / Details Inspector / icons, and built-in AI assistant (HTTP APIs, Copilot/Claude/Gemini/Codex/OpenCode CLIs, and VS Code `vscode.lm`).

@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use syssur_auth::UserIdentity;
 
-use crate::routes::with_cors_and_identity;
+use crate::routes::with_identity;
 
 pub(crate) fn api_error(
     status: StatusCode,
@@ -33,7 +33,7 @@ pub(crate) fn api_error(
             "API operation rejected"
         );
     }
-    with_cors_and_identity(
+    with_identity(
         (
             status,
             Json(serde_json::json!({

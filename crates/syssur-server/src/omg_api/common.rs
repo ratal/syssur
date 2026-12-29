@@ -76,7 +76,7 @@ pub(super) fn response(status: StatusCode, value: Option<Value>, user: &UserIden
         Some(value) => (status, Json(value)).into_response(),
         None => status.into_response(),
     };
-    with_cors_and_identity(base, user)
+    with_identity(base, user)
 }
 
 pub(super) fn ok_json(value: Value, user: &UserIdentity) -> Response {

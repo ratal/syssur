@@ -17,7 +17,6 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
     Some(u32::from_le_bytes([sl[0], sl[1], sl[2], sl[3]]))
 }
 
-/// Extracts all files from a ZIP archive (`.fmu`, `.xlsx`, etc.) into an in-memory map.
 /// Resource limits applied while reading an in-memory ZIP archive.
 ///
 /// Defaults allow at most 10,000 entries, 256 MiB per expanded entry, and
@@ -42,7 +41,8 @@ impl Default for ZipReadLimits {
     }
 }
 
-/// Reads an archive after enforcing the supplied entry-count and expansion limits.
+/// Extracts all files from a ZIP archive (`.fmu`, `.xlsx`, etc.) into an in-memory map,
+/// enforcing the default [`ZipReadLimits`].
 pub fn read_zip_entries(archive: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     read_zip_entries_with_limits(archive, ZipReadLimits::default())
 }
@@ -198,13 +198,22 @@ fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
+/// Converts a ZIP header field, rejecting values the non-ZIP64 format cannot represent.
+fn zip_field<T: TryFrom<usize>>(value: usize, what: &str) -> Result<T, String> {
+    T::try_from(value).map_err(|_| format!("{what} ({value}) exceeds the ZIP format limit"))
+}
+
 /// Builds a standard DEFLATE-compressed ZIP archive from `(path, bytes)` entries.
+///
+/// Fails if a name, entry or the archive is too large for the non-ZIP64 format.
 pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut central = Vec::new();
 
     for &(name, data) in entries {
-        let lfh_offset = out.len() as u32;
+        let lfh_offset: u32 = zip_field(out.len(), "archive size")?;
+        let name_len: u16 = zip_field(name.len(), "entry name length")?;
+        let data_len: u32 = zip_field(data.len(), "entry size")?;
         let crc = crc32_ieee(data);
         let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
         enc.write_all(data)
@@ -212,6 +221,7 @@ pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
         let comp = enc
             .finish()
             .map_err(|e| format!("DEFLATE finish failed for '{name}': {e}"))?;
+        let comp_len: u32 = zip_field(comp.len(), "compressed entry size")?;
         let name_b = name.as_bytes();
 
         // Local File Header
@@ -222,9 +232,9 @@ pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
         out.extend_from_slice(&0u16.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes());
         out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&(comp.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
+        out.extend_from_slice(&comp_len.to_le_bytes());
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes());
         out.extend_from_slice(name_b);
         out.extend_from_slice(&comp);
@@ -238,9 +248,9 @@ pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
         central.extend_from_slice(&0u16.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
         central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&(comp.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(name_b.len() as u16).to_le_bytes());
+        central.extend_from_slice(&comp_len.to_le_bytes());
+        central.extend_from_slice(&data_len.to_le_bytes());
+        central.extend_from_slice(&name_len.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
@@ -250,16 +260,17 @@ pub fn write_zip_entries(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
         central.extend_from_slice(name_b);
     }
 
-    let cd_offset = out.len() as u32;
-    let cd_size = central.len() as u32;
+    let cd_offset: u32 = zip_field(out.len(), "archive size")?;
+    let cd_size: u32 = zip_field(central.len(), "central directory size")?;
+    let entry_count: u16 = zip_field(entries.len(), "entry count")?;
     out.extend_from_slice(&central);
 
     // End of Central Directory
     out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&entry_count.to_le_bytes());
+    out.extend_from_slice(&entry_count.to_le_bytes());
     out.extend_from_slice(&cd_size.to_le_bytes());
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
@@ -279,6 +290,17 @@ mod tests {
         };
 
         let error = read_zip_entries_with_limits(&archive, limits).unwrap_err();
+        assert!(error.contains("entry count"));
+    }
+
+    #[test]
+    fn writer_rejects_fields_the_format_cannot_represent() {
+        let name = "n".repeat(usize::from(u16::MAX) + 1);
+        let error = write_zip_entries(&[(name.as_str(), b"")]).unwrap_err();
+        assert!(error.contains("entry name length"));
+
+        let too_many = vec![("n", &b""[..]); usize::from(u16::MAX) + 1];
+        let error = write_zip_entries(&too_many).unwrap_err();
         assert!(error.contains("entry count"));
     }
 

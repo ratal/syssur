@@ -117,7 +117,9 @@ Before submitting Rust changes, run:
 
 ```bash
 cargo fmt --all -- --check
-cargo test --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 RUSTFLAGS="-D warnings" cargo build --workspace
 RUSTFLAGS="-D warnings" cargo build -p syssur-app --target wasm32-unknown-unknown
 ```
@@ -133,6 +135,16 @@ SYSSUR_TEST_POSTGRES_URL=postgres://syssur:syssur@127.0.0.1:5432/syssur_test \
 ```
 
 Run the database-specific test only when your change affects `syssur-store` or PostgreSQL behavior.
+
+### Dependencies
+
+`deny.toml` defines the accepted licenses and sources, and CI fails on known vulnerabilities. After changing dependencies, run [`cargo deny`](https://embarkstudios.github.io/cargo-deny/):
+
+```bash
+cargo deny --locked --all-features check
+```
+
+Pin Git dependencies to a commit with `rev`, never to a branch.
 
 ### SysML models and fixtures
 
@@ -171,7 +183,7 @@ Run the extension checks from the repository root:
 ```bash
 node scripts/bump-version.mjs --check
 node --test scripts/bump-version.test.mjs
-node --test vscode-syssur/test/bridge.test.mjs
+cd vscode-syssur && npm ci && npm run lint && npm run compile && npm test
 ```
 
 When compiling the TypeScript extension, install its development dependencies and build it from its directory:

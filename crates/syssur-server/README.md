@@ -16,7 +16,7 @@ Collaborative WebSocket CRDT hub with per-peer RBAC / `BlackBox` / `Deny` enforc
   - Resolves effective role & package visibility in priority order: DB project policy (Admin API + persisted Forge sync) > static `SYSSUR_POLICY_FILE` > OIDC/JWT `roles`/`groups` claims > fail-closed default (`SYSSUR_DEFAULT_ROLE=viewer` when `SYSSUR_AUTH_MODE=required`).
   - `GET /api/v1/projects/{project_id}/policy` (caller effective policy + full editable document for `Admin`), `PUT /api/v1/projects/{project_id}/policy` (`Admin` only, live-broadcasts policy refreshes to connected peers), and `GET /api/v1/projects/{project_id}/audit` (`Admin` only).
 - **Policy-Filtered OSLC Provider & TRS (`src/oslc.rs`)**: Filters `Deny` packages and redacts `BlackBox` internals across `/oslc/projects/{id}/query`, `/resources/{uuid}`, `/dialogs/select`, and `/trs/*`; requires write permission for `POST /dialogs/create`.
-- **ALM CORS Proxy & Automation (`src/alm_proxy.rs`, `src/alm_automation.rs`)**: RBAC-gated Codebeamer/OSLC proxy (`/api/v1/alm/*`), HMAC-SHA256 webhooks, and distributed-lock-protected (`pg_advisory_lock`) scheduled sync.
+- **ALM CORS Proxy & Automation (`src/alm_proxy.rs`, `src/alm_automation.rs`)**: RBAC-gated Codebeamer/OSLC proxy (`/api/v1/alm/*`), webhooks authenticated by a mandatory HMAC-SHA256 signature, and distributed-lock-protected (`pg_advisory_lock`) scheduled sync.
 
 ## Quick Start
 ```bash
@@ -33,6 +33,20 @@ SYSSUR_OIDC_ISSUER=https://idp.example.com/realms/syssur \
 SYSSUR_OIDC_AUDIENCE=syssur-server \
 cargo run -p syssur-server
 ```
+
+## Security configuration
+Authentication is **off** unless an identity provider is configured, and every caller is then `Admin`. That is only appropriate on the default loopback address.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SYSSUR_ADDR` | `127.0.0.1:8090` | Listen address. |
+| `SYSSUR_AUTH_MODE` | `required` if an issuer, JWKS or JWT secret is set, otherwise `disabled` | `disabled`, `optional` or `required`. |
+| `SYSSUR_ALLOWED_ORIGINS` | empty | Comma-separated browser origins (such as `https://ratal.github.io`) allowed in addition to loopback and VS Code webviews. Other origins get `403`, including on WebSocket upgrades. On loopback without mandatory authentication, the `Host` header is checked too. |
+| `SYSSUR_ENABLE_NATIVE_EXECUTION` | `false` | Allows `Editor`s to run native FMU binaries and external solver scripts. Both execute caller-supplied code as the server's user. |
+| `SYSSUR_ALM_WEBHOOK_SECRET` | unset | HMAC secret for ALM webhooks. Webhooks are rejected without one. |
+
+- Running an FMU, evaluating a solver and resolving Git dependencies require the `Editor` role. Pass `project_id` in the request to use the caller's role on that project instead of their server-wide role.
+- Tokens in `?access_token=` are accepted only for WebSocket upgrades and embedded OSLC dialogs. Send `Authorization: Bearer` everywhere else.
 
 ## Testing
 ```bash

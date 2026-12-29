@@ -3,6 +3,7 @@ import http from "node:http";
 import test from "node:test";
 
 import { executeAlmHttpRequest, validateAlmUrl } from "../src/almFetchBridge.ts";
+import { buildWorkbenchCsp } from "../src/webviewCsp.ts";
 import { listCopilotModels, sendLmTurn, toLanguageModelMessages } from "../src/lmBridge.ts";
 import {
   byteOffsetToLineChar,
@@ -270,4 +271,20 @@ test("workspaceSync preserves model paths across multiple roots", () => {
   assert.equal(safeWorkspaceRelativePath("../outside.sysml"), undefined);
   assert.equal(safeWorkspaceRelativePath("/outside.sysml"), undefined);
   assert.equal(safeWorkspaceRelativePath("C:/outside.sysml"), undefined);
+});
+
+test("workbench CSP limits plain-text hosts and requires nonces for style blocks", () => {
+  const csp = buildWorkbenchCsp("vscode-resource:", "abc", [
+    "models.example.com",
+    "evil.example; script-src *",
+    "http://scheme.example",
+  ]);
+  const directives = new Map(csp.split("; ").map((d) => [d.split(" ")[0], d.split(" ").slice(1)]));
+  const connect = directives.get("connect-src");
+  assert.ok(connect.includes("ws://127.0.0.1:*"));
+  assert.ok(connect.includes("ws://models.example.com:*"));
+  assert.ok(!connect.includes("http:") && !connect.includes("ws:"));
+  assert.ok(!csp.includes("evil.example") && !csp.includes("scheme.example"));
+  assert.deepEqual(directives.get("script-src"), ["'nonce-abc'", "'wasm-unsafe-eval'"]);
+  assert.ok(!directives.get("style-src").includes("'unsafe-inline'"));
 });

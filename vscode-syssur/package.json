@@ -119,6 +119,15 @@
           "maximum": 300000,
           "description": "HTTP timeout in milliseconds for Codebeamer and OSLC requests proxied through VS Code."
         },
+        "syssur.network.allowedInsecureHosts": {
+          "type": "array",
+          "scope": "machine",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Hostnames (supports '*.example.com') the workbench may reach over unencrypted http:// or ws://. localhost is always allowed; https:// and wss:// are never restricted. Reopen the workbench after changing this."
+        },
         "syssur.copilot.preferredModelFamily": {
           "type": "string",
           "default": "",
@@ -158,14 +167,20 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "lint": "eslint src",
     "test": "node --test test/bridge.test.mjs",
     "vscode:prepublish": "npm run compile"
   },
-  "dependencies": {},
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.95.0",
-    "@vscode/vsce": "^3.2.0",
-    "typescript": "^5.7.0"
+    "@vscode/vsce": "^4.1.1",
+    "eslint": "^10.17.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.79.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.30"
   }
 }

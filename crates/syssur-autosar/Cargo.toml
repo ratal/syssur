@@ -1,8 +1,12 @@
 [package]
 name = "syssur-autosar"
+description = "AUTOSAR Classic and Adaptive ARXML export for SysML v2 models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true
@@ -11,6 +15,7 @@ workspace = true
 syssur-model = { workspace = true }
 autosar-data = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 syssur-lang = { workspace = true }

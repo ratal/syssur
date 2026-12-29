@@ -1,4 +1,4 @@
-use crate::{rbac, with_cors_and_identity, AppState, AuthenticatedUser};
+use crate::{rbac, with_identity, AppState, AuthenticatedUser};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -106,7 +106,7 @@ fn oslc_response(
     let h = resp.headers_mut();
     h.insert("oslc-core-version", HeaderValue::from_static("2.0"));
     h.insert(header::VARY, HeaderValue::from_static("Accept"));
-    with_cors_and_identity(resp, user)
+    with_identity(resp, user)
 }
 
 pub(crate) async fn load_project_files(
@@ -421,7 +421,7 @@ pub(crate) async fn get_oslc_query(
             };
             oslc_response(StatusCode::OK, ctype, body, &user)
         }
-        Err(err) => with_cors_and_identity(
+        Err(err) => with_identity(
             (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
             &user,
         ),
@@ -443,7 +443,7 @@ pub(crate) async fn get_oslc_resource(
             Some(xml) => {
                 oslc_response(StatusCode::OK, "application/x-oslc-compact+xml", xml, &user)
             }
-            None => with_cors_and_identity(
+            None => with_identity(
                 (StatusCode::NOT_FOUND, "Resource not found").into_response(),
                 &user,
             ),
@@ -459,7 +459,7 @@ pub(crate) async fn get_oslc_resource(
             };
             oslc_response(StatusCode::OK, ctype, body, &user)
         }
-        None => with_cors_and_identity(
+        None => with_identity(
             (StatusCode::NOT_FOUND, "Resource not found").into_response(),
             &user,
         ),
@@ -1054,7 +1054,7 @@ pub(crate) async fn post_oslc_creation_dialog(
                 error = %err,
                 "failed to load room for OSLC creation"
             );
-            return with_cors_and_identity(
+            return with_identity(
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({ "error": "room_load_failed", "message": err })),
@@ -1112,7 +1112,7 @@ pub(crate) async fn post_oslc_creation_dialog(
     )
     .await
     {
-        return with_cors_and_identity(
+        return with_identity(
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": err })),

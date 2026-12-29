@@ -5,7 +5,19 @@ use super::icons::{paint_icon, UiIcon};
 use super::theme::{paint_modal_backdrop, ThemeMode, ThemePalette};
 use crate::i18n::{tr, Locale, TextKey};
 use egui::{Align2, Color32, CornerRadius, Key, Order, RichText, ScrollArea, Stroke, TextEdit};
+use std::sync::Arc;
 use syssur_model::{DefinitionGraph, ElementId};
+
+/// Entries computed for one set of inputs, so an open palette does not rescan the model
+/// on every frame.
+#[derive(Clone, Debug)]
+struct CachedEntries {
+    query: String,
+    graph: Arc<DefinitionGraph>,
+    locale: Locale,
+    theme: ThemeMode,
+    entries: Arc<[PaletteEntry]>,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CommandPaletteState {
@@ -15,6 +27,7 @@ pub(crate) struct CommandPaletteState {
     pub(crate) just_opened: bool,
     pub(crate) opened_frame: u64,
     pub(crate) focus_requests_left: u8,
+    cached: Option<CachedEntries>,
 }
 
 impl CommandPaletteState {
@@ -30,6 +43,34 @@ impl CommandPaletteState {
         self.open = false;
         self.just_opened = false;
         self.focus_requests_left = 0;
+        self.cached = None;
+    }
+
+    fn entries(
+        &mut self,
+        graph: &Arc<DefinitionGraph>,
+        locale: Locale,
+        theme: ThemeMode,
+    ) -> Arc<[PaletteEntry]> {
+        if let Some(cached) = self.cached.as_ref().filter(|cached| {
+            Arc::ptr_eq(&cached.graph, graph)
+                && cached.query == self.query
+                && cached.locale == locale
+                && cached.theme == theme
+        }) {
+            return Arc::clone(&cached.entries);
+        }
+        let palette = ThemePalette::for_mode(theme);
+        let entries: Arc<[PaletteEntry]> =
+            build_palette_entries(&self.query, graph, locale, &palette).into();
+        self.cached = Some(CachedEntries {
+            query: self.query.clone(),
+            graph: Arc::clone(graph),
+            locale,
+            theme,
+            entries: Arc::clone(&entries),
+        });
+        entries
     }
 }
 
@@ -307,7 +348,7 @@ pub(crate) fn build_palette_entries(
 pub(crate) fn show_command_palette(
     ctx: &egui::Context,
     state: &mut CommandPaletteState,
-    graph: &DefinitionGraph,
+    graph: &Arc<DefinitionGraph>,
     locale: Locale,
     theme: ThemeMode,
 ) -> Option<PaletteOutcome> {
@@ -343,7 +384,7 @@ pub(crate) fn show_command_palette(
             }
         });
 
-    let mut entries = build_palette_entries(&state.query, graph, locale, &palette);
+    let entries = state.entries(graph, locale, theme);
     if entries.is_empty() {
         state.selected_idx = 0;
     } else {
@@ -482,7 +523,7 @@ pub(crate) fn show_command_palette(
         });
 
     if enter_pressed && chosen.is_none() && !entries.is_empty() {
-        chosen = Some(entries.swap_remove(state.selected_idx).outcome);
+        chosen = Some(entries[state.selected_idx].outcome.clone());
     }
 
     if chosen.is_some() {
@@ -539,11 +580,36 @@ package Rover {
     }
 
     #[test]
+    fn entries_are_reused_until_the_query_or_graph_changes() {
+        let parse = |src: &str| {
+            let files = std::collections::BTreeMap::from([("a.sysml".into(), src.into())]);
+            Arc::new(SysmlEngine::parse_workspace(&files).graph)
+        };
+        let before = parse("package P { part def Wheel; }\n");
+        let after = parse("package P { part def Wheel; part def WheelHub; }\n");
+        let mut state = CommandPaletteState {
+            query: "wheel".into(),
+            ..CommandPaletteState::default()
+        };
+
+        let first = state.entries(&before, Locale::En, ThemeMode::Light);
+        let again = state.entries(&before, Locale::En, ThemeMode::Light);
+        assert!(Arc::ptr_eq(&first, &again));
+
+        let updated = state.entries(&after, Locale::En, ThemeMode::Light);
+        assert!(updated.iter().any(|e| e.title == "WheelHub"));
+
+        state.query = "wheelhub".into();
+        let narrowed = state.entries(&after, Locale::En, ThemeMode::Light);
+        assert!(!narrowed.iter().any(|e| e.title == "Wheel"));
+    }
+
+    #[test]
     fn command_palette_stays_open_when_opened_by_click_and_closes_on_outside_click_or_escape() {
         let src = "package Rover { part def Powertrain; }\n";
         let files = std::collections::BTreeMap::from([("rover.sysml".into(), src.into())]);
         let parsed = SysmlEngine::parse_workspace(&files);
-        let graph = &parsed.graph;
+        let graph = &Arc::new(parsed.graph);
 
         let ctx = egui::Context::default();
         let mut state = CommandPaletteState::default();

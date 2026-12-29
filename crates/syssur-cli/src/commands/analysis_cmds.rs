@@ -558,7 +558,7 @@ pub(crate) fn run_sim_command(
                     step_size_s: dt,
                     parameters: BTreeMap::new(),
                 };
-                match syssur_sim::fmi::run_fmu_bytes_typed(&bytes, &cfg) {
+                match syssur_sim::fmi::run_fmu_bytes(&bytes, &cfg) {
                     Ok(res) => {
                         if let Some(dest) = out {
                             if let Err(e) = std::fs::write(&dest, res.series.to_csv()) {
