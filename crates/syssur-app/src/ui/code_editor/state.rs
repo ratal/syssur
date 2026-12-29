@@ -1,5 +1,6 @@
+use super::folding::FoldKey;
 use super::sticky_scroll::StickyScope;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_lang::completion::CompletionItem;
 use syssur_lang::highlight::HighlightSpan;
 
@@ -11,6 +12,8 @@ pub struct CodeEditorState {
     pub cached_sticky_file: String,
     pub cached_sticky_hash: u64,
     pub cached_sticky_scopes: Vec<StickyScope>,
+    pub(super) folded_hashes: BTreeMap<String, u64>,
+    pub(super) folded_scopes: BTreeMap<String, BTreeSet<FoldKey>>,
     pub pending_jump: Option<(String, usize, usize)>,
     pub ac_open: bool,
     pub ac_selected: usize,
@@ -28,6 +31,59 @@ pub struct CodeEditorState {
 }
 
 impl CodeEditorState {
+    pub(super) fn reconcile_folds(
+        &mut self,
+        file: &str,
+        hash: u64,
+        scopes: &[StickyScope],
+    ) -> bool {
+        let hash_changed = self.folded_hashes.insert(file.to_string(), hash) != Some(hash);
+        let valid: BTreeSet<FoldKey> = scopes.iter().map(FoldKey::from_scope).collect();
+        let folded = self.folded_scopes.entry(file.to_string()).or_default();
+        let before = folded.clone();
+        if hash_changed {
+            folded.clear();
+        } else {
+            folded.retain(|key| valid.contains(key));
+        }
+        before != *folded
+    }
+
+    pub(super) fn folded_keys(&self, file: &str) -> BTreeSet<FoldKey> {
+        self.folded_scopes.get(file).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn toggle_fold(&mut self, file: &str, key: FoldKey) {
+        let folded = self.folded_scopes.entry(file.to_string()).or_default();
+        if !folded.insert(key) {
+            folded.remove(&key);
+        }
+    }
+
+    pub(super) fn expand_folds_containing_line(
+        &mut self,
+        file: &str,
+        scopes: &[StickyScope],
+        line: usize,
+    ) -> bool {
+        let Some(folded) = self.folded_scopes.get_mut(file) else {
+            return false;
+        };
+        let old_len = folded.len();
+        folded.retain(|key| {
+            !scopes.iter().any(|scope| {
+                FoldKey::from_scope(scope) == *key
+                    && line >= scope.header_line
+                    && line <= scope.close_line
+            })
+        });
+        old_len != folded.len()
+    }
+
+    pub(super) fn clear_folds(&mut self, file: &str) {
+        self.folded_scopes.remove(file);
+    }
+
     pub(super) fn reconcile_recent_files(&mut self, files: &[String], active_file: &str) {
         let available: BTreeSet<&str> = files.iter().map(String::as_str).collect();
         self.recent_files

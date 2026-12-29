@@ -1,6 +1,7 @@
 //! Modular SysML v2 code editor.
 
 mod files;
+mod folding;
 mod state;
 mod tab;
 mod text;
@@ -28,6 +29,8 @@ use text::format_diagnostic_line;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use folding::FoldKey;
+    use sticky_scroll::compute_sticky_scopes;
     use syssur_collab::ProjectCollab;
     use syssur_model::{DiagnosticItem, DiagnosticSeverity};
 
@@ -90,6 +93,23 @@ mod tests {
         );
         assert!(!state.recent_files.contains(&"deleted.sysml".to_string()));
         assert_eq!(state.recent_files.len(), files.len());
+    }
+
+    #[test]
+    fn folded_ranges_persist_until_source_changes() {
+        let source = "package Demo {\n    part child;\n}\n";
+        let scopes = compute_sticky_scopes(source);
+        let key = FoldKey::from_scope(&scopes[0]);
+        let mut state = CodeEditorState::default();
+
+        assert!(!state.reconcile_folds("demo.sysml", 1, &scopes));
+        state.toggle_fold("demo.sysml", key);
+        assert!(state.folded_keys("demo.sysml").contains(&key));
+        assert!(!state.reconcile_folds("demo.sysml", 1, &scopes));
+        assert!(state.folded_keys("demo.sysml").contains(&key));
+
+        assert!(state.reconcile_folds("demo.sysml", 2, &scopes));
+        assert!(state.folded_keys("demo.sysml").is_empty());
     }
 
     #[test]

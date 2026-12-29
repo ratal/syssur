@@ -146,6 +146,7 @@ pub struct CodeLayoutStyle<'a> {
     pub default_fg: Color32,
     pub dark_mode: bool,
     pub wrap_width: f32,
+    pub line_height: f32,
 }
 
 /// Builds a `LayoutJob` composing syntax highlight spans, diagnostic underlines, and search matches.
@@ -162,6 +163,7 @@ pub fn build_code_layout_job(
         default_fg,
         dark_mode,
         wrap_width,
+        line_height,
     } = *style;
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
@@ -277,6 +279,7 @@ pub fn build_code_layout_job(
                 background: bg,
                 italics,
                 underline,
+                line_height: Some(line_height),
                 ..Default::default()
             },
         );
@@ -316,6 +319,7 @@ mod tests {
                 default_fg: Color32::WHITE,
                 dark_mode: true,
                 wrap_width: f32::INFINITY,
+                line_height: 18.0,
             },
         );
         assert_eq!(job.text, src);
@@ -336,6 +340,10 @@ mod tests {
             .sections
             .iter()
             .any(|s| s.format.background != Color32::TRANSPARENT));
+        assert!(job
+            .sections
+            .iter()
+            .all(|section| section.format.line_height == Some(18.0)));
     }
 
     #[test]

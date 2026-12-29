@@ -23,6 +23,8 @@ pub struct StickyScope {
     pub open_line: usize,
     /// 1-based line number containing the matching `}`.
     pub close_line: usize,
+    /// Byte offset of the matching `}`, or `None` for an unclosed scope.
+    pub close_byte: Option<usize>,
     /// Zero-based brace nesting depth.
     pub depth: usize,
 }
@@ -43,7 +45,7 @@ enum LexState {
     SingleQuote,
 }
 
-fn line_byte_ranges(src: &str) -> Vec<(usize, usize)> {
+pub(super) fn line_byte_ranges(src: &str) -> Vec<(usize, usize)> {
     let bytes = src.as_bytes();
     let mut ranges = Vec::new();
     let mut start = 0usize;
@@ -152,6 +154,7 @@ pub fn compute_sticky_scopes(src: &str) -> Vec<StickyScope> {
                                         header_byte_end: he,
                                         open_line,
                                         close_line: line,
+                                        close_byte: Some(i),
                                         depth,
                                     });
                                 }
@@ -223,6 +226,7 @@ pub fn compute_sticky_scopes(src: &str) -> Vec<StickyScope> {
                         header_byte_end: he,
                         open_line,
                         close_line: total_lines,
+                        close_byte: None,
                         depth,
                     });
                 }
@@ -287,6 +291,7 @@ pub struct StickyOverlayParams<'a> {
     pub display_file: &'a str,
     pub text: &'a str,
     pub scopes: &'a [StickyScope],
+    pub line_numbers: &'a [usize],
     pub syntax_spans: Option<&'a [HighlightSpan]>,
     pub line_sevs: &'a BTreeMap<usize, DiagnosticSeverity>,
     pub viewport: Rect,
@@ -294,6 +299,7 @@ pub struct StickyOverlayParams<'a> {
     pub code_origin_y: f32,
     pub row_h: f32,
     pub gutter_w: f32,
+    pub fold_gutter_w: f32,
     pub show_line_numbers: bool,
     pub mono_font: &'a FontId,
     pub default_fg: Color32,
@@ -308,14 +314,19 @@ fn clamp_char_boundary(src: &str, idx: usize) -> usize {
     pos
 }
 
+struct StickyLineStyle<'a> {
+    syntax_spans: Option<&'a [HighlightSpan]>,
+    mono_font: &'a FontId,
+    default_fg: Color32,
+    dark_mode: bool,
+    line_height: f32,
+}
+
 fn build_sticky_line_job(
     full_text: &str,
     line_start: usize,
     line_end: usize,
-    syntax_spans: Option<&[HighlightSpan]>,
-    mono_font: &FontId,
-    default_fg: Color32,
-    dark_mode: bool,
+    style: &StickyLineStyle<'_>,
 ) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
@@ -328,13 +339,14 @@ fn build_sticky_line_job(
         return job;
     }
 
-    let Some(spans) = syntax_spans else {
+    let Some(spans) = style.syntax_spans else {
         job.append(
             line_str,
             0.0,
             TextFormat {
-                font_id: mono_font.clone(),
-                color: default_fg,
+                font_id: style.mono_font.clone(),
+                color: style.default_fg,
+                line_height: Some(style.line_height),
                 ..Default::default()
             },
         );
@@ -357,21 +369,23 @@ fn build_sticky_line_job(
                 &line_str[cursor..a],
                 0.0,
                 TextFormat {
-                    font_id: mono_font.clone(),
-                    color: default_fg,
+                    font_id: style.mono_font.clone(),
+                    color: style.default_fg,
+                    line_height: Some(style.line_height),
                     ..Default::default()
                 },
             );
         }
         if a < b {
-            let (fg, italics) = color_for_kind(sp.kind, dark_mode, default_fg);
+            let (fg, italics) = color_for_kind(sp.kind, style.dark_mode, style.default_fg);
             job.append(
                 &line_str[a..b],
                 0.0,
                 TextFormat {
-                    font_id: mono_font.clone(),
+                    font_id: style.mono_font.clone(),
                     color: fg,
                     italics,
+                    line_height: Some(style.line_height),
                     ..Default::default()
                 },
             );
@@ -383,8 +397,9 @@ fn build_sticky_line_job(
             &line_str[cursor..line_len],
             0.0,
             TextFormat {
-                font_id: mono_font.clone(),
-                color: default_fg,
+                font_id: style.mono_font.clone(),
+                color: style.default_fg,
+                line_height: Some(style.line_height),
                 ..Default::default()
             },
         );
@@ -440,6 +455,7 @@ pub fn paint_sticky_scroll_overlay<'a>(
     };
 
     let code_left = viewport.left() + params.gutter_w;
+    let font_row_h = ui.fonts_mut(|fonts| fonts.row_height(params.mono_font));
     let mut prev_bottom = viewport.top();
     let mut clicked: Option<&'a StickyScope> = None;
     let mut stack_bottom = viewport.top();
@@ -491,7 +507,12 @@ pub fn paint_sticky_scroll_overlay<'a>(
                 ],
                 Stroke::new(1.0, border_col),
             );
-            if let Some(&sev) = params.line_sevs.get(&entry.scope.header_line) {
+            let source_line = params
+                .line_numbers
+                .get(entry.scope.header_line.saturating_sub(1))
+                .copied()
+                .unwrap_or(entry.scope.header_line);
+            if let Some(&sev) = params.line_sevs.get(&source_line) {
                 row_painter.circle_filled(
                     Pos2::new(viewport.left() + 7.0, row_top + row_h * 0.5),
                     3.2,
@@ -499,9 +520,12 @@ pub fn paint_sticky_scroll_overlay<'a>(
                 );
             }
             row_painter.text(
-                Pos2::new(code_left - 6.0, row_top),
+                Pos2::new(
+                    code_left - params.fold_gutter_w - 6.0,
+                    row_top + (params.row_h - font_row_h).max(0.0) * 0.5,
+                ),
                 Align2::RIGHT_TOP,
-                format!("{}", entry.scope.header_line),
+                format!("{source_line}"),
                 params.mono_font.clone(),
                 num_color,
             );
@@ -515,10 +539,13 @@ pub fn paint_sticky_scroll_overlay<'a>(
             params.text,
             entry.scope.header_byte_start,
             entry.scope.header_byte_end,
-            params.syntax_spans,
-            params.mono_font,
-            params.default_fg,
-            params.dark_mode,
+            &StickyLineStyle {
+                syntax_spans: params.syntax_spans,
+                mono_font: params.mono_font,
+                default_fg: params.default_fg,
+                dark_mode: params.dark_mode,
+                line_height: params.row_h,
+            },
         );
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         ui.painter().with_clip_rect(code_clip).galley(
@@ -617,6 +644,7 @@ package Demo {
                 header_byte_end: 10,
                 open_line: 1,
                 close_line: 40,
+                close_byte: Some(10),
                 depth: 0,
             },
             StickyScope {
@@ -625,6 +653,7 @@ package Demo {
                 header_byte_end: 20,
                 open_line: 2,
                 close_line: 20,
+                close_byte: Some(20),
                 depth: 1,
             },
             StickyScope {
@@ -633,6 +662,7 @@ package Demo {
                 header_byte_end: 30,
                 open_line: 3,
                 close_line: 10,
+                close_byte: Some(30),
                 depth: 2,
             },
         ];
