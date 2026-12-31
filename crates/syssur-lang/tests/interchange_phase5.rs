@@ -10,6 +10,13 @@ use syssur_lang::interchange::{
 };
 use syssur_lang::SysmlEngine;
 
+use std::sync::OnceLock;
+
+fn cached_canonical_standard_library() -> &'static syssur_model::CanonicalModel {
+    static PREPARED: OnceLock<syssur_model::CanonicalModel> = OnceLock::new();
+    PREPARED.get_or_init(|| canonical_standard_library().expect("emit pinned standard library"))
+}
+
 fn release_dir() -> PathBuf {
     std::env::var_os("SYSSUR_OMG_RELEASE_DIR")
         .map(PathBuf::from)
@@ -305,7 +312,7 @@ fn official_representative_xmi_and_text_are_semantically_compatible() {
         "Systems Library/Parts",
         "Domain Libraries/Quantities and Units/ISQ",
     ];
-    let prepared = canonical_standard_library().expect("emit pinned standard library");
+    let prepared = cached_canonical_standard_library();
     for relative in representatives {
         let extension = if relative.starts_with("Kernel") {
             "kermlx"
@@ -347,7 +354,7 @@ fn official_representative_xmi_and_text_are_semantically_compatible() {
                 "{relative}: remaining toolkit/XMI UUID blocker: {missing_named}/{named} named elements missing"
             );
         }
-        if let Err(blocker) = canonical_models_equivalent(&reference, &prepared) {
+        if let Err(blocker) = canonical_models_equivalent(&reference, prepared) {
             assert!(
                 blocker.contains("ownedRelatedElement")
                     || blocker.contains("owned relationship")
@@ -377,8 +384,8 @@ fn normative_uuid_rule_matches_published_standard_ids() {
         normative_library_uuid("ScalarValues::Real", true),
         "14c0aa22-5489-59b5-b438-ded26e83ba31"
     );
-    let prepared = canonical_standard_library().expect("emit pinned standard library");
-    let drift = validate_normative_library_uuids(&prepared, false)
+    let prepared = cached_canonical_standard_library();
+    let drift = validate_normative_library_uuids(prepared, false)
         .expect_err("non-normative UUID drift must be rejected");
     assert!(
         drift.contains("Normative UUID drift"),

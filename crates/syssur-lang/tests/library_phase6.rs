@@ -15,6 +15,19 @@ use syssur_lang::{
 };
 use syssur_model::CanonicalModel;
 
+use std::sync::OnceLock;
+
+fn cached_canonical_standard_library() -> &'static CanonicalModel {
+    static PREPARED: OnceLock<CanonicalModel> = OnceLock::new();
+    PREPARED.get_or_init(|| canonical_standard_library().expect("prepared canonical library"))
+}
+
+fn cached_canonical_official_standard_library() -> &'static CanonicalModel {
+    static OFFICIAL: OnceLock<CanonicalModel> = OnceLock::new();
+    OFFICIAL
+        .get_or_init(|| canonical_official_standard_library().expect("official canonical library"))
+}
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -239,23 +252,23 @@ fn official_uuid_roots_and_ambient_blocker_are_exact() {
         return;
     }
 
-    let official = canonical_official_standard_library().expect("official canonical library");
-    let prepared = canonical_standard_library().expect("prepared canonical library");
+    let official = cached_canonical_official_standard_library();
+    let prepared = cached_canonical_standard_library();
     let blockers: Value = serde_json::from_slice(
         &std::fs::read(repo_root().join("tools/omg-conformance/library_phase6_blockers.json"))
             .expect("read pinned Phase 6 blocker registry"),
     )
     .expect("parse pinned Phase 6 blocker registry");
     assert_eq!(
-        canonical_models_equivalent(&official, &prepared)
+        canonical_models_equivalent(official, prepared)
             .err()
             .as_deref(),
         blockers["official_prepared_canonical_blocker"].as_str(),
         "pinned prepared-library canonical blocker changed"
     );
 
-    let official_names = model_by_qualified_name(&official);
-    let prepared_names = model_by_qualified_name(&prepared);
+    let official_names = model_by_qualified_name(official);
+    let prepared_names = model_by_qualified_name(prepared);
     for (name, elements) in &official_names {
         let actual = prepared_names
             .get(name)
@@ -339,22 +352,6 @@ fn all_text_xmi_and_kpar_pathways_have_an_exact_blocker_report() {
     if !release.join("sysml.library").is_dir() {
         return;
     }
-
-    let prepared = canonical_standard_library().expect("prepared canonical library");
-    let base_root = release.join("sysml.library.xmi");
-    let implied_root = release.join("sysml.library.xmi.implied");
-    let base_paths = official_xmi_files("sysml.library.xmi");
-    let implied_paths = official_xmi_files("sysml.library.xmi.implied");
-    assert_eq!(base_paths.len(), 94);
-    assert_eq!(implied_paths.len(), 94);
-    let base_xmi: Vec<_> = base_paths
-        .iter()
-        .map(|path| inspect_xmi(path, &base_root, &prepared))
-        .collect();
-    let implied_xmi: Vec<_> = implied_paths
-        .iter()
-        .map(|path| inspect_xmi(path, &implied_root, &prepared))
-        .collect();
 
     let text_by_project: BTreeMap<String, BTreeMap<String, String>> = stdlib_catalog()
         .iter()
@@ -452,11 +449,29 @@ fn all_text_xmi_and_kpar_pathways_have_an_exact_blocker_report() {
         })
         .collect();
     assert_eq!(seen_kpar_sources, expected_kpar_sources);
-    let official = canonical_official_standard_library().expect("official canonical library");
-    let from_kpars =
-        canonical_library_from_sources(&all_kpar_sources).expect("canonicalize official KPARs");
-    canonical_models_equivalent(&official, &from_kpars)
-        .expect("official KPAR union is not canonically equivalent to official text");
+    let official = cached_canonical_official_standard_library();
+    {
+        let from_kpars =
+            canonical_library_from_sources(&all_kpar_sources).expect("canonicalize official KPARs");
+        canonical_models_equivalent(official, &from_kpars)
+            .expect("official KPAR union is not canonically equivalent to official text");
+    }
+
+    let prepared = cached_canonical_standard_library();
+    let base_root = release.join("sysml.library.xmi");
+    let implied_root = release.join("sysml.library.xmi.implied");
+    let base_paths = official_xmi_files("sysml.library.xmi");
+    let implied_paths = official_xmi_files("sysml.library.xmi.implied");
+    assert_eq!(base_paths.len(), 94);
+    assert_eq!(implied_paths.len(), 94);
+    let base_xmi: Vec<_> = base_paths
+        .iter()
+        .map(|path| inspect_xmi(path, &base_root, prepared))
+        .collect();
+    let implied_xmi: Vec<_> = implied_paths
+        .iter()
+        .map(|path| inspect_xmi(path, &implied_root, prepared))
+        .collect();
 
     let report = Phase6Report {
         release_revision: git_revision(&release),
@@ -471,8 +486,7 @@ fn all_text_xmi_and_kpar_pathways_have_an_exact_blocker_report() {
             .into_iter()
             .map(|diagnostic| diagnostic.message)
             .collect(),
-        official_prepared_canonical_blocker: canonical_models_equivalent(&official, &prepared)
-            .err(),
+        official_prepared_canonical_blocker: canonical_models_equivalent(official, prepared).err(),
         base_xmi,
         implied_xmi,
         kpar_blockers,

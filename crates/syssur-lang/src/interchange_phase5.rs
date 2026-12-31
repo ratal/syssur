@@ -3,8 +3,8 @@ use crate::{canonical, prepared_standard_library};
 use roxmltree::{Document, Node};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use sysmlv2_model::full::{library_to_full_json_with_units, EmissionPolicy};
-use sysmlv2_model::json::ClosurePolicy;
+use sysmlv2_model::full::{resolved_compact_to_full_json_text, EmissionPolicy, TextLayout};
+use sysmlv2_model::json::{library_to_compact_json_with_units, ClosurePolicy, ResolvedModel};
 use sysmlv2_model::model::Model;
 use syssur_model::{
     CanonicalMetaclassSpec, CanonicalModel, CanonicalPropertyKind, CanonicalPropertySpec,
@@ -191,7 +191,7 @@ pub fn canonical_to_interchange_json(model: &CanonicalModel, full: bool) -> Resu
         let mut row = Map::new();
         row.insert("@id".into(), Value::String(element.id.clone()));
         row.insert("@type".into(), Value::String(element.metaclass.clone()));
-        for (property, value) in &element.full_json {
+        for (property, value) in element.full_json_map().iter() {
             if matches!(property.as_str(), "@id" | "@type" | "isImplied") {
                 continue;
             }
@@ -229,20 +229,30 @@ pub fn compact_json_for_lift(value: &Value) -> Result<Value, String> {
 
 pub fn canonical_standard_library() -> Result<CanonicalModel, String> {
     run_with_large_stack(|| {
-        let mut model = Model::new();
-        prepared_standard_library()
-            .clone()
-            .install(&mut model)
-            .map_err(|error| format!("Failed to install standard library: {error}"))?;
-        let policy = EmissionPolicy {
-            closures: ClosurePolicy::Closure {
-                include_implied: true,
-            },
-            ..EmissionPolicy::default()
+        let json = {
+            let mut model = Model::new();
+            prepared_standard_library()
+                .clone()
+                .install(&mut model)
+                .map_err(|error| format!("Failed to install standard library: {error}"))?;
+            let (compact, _units) = library_to_compact_json_with_units(&model);
+            let resolved = ResolvedModel::build(&model);
+            let policy = EmissionPolicy {
+                closures: ClosurePolicy::Closure {
+                    include_implied: true,
+                },
+                ..EmissionPolicy::default()
+            };
+            resolved_compact_to_full_json_text(
+                resolved,
+                &model,
+                compact,
+                policy,
+                TextLayout::Compact,
+            )
+            .map_err(|error| format!("Failed to emit standard library: {error}"))?
         };
-        let (full, _) = library_to_full_json_with_units(&model, policy)
-            .map_err(|error| format!("Failed to emit standard library: {error}"))?;
-        Ok(canonical::from_full_json(&full))
+        canonical::from_full_json_str_light(&json)
     })
 }
 
@@ -368,7 +378,9 @@ pub fn canonical_models_equivalent(
         {
             return Err(format!("Element `{id}` identity differs"));
         }
-        for (property, expected_value) in &expected.full_json {
+        let expected_json = expected.full_json_map();
+        let actual_json = actual.full_json_map();
+        for (property, expected_value) in expected_json.iter() {
             if matches!(
                 property.as_str(),
                 "@id" | "@type" | "elementId" | "owner" | "owningRelationship"
@@ -376,8 +388,7 @@ pub fn canonical_models_equivalent(
                 continue;
             }
             if property == "ownedRelationship" {
-                let actual_owned: Vec<_> = actual
-                    .full_json
+                let actual_owned: Vec<_> = actual_json
                     .get(property)
                     .into_iter()
                     .flat_map(reference_ids)
@@ -399,7 +410,7 @@ pub fn canonical_models_equivalent(
                 }
                 continue;
             }
-            let Some(actual_value) = actual.full_json.get(property) else {
+            let Some(actual_value) = actual_json.get(property) else {
                 if expected_value.is_null()
                     || expected_value == &Value::Bool(false)
                     || expected_value.as_array().is_some_and(Vec::is_empty)
@@ -901,7 +912,7 @@ pub fn xmi_to_compact(xml: &str) -> Result<Value, String> {
     let model = import_xmi_canonical(xml)?;
     let mut rows = Vec::new();
     for element in model.elements.values() {
-        rows.push(Value::Object(element.full_json.clone()));
+        rows.push(Value::Object(element.full_json_map().into_owned()));
     }
     Ok(Value::Array(rows))
 }

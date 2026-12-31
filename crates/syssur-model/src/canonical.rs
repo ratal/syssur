@@ -131,6 +131,8 @@ pub struct CanonicalElement {
     pub source_span: Option<CanonicalSourceSpan>,
     #[serde(default)]
     pub full_json: Map<String, Value>,
+    #[serde(skip)]
+    pub raw_full_json: Option<String>,
 }
 
 impl CanonicalElement {
@@ -157,6 +159,7 @@ impl CanonicalElement {
             synthetic: true,
             source_span: None,
             full_json,
+            raw_full_json: None,
         }
     }
 
@@ -860,6 +863,60 @@ impl CanonicalModel {
         model
     }
 
+    /// Streams a full-form JSON element array without keeping `Value::Array`,
+    /// `properties`, or `references` in memory (avoids ~4x RSS on the stdlib).
+    pub fn from_full_json_str_light(json: &str) -> Result<Self, serde_json::Error> {
+        use serde::de::{Deserializer, SeqAccess, Visitor};
+        struct ModelVisitor;
+        impl<'de> Visitor<'de> for ModelVisitor {
+            type Value = CanonicalModel;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON array of element objects")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut model = CanonicalModel::default();
+                while let Some(object) = seq.next_element::<Map<String, Value>>()? {
+                    let Some(id) = object.get("@id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let metaclass = object
+                        .get("@type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Element");
+                    let mut element = CanonicalElement::new(id, metaclass);
+                    element.name = object
+                        .get("declaredName")
+                        .or_else(|| object.get("name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    element.qualified_name = object
+                        .get("qualifiedName")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    element.owner = first_reference(object.get("owner"));
+                    element.owning_relationship = first_reference(object.get("owningRelationship"));
+                    element.owned_relationships = reference_ids(object.get("ownedRelationship"));
+                    element.owned_related_elements =
+                        reference_ids(object.get("ownedRelatedElement"));
+                    element.implied = object
+                        .get("isImplied")
+                        .or_else(|| object.get("isImpliedIncluded"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    element.synthetic = element.name.is_none();
+                    element.relationship_endpoints =
+                        collect_relationship_endpoints_from_object(&object);
+                    element.full_json.clear();
+                    element.raw_full_json =
+                        Some(serde_json::to_string(&object).map_err(serde::de::Error::custom)?);
+                    model.elements.insert(element.id.clone(), element);
+                }
+                Ok(model)
+            }
+        }
+        serde_json::Deserializer::from_str(json).deserialize_seq(ModelVisitor)
+    }
+
     fn property_spec_for(
         &self,
         id: &str,
@@ -896,9 +953,22 @@ impl CanonicalModel {
 }
 
 impl CanonicalElement {
+    pub fn full_json_map(&self) -> std::borrow::Cow<'_, Map<String, Value>> {
+        if !self.full_json.is_empty() {
+            std::borrow::Cow::Borrowed(&self.full_json)
+        } else if let Some(raw) = &self.raw_full_json {
+            std::borrow::Cow::Owned(
+                serde_json::from_str::<Map<String, Value>>(raw).unwrap_or_default(),
+            )
+        } else {
+            std::borrow::Cow::Borrowed(&self.full_json)
+        }
+    }
+
     pub fn refresh_full_json(&mut self) {
         self.references = collect_property_references(&self.properties);
         self.relationship_endpoints = collect_relationship_endpoints(&self.properties);
+        self.raw_full_json = None;
         self.full_json.clear();
         self.full_json.insert("@id".into(), json!(self.id.clone()));
         self.full_json
@@ -1607,5 +1677,43 @@ mod tests {
         assert!(model.is_visible_from("private", "child"));
         assert!(!model.is_visible_from("private", "outside"));
         assert!(model.is_visible_from("public", "outside"));
+    }
+
+    #[test]
+    fn from_full_json_str_light_matches_from_full_json_core_fields() {
+        let payload = json!([
+            {"@id":"pkg","@type":"Package","declaredName":"Pkg","qualifiedName":"Pkg","ownedRelationship":[{"@id":"m1"}]},
+            {"@id":"m1","@type":"OwningMembership","owner":{"@id":"pkg"},"ownedRelatedElement":{"@id":"p1"},"isImplied":true},
+            {"@id":"p1","@type":"PartDefinition","declaredName":"P1","qualifiedName":"Pkg::P1","owningRelationship":{"@id":"m1"}},
+            {"@id":"t1","@type":"FeatureTyping","owner":{"@id":"p1"},"typedFeature":{"@id":"p1"},"type":{"@id":"pkg"}}
+        ]);
+        let full = CanonicalModel::from_full_json(&payload);
+        let light = CanonicalModel::from_full_json_str_light(&payload.to_string()).unwrap();
+        assert_eq!(full.elements.len(), light.elements.len());
+        for (id, expected) in &full.elements {
+            let actual = &light.elements[id];
+            assert_eq!(actual.id, expected.id);
+            assert_eq!(actual.metaclass, expected.metaclass);
+            assert_eq!(actual.name, expected.name);
+            assert_eq!(actual.qualified_name, expected.qualified_name);
+            assert_eq!(actual.owner, expected.owner);
+            assert_eq!(actual.owning_relationship, expected.owning_relationship);
+            assert_eq!(actual.owned_relationships, expected.owned_relationships);
+            assert_eq!(
+                actual.owned_related_elements,
+                expected.owned_related_elements
+            );
+            assert_eq!(actual.implied, expected.implied);
+            assert_eq!(actual.synthetic, expected.synthetic);
+            assert_eq!(
+                actual.relationship_endpoints,
+                expected.relationship_endpoints
+            );
+            assert_eq!(actual.full_json_map().as_ref(), &expected.full_json);
+            assert!(actual.full_json.is_empty());
+            assert!(actual.raw_full_json.is_some());
+            assert!(actual.properties.is_empty());
+            assert!(actual.references.is_empty());
+        }
     }
 }

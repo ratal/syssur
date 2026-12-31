@@ -3,16 +3,15 @@
 use roxmltree::{Document, Node};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use sysmlv2_model::{
-    full::{library_to_full_json_with_units, EmissionPolicy},
-    json::ClosurePolicy,
+    full::{resolved_compact_to_full_json_text, EmissionPolicy, TextLayout},
+    json::{library_to_compact_json_with_units, ClosurePolicy, ResolvedModel},
     model::Model,
 };
-use syssur_lang::{canonical_model_from_full_json, install_prepared_stdlib};
-use syssur_model::CanonicalModel;
+use syssur_lang::install_prepared_stdlib;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -558,116 +557,40 @@ fn normalize_xmi_files(base: &Path) -> (Vec<String>, NormalizedFacts) {
     (files, facts)
 }
 
-fn normalize_full_json(full: &Value) -> NormalizedFacts {
-    let rows = full
-        .as_array()
-        .expect("toolkit library full JSON must be an element array");
-    let by_id: BTreeMap<&str, &Value> = rows
-        .iter()
-        .filter_map(|row| row.get("@id").and_then(Value::as_str).map(|id| (id, row)))
-        .collect();
-    let scoped: BTreeSet<String> = by_id.keys().map(|id| (*id).to_string()).collect();
-    let semantic_owner = |id: &str| -> Option<String> {
-        let row = *by_id.get(id)?;
-        let direct = json_refs(row, "owner").into_iter().next();
-        direct.or_else(|| {
-            let relationship = json_refs(row, "owningRelationship").into_iter().next()?;
-            by_id
-                .get(relationship.as_str())
-                .and_then(|row| json_refs(row, "owner").into_iter().next())
-        })
-    };
+fn normalize_full_json_str(full_json: &str) -> NormalizedFacts {
+    use serde::de::{Deserializer, SeqAccess, Visitor};
 
-    let mut facts = NormalizedFacts::default();
-    for row in rows {
-        let Some(id) = row.get("@id").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(metaclass) = row.get("@type").and_then(Value::as_str) else {
-            continue;
-        };
-        let declared_name = row.get("declaredName").and_then(Value::as_str);
-        if let Some(name) = declared_name {
-            let qualified_name = row
-                .get("qualifiedName")
-                .and_then(Value::as_str)
-                .unwrap_or(name)
-                .to_string();
-            let mut properties: BTreeMap<String, String> = row
-                .as_object()
-                .expect("full JSON row is an object")
-                .iter()
-                .filter(|(property, _)| {
-                    !property.starts_with('@')
-                        && !matches!(
-                            property.as_str(),
-                            "elementId"
-                                | "declaredName"
-                                | "declaredShortName"
-                                | "name"
-                                | "qualifiedName"
-                        )
-                })
-                .filter_map(|(property, value)| {
-                    json_scalar(value).map(|value| (property.clone(), value))
-                })
-                .collect();
-            if let Some(short_name) = row.get("shortName").and_then(json_scalar) {
-                properties.insert("declaredShortName".into(), short_name);
-            }
-            facts.elements.insert(
-                id.to_string(),
-                ElementFact {
-                    id: id.to_string(),
-                    qualified_name: normalize_qualified_name(&qualified_name),
-                    metaclass: metaclass.to_string(),
-                    owner: if qualified_name.contains("::") {
-                        semantic_owner(id)
-                    } else {
-                        None
-                    },
-                    types: Vec::new(),
-                    properties,
-                    references: row
-                        .as_object()
-                        .expect("full JSON row is an object")
-                        .iter()
-                        .filter(|(property, _)| {
-                            !matches!(
-                                property.as_str(),
-                                "owner"
-                                    | "owningRelationship"
-                                    | "ownedRelationship"
-                                    | "ownedRelatedElement"
-                                    | "source"
-                                    | "target"
-                                    | "elementId"
-                                    | "declaredName"
-                                    | "declaredShortName"
-                                    | "shortName"
-                            )
-                        })
-                        .filter_map(|(property, value)| {
-                            let ids: Vec<String> = json_refs(row, property)
-                                .into_iter()
-                                .filter(|id| uuid_like(id))
-                                .collect();
-                            (!ids.is_empty() && !value.is_string()).then(|| (property.clone(), ids))
-                        })
-                        .collect(),
-                    synthetic: false,
-                },
-            );
-        } else if !is_relationship_metaclass(metaclass) || metaclass == "BindingConnector" {
-            facts.elements.insert(
-                id.to_string(),
-                ElementFact {
-                    id: id.to_string(),
-                    qualified_name: format!("<synthetic:{metaclass}:{id}>"),
-                    metaclass: metaclass.to_string(),
-                    owner: semantic_owner(id),
-                    types: Vec::new(),
-                    properties: row
+    struct FactsVisitor;
+    impl<'de> Visitor<'de> for FactsVisitor {
+        type Value = NormalizedFacts;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON array of toolkit full-form element objects")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut facts = NormalizedFacts::default();
+            let mut scoped = BTreeSet::new();
+            let mut direct_owners: HashMap<String, Option<String>> = HashMap::new();
+            let mut pending_owning_rel: Vec<(String, String)> = Vec::new();
+            while let Some(row) = seq.next_element::<Value>()? {
+                let Some(id) = row.get("@id").and_then(Value::as_str) else {
+                    continue;
+                };
+                scoped.insert(id.to_string());
+                let direct_owner = json_refs(&row, "owner").into_iter().next();
+                direct_owners.insert(id.to_string(), direct_owner.clone());
+                let Some(metaclass) = row.get("@type").and_then(Value::as_str) else {
+                    continue;
+                };
+                let declared_name = row.get("declaredName").and_then(Value::as_str);
+                if let Some(name) = declared_name {
+                    let qualified_name = row
+                        .get("qualifiedName")
+                        .and_then(Value::as_str)
+                        .unwrap_or(name)
+                        .to_string();
+                    let mut properties: BTreeMap<String, String> = row
                         .as_object()
                         .expect("full JSON row is an object")
                         .iter()
@@ -675,87 +598,176 @@ fn normalize_full_json(full: &Value) -> NormalizedFacts {
                             !property.starts_with('@')
                                 && !matches!(
                                     property.as_str(),
-                                    "elementId" | "declaredName" | "declaredShortName"
+                                    "elementId"
+                                        | "declaredName"
+                                        | "declaredShortName"
+                                        | "name"
+                                        | "qualifiedName"
                                 )
                         })
                         .filter_map(|(property, value)| {
                             json_scalar(value).map(|value| (property.clone(), value))
                         })
-                        .collect(),
-                    references: BTreeMap::new(),
-                    synthetic: true,
-                },
-            );
-        }
-        if is_relationship_metaclass(metaclass)
-            || (!json_refs(row, "source").is_empty() && !json_refs(row, "target").is_empty())
-        {
-            let endpoints =
-                relation_endpoint_refs(metaclass, None, |property| json_refs(row, property));
-            let owner = json_refs(row, "owner").into_iter().next();
-            let endpoints = if endpoints.is_empty() {
-                relation_endpoint_refs(metaclass, owner.as_deref(), |property| {
-                    json_refs(row, property)
-                })
-            } else {
-                endpoints
-            };
-            if endpoints.is_empty() {
-                if metaclass != "BindingConnector" {
-                    *facts.unsupported.entry(metaclass.to_string()).or_default() += 1;
+                        .collect();
+                    if let Some(short_name) = row.get("shortName").and_then(json_scalar) {
+                        properties.insert("declaredShortName".into(), short_name);
+                    }
+                    let owner = if qualified_name.contains("::") {
+                        if direct_owner.is_none() {
+                            if let Some(rel) =
+                                json_refs(&row, "owningRelationship").into_iter().next()
+                            {
+                                pending_owning_rel.push((id.to_string(), rel));
+                            }
+                        }
+                        direct_owner.clone()
+                    } else {
+                        None
+                    };
+                    facts.elements.insert(
+                        id.to_string(),
+                        ElementFact {
+                            id: id.to_string(),
+                            qualified_name: normalize_qualified_name(&qualified_name),
+                            metaclass: metaclass.to_string(),
+                            owner,
+                            types: Vec::new(),
+                            properties,
+                            references: row
+                                .as_object()
+                                .expect("full JSON row is an object")
+                                .iter()
+                                .filter(|(property, _)| {
+                                    !matches!(
+                                        property.as_str(),
+                                        "owner"
+                                            | "owningRelationship"
+                                            | "ownedRelationship"
+                                            | "ownedRelatedElement"
+                                            | "source"
+                                            | "target"
+                                            | "elementId"
+                                            | "declaredName"
+                                            | "declaredShortName"
+                                            | "shortName"
+                                    )
+                                })
+                                .filter_map(|(property, value)| {
+                                    let ids: Vec<String> = json_refs(&row, property)
+                                        .into_iter()
+                                        .filter(|id| uuid_like(id))
+                                        .collect();
+                                    (!ids.is_empty() && !value.is_string())
+                                        .then(|| (property.clone(), ids))
+                                })
+                                .collect(),
+                            synthetic: false,
+                        },
+                    );
+                } else if !is_relationship_metaclass(metaclass) || metaclass == "BindingConnector" {
+                    if direct_owner.is_none() {
+                        if let Some(rel) = json_refs(&row, "owningRelationship").into_iter().next()
+                        {
+                            pending_owning_rel.push((id.to_string(), rel));
+                        }
+                    }
+                    facts.elements.insert(
+                        id.to_string(),
+                        ElementFact {
+                            id: id.to_string(),
+                            qualified_name: format!("<synthetic:{metaclass}:{id}>"),
+                            metaclass: metaclass.to_string(),
+                            owner: direct_owner.clone(),
+                            types: Vec::new(),
+                            properties: row
+                                .as_object()
+                                .expect("full JSON row is an object")
+                                .iter()
+                                .filter(|(property, _)| {
+                                    !property.starts_with('@')
+                                        && !matches!(
+                                            property.as_str(),
+                                            "elementId" | "declaredName" | "declaredShortName"
+                                        )
+                                })
+                                .filter_map(|(property, value)| {
+                                    json_scalar(value).map(|value| (property.clone(), value))
+                                })
+                                .collect(),
+                            references: BTreeMap::new(),
+                            synthetic: true,
+                        },
+                    );
                 }
-            } else {
-                facts.relationships.insert(
-                    id.to_string(),
-                    RelationshipFact {
-                        id: id.to_string(),
-                        metaclass: metaclass.to_string(),
-                        implied: row.get("isImplied").and_then(Value::as_bool) == Some(true),
-                        owner,
-                        endpoints,
-                    },
-                );
+                if is_relationship_metaclass(metaclass)
+                    || (!json_refs(&row, "source").is_empty()
+                        && !json_refs(&row, "target").is_empty())
+                {
+                    let endpoints = relation_endpoint_refs(metaclass, None, |property| {
+                        json_refs(&row, property)
+                    });
+                    let owner = direct_owner;
+                    let endpoints = if endpoints.is_empty() {
+                        relation_endpoint_refs(metaclass, owner.as_deref(), |property| {
+                            json_refs(&row, property)
+                        })
+                    } else {
+                        endpoints
+                    };
+                    if endpoints.is_empty() {
+                        if metaclass != "BindingConnector" {
+                            *facts.unsupported.entry(metaclass.to_string()).or_default() += 1;
+                        }
+                    } else {
+                        facts.relationships.insert(
+                            id.to_string(),
+                            RelationshipFact {
+                                id: id.to_string(),
+                                metaclass: metaclass.to_string(),
+                                implied: row.get("isImplied").and_then(Value::as_bool)
+                                    == Some(true),
+                                owner,
+                                endpoints,
+                            },
+                        );
+                    }
+                }
             }
+            for (id, rel_id) in pending_owning_rel {
+                if let Some(element) = facts.elements.get_mut(&id) {
+                    element.owner = direct_owners.get(&rel_id).cloned().flatten();
+                }
+            }
+            let relationship_types: Vec<(String, String)> = facts
+                .relationships
+                .values()
+                .filter(|relationship| {
+                    matches!(
+                        relationship.metaclass.as_str(),
+                        "FeatureTyping" | "ConjugatedPortTyping"
+                    )
+                })
+                .flat_map(|relationship| relationship.endpoints.iter().cloned())
+                .collect();
+            for (source, target) in relationship_types {
+                if let Some(element) = facts.elements.get_mut(&source) {
+                    if !element.types.contains(&target) {
+                        element.types.push(target);
+                    }
+                }
+            }
+            for element in facts.elements.values_mut() {
+                element.types.sort();
+                element.types.dedup();
+            }
+            facts.internal_ids = scoped;
+            Ok(facts)
         }
     }
-    let relationship_types: Vec<(String, String)> = facts
-        .relationships
-        .values()
-        .filter(|relationship| {
-            matches!(
-                relationship.metaclass.as_str(),
-                "FeatureTyping" | "ConjugatedPortTyping"
-            )
-        })
-        .flat_map(|relationship| relationship.endpoints.iter().cloned())
-        .collect();
-    for (source, target) in relationship_types {
-        if let Some(element) = facts.elements.get_mut(&source) {
-            if !element.types.contains(&target) {
-                element.types.push(target);
-            }
-        }
-    }
-    for element in facts.elements.values_mut() {
-        element.types.sort();
-        element.types.dedup();
-    }
-    facts.internal_ids = scoped;
-    facts
-}
 
-fn normalize_canonical(
-    canonical: &CanonicalModel,
-    _expected_elements: &BTreeMap<String, ElementFact>,
-) -> NormalizedFacts {
-    let full = Value::Array(
-        canonical
-            .elements
-            .values()
-            .map(|element| Value::Object(element.full_json.clone()))
-            .collect(),
-    );
-    normalize_full_json(&full)
+    serde_json::Deserializer::from_str(full_json)
+        .deserialize_seq(FactsVisitor)
+        .expect("toolkit library full JSON must be a valid element array")
 }
 
 fn reconcile_synthetic_identities(
@@ -1345,19 +1357,23 @@ fn omg_stdlib_xmi_implied_conformance() {
         "the official implied relationship inventory changed"
     );
 
-    let mut model = Model::new();
-    install_prepared_stdlib(&mut model).expect("install prepared standard library");
-    let policy = EmissionPolicy {
-        closures: ClosurePolicy::Closure {
-            include_implied: true,
-        },
-        ..EmissionPolicy::default()
+    let full_json = {
+        let mut model = Model::new();
+        install_prepared_stdlib(&mut model).expect("install prepared standard library");
+        let (compact, units) = library_to_compact_json_with_units(&model);
+        assert!(units.len() >= corpus.len());
+        let resolved = ResolvedModel::build(&model);
+        let policy = EmissionPolicy {
+            closures: ClosurePolicy::Closure {
+                include_implied: true,
+            },
+            ..EmissionPolicy::default()
+        };
+        resolved_compact_to_full_json_text(resolved, &model, compact, policy, TextLayout::Compact)
+            .expect("emit full standard library JSON")
     };
-    let (full, units) =
-        library_to_full_json_with_units(&model, policy).expect("emit full standard library JSON");
-    assert!(units.len() >= corpus.len());
-    let canonical = canonical_model_from_full_json(&full);
-    let mut actual = normalize_canonical(&canonical, &expected.elements);
+    let mut actual = normalize_full_json_str(&full_json);
+    drop(full_json);
     let reconciled = reconcile_synthetic_identities(&expected, &mut actual);
     eprintln!("XMI synthetic identity normalization: {reconciled} shared semantic identities");
     let elements = compare_elements(&expected.elements, &actual.elements);

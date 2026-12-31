@@ -40,8 +40,8 @@ use sysmlv2_model::check::{
     constraint_checks, satisfaction_checks, validate_model_with, validate_semantics_with,
     ConstraintVerdict,
 };
-use sysmlv2_model::full::{library_to_full_json_with_units, EmissionPolicy};
-use sysmlv2_model::json::ResolvedModel;
+use sysmlv2_model::full::{resolved_compact_to_full_json_text, EmissionPolicy, TextLayout};
+use sysmlv2_model::json::{library_to_compact_json_with_units, ResolvedModel};
 use sysmlv2_model::model::{Model, ParsedSource};
 use sysmlv2_model::prepared::PreparedLibrary;
 use sysmlv2_syntax::ast::{Dialect, SourceUnit};
@@ -257,10 +257,20 @@ pub fn canonical_library_from_sources(
 ) -> Result<CanonicalModel, String> {
     let sources = sources.clone();
     on_large_stack(|| {
-        let model = canonical_library_model(sources);
-        let (full, _) = library_to_full_json_with_units(&model, EmissionPolicy::default())
-            .map_err(|error| format!("Failed to emit official standard library: {error}"))?;
-        Ok(canonical_model_from_full_json(&full))
+        let json = {
+            let model = canonical_library_model(sources);
+            let (compact, _units) = library_to_compact_json_with_units(&model);
+            let resolved = ResolvedModel::build(&model);
+            resolved_compact_to_full_json_text(
+                resolved,
+                &model,
+                compact,
+                EmissionPolicy::default(),
+                TextLayout::Compact,
+            )
+            .map_err(|error| format!("Failed to emit official standard library: {error}"))?
+        };
+        canonical::from_full_json_str_light(&json)
     })
 }
 

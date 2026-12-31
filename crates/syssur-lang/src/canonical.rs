@@ -398,6 +398,13 @@ pub fn from_full_json(full: &Value) -> CanonicalModel {
     model
 }
 
+pub fn from_full_json_str_light(json: &str) -> Result<CanonicalModel, String> {
+    let mut model = CanonicalModel::from_full_json_str_light(json)
+        .map_err(|error| format!("Failed to parse full JSON: {error}"))?;
+    model.metamodel = canonical_metamodel();
+    Ok(model)
+}
+
 pub(crate) fn set_diagnostics(model: &mut CanonicalModel, diagnostics: &[DiagnosticItem]) {
     model.diagnostics = diagnostics
         .iter()
