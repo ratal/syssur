@@ -239,6 +239,23 @@ class Part2aRequirementsTests(unittest.TestCase):
             )
         )
 
+    def test_pdf_locators_are_page_based_and_inputs_exclude_cargo_lock(self):
+        pdf_locators = [
+            r["source"]["locator"]
+            for r in self.inventory["requirements"]
+            if r["source"]["path"].endswith(".pdf")
+        ]
+        self.assertTrue(pdf_locators)
+        self.assertTrue(
+            all("pdftotext line " not in loc for loc in pdf_locators),
+            "PDF locators must not depend on Poppler blank-line numbering",
+        )
+        self.assertTrue(all(loc.startswith("PDF page ") for loc in pdf_locators))
+
+        input_paths = {item["path"] for item in self.inventory["inputs"]}
+        self.assertNotIn("Cargo.lock", input_paths)
+        self.assertTrue(any(p.startswith("toolkit/crates/") for p in input_paths))
+
 
 if __name__ == "__main__":
     unittest.main()

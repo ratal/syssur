@@ -8,6 +8,7 @@ drift checks.  It deliberately makes no implementation-conformance claim.
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -556,34 +557,44 @@ def parse_ast_registry(path: Path) -> dict[str, list[str]]:
     return result
 
 
+def pdf_lines_with_pages(text: str) -> list[tuple[int, str]]:
+    rows: list[tuple[int, str]] = []
+    for page_number, page in enumerate(text.split("\f"), 1):
+        for line in page.splitlines():
+            rows.append((page_number, line))
+    return rows
+
+
 def parse_pdf_sections(text: str) -> tuple[list[dict], list[dict], list[dict]]:
-    lines = text.splitlines()
+    rows = pdf_lines_with_pages(text)
+    lines = [line for _, line in rows]
     starts = [i for i, line in enumerate(lines) if line.strip() == "8.3 Abstract Syntax"]
     ends = [i for i, line in enumerate(lines) if line.strip() == "8.4 Semantics"]
     if not starts or not ends:
         raise ValueError("Part 2a PDF is missing Clause 8.3 or 8.4")
-    abstract = lines[starts[-1] : ends[-1]]
+    abstract = rows[starts[-1] : ends[-1]]
 
     sections: list[dict] = []
     current: dict | None = None
-    for offset, raw in enumerate(abstract, starts[-1] + 1):
+    for offset, (page_number, raw) in enumerate(abstract, starts[-1] + 1):
         match = PDF_HEADING_RE.match(raw)
         if match:
             current = {
                 "clause": match.group(1),
                 "name": match.group(2),
                 "line": offset,
+                "page": page_number,
                 "lines": [],
             }
             sections.append(current)
         elif current is not None:
-            current["lines"].append((offset, raw))
+            current["lines"].append((offset, page_number, raw))
 
     constraints: list[dict] = []
     properties: list[dict] = []
     for section in sections:
         state = None
-        for line_number, raw in section["lines"]:
+        for line_number, page_number, raw in section["lines"]:
             stripped = raw.strip()
             if stripped in {"General Classes", "Attributes", "Operations", "Constraints"}:
                 state = stripped
@@ -601,6 +612,7 @@ def parse_pdf_sections(text: str) -> tuple[list[dict], list[dict], list[dict]]:
                             "multiplicity": match.group(4),
                             "qualifiers": match.group(5).strip(),
                             "line": line_number,
+                            "page": page_number,
                         }
                     )
             elif state == "Constraints" and CHECK_NAME_RE.fullmatch(stripped):
@@ -610,6 +622,7 @@ def parse_pdf_sections(text: str) -> tuple[list[dict], list[dict], list[dict]]:
                         "owner": section["name"],
                         "name": stripped,
                         "line": line_number,
+                        "page": page_number,
                     }
                 )
 
@@ -619,7 +632,7 @@ def parse_pdf_sections(text: str) -> tuple[list[dict], list[dict], list[dict]]:
 def parse_generalizations(section: dict) -> list[str]:
     state = None
     classes: list[str] = []
-    for _, raw in section["lines"]:
+    for _, _, raw in section["lines"]:
         stripped = raw.strip()
         if stripped in {"General Classes", "Attributes", "Operations", "Constraints"}:
             state = stripped
@@ -826,7 +839,7 @@ def parse_abstract_requirements(
                 dimension="abstract-syntax",
                 requirement_type="concrete-metaclass",
                 identity=f"{section['clause']}:{name}",
-                source_ref=source(pdf_path, f"pdftotext line {section['line']}"),
+                source_ref=source(pdf_path, f"PDF page {section['page']}"),
                 evidence=[
                     "typed create/read/update/delete",
                     "positive and invalid structural fixtures",
@@ -844,7 +857,7 @@ def parse_abstract_requirements(
                     requirement_type="inheritance-rule",
                     identity=f"{name}:{superclass}",
                     source_ref=source(
-                        pdf_path, f"General Classes at line {section['line']}"
+                        pdf_path, f"PDF page {section['page']}; General Classes"
                     ),
                     evidence=[
                         "positive conforming subclass case",
@@ -880,7 +893,7 @@ def parse_abstract_requirements(
                 requirement_type=kind,
                 identity=f"{prop['owner']}:{prop['name']}",
                 source_ref=source(
-                    pdf_path, f"pdftotext line {prop['line']}; Attributes"
+                    pdf_path, f"PDF page {prop['page']}; Attributes"
                 ),
                 evidence=evidence,
                 details={
@@ -915,7 +928,7 @@ def parse_abstract_requirements(
                 requirement_type=constraint_type,
                 identity=constraint["name"],
                 source_ref=source(
-                    pdf_path, f"pdftotext line {constraint['line']}; Constraints"
+                    pdf_path, f"PDF page {constraint['page']}; Constraints"
                 ),
                 evidence=[
                     "positive satisfying case",
@@ -938,7 +951,8 @@ def find_pdf_section(lines: list[str], title: str, start: int = 0) -> int:
 
 
 def parse_semantic_requirements(pdf_path: Path, text: str) -> tuple[list[dict], dict]:
-    lines = text.splitlines()
+    rows = pdf_lines_with_pages(text)
+    lines = [line for _, line in rows]
     start = find_pdf_section(lines, "8.4 Semantics")
     end = find_pdf_section(lines, "9.1 Model Libraries Overview", start + 1)
     requirements: list[dict] = []
@@ -947,7 +961,7 @@ def parse_semantic_requirements(pdf_path: Path, text: str) -> tuple[list[dict], 
     current_clause = "8.4"
     current_table: str | None = None
     check_counts: Counter[str] = Counter()
-    for line_number, raw in enumerate(lines[start:end], start + 1):
+    for page_number, raw in rows[start:end]:
         heading = CLAUSE_HEADING_RE.match(raw)
         if heading and heading.group(1).startswith("8.4"):
             current_clause = heading.group(1)
@@ -974,7 +988,7 @@ def parse_semantic_requirements(pdf_path: Path, text: str) -> tuple[list[dict], 
                     identity=f"{current_clause}:{name}",
                     source_ref=source(
                         pdf_path,
-                        f"pdftotext line {line_number}",
+                        f"PDF page {page_number}",
                         current_table,
                     ),
                     evidence=[
@@ -999,7 +1013,7 @@ def parse_semantic_requirements(pdf_path: Path, text: str) -> tuple[list[dict], 
                     dimension="semantics",
                     requirement_type="semantic-modal-statement",
                     identity=key,
-                    source_ref=source(pdf_path, f"pdftotext line {line_number}"),
+                    source_ref=source(pdf_path, f"PDF page {page_number}"),
                     evidence=[
                         "observable positive semantic outcome",
                         "violating or boundary outcome",
@@ -1430,7 +1444,6 @@ def build_inventory(
             abstract_phase1_path,
             graphical_evidence_path,
             generator_path,
-            REPO_ROOT / "Cargo.lock",
         )
     )
     source_inputs.extend(
@@ -1846,6 +1859,17 @@ def main() -> int:
                 raise FileNotFoundError(f"checked-in inventory is missing: {inventory_path}")
             existing = inventory_path.read_text(encoding="utf-8")
             if existing != rendered:
+                diff = list(
+                    difflib.unified_diff(
+                        existing.splitlines(),
+                        rendered.splitlines(),
+                        fromfile=str(inventory_path),
+                        tofile="regenerated",
+                        n=2,
+                    )
+                )
+                for line in diff[:40]:
+                    print(line, file=sys.stderr)
                 raise ValueError(
                     "Part 2a requirements inventory drifted; regenerate and review it"
                 )
