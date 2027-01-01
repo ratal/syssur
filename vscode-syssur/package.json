@@ -173,7 +173,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.95.0",
     "@vscode/vsce": "^4.1.1",
     "eslint": "^10.17.0",
