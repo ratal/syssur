@@ -123,3 +123,317 @@ export type AppToHostMessage =
       headers: [string, string][];
       body?: string;
     };
+
+type UnknownRecord = Record<string, unknown>;
+
+const MAX_COLLECTION_ITEMS = 50_000;
+
+function asRecord(value: unknown): UnknownRecord | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as UnknownRecord)
+    : undefined;
+}
+
+function stringField(record: UnknownRecord, name: string): string | undefined {
+  return typeof record[name] === "string" ? record[name] : undefined;
+}
+
+function optionalString(record: UnknownRecord, name: string): string | undefined | null {
+  const value = record[name];
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return typeof value === "string" ? value : null;
+}
+
+function safeUnsignedInteger(record: UnknownRecord, name: string): number | undefined {
+  const value = record[name];
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_COLLECTION_ITEMS ||
+    !value.every((entry) => typeof entry === "string")
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
+function jsonObject(value: unknown): Record<string, unknown> | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  for (const nested of Object.values(record)) {
+    if (isUnsupportedJson(nested, 0)) {
+      return undefined;
+    }
+  }
+  return record;
+}
+
+function isUnsupportedJson(value: unknown, depth: number): boolean {
+  if (
+    depth > 32 ||
+    value === undefined ||
+    typeof value === "function" ||
+    typeof value === "symbol"
+  ) {
+    return true;
+  }
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return typeof value === "number" && !Number.isFinite(value);
+  }
+  if (Array.isArray(value)) {
+    return (
+      value.length > MAX_COLLECTION_ITEMS ||
+      value.some((entry) => isUnsupportedJson(entry, depth + 1))
+    );
+  }
+  const record = asRecord(value);
+  return (
+    record === undefined ||
+    Object.values(record).some((entry) => isUnsupportedJson(entry, depth + 1))
+  );
+}
+
+function parseHostFileEntry(value: unknown): HostFileEntry | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const path = stringField(record, "path");
+  const content = stringField(record, "content");
+  return path !== undefined && content !== undefined ? { path, content } : undefined;
+}
+
+function parseFileEntries(value: unknown): HostFileEntry[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_COLLECTION_ITEMS) {
+    return undefined;
+  }
+  const parsed: HostFileEntry[] = [];
+  for (const entry of value) {
+    const file = parseHostFileEntry(entry);
+    if (!file) {
+      return undefined;
+    }
+    parsed.push(file);
+  }
+  return parsed;
+}
+
+function parseToolCall(value: unknown): HostToolCall | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const id = stringField(record, "id");
+  const name = stringField(record, "name");
+  const argumentsValue = jsonObject(record.arguments);
+  if (id === undefined || name === undefined || argumentsValue === undefined) {
+    return undefined;
+  }
+  return { id, name, arguments: argumentsValue };
+}
+
+function parseLmMessage(value: unknown): HostLmMessage | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const role = record.role;
+  const text = stringField(record, "text");
+  const isError = record.isError;
+  if (
+    (role !== "user" && role !== "assistant" && role !== "tool") ||
+    text === undefined ||
+    typeof isError !== "boolean" ||
+    !Array.isArray(record.toolCalls) ||
+    record.toolCalls.length > MAX_COLLECTION_ITEMS
+  ) {
+    return undefined;
+  }
+  const toolCalls: HostToolCall[] = [];
+  for (const rawCall of record.toolCalls) {
+    const call = parseToolCall(rawCall);
+    if (!call) {
+      return undefined;
+    }
+    toolCalls.push(call);
+  }
+  const toolCallId = optionalString(record, "toolCallId");
+  const toolName = optionalString(record, "toolName");
+  if (toolCallId === null || toolName === null) {
+    return undefined;
+  }
+  const parsed: HostLmMessage = {
+    role,
+    text,
+    toolCalls,
+    isError,
+  };
+  if (toolCallId !== undefined) {
+    parsed.toolCallId = toolCallId;
+  }
+  if (toolName !== undefined) {
+    parsed.toolName = toolName;
+  }
+  return parsed;
+}
+
+function parseLmMessages(value: unknown): HostLmMessage[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_COLLECTION_ITEMS) {
+    return undefined;
+  }
+  const messages: HostLmMessage[] = [];
+  for (const raw of value) {
+    const message = parseLmMessage(raw);
+    if (!message) {
+      return undefined;
+    }
+    messages.push(message);
+  }
+  return messages;
+}
+
+function parseToolSpec(value: unknown): HostToolSpec | undefined {
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const name = stringField(record, "name");
+  const description = stringField(record, "description");
+  const parameters = jsonObject(record.parameters);
+  if (name === undefined || description === undefined || parameters === undefined) {
+    return undefined;
+  }
+  return { name, description, parameters };
+}
+
+function parseToolSpecs(value: unknown): HostToolSpec[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_COLLECTION_ITEMS) {
+    return undefined;
+  }
+  const tools: HostToolSpec[] = [];
+  for (const raw of value) {
+    const tool = parseToolSpec(raw);
+    if (!tool) {
+      return undefined;
+    }
+    tools.push(tool);
+  }
+  return tools;
+}
+
+function parseHeaders(value: unknown): [string, string][] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_COLLECTION_ITEMS) {
+    return undefined;
+  }
+  const headers: [string, string][] = [];
+  for (const raw of value) {
+    if (
+      !Array.isArray(raw) ||
+      raw.length !== 2 ||
+      typeof raw[0] !== "string" ||
+      typeof raw[1] !== "string"
+    ) {
+      return undefined;
+    }
+    headers.push([raw[0], raw[1]]);
+  }
+  return headers;
+}
+
+/**
+ * Parses an untrusted webview payload into a normalized application message.
+ *
+ * Unknown or malformed messages return `undefined`; callers must never fall back to a
+ * structural cast. Unknown fields are deliberately ignored to let newer webviews talk to an
+ * older extension after a rolling upgrade.
+ */
+export function parseAppToHostMessage(raw: unknown): AppToHostMessage | undefined {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const record = asRecord(value);
+  if (!record) {
+    return undefined;
+  }
+  const type = stringField(record, "type");
+  switch (type) {
+    case "ready":
+      return { type };
+    case "syncFiles": {
+      const updates = parseFileEntries(record.updates);
+      const deleted = stringArray(record.deleted);
+      const activeFile = optionalString(record, "activeFile");
+      return updates === undefined || deleted === undefined || activeFile === null
+        ? undefined
+        : { type, updates, deleted, activeFile };
+    }
+    case "openFileAtSpan": {
+      const path = stringField(record, "path");
+      const byteStart = safeUnsignedInteger(record, "byteStart");
+      const byteEnd = safeUnsignedInteger(record, "byteEnd");
+      return path !== undefined &&
+        byteStart !== undefined &&
+        byteEnd !== undefined &&
+        byteEnd >= byteStart
+        ? { type, path, byteStart, byteEnd }
+        : undefined;
+    }
+    case "lmListModels": {
+      const requestId = safeUnsignedInteger(record, "requestId");
+      return requestId === undefined ? undefined : { type, requestId };
+    }
+    case "lmSendTurn": {
+      const requestId = safeUnsignedInteger(record, "requestId");
+      const modelId = optionalString(record, "modelId");
+      const systemPrompt = stringField(record, "systemPrompt");
+      const messages = parseLmMessages(record.messages);
+      const tools = parseToolSpecs(record.tools);
+      return requestId !== undefined &&
+        modelId !== null &&
+        systemPrompt !== undefined &&
+        messages !== undefined &&
+        tools !== undefined
+        ? { type, requestId, modelId, systemPrompt, messages, tools }
+        : undefined;
+    }
+    case "lmCancel": {
+      const requestId = safeUnsignedInteger(record, "requestId");
+      return requestId === undefined ? undefined : { type, requestId };
+    }
+    case "almHttpRequest": {
+      const requestId = safeUnsignedInteger(record, "requestId");
+      const method = stringField(record, "method");
+      const url = stringField(record, "url");
+      const headers = parseHeaders(record.headers);
+      const body = optionalString(record, "body");
+      return requestId !== undefined &&
+        method !== undefined &&
+        url !== undefined &&
+        headers !== undefined &&
+        body !== null
+        ? { type, requestId, method, url, headers, body }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+}

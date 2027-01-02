@@ -193,6 +193,7 @@ syssur/
 ---
 
 ## Verification Status
-- **Automated Workspace Suite:** `RUSTFLAGS="-D warnings" cargo test --workspace` covers all 17 workspace crates — `syssur-model`, `syssur-lang`, `syssur-analysis`, `syssur-alm`, `syssur-migrate`, `syssur-autosar`, `syssur-sim`, `syssur-docgen`, `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-export`, `syssur-cli`/`syssur-mcp`, `syssur-server`, and `syssur-app` (zero warnings, zero `#[allow(clippy::...)]`, native + `wasm32-unknown-unknown` verified).
+- **Architecture & Compatibility Contract:** The current crate boundaries, five dependency layers, authoritative model representations, public-surface stability policy, and validation matrix are documented in [ARCHITECTURE.md](ARCHITECTURE.md) and enforced by `tools/check_architecture.py`.
+- **Automated Workspace Suite:** CI shards `cargo test --locked` across all 17 workspace crates — `syssur-model`, `syssur-lang`, `syssur-analysis`, `syssur-alm`, `syssur-migrate`, `syssur-autosar`, `syssur-sim`, `syssur-docgen`, `syssur-layout`, `syssur-cmd`, `syssur-collab`, `syssur-store`, `syssur-auth`, `syssur-export`, `syssur-cli`/`syssur-mcp`, `syssur-server`, and `syssur-app` (zero warnings, zero `#[allow(clippy::...)]`, native + `wasm32-unknown-unknown` verified).
 - **Cross-Platform CI:** GitHub Actions runs workspace tests, native/WASM `-D warnings` builds, `syssur check` SARIF dogfooding on `examples/rover-system` and `examples/doorbell-system`, and deploys the release WASM bundle to GitHub Pages via `trunk`.
 - **Optional Live Manual Check:** Two-client live sync & presence check between `cargo run -p syssur-app` and Browser/WASM (`trunk serve`) connected to `cargo run -p syssur-server`.

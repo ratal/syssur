@@ -48,7 +48,7 @@ cargo test --workspace
 cargo run -p syssur-app
 ```
 
-The workspace is split into focused crates under [`crates/`](crates/); each crate has a README describing its responsibilities and target compatibility. Run a crate-specific test while iterating, then run the workspace checks before opening a pull request:
+The workspace is split into focused crates under [`crates/`](crates/); each crate has a README describing its responsibilities and target compatibility. Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing a crate dependency or public boundary. Run a crate-specific test while iterating, then run the workspace checks before opening a pull request:
 
 ```bash
 cargo test -p syssur-lang
@@ -145,6 +145,28 @@ cargo deny --locked --all-features check
 ```
 
 Pin Git dependencies to a commit with `rev`, never to a branch.
+
+### Architecture and performance
+
+The repository enforces crate layers from [ARCHITECTURE.md](ARCHITECTURE.md):
+
+```bash
+python3 tools/check_architecture.py
+```
+
+Graph caches and indexes must be built after mutation and paired with one graph snapshot. Do not
+add a derived index field to a serialized mutable graph without an invalidation contract.
+
+Use the Criterion suite to characterize performance work:
+
+```bash
+cargo bench --locked -p syssur-lang --bench model_and_parse -- --test
+cargo bench --locked -p syssur-lang --bench model_and_parse
+```
+
+The first command is a smoke test; the second records a comparable Criterion baseline below
+`target/criterion`. Include measured before/after output in the pull request for a performance
+change.
 
 ### SysML models and fixtures
 

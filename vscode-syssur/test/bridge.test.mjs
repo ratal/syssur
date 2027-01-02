@@ -5,6 +5,7 @@ import test from "node:test";
 import { executeAlmHttpRequest, validateAlmUrl } from "../src/almFetchBridge.ts";
 import { buildWorkbenchCsp } from "../src/webviewCsp.ts";
 import { listCopilotModels, sendLmTurn, toLanguageModelMessages } from "../src/lmBridge.ts";
+import { parseAppToHostMessage } from "../src/protocol.ts";
 import {
   byteOffsetToLineChar,
   EchoSuppressor,
@@ -22,6 +23,7 @@ function makeFakeLmAdapter(models) {
       if (selector.vendor) {
         return models.filter((m) => m.vendor === selector.vendor);
       }
+
       return models;
     },
     createUserMessage(content) {
@@ -41,6 +43,79 @@ function makeFakeLmAdapter(models) {
     },
   };
 }
+
+test("protocol rejects malformed webview messages without structural casts", () => {
+  const valid = {
+    type: "lmSendTurn",
+    requestId: 4,
+    modelId: "gpt",
+    systemPrompt: "model the system",
+    messages: [
+      {
+        role: "user",
+        text: "add a wheel",
+        toolCalls: [],
+        isError: false,
+      },
+    ],
+    tools: [
+      {
+        name: "create_part",
+        description: "Create a part",
+        parameters: { type: "object" },
+      },
+    ],
+  };
+  assert.deepEqual(parseAppToHostMessage(JSON.stringify(valid)), valid);
+  assert.equal(
+    parseAppToHostMessage({ ...valid, modelId: null }).modelId,
+    undefined
+  );
+  assert.deepEqual(
+    parseAppToHostMessage({
+      type: "syncFiles",
+      updates: [],
+      deleted: [],
+      activeFile: null,
+    }),
+    { type: "syncFiles", updates: [], deleted: [], activeFile: undefined }
+  );
+  assert.equal(parseAppToHostMessage({ type: "unknown" }), undefined);
+  assert.equal(
+    parseAppToHostMessage({
+      type: "openFileAtSpan",
+      path: "model.sysml",
+      byteStart: 3,
+      byteEnd: 2,
+    }),
+    undefined
+  );
+  assert.equal(
+    parseAppToHostMessage({
+      type: "syncFiles",
+      updates: [{ path: "model.sysml", content: 42 }],
+      deleted: [],
+    }),
+    undefined
+  );
+  assert.equal(
+    parseAppToHostMessage({
+      ...valid,
+      messages: [{ ...valid.messages[0], toolCalls: ["not-a-tool"] }],
+    }),
+    undefined
+  );
+  assert.equal(
+    parseAppToHostMessage({
+      type: "almHttpRequest",
+      requestId: -1,
+      method: "GET",
+      url: "https://example.test",
+      headers: [],
+    }),
+    undefined
+  );
+});
 
 test("lmBridge lists Copilot models with family preference sorting", async () => {
   const adapter = makeFakeLmAdapter([

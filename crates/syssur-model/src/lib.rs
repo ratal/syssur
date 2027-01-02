@@ -10,6 +10,7 @@ mod graph;
 mod ids;
 mod instance;
 pub mod policy;
+mod query;
 mod semantic;
 pub mod version;
 #[cfg(not(target_arch = "wasm32"))]
@@ -21,6 +22,7 @@ pub use filter::*;
 pub use graph::*;
 pub use ids::*;
 pub use instance::*;
+pub use query::{DefinitionGraphIndex, IndexedDefinitionGraph, SemanticGraphIndex};
 pub use semantic::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use workspace_io::*;

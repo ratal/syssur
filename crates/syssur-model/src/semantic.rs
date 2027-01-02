@@ -8,6 +8,7 @@
 
 use crate::elements::RelationshipKind;
 use crate::ids::{ElementId, Span};
+use crate::SemanticGraphIndex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -55,6 +56,16 @@ pub struct SemanticGraph {
 }
 
 impl SemanticGraph {
+    /// Builds immutable owner, metaclass, name, and relationship indexes.
+    ///
+    /// Rebuild the index after mutating the semantic graph.
+    #[must_use]
+    pub fn index(&self) -> SemanticGraphIndex<'_> {
+        SemanticGraphIndex::new(self)
+    }
+
+    /// Returns `true` when the graph has no elements or relationships.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.elements.is_empty() && self.relationships.is_empty()
     }

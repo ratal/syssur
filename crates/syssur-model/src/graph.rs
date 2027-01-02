@@ -7,12 +7,18 @@ use crate::elements::{
 };
 use crate::ids::ElementId;
 use crate::semantic::SemanticGraph;
+use crate::{DefinitionGraphIndex, IndexedDefinitionGraph};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn unique_match<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
     let found = matches.next()?;
     matches.next().is_none().then_some(found)
+}
+
+pub(crate) trait DefinitionResolver {
+    fn resolve_part_def(&self, target: &ElementId) -> Option<&PartDef>;
+    fn resolve_port_def(&self, target: &ElementId) -> Option<&PortDef>;
 }
 
 /// Derived SysML v2 diagram/analysis projection of a metamodel-faithful
@@ -56,6 +62,20 @@ pub struct DefinitionGraph {
 }
 
 impl DefinitionGraph {
+    /// Builds an immutable index after the graph has been fully populated.
+    ///
+    /// Rebuild the index after mutating any public collection on this graph.
+    #[must_use]
+    pub fn query_index(&self) -> DefinitionGraphIndex {
+        DefinitionGraphIndex::new(self)
+    }
+
+    /// Pairs this graph with an index that can be reused within an operation.
+    #[must_use]
+    pub fn indexed(&self) -> IndexedDefinitionGraph<'_> {
+        IndexedDefinitionGraph::new(self)
+    }
+
     /// Follows `SysmlElementKind::Alias` (`type_ref`) chains with cycle detection (§7.5.2).
     pub fn resolve_alias(&self, target: &ElementId) -> ElementId {
         let mut cur = target.clone();
@@ -169,140 +189,19 @@ impl DefinitionGraph {
     /// Collects effective parts (inherited from base `specializes` + local overrides/redefinitions).
     pub fn effective_parts_for_def(&self, def_id: &ElementId) -> Vec<PartUsage> {
         let mut visited = BTreeSet::new();
-        self.collect_parts_recursive(def_id, &mut visited)
-    }
-
-    fn collect_parts_recursive(
-        &self,
-        def_id: &ElementId,
-        visited: &mut BTreeSet<ElementId>,
-    ) -> Vec<PartUsage> {
-        let Some(def) = self.resolve_part_def(def_id) else {
-            return Vec::new();
-        };
-        if !visited.insert(def.id.clone()) {
-            return Vec::new();
-        }
-
-        let mut by_name: BTreeMap<String, PartUsage> = BTreeMap::new();
-        for base in &def.specializes {
-            for inherited in self.collect_parts_recursive(base, visited) {
-                let mut marked = inherited;
-                if matches!(marked.origin, FeatureOrigin::Owned) {
-                    marked.origin = FeatureOrigin::Inherited(def.id.clone());
-                }
-                by_name.insert(marked.name.clone(), marked);
-            }
-        }
-
-        for local in &def.parts {
-            let mut item = local.clone();
-            if matches!(item.origin, FeatureOrigin::Redefined(_)) {
-                if let Some(prev) = by_name.get(&item.name) {
-                    if item.type_def.is_none() {
-                        item.type_def = prev.type_def.clone();
-                    }
-                    if item.nested_parts.is_empty() {
-                        item.nested_parts = prev.nested_parts.clone();
-                    }
-                }
-            }
-            by_name.insert(item.name.clone(), item);
-        }
-
-        let mut result: Vec<PartUsage> = by_name.into_values().collect();
-        result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-        result
+        collect_parts_recursive(self, def_id, &mut visited)
     }
 
     /// Collects effective attributes (inherited + locally defined/redefined).
     pub fn effective_attributes_for_def(&self, def_id: &ElementId) -> Vec<AttributeUsage> {
         let mut visited = BTreeSet::new();
-        self.collect_attributes_recursive(def_id, &mut visited)
-    }
-
-    fn collect_attributes_recursive(
-        &self,
-        def_id: &ElementId,
-        visited: &mut BTreeSet<ElementId>,
-    ) -> Vec<AttributeUsage> {
-        let Some(def) = self.resolve_part_def(def_id) else {
-            return Vec::new();
-        };
-        if !visited.insert(def.id.clone()) {
-            return Vec::new();
-        }
-
-        let mut by_name: BTreeMap<String, AttributeUsage> = BTreeMap::new();
-        for base in &def.specializes {
-            for mut inherited in self.collect_attributes_recursive(base, visited) {
-                if matches!(inherited.origin, FeatureOrigin::Owned) {
-                    inherited.origin = FeatureOrigin::Inherited(def.id.clone());
-                }
-                by_name.insert(inherited.name.clone(), inherited);
-            }
-        }
-        for local in &def.attribute_usages {
-            let mut item = local.clone();
-            if matches!(item.origin, FeatureOrigin::Redefined(_)) {
-                if let Some(prev) = by_name.get(&item.name) {
-                    if item.type_name.is_none() {
-                        item.type_name = prev.type_name.clone();
-                    }
-                    if item.value_expr.is_none() {
-                        item.value_expr = prev.value_expr.clone();
-                    }
-                }
-            }
-            by_name.insert(item.name.clone(), item);
-        }
-        let mut result: Vec<AttributeUsage> = by_name.into_values().collect();
-        result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-        result
+        collect_attributes_recursive(self, def_id, &mut visited)
     }
 
     /// Collects effective ports (inherited + locally defined/redefined) with direction resolved.
     pub fn effective_ports_for_def(&self, def_id: &ElementId) -> Vec<PortUsage> {
         let mut visited = BTreeSet::new();
-        self.collect_ports_recursive(def_id, &mut visited)
-    }
-
-    fn collect_ports_recursive(
-        &self,
-        def_id: &ElementId,
-        visited: &mut BTreeSet<ElementId>,
-    ) -> Vec<PortUsage> {
-        let Some(def) = self.resolve_part_def(def_id) else {
-            return Vec::new();
-        };
-        if !visited.insert(def.id.clone()) {
-            return Vec::new();
-        }
-
-        let mut by_name: BTreeMap<String, PortUsage> = BTreeMap::new();
-        for base in &def.specializes {
-            for mut inherited in self.collect_ports_recursive(base, visited) {
-                if matches!(inherited.origin, FeatureOrigin::Owned) {
-                    inherited.origin = FeatureOrigin::Inherited(def.id.clone());
-                }
-                by_name.insert(inherited.name.clone(), inherited);
-            }
-        }
-        for local in &def.ports {
-            let mut resolved = local.clone();
-            if resolved.explicit_direction.is_none() && resolved.direction == PortDirection::InOut {
-                if let Some(ref pd_id) = resolved.port_def {
-                    if let Some(pd) = self.resolve_port_def(pd_id) {
-                        resolved.direction =
-                            pd.direction.effective_direction(resolved.is_conjugated);
-                    }
-                }
-            }
-            by_name.insert(resolved.name.clone(), resolved);
-        }
-        let mut result: Vec<PortUsage> = by_name.into_values().collect();
-        result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-        result
+        collect_ports_recursive(self, def_id, &mut visited)
     }
 
     /// Checks `PortDef` type and effective conjugated direction compatibility between two ports.
@@ -329,6 +228,136 @@ impl DefinitionGraph {
 
         check_port_direction_and_type(src_type, src_dir, dst_type, dst_dir)
     }
+}
+
+impl DefinitionResolver for DefinitionGraph {
+    fn resolve_part_def(&self, target: &ElementId) -> Option<&PartDef> {
+        DefinitionGraph::resolve_part_def(self, target)
+    }
+
+    fn resolve_port_def(&self, target: &ElementId) -> Option<&PortDef> {
+        DefinitionGraph::resolve_port_def(self, target)
+    }
+}
+
+pub(crate) fn collect_parts_recursive<R: DefinitionResolver + ?Sized>(
+    resolver: &R,
+    def_id: &ElementId,
+    visited: &mut BTreeSet<ElementId>,
+) -> Vec<PartUsage> {
+    let Some(def) = resolver.resolve_part_def(def_id) else {
+        return Vec::new();
+    };
+    if !visited.insert(def.id.clone()) {
+        return Vec::new();
+    }
+
+    let mut by_name: BTreeMap<String, PartUsage> = BTreeMap::new();
+    for base in &def.specializes {
+        for inherited in collect_parts_recursive(resolver, base, visited) {
+            let mut marked = inherited;
+            if matches!(marked.origin, FeatureOrigin::Owned) {
+                marked.origin = FeatureOrigin::Inherited(def.id.clone());
+            }
+            by_name.insert(marked.name.clone(), marked);
+        }
+    }
+
+    for local in &def.parts {
+        let mut item = local.clone();
+        if matches!(item.origin, FeatureOrigin::Redefined(_)) {
+            if let Some(prev) = by_name.get(&item.name) {
+                if item.type_def.is_none() {
+                    item.type_def = prev.type_def.clone();
+                }
+                if item.nested_parts.is_empty() {
+                    item.nested_parts = prev.nested_parts.clone();
+                }
+            }
+        }
+        by_name.insert(item.name.clone(), item);
+    }
+
+    let mut result: Vec<PartUsage> = by_name.into_values().collect();
+    result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+    result
+}
+
+pub(crate) fn collect_attributes_recursive<R: DefinitionResolver + ?Sized>(
+    resolver: &R,
+    def_id: &ElementId,
+    visited: &mut BTreeSet<ElementId>,
+) -> Vec<AttributeUsage> {
+    let Some(def) = resolver.resolve_part_def(def_id) else {
+        return Vec::new();
+    };
+    if !visited.insert(def.id.clone()) {
+        return Vec::new();
+    }
+
+    let mut by_name: BTreeMap<String, AttributeUsage> = BTreeMap::new();
+    for base in &def.specializes {
+        for mut inherited in collect_attributes_recursive(resolver, base, visited) {
+            if matches!(inherited.origin, FeatureOrigin::Owned) {
+                inherited.origin = FeatureOrigin::Inherited(def.id.clone());
+            }
+            by_name.insert(inherited.name.clone(), inherited);
+        }
+    }
+    for local in &def.attribute_usages {
+        let mut item = local.clone();
+        if matches!(item.origin, FeatureOrigin::Redefined(_)) {
+            if let Some(prev) = by_name.get(&item.name) {
+                if item.type_name.is_none() {
+                    item.type_name = prev.type_name.clone();
+                }
+                if item.value_expr.is_none() {
+                    item.value_expr = prev.value_expr.clone();
+                }
+            }
+        }
+        by_name.insert(item.name.clone(), item);
+    }
+    let mut result: Vec<AttributeUsage> = by_name.into_values().collect();
+    result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+    result
+}
+
+pub(crate) fn collect_ports_recursive<R: DefinitionResolver + ?Sized>(
+    resolver: &R,
+    def_id: &ElementId,
+    visited: &mut BTreeSet<ElementId>,
+) -> Vec<PortUsage> {
+    let Some(def) = resolver.resolve_part_def(def_id) else {
+        return Vec::new();
+    };
+    if !visited.insert(def.id.clone()) {
+        return Vec::new();
+    }
+
+    let mut by_name: BTreeMap<String, PortUsage> = BTreeMap::new();
+    for base in &def.specializes {
+        for mut inherited in collect_ports_recursive(resolver, base, visited) {
+            if matches!(inherited.origin, FeatureOrigin::Owned) {
+                inherited.origin = FeatureOrigin::Inherited(def.id.clone());
+            }
+            by_name.insert(inherited.name.clone(), inherited);
+        }
+    }
+    for local in &def.ports {
+        let mut resolved = local.clone();
+        if resolved.explicit_direction.is_none() && resolved.direction == PortDirection::InOut {
+            if let Some(ref pd_id) = resolved.port_def {
+                if let Some(pd) = resolver.resolve_port_def(pd_id) {
+                    resolved.direction = pd.direction.effective_direction(resolved.is_conjugated);
+                }
+            }
+        }
+        by_name.insert(resolved.name.clone(), resolved);
+    }
+    let mut result: Vec<PortUsage> = by_name.into_values().collect();
+    result.sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
+    result
 }
 
 /// Result of checking whether two SysML v2 ports can be wired together.

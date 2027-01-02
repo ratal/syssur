@@ -467,6 +467,7 @@ pub(crate) fn emit_semantic_relationship_edges(
     input: &mut LayoutInput,
 ) {
     if !graph.semantic.relationships.is_empty() {
+        let semantic_index = graph.semantic.index();
         let mut existing_edge_keys: std::collections::HashSet<(String, String, RelationshipKind)> =
             input
                 .edges
@@ -518,24 +519,6 @@ pub(crate) fn emit_semantic_relationship_edges(
                     .push(n.path.clone());
             }
         }
-        let semantic_elements_by_name: BTreeMap<String, Vec<&syssur_model::SemanticElement>> =
-            graph
-                .semantic
-                .elements
-                .values()
-                .fold(BTreeMap::new(), |mut out, element| {
-                    let names = element.name.iter().chain(element.short_name.iter());
-                    for name in names {
-                        let candidates = out.entry(name.clone()).or_insert_with(Vec::new);
-                        if !candidates
-                            .iter()
-                            .any(|candidate| candidate.id == element.id)
-                        {
-                            candidates.push(element);
-                        }
-                    }
-                    out
-                });
         let source_files: std::collections::HashSet<&str> = input
             .nodes
             .iter()
@@ -572,10 +555,9 @@ pub(crate) fn emit_semantic_relationship_edges(
                     .rsplit('.')
                     .next()
                     .unwrap_or(raw);
-                let owned_candidates: Vec<_> = semantic_elements_by_name
-                    .get(short)
-                    .into_iter()
-                    .flatten()
+                let owned_candidates: Vec<_> = semantic_index
+                    .elements_by_name(short)
+                    .iter()
                     .copied()
                     .filter(|element| {
                         let mut current = Some(*element);
@@ -605,7 +587,9 @@ pub(crate) fn emit_semantic_relationship_edges(
                         return Some((owner_path, false));
                     }
                 }
-                if !owned_candidates.is_empty() || semantic_elements_by_name.contains_key(short) {
+                if !owned_candidates.is_empty()
+                    || !semantic_index.elements_by_name(short).is_empty()
+                {
                     return None;
                 }
             }
@@ -633,7 +617,14 @@ pub(crate) fn emit_semantic_relationship_edges(
                 )
             })
             .collect();
-        for (ridx, rel) in graph.semantic.relationships.iter().enumerate() {
+        let mut relationship_positions: Vec<_> = source_files
+            .iter()
+            .flat_map(|file| semantic_index.relationships_by_file(file).iter())
+            .copied()
+            .collect();
+        relationship_positions.sort_unstable_by_key(|(position, _)| *position);
+        relationship_positions.dedup_by_key(|(position, _)| *position);
+        for (ridx, rel) in relationship_positions {
             if rel.span.file.starts_with("<stdlib>")
                 || !source_files.contains(rel.span.file.as_str())
             {

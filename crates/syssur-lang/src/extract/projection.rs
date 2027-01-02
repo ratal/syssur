@@ -453,6 +453,18 @@ pub(crate) fn project_canonical_semantics(canonical: &CanonicalModel, graph: &mu
 
         None
     };
+    let mut relationship_keys: HashSet<(RelationshipKind, String, String)> = graph
+        .semantic
+        .relationships
+        .iter()
+        .map(|relationship| {
+            (
+                relationship.kind,
+                relationship.source.clone(),
+                relationship.target.clone(),
+            )
+        })
+        .collect();
     for relationship in canonical.semantic_relationships() {
         let Some(kind) = kind(&relationship.metaclass) else {
             continue;
@@ -473,9 +485,8 @@ pub(crate) fn project_canonical_semantics(canonical: &CanonicalModel, graph: &mu
             for (target_index, target_id) in relationship.targets.iter().enumerate() {
                 let source = semantic_id(source_id);
                 let target = semantic_id(target_id);
-                if graph.semantic.relationships.iter().any(|existing| {
-                    existing.kind == kind && existing.source == source && existing.target == target
-                }) {
+                let key = (kind, source.clone(), target.clone());
+                if !relationship_keys.insert(key) {
                     continue;
                 }
                 let relation_id = ElementId::new(&relationship.id)

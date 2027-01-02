@@ -529,7 +529,7 @@ impl SysmlEngine {
 
         let mut unit_files: Vec<String> = vec![String::new(); model.unit_count()];
         let mut seen_diags: BTreeSet<(String, usize, usize, String)> = BTreeSet::new();
-        let mut user_units: Vec<(usize, String, String)> = Vec::new();
+        let mut user_units: Vec<(usize, &str, &str)> = Vec::new();
 
         for (lib_name, lib_content) in external_libraries {
             model.add_library_source(lib_name.clone(), lib_content);
@@ -572,7 +572,7 @@ impl SysmlEngine {
             let unit_idx = unit_files.len();
             model.add_parsed_source(parsed);
             unit_files.push(file.clone());
-            user_units.push((unit_idx, file.clone(), content.clone()));
+            user_units.push((unit_idx, file.as_str(), content.as_str()));
         }
         profile_stage!("parse and extract user sources");
         resolve_spatial_assemblies(&parsed_units, &mut graph);
@@ -622,12 +622,8 @@ impl SysmlEngine {
         profile_stage!("validate model and semantics");
 
         // Run configurable style/hygiene/best-practice lint rules via sysmlv2-lint.
-        let borrowed_units: Vec<(usize, &str, &str)> = user_units
-            .iter()
-            .map(|(u, name, text)| (*u, name.as_str(), text.as_str()))
-            .collect();
         for lint_diag in
-            lint::run_workspace_lint(&mut resolved, &unit_files, &borrowed_units, lint_opts)
+            lint::run_workspace_lint(&mut resolved, &unit_files, &user_units, lint_opts)
         {
             if seen_diags.insert((
                 lint_diag.span.file.clone(),

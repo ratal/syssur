@@ -43,7 +43,7 @@ All packages bundle the full suite (**`syssur-app`** desktop GUI, **`syssur`** C
 
 > **Code Signing Policy:** Free Windows code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing governance and privacy details.
 
-See [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the full architecture, [CHANGELOG.md](CHANGELOG.md) for release history, and [SECURITY.md](SECURITY.md) before exposing `syssur-server` or `syssur mcp --http` to a network.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for crate boundaries, authoritative models, compatibility policy, and the supported target matrix; [SYSSUR_PLAN.md](SYSSUR_PLAN.md) for the implementation history/roadmap; [CHANGELOG.md](CHANGELOG.md) for release history; and [SECURITY.md](SECURITY.md) before exposing `syssur-server` or `syssur mcp --http` to a network.
 
 ## Key Features
 

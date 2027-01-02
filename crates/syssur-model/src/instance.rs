@@ -1,6 +1,7 @@
 use crate::elements::{AttributeUsage, FeatureOrigin, PartUsage, PortUsage};
 use crate::graph::DefinitionGraph;
 use crate::ids::{ElementId, InstancePath, Span};
+use crate::IndexedDefinitionGraph;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,10 +28,11 @@ impl InstanceNode {
         root: &ElementId,
         max_depth: usize,
     ) -> Option<Self> {
-        if let Some(def) = graph.resolve_part_def(root) {
+        let indexed = graph.indexed();
+        if let Some(def) = indexed.resolve_part_def(root) {
             let path = InstancePath::root(def.id.clone());
             return Some(Self::build_from_def(
-                graph,
+                &indexed,
                 &path,
                 &def.name,
                 &def.id,
@@ -40,13 +42,13 @@ impl InstanceNode {
             ));
         }
 
-        let usage = graph.top_level_parts.get(root)?;
+        let usage = indexed.graph().top_level_parts.get(root)?;
         let path = InstancePath::root(usage.id.clone());
-        Some(Self::build_from_usage(graph, &path, usage, max_depth))
+        Some(Self::build_from_usage(&indexed, &path, usage, max_depth))
     }
 
     fn build_from_def(
-        graph: &DefinitionGraph,
+        graph: &IndexedDefinitionGraph<'_>,
         path: &InstancePath,
         label: &str,
         def_id: &ElementId,
@@ -77,7 +79,7 @@ impl InstanceNode {
     }
 
     fn build_from_usage(
-        graph: &DefinitionGraph,
+        graph: &IndexedDefinitionGraph<'_>,
         path: &InstancePath,
         usage: &PartUsage,
         depth_left: usize,
@@ -134,7 +136,7 @@ impl InstanceNode {
     }
 
     fn expand_usages(
-        graph: &DefinitionGraph,
+        graph: &IndexedDefinitionGraph<'_>,
         parent_path: &InstancePath,
         usages: &[PartUsage],
         depth_left: usize,

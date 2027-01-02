@@ -3,6 +3,10 @@
 Collaborative WebSocket CRDT hub with per-peer RBAC / `BlackBox` / `Deny` enforcement, dual SQLite & PostgreSQL (`LISTEN/NOTIFY` + `pg_advisory_lock`) persistence, persistent audit trail, verification/simulation offload, OSLC Core 3.0 / RM 2.1 / AM 2.1 provider, and ALM CORS proxy built on `axum` and `tokio`.
 
 ## Responsibilities & Modules
+- **Library Composition Root (`src/lib.rs`, `src/main.rs`)**: Route, service, state and
+  background-task composition lives in the library; the binary only translates
+  `syssur_server::run()` failures into an exit code. Server tests therefore exercise the same
+  router without launching a separate process.
 - **Runtime Services & Lifecycle (`src/services.rs`, `src/state.rs`)**:
   - `AppState` exposes cohesive room, policy/cache, TRS, ALM, and background-task services rather than route-owned mutable maps.
   - Policy and Forge caches are bounded and time-limited; TRS histories and ALM run histories are bounded. Empty WebSocket rooms and idle ALM synchronization locks are removed.

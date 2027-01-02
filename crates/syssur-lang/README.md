@@ -9,10 +9,12 @@ Core SysML v2 language engine, OMG standard & Syssur domain library bundle, AST 
 - **Editor Services (`src/highlight.rs`, `src/completion.rs`, `src/lint.rs`)**: AST syntax highlighting, context-aware autocomplete, and `sysmlv2-lint` diagnostics with Quick Fixes.
 - **Units & Visibility (`src/units.rs`, `src/visibility.rs`)**: Dimensional unit conversion and `WhiteBox`/`BlackBox`/`Deny` visibility projections.
 - **Normative Interchange (`src/interchange.rs`, `src/interchange_phase5.rs`, `src/rdf.rs`)**: Compact/Full JSON is checked through the canonical metamodel boundary; XMI 2.5.1 import/export uses UUID-bearing nested ownership and validated metamodel namespaces. KPAR output/import enforces homogeneous model roots, exact index/checksum sets, metadata, safe relative paths, ZIP method/size bounds, and all ten pinned official archives. JSON/XMI/KPAR corruption and representative official round trips are covered by `interchange_phase5.rs`. A strict all-row XMI/library graph comparison remains partially blocked by pinned-toolkit positional UUID/owned-element differences; those cases are recorded rather than marked Part 2a-verified.
+- **Snapshot Query Performance (`syssur-model/src/query.rs`, `benches/model_and_parse.rs`)**: Graph-only parsing avoids canonical interchange materialization, lint inputs borrow the original workspace buffers, and rendering/analysis can reuse immutable semantic and legacy indexes. Use the Criterion benchmark before changing a graph query or parse phase.
 
 ## Targets & Testing
 - Portable pure Rust (`native` + `wasm32-unknown-unknown`, zero Z3 dependency).
 - Run unit tests:
   ```bash
   cargo test -p syssur-lang
+  cargo bench --locked -p syssur-lang --bench model_and_parse -- --test
   ```

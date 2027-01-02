@@ -4,7 +4,12 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { AlmBridgeConfig, executeAlmHttpRequest } from "./almFetchBridge";
 import { listCopilotModels, LmApiAdapter, LmChatModelHandle, sendLmTurn } from "./lmBridge";
-import { AppToHostMessage, HostFileEntry, HostToAppMessage } from "./protocol";
+import {
+  AppToHostMessage,
+  HostFileEntry,
+  HostToAppMessage,
+  parseAppToHostMessage,
+} from "./protocol";
 import { buildWorkbenchCsp } from "./webviewCsp";
 import { WorkspaceFileScanner } from "./workspaceScanner";
 import {
@@ -311,16 +316,9 @@ export class SyssurPanel {
   }
 
   private async handleWebviewMessage(raw: unknown): Promise<void> {
-    let msg: AppToHostMessage;
-    if (typeof raw === "string") {
-      try {
-        msg = JSON.parse(raw) as AppToHostMessage;
-      } catch {
-        return;
-      }
-    } else if (raw && typeof raw === "object") {
-      msg = raw as AppToHostMessage;
-    } else {
+    const msg: AppToHostMessage | undefined = parseAppToHostMessage(raw);
+    if (!msg) {
+      console.warn("Syssur rejected a malformed webview message");
       return;
     }
 
