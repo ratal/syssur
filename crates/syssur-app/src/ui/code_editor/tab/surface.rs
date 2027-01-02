@@ -182,13 +182,9 @@ pub(super) fn show(ui: &mut Ui, context: EditorSurfaceContext<'_>) {
     let sticky_scopes_owned: Vec<StickyScope> =
         update_cached_sticky_scopes(&mut draft.code_editor, display_file, &text, true).to_vec();
 
-    let active_idx = if matches.is_empty() {
-        0
-    } else {
-        active_match_index
-            .unwrap_or(0)
-            .min(matches.len().saturating_sub(1))
-    };
+    let active_idx = active_match_index
+        .unwrap_or(0)
+        .min(matches.len().saturating_sub(1));
     let mut navigation_unfolded = false;
     if let Some((ref jump_file, jump_start, _)) = draft.code_editor.pending_jump.clone() {
         if jump_file == display_file {
