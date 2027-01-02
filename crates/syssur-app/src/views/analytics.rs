@@ -108,15 +108,17 @@ fn kpi_card(
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_min_width(150.0);
-            ui.label(
-                RichText::new(title.to_ascii_uppercase())
-                    .small()
-                    .color(palette.text_muted),
-            );
-            ui.label(RichText::new(value).size(24.0).strong().color(accent));
-            if !sub.is_empty() {
-                ui.label(RichText::new(sub).small().color(palette.text_muted));
-            }
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(title.to_ascii_uppercase())
+                        .small()
+                        .color(palette.text_muted),
+                );
+                ui.label(RichText::new(value).size(24.0).strong().color(accent));
+                if !sub.is_empty() {
+                    ui.label(RichText::new(sub).small().color(palette.text_muted));
+                }
+            });
         });
 }
 
@@ -161,20 +163,32 @@ pub(crate) fn show_analytics_view(
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(250.0);
-                    ui.vertical_centered(|ui| {
-                        paint_score_ring(ui, a.overall_score, &a.grade, &palette);
+                    ui.vertical(|ui| {
+                        ui.vertical_centered(|ui| {
+                            paint_score_ring(ui, a.overall_score, &a.grade, &palette);
+                        });
+                        ui.add_space(6.0);
+                        paint_dimension_bar(ui, "Structure", a.dimensions.structure, &palette);
+                        paint_dimension_bar(
+                            ui,
+                            "Completeness",
+                            a.dimensions.completeness,
+                            &palette,
+                        );
+                        paint_dimension_bar(ui, "Complexity", a.dimensions.complexity, &palette);
+                        paint_dimension_bar(
+                            ui,
+                            "Traceability",
+                            a.dimensions.traceability,
+                            &palette,
+                        );
+                        paint_dimension_bar(
+                            ui,
+                            "Maintainability",
+                            a.dimensions.maintainability,
+                            &palette,
+                        );
                     });
-                    ui.add_space(6.0);
-                    paint_dimension_bar(ui, "Structure", a.dimensions.structure, &palette);
-                    paint_dimension_bar(ui, "Completeness", a.dimensions.completeness, &palette);
-                    paint_dimension_bar(ui, "Complexity", a.dimensions.complexity, &palette);
-                    paint_dimension_bar(ui, "Traceability", a.dimensions.traceability, &palette);
-                    paint_dimension_bar(
-                        ui,
-                        "Maintainability",
-                        a.dimensions.maintainability,
-                        &palette,
-                    );
                 });
 
             ui.add_space(8.0);
@@ -333,4 +347,131 @@ pub(crate) fn show_analytics_view(
     });
 
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn collect_text_positions(shape: &egui::Shape, text: &str, positions: &mut Vec<Pos2>) {
+        match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => positions.push(shape.pos),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_text_positions(shape, text, positions);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn rendered_text_position(output: &egui::FullOutput, text: &str) -> Pos2 {
+        let mut positions = Vec::new();
+        for clipped in &output.shapes {
+            collect_text_positions(&clipped.shape, text, &mut positions);
+        }
+        assert_eq!(
+            positions.len(),
+            1,
+            "expected one rendered occurrence of {text:?}, got {positions:?}"
+        );
+        positions[0]
+    }
+
+    fn test_input() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1120.0, 720.0))),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn analytics_dimensions_render_as_separate_vertical_rows() {
+        let ctx = egui::Context::default();
+        let graph = DefinitionGraph::default();
+        let mut state = AnalyticsViewState::default();
+
+        let mut warmup = ctx.run_ui(test_input(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                show_analytics_view(ui, &graph, &ViewScope::Workspace, &mut state);
+            });
+        });
+        warmup.textures_delta.clear();
+        let mut output = ctx.run_ui(test_input(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                show_analytics_view(ui, &graph, &ViewScope::Workspace, &mut state);
+            });
+        });
+        output.textures_delta.clear();
+
+        let labels = [
+            "Structure",
+            "Completeness",
+            "Complexity",
+            "Traceability",
+            "Maintainability",
+        ];
+        let positions = labels.map(|label| rendered_text_position(&output, label));
+
+        for window in positions.windows(2) {
+            assert!(
+                window[1].y > window[0].y,
+                "dimension rows overlap: {labels:?} rendered at {positions:?}"
+            );
+            assert!(
+                (window[1].x - window[0].x).abs() < 0.5,
+                "dimension rows are not vertically aligned: {labels:?} rendered at {positions:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn analytics_kpi_card_stacks_title_value_and_caption() {
+        let ctx = egui::Context::default();
+
+        let mut warmup = ctx.run_ui(test_input(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let palette = ThemePalette::from_visuals(ui.visuals());
+                egui::Grid::new("analytics_kpi_layout_test").show(ui, |ui| {
+                    kpi_card(
+                        ui,
+                        "Layout title",
+                        "Layout value",
+                        "Layout caption",
+                        palette.info,
+                        &palette,
+                    );
+                });
+            });
+        });
+        warmup.textures_delta.clear();
+        let mut output = ctx.run_ui(test_input(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let palette = ThemePalette::from_visuals(ui.visuals());
+                egui::Grid::new("analytics_kpi_layout_test").show(ui, |ui| {
+                    kpi_card(
+                        ui,
+                        "Layout title",
+                        "Layout value",
+                        "Layout caption",
+                        palette.info,
+                        &palette,
+                    );
+                });
+            });
+        });
+        output.textures_delta.clear();
+
+        let title = rendered_text_position(&output, "LAYOUT TITLE");
+        let value = rendered_text_position(&output, "Layout value");
+        let caption = rendered_text_position(&output, "Layout caption");
+        assert!(
+            title.y < value.y && value.y < caption.y,
+            "KPI text overlaps instead of stacking: title={title:?}, value={value:?}, caption={caption:?}"
+        );
+        assert!(
+            (title.x - value.x).abs() < 0.5 && (value.x - caption.x).abs() < 0.5,
+            "KPI text is not vertically aligned: title={title:?}, value={value:?}, caption={caption:?}"
+        );
+    }
 }
