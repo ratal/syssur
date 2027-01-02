@@ -170,7 +170,7 @@ and after a performance change; do not report an optimization only by inspection
 
 | Check | Linux | Windows | macOS | WebAssembly | Node/VS Code | PostgreSQL |
 | --- | --- | --- | --- | --- | --- | --- |
-| Format/Clippy/rustdoc | required | compile/test in CI | compile/test in CI | app build | lint/compile/test | integration test |
+| Format/Clippy/rustdoc | required | compile/test in CI | core test + release build in the release workflow | app build | lint/compile/test | integration test |
 | Workspace tests | required/sharded | informational core | informational core | `syssur-app` build | Node bridge/unit/package | store integration |
 | Conformance evidence | pinned workflow | n/a | n/a | app/export paths included in workspace gates | n/a | n/a |
 | Release artifact | `.deb`, `.tar.gz` | signed/unsigned `.zip` policy | `.app` `.zip` | WASM/Pages | `.vsix` | server binary configured by env |

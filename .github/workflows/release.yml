@@ -312,6 +312,9 @@ jobs:
         with:
           key: release-aarch64-apple-darwin
 
+      - name: Run platform-sensitive core tests
+        run: cargo test --locked -p syssur-model -p syssur-cmd -p syssur-auth -p syssur-store -p syssur-sim
+
       - name: Build release binaries
         env:
           SYSSUR_GIT_SHA: ${{ github.sha }}

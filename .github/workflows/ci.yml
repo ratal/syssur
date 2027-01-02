@@ -125,7 +125,8 @@ jobs:
       - name: Run workspace test shard
         run: cargo test --locked ${{ matrix.packages }} ${{ matrix.targets }} -- --test-threads=${{ matrix.threads || 2 }}
 
-  # Informational until the suites have a track record on these platforms.
+  # macOS core tests run in the release workflow, on the same job as the release build.
+  # Keeping a second macOS job here caused both workflows to contend for hosted capacity.
   platform-tests:
     name: Core Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -133,7 +134,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
