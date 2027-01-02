@@ -1,5 +1,6 @@
 //! Per-file Loro CRDT collaboration engine for canonical `.sysml` documents
 //! and user presence (cursor/selection awareness). Works identically on Native and WASM.
+#![warn(missing_docs)]
 
 use loro::{ExportMode, LoroDoc, LoroEncodeError, LoroError, UpdateOptions, VersionVector};
 use serde::{Deserialize, Serialize};
@@ -8,28 +9,51 @@ use thiserror::Error;
 
 const TEXT_CONTAINER: &str = "sysml";
 
+/// Failure while reading, mutating, encoding, or importing a collaborative document.
 #[derive(Debug, Error)]
 pub enum CollabError {
+    /// Loro rejected a text or CRDT operation.
     #[error("loro error: {0}")]
     Loro(#[from] LoroError),
+    /// Loro could not encode the requested update representation.
     #[error("loro encode error: {0}")]
     Encode(#[from] LoroEncodeError),
+    /// A text-diff update exceeded the Loro update timeout.
     #[error("loro text diff timeout")]
     UpdateTimeout,
+    /// The requested workspace file is not open in the project.
     #[error("unknown file '{0}'")]
     UnknownFile(String),
+    /// A caller supplied an out-of-range, reversed, or non-UTF-8 boundary byte range.
+    #[error("invalid UTF-8 byte range {start}..{end} for {length}-byte document")]
+    InvalidByteRange {
+        /// Requested start offset.
+        start: usize,
+        /// Requested end offset.
+        end: usize,
+        /// Current document length.
+        length: usize,
+    },
 }
 
+/// Live cursor/selection awareness for one collaborator.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserPresence {
+    /// Stable per-session user identity.
     pub user_id: String,
+    /// Display name shown to other collaborators.
     pub display_name: String,
+    /// Active workspace file, if any.
     pub active_file: Option<String>,
+    /// Selected model element, if any.
     pub selected_instance: Option<String>,
+    /// Deterministic RGB collaborator color.
     #[serde(default)]
     pub color_rgb: [u8; 3],
+    /// Active diagram/view tab.
     #[serde(default)]
     pub active_view: Option<String>,
+    /// Last reported diagram cursor position.
     #[serde(default)]
     pub cursor_world: Option<[i32; 2]>,
 }
@@ -60,47 +84,68 @@ pub fn color_for_user_id(user_id: &str) -> [u8; 3] {
 pub enum SyncMessage {
     /// Bidirectional handshake carrying encoded `VersionVector` per file.
     Hello {
+        /// Encoded version vector keyed by workspace-relative file path.
         versions: BTreeMap<String, Vec<u8>>,
     },
+    /// CRDT snapshot or update for one file.
     Delta {
+        /// Workspace-relative file path.
         file: String,
+        /// Loro-encoded delta or snapshot bytes.
         bytes: Vec<u8>,
     },
+    /// Client request for a fresh full snapshot of one file.
     SnapshotRequest {
+        /// Workspace-relative file path.
         file: String,
     },
+    /// Client request to persist a Git snapshot.
     CommitSnapshot {
+        /// Commit message supplied by the client.
         message: String,
     },
+    /// Result of a successful Git snapshot commit.
     CommitResult {
+        /// Newly created commit identifier.
         commit_id: String,
+        /// Files included in the commit.
         files: Vec<String>,
     },
+    /// Live collaborator presence update.
     Presence(UserPresence),
     /// Server-pushed effective RBAC role and package visibility map for the connected peer.
     PolicyInfo {
+        /// Effective role name.
         role: String,
+        /// Default package visibility.
         default_visibility: String,
+        /// Explicit package-to-visibility overrides.
         #[serde(default)]
         packages: BTreeMap<String, String>,
     },
     /// Read-only sanitized public interface snapshot for a Black-Box file (never mixed into CRDT oplog).
     ReadOnlySnapshot {
+        /// Workspace-relative file path.
         file: String,
+        /// Sanitized read-only text projection.
         content: String,
     },
     /// Structured server rejection (e.g., RBAC forbidden delta or commit attempt).
     Error {
+        /// Stable machine-readable error code.
         code: String,
+        /// User-facing error message.
         message: String,
     },
 }
 
+/// One Loro text document for a canonical `.sysml` workspace file.
 pub struct FileDoc {
     doc: LoroDoc,
 }
 
 impl FileDoc {
+    /// Creates and commits a document initialized with `initial`.
     pub fn new_with_text(initial: &str) -> Result<Self, CollabError> {
         let doc = LoroDoc::new();
         let text = doc.get_text(TEXT_CONTAINER);
@@ -109,12 +154,14 @@ impl FileDoc {
         Ok(Self { doc })
     }
 
+    /// Imports a complete Loro snapshot.
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, CollabError> {
         let doc = LoroDoc::new();
         doc.import(bytes)?;
         Ok(Self { doc })
     }
 
+    /// Returns the current UTF-8 document text.
     pub fn text(&self) -> String {
         self.doc.get_text(TEXT_CONTAINER).to_string()
     }
@@ -141,10 +188,21 @@ impl FileDoc {
         end_byte: usize,
         replacement: &str,
     ) -> Result<Vec<u8>, CollabError> {
-        let before_vv = self.doc.oplog_vv();
         let current = self.text();
-        let char_start = current[..start_byte.min(current.len())].chars().count();
-        let char_end = current[..end_byte.min(current.len())].chars().count();
+        if start_byte > end_byte
+            || end_byte > current.len()
+            || !current.is_char_boundary(start_byte)
+            || !current.is_char_boundary(end_byte)
+        {
+            return Err(CollabError::InvalidByteRange {
+                start: start_byte,
+                end: end_byte,
+                length: current.len(),
+            });
+        }
+        let before_vv = self.doc.oplog_vv();
+        let char_start = current[..start_byte].chars().count();
+        let char_end = current[..end_byte].chars().count();
         let char_len = char_end.saturating_sub(char_start);
         let text = self.doc.get_text(TEXT_CONTAINER);
         text.splice(char_start, char_len, replacement)?;
@@ -152,28 +210,34 @@ impl FileDoc {
         Ok(self.doc.export(ExportMode::updates(&before_vv))?)
     }
 
+    /// Exports a full restorable Loro snapshot.
     pub fn export_snapshot(&self) -> Result<Vec<u8>, CollabError> {
         Ok(self.doc.export(ExportMode::Snapshot)?)
     }
 
+    /// Exports all updates after the supplied decoded version vector.
     pub fn export_updates_since(&self, vv: &VersionVector) -> Result<Vec<u8>, CollabError> {
         Ok(self.doc.export(ExportMode::updates(vv))?)
     }
 
+    /// Exports all updates after a wire-encoded version vector.
     pub fn export_updates_since_bytes(&self, vv_bytes: &[u8]) -> Result<Vec<u8>, CollabError> {
         let vv = VersionVector::decode(vv_bytes)?;
         self.export_updates_since(&vv)
     }
 
+    /// Imports and merges a Loro update into this document.
     pub fn import_delta(&self, bytes: &[u8]) -> Result<(), CollabError> {
         self.doc.import(bytes)?;
         Ok(())
     }
 
+    /// Returns the current Loro operation-log version vector.
     pub fn version(&self) -> VersionVector {
         self.doc.oplog_vv()
     }
 
+    /// Encodes the current version vector for the wire handshake.
     pub fn encode_version(&self) -> Vec<u8> {
         self.doc.oplog_vv().encode()
     }
@@ -182,11 +246,14 @@ impl FileDoc {
 /// Manages one Loro CRDT document per `.sysml` file in a workspace/project.
 #[derive(Default)]
 pub struct ProjectCollab {
+    /// Open CRDT documents keyed by workspace-relative file path.
     pub files: BTreeMap<String, FileDoc>,
+    /// Most recent presence keyed by collaborator identity.
     pub presences: BTreeMap<String, UserPresence>,
 }
 
 impl ProjectCollab {
+    /// Opens or replaces `path` with `initial_text`.
     pub fn open_file(
         &mut self,
         path: impl Into<String>,
@@ -198,6 +265,7 @@ impl ProjectCollab {
         Ok(())
     }
 
+    /// Returns a text snapshot without mutating the CRDT documents.
     pub fn snapshot_texts(&self) -> BTreeMap<String, String> {
         self.files
             .iter()
@@ -205,6 +273,7 @@ impl ProjectCollab {
             .collect()
     }
 
+    /// Returns each file's encoded version vector for the handshake.
     pub fn encode_versions(&self) -> BTreeMap<String, Vec<u8>> {
         self.files
             .iter()
@@ -234,6 +303,7 @@ impl ProjectCollab {
         Ok(deltas)
     }
 
+    /// Replaces one file's text and returns its delta, if changed.
     pub fn set_file_text(
         &self,
         file: &str,
@@ -246,6 +316,7 @@ impl ProjectCollab {
         doc.set_text(new_text)
     }
 
+    /// Imports a file update, creating the file from a snapshot when it is not yet open.
     pub fn import_file_delta(&mut self, file: &str, bytes: &[u8]) -> Result<(), CollabError> {
         if let Some(doc) = self.files.get(file) {
             doc.import_delta(bytes)
@@ -260,6 +331,20 @@ impl ProjectCollab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_edits_reject_invalid_utf8_ranges_without_panicking() {
+        let doc = FileDoc::new_with_text("é-ab").unwrap();
+        for (start, end) in [(1, 2), (4, 3), (0, 99)] {
+            assert!(matches!(
+                doc.apply_byte_edit(start, end, "x"),
+                Err(CollabError::InvalidByteRange { .. })
+            ));
+        }
+        assert_eq!(doc.text(), "é-ab");
+        doc.apply_byte_edit(0, 2, "e").unwrap();
+        assert_eq!(doc.text(), "e-ab");
+    }
 
     #[test]
     fn concurrent_crdt_edits_converge_identically() {

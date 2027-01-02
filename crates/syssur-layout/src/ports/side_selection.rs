@@ -1,4 +1,4 @@
-use super::*;
+use crate::types::{LayoutDirection, Point2, PortSide, Rect2};
 
 pub(super) fn rect_contains_rect(outer: Rect2, inner: Rect2) -> bool {
     inner.x >= outer.x - 0.5

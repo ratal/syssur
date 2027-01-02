@@ -9,15 +9,16 @@ pub mod validator;
 
 pub use claims::{Audience, JwtHeader, KeycloakRealmAccess, RawJwtClaims, UserIdentity};
 pub use jwk::{
-    fetch_jwks, fetch_oidc_discovery, sign_hs_jwt, verify_hmac, verify_with_jwk, Jwk, JwkSet,
-    JwtAlgorithm, OidcDiscoveryDocument,
+    fetch_jwks, fetch_jwks_with_timeout, fetch_oidc_discovery, fetch_oidc_discovery_with_timeout,
+    sign_hs_jwt, verify_hmac, verify_with_jwk, Jwk, JwkSet, JwtAlgorithm, OidcDiscoveryDocument,
 };
-pub use origin::OriginPolicy;
+pub use origin::{OriginPolicy, OriginPolicyError};
 pub use policy::{
     resolve_policy_for_identity, AccessPolicy, LocalPolicy, OidcClaimMapping, PackageVisibility,
     PolicyFileSpec, ProjectPolicyDocument, Role, SubjectPolicyRule, WriteScope,
 };
 pub use validator::{AuthConfig, AuthError, AuthMode, TokenValidator};
+pub use validator::{AuthHttpError, AuthRequestError};
 
 #[cfg(test)]
 mod tests {
@@ -33,7 +34,7 @@ mod tests {
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use tokio::sync::RwLock;
 
     // Throwaway 2048-bit RSA PKCS#1 RSAPrivateKey DER (test-only fixture).
@@ -410,12 +411,18 @@ mod tests {
             .await
             .is_err());
 
-        // Validates token #1 via OIDC discovery + JWKS (hit #1)
-        let bob = validator
-            .authenticate_request(Some(&format!("Bearer {jwt_1}")), None)
-            .await
-            .unwrap();
-        assert_eq!(bob.subject, "bob");
+        // Concurrent cold validations share one OIDC discovery/JWKS refresh.
+        let mut first_fetches = Vec::new();
+        for _ in 0..8 {
+            let validator = validator.clone();
+            let jwt = jwt_1.clone();
+            first_fetches.push(tokio::spawn(
+                async move { validator.validate_token(&jwt).await },
+            ));
+        }
+        for task in first_fetches {
+            assert_eq!(task.await.unwrap().unwrap().subject, "bob");
+        }
         assert_eq!(jwks_hits.load(Ordering::SeqCst), 1);
 
         // Second validation uses cached JWKS without another HTTP hit
@@ -432,6 +439,135 @@ mod tests {
         assert!(jwks_hits.load(Ordering::SeqCst) >= 2);
 
         srv.abort();
+    }
+
+    #[tokio::test]
+    async fn jwks_failures_are_single_flight_and_typed() {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let app = Router::new()
+            .route(
+                "/jwks.json",
+                get(
+                    |axum::extract::State(hits): axum::extract::State<
+                        Arc<AtomicUsize>,
+                    >| async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            "temporarily unavailable",
+                        )
+                    },
+                ),
+            )
+            .with_state(hits.clone());
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let jwt = sign_es256_jwt(
+            pkcs8.as_ref(),
+            "key-1",
+            &serde_json::json!({
+                "sub": "single-flight",
+                "exp": now_secs() + 300
+            }),
+        )
+        .0;
+        let validator = TokenValidator::new_with_http_timeout(
+            AuthConfig {
+                mode: AuthMode::Required,
+                jwks_uri: Some(format!("http://{addr}/jwks.json")),
+                ..AuthConfig::default()
+            },
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let mut requests = Vec::new();
+        for _ in 0..6 {
+            let validator = validator.clone();
+            let jwt = jwt.clone();
+            requests.push(tokio::spawn(
+                async move { validator.validate_token(&jwt).await },
+            ));
+        }
+        for task in requests {
+            assert!(matches!(
+                task.await.unwrap(),
+                Err(AuthError::JwksFetchError(message))
+                    if message.contains("HTTP 503: temporarily unavailable")
+            ));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn jwks_http_deadline_is_bounded_and_typed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/slow.json",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                Json(serde_json::json!({ "keys": [] }))
+            }),
+        );
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let started = Instant::now();
+        let error = fetch_jwks_with_timeout(
+            &format!("http://{addr}/slow.json"),
+            Duration::from_millis(75),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "deadline took {:?}",
+            started.elapsed()
+        );
+        assert!(matches!(
+            error,
+            AuthRequestError::JwksHttp {
+                source: AuthHttpError::Timeout { .. } | AuthHttpError::Transport(_),
+                ..
+            }
+        ));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn jwks_response_body_size_is_bounded_and_typed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/large.json",
+            get(|| async { vec![b' '; 4 * 1024 * 1024 + 1] }),
+        );
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let error =
+            fetch_jwks_with_timeout(&format!("http://{addr}/large.json"), Duration::from_secs(2))
+                .await
+                .unwrap_err();
+        assert!(matches!(
+            error,
+            AuthRequestError::JwksHttp {
+                source: AuthHttpError::BodyTooLarge { limit: 4_194_304 },
+                ..
+            }
+        ));
+        server.abort();
     }
 
     #[test]
@@ -547,5 +683,29 @@ mod tests {
             PackageVisibility::WhiteBox,
         );
         assert_eq!(pol_dave_admin.role, Role::Admin);
+    }
+
+    #[test]
+    fn auth_config_keeps_the_legacy_exhaustive_struct_literal_shape() {
+        let config = AuthConfig {
+            mode: AuthMode::Disabled,
+            issuer: None,
+            audience: None,
+            jwks_uri: None,
+            static_jwks: None,
+            hs_secret: None,
+            allowed_algorithms: JwtAlgorithm::all_asymmetric(),
+            clock_skew_secs: 60,
+            jwks_cache_ttl_secs: 300,
+            require_exp: true,
+            roles_claim: None,
+            groups_claim: None,
+        };
+        assert_eq!(
+            TokenValidator::new_with_http_timeout(config, Duration::from_secs(10))
+                .unwrap()
+                .mode(),
+            AuthMode::Disabled
+        );
     }
 }

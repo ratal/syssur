@@ -275,7 +275,8 @@ fn fetch_json_sync(url: &str, headers: Vec<(String, String)>) -> Result<Value, S
         ehttp::Method::GET,
         url.to_string(),
         ehttp::Headers { headers },
-    );
+    )
+    .with_timeout(Some(std::time::Duration::from_secs(45)));
     let resp = ehttp::fetch_blocking(&req)
         .map_err(|e| StoreError::Git(format!("Forge HTTP request failed ({url}): {e}")))?;
     if !resp.ok {
@@ -288,13 +289,6 @@ fn fetch_json_sync(url: &str, headers: Vec<(String, String)>) -> Result<Value, S
     }
     serde_json::from_slice::<Value>(&resp.bytes)
         .map_err(|e| StoreError::Git(format!("Invalid JSON from forge API ({url}): {e}")))
-}
-
-async fn fetch_json(url: &str, headers: Vec<(String, String)>) -> Result<Value, StoreError> {
-    let url = url.to_string();
-    tokio::task::spawn_blocking(move || fetch_json_sync(&url, headers))
-        .await
-        .map_err(|e| StoreError::Git(format!("Forge sync task join error: {e}")))?
 }
 
 fn forge_headers(kind: ForgeKind, token: Option<&str>) -> Vec<(String, String)> {
@@ -325,9 +319,8 @@ fn forge_headers(kind: ForgeKind, token: Option<&str>) -> Vec<(String, String)> 
     hdrs
 }
 
-/// Queries GitHub, GitLab, or Gitea repository collaborators/members and translates
-/// forge permissions into `SyncedPolicySpec` / `SyncedMemberPermission`.
-pub async fn sync_forge_permissions(
+/// Queries forge permissions synchronously so callers can own one blocking admission permit.
+pub fn sync_forge_permissions_blocking(
     cfg: &ForgeSyncConfig,
 ) -> Result<ForgePermissionSyncResult, StoreError> {
     let repo = cfg.repo.trim().trim_matches('/').to_string();
@@ -355,7 +348,7 @@ pub async fn sync_forge_permissions(
             if let Some(ref target_user) = cfg.username {
                 let u_enc = encode_uri_component(target_user);
                 let url = format!("{api_base}/repos/{repo}/collaborators/{u_enc}/permission");
-                let val = fetch_json(&url, headers.clone()).await?;
+                let val = fetch_json_sync(&url, headers.clone())?;
                 let perm = val
                     .get("permission")
                     .and_then(Value::as_str)
@@ -380,7 +373,7 @@ pub async fn sync_forge_permissions(
                 });
             } else {
                 let url = format!("{api_base}/repos/{repo}/collaborators?per_page=100");
-                let val = fetch_json(&url, headers).await?;
+                let val = fetch_json_sync(&url, headers)?;
                 let arr = val.as_array().ok_or_else(|| {
                     StoreError::Git("Expected array from GitHub collaborators API".to_string())
                 })?;
@@ -404,7 +397,7 @@ pub async fn sync_forge_permissions(
         ForgeKind::GitLab => {
             let encoded_repo = encode_uri_component(&repo);
             let url = format!("{api_base}/projects/{encoded_repo}/members/all?per_page=100");
-            let val = fetch_json(&url, headers).await?;
+            let val = fetch_json_sync(&url, headers)?;
             let arr = val.as_array().ok_or_else(|| {
                 StoreError::Git("Expected array from GitLab members API".to_string())
             })?;
@@ -463,7 +456,7 @@ pub async fn sync_forge_permissions(
             if let Some(ref target_user) = cfg.username {
                 let u_enc = encode_uri_component(target_user);
                 let url = format!("{api_base}/repos/{repo}/collaborators/{u_enc}/permission");
-                let val = fetch_json(&url, headers).await?;
+                let val = fetch_json_sync(&url, headers)?;
                 let perm = val
                     .get("permission")
                     .and_then(Value::as_str)
@@ -488,7 +481,7 @@ pub async fn sync_forge_permissions(
                 });
             } else {
                 let url = format!("{api_base}/repos/{repo}/collaborators");
-                let val = fetch_json(&url, headers).await?;
+                let val = fetch_json_sync(&url, headers)?;
                 let arr = val.as_array().ok_or_else(|| {
                     StoreError::Git("Expected array from Gitea collaborators API".to_string())
                 })?;
@@ -525,6 +518,16 @@ pub async fn sync_forge_permissions(
         members,
         policy_for_user,
     })
+}
+
+/// Queries GitHub, GitLab, or Gitea permissions without blocking the Tokio worker.
+pub async fn sync_forge_permissions(
+    cfg: &ForgeSyncConfig,
+) -> Result<ForgePermissionSyncResult, StoreError> {
+    let cfg = cfg.clone();
+    tokio::task::spawn_blocking(move || sync_forge_permissions_blocking(&cfg))
+        .await
+        .map_err(|error| StoreError::Git(format!("Forge sync task join error: {error}")))?
 }
 
 #[cfg(test)]

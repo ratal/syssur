@@ -381,6 +381,15 @@ pub enum StoreBackend {
     Postgres(PostgresStore),
 }
 
+/// Lock scope implemented by a [`StoreBackend`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectLockScope {
+    /// One process only; suitable for a local single-replica server.
+    ProcessLocal,
+    /// Shared across every PostgreSQL-connected replica.
+    DistributedPostgres,
+}
+
 impl StoreBackend {
     /// Returns `true` if `url` targets PostgreSQL.
     pub fn is_postgres_url(url: &str) -> bool {
@@ -410,6 +419,22 @@ impl StoreBackend {
 
     pub const fn is_postgres(&self) -> bool {
         matches!(self, Self::Postgres(_))
+    }
+
+    /// Returns whether this backend provides a multi-replica event subscription.
+    ///
+    /// SQLite intentionally has no cross-process event transport; callers must reconcile from
+    /// durable snapshots at connection startup.
+    pub const fn supports_cluster_events(&self) -> bool {
+        self.is_postgres()
+    }
+
+    /// Describes the locking guarantee behind [`StoreBackend::acquire_project_lock`].
+    pub const fn project_lock_scope(&self) -> ProjectLockScope {
+        match self {
+            Self::Sqlite(_) => ProjectLockScope::ProcessLocal,
+            Self::Postgres(_) => ProjectLockScope::DistributedPostgres,
+        }
     }
 
     /// Subscribes to PostgreSQL `LISTEN/NOTIFY` cluster events (`None` on SQLite).

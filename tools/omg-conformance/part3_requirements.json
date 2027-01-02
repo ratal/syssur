@@ -2,7 +2,7 @@
   "schema_version": 1,
   "specification": "OMG Systems Modeling API and Services Part 3 REST/HTTP PSM",
   "base_prefix": "/api/omg/v2",
-  "route_source": "crates/syssur-server/src/main.rs",
+  "route_source": "crates/syssur-server/src/lib.rs",
   "e2e_source": "crates/syssur-server/src/tests.rs",
   "e2e_test": "omg_systems_modeling_api_v2_rest_psm_and_rbac_work_end_to_end",
   "family_counts": {

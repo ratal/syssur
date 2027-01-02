@@ -127,6 +127,20 @@ export type AppToHostMessage =
 type UnknownRecord = Record<string, unknown>;
 
 const MAX_COLLECTION_ITEMS = 50_000;
+const MAX_ALM_REQUEST_HEADERS = 128;
+const MAX_ALM_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_ALM_HEADER_NAME_BYTES = 256;
+const MAX_ALM_HEADER_VALUE_BYTES = 16 * 1024;
+const MAX_ALM_TOTAL_HEADER_BYTES = 64 * 1024;
+const ALLOWED_ALM_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+const FORBIDDEN_ALM_HEADERS = new Set([
+  "content-length",
+  "connection",
+  "host",
+  "proxy-authorization",
+  "transfer-encoding",
+  "upgrade",
+]);
 
 function asRecord(value: unknown): UnknownRecord | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -336,10 +350,11 @@ function parseToolSpecs(value: unknown): HostToolSpec[] | undefined {
 }
 
 function parseHeaders(value: unknown): [string, string][] | undefined {
-  if (!Array.isArray(value) || value.length > MAX_COLLECTION_ITEMS) {
+  if (!Array.isArray(value) || value.length > MAX_ALM_REQUEST_HEADERS) {
     return undefined;
   }
   const headers: [string, string][] = [];
+  let totalBytes = 0;
   for (const raw of value) {
     if (
       !Array.isArray(raw) ||
@@ -349,9 +364,73 @@ function parseHeaders(value: unknown): [string, string][] | undefined {
     ) {
       return undefined;
     }
+    const name = raw[0].trim();
+    const nameBytes = utf8Bytes(name);
+    const valueBytes = utf8Bytes(raw[1]);
+    const lowerName = name.toLowerCase();
+    if (
+      name.length === 0 ||
+      nameBytes > MAX_ALM_HEADER_NAME_BYTES ||
+      valueBytes > MAX_ALM_HEADER_VALUE_BYTES ||
+      FORBIDDEN_ALM_HEADERS.has(lowerName) ||
+      lowerName.startsWith("sec-") ||
+      lowerName.startsWith("proxy-")
+    ) {
+      return undefined;
+    }
+    totalBytes += nameBytes + valueBytes;
+    if (totalBytes > MAX_ALM_TOTAL_HEADER_BYTES) {
+      return undefined;
+    }
     headers.push([raw[0], raw[1]]);
   }
   return headers;
+}
+
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+/** Returns a user-facing validation error for an ALM HTTP request, or `undefined`. */
+export function validateAlmRequestLimits(
+  method: string,
+  headers: readonly [string, string][],
+  body: string | undefined
+): string | undefined {
+  const normalized = method.trim().toUpperCase();
+  if (!ALLOWED_ALM_METHODS.has(normalized)) {
+    return `Unsupported ALM HTTP method '${method}'.`;
+  }
+  if ((normalized === "GET" || normalized === "HEAD") && body !== undefined) {
+    return `${normalized} requests cannot contain a body.`;
+  }
+  if (headers.length > MAX_ALM_REQUEST_HEADERS) {
+    return `ALM requests may contain at most ${MAX_ALM_REQUEST_HEADERS} headers.`;
+  }
+  let totalHeaderBytes = 0;
+  for (const [rawName, rawValue] of headers) {
+    const nameBytes = utf8Bytes(rawName.trim());
+    const valueBytes = utf8Bytes(rawValue);
+    const name = rawName.trim().toLowerCase();
+    if (
+      !name ||
+      nameBytes > MAX_ALM_HEADER_NAME_BYTES ||
+      valueBytes > MAX_ALM_HEADER_VALUE_BYTES ||
+      FORBIDDEN_ALM_HEADERS.has(name) ||
+      name.startsWith("sec-") ||
+      name.startsWith("proxy-")
+    ) {
+      return `ALM header '${rawName}' is not permitted.`;
+    }
+    totalHeaderBytes += nameBytes + valueBytes;
+  }
+  if (totalHeaderBytes > MAX_ALM_TOTAL_HEADER_BYTES) {
+    return `ALM request headers exceed ${MAX_ALM_TOTAL_HEADER_BYTES} bytes.`;
+  }
+  if (body !== undefined && utf8Bytes(body) > MAX_ALM_REQUEST_BODY_BYTES) {
+    return `ALM request body exceeds ${MAX_ALM_REQUEST_BODY_BYTES} bytes.`;
+  }
+  return undefined;
 }
 
 /**
@@ -425,13 +504,19 @@ export function parseAppToHostMessage(raw: unknown): AppToHostMessage | undefine
       const url = stringField(record, "url");
       const headers = parseHeaders(record.headers);
       const body = optionalString(record, "body");
-      return requestId !== undefined &&
-        method !== undefined &&
-        url !== undefined &&
-        headers !== undefined &&
-        body !== null
-        ? { type, requestId, method, url, headers, body }
-        : undefined;
+      if (
+        requestId === undefined ||
+        method === undefined ||
+        url === undefined ||
+        headers === undefined ||
+        body === null
+      ) {
+        return undefined;
+      }
+      if (validateAlmRequestLimits(method, headers, body) !== undefined) {
+        return undefined;
+      }
+      return { type, requestId, method, url, headers, body };
     }
     default:
       return undefined;

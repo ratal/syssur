@@ -3,12 +3,38 @@
 //! Any web page can make a visitor's browser send requests to a server on that visitor's
 //! machine. Without these checks, a server running with authentication disabled is
 //! reachable from every site the user opens, either directly or through DNS rebinding.
+#![warn(missing_docs)]
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
+use thiserror::Error;
 
 /// Comma-separated list of additional browser origins allowed to call the server.
 pub const ALLOWED_ORIGINS_ENV: &str = "SYSSUR_ALLOWED_ORIGINS";
+
+/// Classified origin-policy configuration or request rejection.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum OriginPolicyError {
+    /// An allowlist entry is malformed or uses an unsupported wildcard scheme.
+    #[error(
+        "{ALLOWED_ORIGINS_ENV}: '{value}' is not an http(s)://host[:port] origin (wildcards are not supported)"
+    )]
+    InvalidOrigin {
+        /// Invalid allowlist entry.
+        value: String,
+    },
+    /// A browser `Origin` is not local or configured.
+    #[error("origin {origin:?} is not allowed; add it to {ALLOWED_ORIGINS_ENV}")]
+    OriginRejected {
+        /// Rejected origin header.
+        origin: String,
+    },
+    /// A `Host` header is not local or configured while DNS-rebinding protection is enabled.
+    #[error("host {host:?} is not allowed; add it to {ALLOWED_ORIGINS_ENV}")]
+    HostRejected {
+        /// Rejected host header.
+        host: String,
+    },
+}
 
 /// Decides which browser origins and `Host` headers a local-first server accepts.
 ///
@@ -23,11 +49,21 @@ pub struct OriginPolicy {
 impl OriginPolicy {
     /// Reads additional origins from [`ALLOWED_ORIGINS_ENV`].
     pub fn from_env() -> Result<Self, String> {
-        Self::from_list(&std::env::var(ALLOWED_ORIGINS_ENV).unwrap_or_default())
+        Self::from_env_typed().map_err(OriginPolicyError::into)
+    }
+
+    /// Reads additional origins with classifiable configuration errors.
+    pub fn from_env_typed() -> Result<Self, OriginPolicyError> {
+        Self::from_list_typed(&std::env::var(ALLOWED_ORIGINS_ENV).unwrap_or_default())
     }
 
     /// Parses a comma-separated list of `scheme://host[:port]` origins.
     pub fn from_list(raw: &str) -> Result<Self, String> {
+        Self::from_list_typed(raw).map_err(OriginPolicyError::into)
+    }
+
+    /// Parses an origin list with classifiable configuration errors.
+    pub fn from_list_typed(raw: &str) -> Result<Self, OriginPolicyError> {
         let mut allowed = BTreeSet::new();
         for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let origin = entry.trim_end_matches('/').to_ascii_lowercase();
@@ -37,9 +73,9 @@ impl OriginPolicy {
                     && !authority.contains(['/', '*', '@', '?', '#'])
             });
             if !valid {
-                return Err(format!(
-                    "{ALLOWED_ORIGINS_ENV}: '{entry}' is not an http(s)://host[:port] origin (wildcards are not supported)"
-                ));
+                return Err(OriginPolicyError::InvalidOrigin {
+                    value: entry.to_string(),
+                });
             }
             allowed.insert(origin);
         }
@@ -90,17 +126,32 @@ impl OriginPolicy {
 
     /// Checks both headers, returning a user-facing explanation when the request is rejected.
     pub fn check(&self, origin: Option<&str>, host: Option<&str>) -> Result<(), String> {
-        let mut problem = String::new();
+        self.check_typed(origin, host)
+            .map_err(OriginPolicyError::into)
+    }
+
+    /// Checks both headers with a machine-classifiable rejection.
+    pub fn check_typed(
+        &self,
+        origin: Option<&str>,
+        host: Option<&str>,
+    ) -> Result<(), OriginPolicyError> {
         if let Some(origin) = origin.filter(|origin| !self.allows_origin(origin)) {
-            let _ = write!(problem, "origin {origin:?} is not allowed");
+            return Err(OriginPolicyError::OriginRejected {
+                origin: origin.to_string(),
+            });
         } else if !self.allows_host(host) {
-            let _ = write!(problem, "host {:?} is not allowed", host.unwrap_or(""));
+            return Err(OriginPolicyError::HostRejected {
+                host: host.unwrap_or("").to_string(),
+            });
         }
-        if problem.is_empty() {
-            Ok(())
-        } else {
-            Err(format!("{problem}; add it to {ALLOWED_ORIGINS_ENV}"))
-        }
+        Ok(())
+    }
+}
+
+impl From<OriginPolicyError> for String {
+    fn from(error: OriginPolicyError) -> Self {
+        error.to_string()
     }
 }
 
@@ -176,7 +227,30 @@ mod tests {
     #[test]
     fn wildcards_and_malformed_origins_are_configuration_errors() {
         for invalid in ["*", "https://*.example", "model.example", "https://a/path"] {
-            assert!(OriginPolicy::from_list(invalid).is_err(), "{invalid}");
+            assert!(
+                matches!(
+                    OriginPolicy::from_list_typed(invalid),
+                    Err(OriginPolicyError::InvalidOrigin { .. })
+                ),
+                "{invalid}"
+            );
         }
+    }
+
+    #[test]
+    fn rejection_errors_are_classified_and_keep_messages() {
+        let legacy: Result<OriginPolicy, String> = OriginPolicy::from_list("");
+        assert!(legacy.is_ok());
+        let policy = OriginPolicy::from_list("")
+            .unwrap()
+            .requiring_known_host(true);
+        assert!(matches!(
+            policy.check_typed(Some("https://evil.example"), Some("localhost:8090")),
+            Err(OriginPolicyError::OriginRejected { .. })
+        ));
+        assert!(matches!(
+            policy.check_typed(None, Some("evil.example:8090")),
+            Err(OriginPolicyError::HostRejected { .. })
+        ));
     }
 }

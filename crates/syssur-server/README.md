@@ -48,6 +48,11 @@ Authentication is **off** unless an identity provider is configured, and every c
 | `SYSSUR_ALLOWED_ORIGINS` | empty | Comma-separated browser origins (such as `https://ratal.github.io`) allowed in addition to loopback and VS Code webviews. Other origins get `403`, including on WebSocket upgrades. On loopback without mandatory authentication, the `Host` header is checked too. |
 | `SYSSUR_ENABLE_NATIVE_EXECUTION` | `false` | Allows `Editor`s to run native FMU binaries and external solver scripts. Both execute caller-supplied code as the server's user. |
 | `SYSSUR_ALM_WEBHOOK_SECRET` | unset | HMAC secret for ALM webhooks. Webhooks are rejected without one. |
+| `SYSSUR_HTTP_BODY_LIMIT_BYTES` | `67108864` | Explicit maximum request body size. Oversized JSON receives `413`. |
+| `SYSSUR_COMPUTE_CONCURRENCY` | `4` | Maximum simultaneous parser/verification/FMU/solver operations. Excess work receives `503` without queueing. |
+| `SYSSUR_NETWORK_CONCURRENCY` | `8` | Maximum simultaneous ALM/Forge/Git network operations. |
+| `SYSSUR_COMPUTE_TIMEOUT_SECS` | `120` | Deadline for non-side-effecting compute work. A timed-out blocking OS task retains its permit until it exits; FMU/solver runs wait for a terminal result. |
+| `SYSSUR_NETWORK_TIMEOUT_SECS` | `60` | Deadline for read-only ALM/Forge work. ALM synchronization is durable and holds its project lock until remote work finishes. |
 
 - Running an FMU, evaluating a solver and resolving Git dependencies require the `Editor` role. Pass `project_id` in the request to use the caller's role on that project instead of their server-wide role.
 - Tokens in `?access_token=` are accepted only for WebSocket upgrades and embedded OSLC dialogs. Send `Authorization: Bearer` everywhere else.

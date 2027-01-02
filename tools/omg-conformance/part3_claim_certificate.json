@@ -603,8 +603,8 @@
   "schema_version": 1,
   "scope": "Syssur Part 3 REST/HTTP PSM operation, route, and focused E2E implementation evidence; not an independent OMG conformance claim.",
   "source_hashes": {
-    "e2e": "be16c0ec9a65eef0766ab043589e1f8efc3d863401f64582cb865515756735e1",
-    "registry": "9dbb2484c6279148398a6c04754233da4bbfbf014f9befcadf04c5322ef64b56",
-    "routes": "aeaa3c613f5db1f9d08fd74e3a08cca23fb067753abb834aea1ba2434fcd4348"
+    "e2e": "1c6842beba10de251074bc06c61511de2550b120818955e853ea6f890e2c5ebc",
+    "registry": "d58ce6cb239c0bfadf6b50b12abb4f2a96a5847ce17a2fe05b2b4560eecb496b",
+    "routes": "a3c39f1ea8d1e7a72aaaf00b85482a936c03e61fd614e124783f6c460f2f4cae"
   }
 }

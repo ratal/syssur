@@ -1,5 +1,11 @@
 use super::side_selection::{is_ancestor_str, rect_contains_rect, select_min_bend_sides};
-use super::*;
+use super::{
+    build_port_edge_bias, default_port_side, enclosed_delegation_side, make_positioned_port,
+    pick_winning_port_side, side_anchor_and_normal_clamped, AutoPortEntry, PortEdgeBiasMap,
+    PortPinCtx, PortSideVote, PortVotesMap, SidePortBuckets,
+};
+use crate::types::{LayoutPortSpec, Point2, PortPlacement, PortSide, PositionedNode, Rect2};
+use std::collections::BTreeMap;
 
 /// Pins all ports across the diagram by reusing `select_min_bend_sides` to vote on the border
 /// side that minimizes direction breaks for every port-referencing edge, falling back to

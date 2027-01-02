@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **MCP over HTTP (`syssur-cli`):** `Origin` is validated, `SYSSUR_MCP_TOKEN` adds bearer authentication, and non-loopback addresses are refused without it.
 - **ALM (`syssur-server`, `syssur-cli`):** Webhooks require an HMAC signature. ALM edits cannot write outside the workspace.
 - **Project IDs (`syssur-server`):** IDs containing `..` can no longer select a Git repository outside `SYSSUR_GIT_DIR`.
+- **OIDC/JWKS (`syssur-auth`):** Discovery and key refreshes are timeout-bounded and single-flight, so concurrent token validation cannot trigger an unbounded JWKS request stampede.
+- **Server resource exhaustion:** Verify, simulation, dependency, ALM and Forge operations now use separate non-queueing compute/network admission pools, deadlines and an explicit request-body cap.
+- **Remembered AI credentials (`syssur-app`):** Native builds store remembered provider keys in the operating-system credential service instead of plaintext `llm.json`; legacy plaintext remains readable for migration.
+- **VS Code ALM bridge:** Empty host allowlists now allow only loopback/private destinations. Redirects are revalidated, public destinations require an explicit allowlist, and request/response sizes and headers are bounded.
 - **Dependencies:** Updated `zip` (GHSA-m665-v7pm-7grj, GHSA-hjqx-j4rw-g7xv, GHSA-9hj8-73fh-9963, GHSA-q7v9-x93c-xqv3, GHSA-8hxf-qr8p-62x4), `serde_json` (RUSTSEC-2026-0649, -0650, -0659) and `zbus` (RUSTSEC-2026-0724).
 
 ### Changed
@@ -23,11 +27,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Performance:** The server reuses a room's parsed model until a file changes, instead of re-parsing on every connection and cursor move. The model browser and command palette no longer rescan the whole model every frame.
 - **Performance (`syssur-model`, `syssur-lang`, `syssur-export`):** Graph consumers can reuse immutable owner/metaclass/name/relationship indexes, instance expansion uses one index across inheritance recursion, canonical relationship deduplication is hash-set based, and graph-only linting borrows workspace source text instead of cloning it.
 - **Architecture (`syssur-server`):** Route, service and state wiring now live in the `syssur_server` library; the binary delegates to its typed runtime entry point.
+- **Typed domain errors:** Policy files/decisions, layout overrides, origin policy, OIDC HTTP refresh, and collaboration byte edits now expose classifiable error types while preserving stable string messages at legacy CLI/HTTP boundaries.
+- **Persistence contracts (`syssur-store`):** Backends advertise cluster-event and project-lock capabilities explicitly; SQLite's process-local guarantees and PostgreSQL's distributed guarantees are documented separately.
+- **Server work completion:** Side-effecting FMU, solver and ALM synchronization requests now await their terminal result and retain project/admission locks, instead of returning a timeout while remote/native work continues. Dropped dependency Git futures terminate child processes, and Forge sync runs on one owned blocking admission permit.
 
 ### Fixed
 - **WebSocket (`syssur-server`):** A client that stops reading is disconnected instead of growing an unbounded queue.
 - **ALM sync:** Edits from several trackers are applied at the right offsets, and a sync no longer overwrites a file edited while it was running. Invalid or overlapping edits are reported instead of skipped.
 - **Import (`syssur-lang`):** Interchange JSON with conflicting element ownership is rejected instead of being partially imported.
+- **Collaboration (`syssur-collab`):** Invalid, reversed, out-of-range and mid-UTF-8 byte edits are rejected without panicking.
 - **Web app (`syssur-app`):** Startup problems are shown on the page instead of only panicking in the console.
 
 ### Added

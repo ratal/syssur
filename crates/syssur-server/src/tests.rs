@@ -1,5 +1,14 @@
 use super::*;
-use syssur_store::SqliteStore;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::Json;
+use futures_util::{SinkExt, StreamExt};
+use std::collections::BTreeMap;
+use syssur_auth::{ProjectPolicyDocument, Role, UserIdentity};
+use syssur_collab::{ProjectCollab, SyncMessage};
+use syssur_lang::SysmlEngine;
+use syssur_store::forge::ForgePermissionSyncResult;
+use syssur_store::{ProjectStore, SqliteStore, StoredFileSnapshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 
@@ -217,6 +226,37 @@ async fn api_v1_verify_and_eval_endpoints_return_json() {
 
     server_task.abort();
     let _ = std::fs::remove_dir_all(&git_root);
+}
+
+#[tokio::test]
+async fn request_body_limit_rejects_oversized_json() {
+    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let auth = TokenValidator::disabled();
+    let policy_cfg = rbac::ServerPolicyConfig::for_auth_mode(auth.mode());
+    let root = std::env::temp_dir().join(format!("syssur_body_limit_{}", std::process::id()));
+    let limits = ServerRuntimeLimits::new(128, 1, 1, 2, 2);
+    let app = build_router_with_policy_state_and_limits(
+        store.into(),
+        root.clone(),
+        root.join("deps"),
+        auth,
+        policy_cfg,
+        limits,
+    )
+    .0;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let body = serde_json::json!({
+        "files": {
+            "model.sysml": "x".repeat(512)
+        },
+        "use_z3": false
+    })
+    .to_string();
+    let (status, _, _) = http_post_json(addr, "/api/v1/verify", &body).await;
+    assert_eq!(status, 413);
+    server.abort();
 }
 
 /// Sends a raw request head and returns the status with the lower-cased response head.

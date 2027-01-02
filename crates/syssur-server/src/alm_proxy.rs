@@ -1,4 +1,4 @@
-use crate::{rbac, with_identity, AppState, AuthenticatedUser};
+use crate::{rbac, with_identity, AppState, AuthenticatedUser, WorkKind};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -8,10 +8,9 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use syssur_alm::{
     build_connector, compute_sync_plan, execute_sync, extract_local_alm_records,
-    AlmConnectionProfile, AlmCredentials, AlmFieldInfo, AlmTrackerInfo, SyncDirection,
-    SyncExecutionReport, SyncPlan,
+    AlmConnectionProfile, AlmCredentials, AlmFieldInfo, AlmTrackerInfo, SyncDirection, SyncPlan,
 };
-use syssur_auth::Role;
+use syssur_auth::{Role, UserIdentity};
 use syssur_lang::visibility::policy_filtered_graph;
 use syssur_lang::SysmlEngine;
 
@@ -68,7 +67,7 @@ pub(crate) struct AlmSyncHttpRequest {
     pub(crate) plan: SyncPlan,
 }
 
-fn err_response(status: StatusCode, msg: String, user: &crate::UserIdentity) -> Response {
+fn err_response(status: StatusCode, msg: String, user: &UserIdentity) -> Response {
     with_identity(
         (status, Json(json!({ "error": msg }))).into_response(),
         user,
@@ -76,43 +75,51 @@ fn err_response(status: StatusCode, msg: String, user: &crate::UserIdentity) -> 
 }
 
 pub(crate) async fn api_alm_test(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<AlmTestHttpRequest>,
 ) -> Response {
-    let res = tokio::task::spawn_blocking(move || -> Result<AlmTestHttpResponse, String> {
-        let conn = build_connector(&req.profile, &req.credentials).map_err(|e| e.to_string())?;
-        let status_message = conn.test_connection().map_err(|e| e.to_string())?;
-        let trackers = conn.list_trackers().unwrap_or_default();
-        Ok(AlmTestHttpResponse {
-            status_message,
-            trackers,
+    let res = state
+        .limits
+        .run_blocking(WorkKind::Network, move || {
+            let conn =
+                build_connector(&req.profile, &req.credentials).map_err(|e| e.to_string())?;
+            let status_message = conn.test_connection().map_err(|e| e.to_string())?;
+            let trackers = conn.list_trackers().map_err(|e| e.to_string())?;
+            Ok::<_, String>(AlmTestHttpResponse {
+                status_message,
+                trackers,
+            })
         })
-    })
-    .await;
+        .await;
 
     match res {
         Ok(Ok(payload)) => with_identity(Json(payload).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
-        Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
+        Err(err) => crate::diagnostics::api_work_error("alm_test", err, &user),
     }
 }
 
 pub(crate) async fn api_alm_fields(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<AlmFieldsHttpRequest>,
 ) -> Response {
     let tid = req.tracker_id;
-    let res = tokio::task::spawn_blocking(move || -> Result<AlmFieldsHttpResponse, String> {
-        let conn = build_connector(&req.profile, &req.credentials).map_err(|e| e.to_string())?;
-        let fields = conn.list_tracker_fields(&tid).map_err(|e| e.to_string())?;
-        Ok(AlmFieldsHttpResponse { fields })
-    })
-    .await;
+    let res = state
+        .limits
+        .run_blocking(WorkKind::Network, move || {
+            let conn =
+                build_connector(&req.profile, &req.credentials).map_err(|e| e.to_string())?;
+            let fields = conn.list_tracker_fields(&tid).map_err(|e| e.to_string())?;
+            Ok::<_, String>(AlmFieldsHttpResponse { fields })
+        })
+        .await;
 
     match res {
         Ok(Ok(payload)) => with_identity(Json(payload).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
-        Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
+        Err(err) => crate::diagnostics::api_work_error("alm_fields", err, &user),
     }
 }
 
@@ -129,37 +136,40 @@ pub(crate) async fn api_alm_diff(
         );
     };
 
-    let parsed = SysmlEngine::parse_workspace(&req.files);
     let pid = req
         .project_id
         .as_deref()
         .or(req.profile.project_id.as_deref())
         .unwrap_or("default");
     let policy = rbac::resolve_user_policy(&state, pid, &user).await;
-    let filtered = policy_filtered_graph(&req.files, &BTreeMap::new(), &parsed.graph, &policy);
-    let local = extract_local_alm_records(filtered.as_ref(), &mapping);
     let profile = req.profile;
     let creds = req.credentials;
     let direction = req.direction;
+    let files = req.files;
 
-    let res = tokio::task::spawn_blocking(move || -> Result<SyncPlan, String> {
-        let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
-        let remote = conn.fetch_items(&mapping).map_err(|e| e.to_string())?;
-        Ok(compute_sync_plan(
-            &local,
-            &remote,
-            direction,
-            &mapping,
-            profile.provider,
-            &profile.name,
-        ))
-    })
-    .await;
+    let res = state
+        .limits
+        .run_blocking(WorkKind::Network, move || {
+            let parsed = SysmlEngine::parse_workspace(&files);
+            let filtered = policy_filtered_graph(&files, &BTreeMap::new(), &parsed.graph, &policy);
+            let local = extract_local_alm_records(filtered.as_ref(), &mapping);
+            let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
+            let remote = conn.fetch_items(&mapping).map_err(|e| e.to_string())?;
+            Ok::<_, String>(compute_sync_plan(
+                &local,
+                &remote,
+                direction,
+                &mapping,
+                profile.provider,
+                &profile.name,
+            ))
+        })
+        .await;
 
     match res {
         Ok(Ok(plan)) => with_identity(Json(plan).into_response(), &user),
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
-        Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
+        Err(err) => crate::diagnostics::api_work_error("alm_diff", err, &user),
     }
 }
 
@@ -195,20 +205,40 @@ pub(crate) async fn api_alm_sync(
         );
     };
 
-    let parsed = SysmlEngine::parse_workspace(&req.files);
-    let filtered =
-        policy_filtered_graph(&req.files, &BTreeMap::new(), &parsed.graph, &policy).into_owned();
     let profile = req.profile;
     let profile_name = profile.name.clone();
     let creds = req.credentials;
     let files = req.files;
     let plan = req.plan;
+    let work_policy = policy.clone();
+    let dist_lock = match state
+        .store
+        .acquire_project_lock(&pid, &format!("alm:{}", profile.name))
+        .await
+    {
+        Ok(lock) => lock,
+        Err(error) => {
+            return err_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("Failed to acquire ALM lock: {error}"),
+                &user,
+            );
+        }
+    };
 
-    let res = tokio::task::spawn_blocking(move || -> Result<SyncExecutionReport, String> {
-        let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
-        execute_sync(conn.as_ref(), &files, &filtered, &mapping, &plan).map_err(|e| e.to_string())
-    })
-    .await;
+    let res = state
+        .limits
+        .run_blocking_durable(WorkKind::Network, move || {
+            let _dist_lock = dist_lock;
+            let parsed = SysmlEngine::parse_workspace(&files);
+            let filtered =
+                policy_filtered_graph(&files, &BTreeMap::new(), &parsed.graph, &work_policy)
+                    .into_owned();
+            let conn = build_connector(&profile, &creds).map_err(|e| e.to_string())?;
+            execute_sync(conn.as_ref(), &files, &filtered, &mapping, &plan)
+                .map_err(|e| e.to_string())
+        })
+        .await;
 
     match res {
         Ok(Ok(report)) => {
@@ -232,6 +262,6 @@ pub(crate) async fn api_alm_sync(
             with_identity(Json(report).into_response(), &user)
         }
         Ok(Err(err)) => err_response(StatusCode::BAD_GATEWAY, err, &user),
-        Err(err) => err_response(StatusCode::INTERNAL_SERVER_ERROR, err.to_string(), &user),
+        Err(err) => crate::diagnostics::api_work_error("alm_sync", err, &user),
     }
 }

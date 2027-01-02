@@ -11,6 +11,9 @@ pub enum LlmConfigError {
     Unavailable(String),
     #[error("LLM config I/O failed: {0}")]
     Io(#[from] std::io::Error),
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("OS credential storage failed: {0}")]
+    Credential(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
@@ -79,6 +82,28 @@ impl LlmProviderPreset {
             Self::OpenRouter => "OpenRouter",
             Self::Mistral => "Mistral AI",
             Self::CustomOpenAi => "Custom OpenAI-Compatible",
+        }
+    }
+
+    /// Stable credential-store account identifier for the provider preset.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const fn credential_name(self) -> &'static str {
+        match self {
+            Self::VsCodeCopilot => "vscode-copilot",
+            Self::AntigravityCli => "antigravity-cli",
+            Self::ClaudeCli => "claude-cli",
+            Self::GeminiCli => "gemini-cli",
+            Self::CodexCli => "codex-cli",
+            Self::CopilotCli => "copilot-cli",
+            Self::OpenCodeCli => "opencode-cli",
+            Self::Ollama => "ollama",
+            Self::LmStudio => "lm-studio",
+            Self::OpenAi => "openai",
+            Self::Anthropic => "anthropic",
+            Self::Gemini => "gemini",
+            Self::OpenRouter => "openrouter",
+            Self::Mistral => "mistral",
+            Self::CustomOpenAi => "custom-openai",
         }
     }
 
@@ -332,6 +357,12 @@ impl LlmConfig {
         if copy.ollama_num_ctx > 0 {
             copy.ollama_num_ctx = copy.ollama_num_ctx.clamp(2048, 1_048_576);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // Native desktop secrets are stored by the OS, never in llm.json.
+            copy.api_key.clear();
+        }
+        #[cfg(target_arch = "wasm32")]
         if !copy.remember_api_key {
             copy.api_key.clear();
         }
@@ -366,6 +397,13 @@ impl LlmConfig {
                     Ok(raw) => match Self::from_persisted_json(&raw) {
                         Ok(mut cfg) => {
                             cfg.sanitize_for_runtime(LlmRuntime::Desktop);
+                            if cfg.remember_api_key && cfg.api_key.trim().is_empty() {
+                                match Self::load_credential(cfg.preset) {
+                                    Ok(Some(secret)) => cfg.api_key = secret,
+                                    Ok(None) => {}
+                                    Err(error) => return (cfg, true, Some(error)),
+                                }
+                            }
                             return (cfg, true, None);
                         }
                         Err(e) => return (Self::default(), false, Some(e)),
@@ -400,9 +438,10 @@ impl LlmConfig {
     }
 
     pub fn save(&self) -> Result<String, LlmConfigError> {
-        let json = self.to_persisted_json()?;
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let credential_warning = Self::sync_credential(self)?;
+            let json = self.to_persisted_json()?;
             let path = config_file_path().ok_or_else(|| {
                 LlmConfigError::Unavailable("Could not determine user config directory".to_string())
             })?;
@@ -415,16 +454,69 @@ impl LlmConfig {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
             }
-            Ok(format!("Saved LLM config to {}", path.display()))
+            let mut message = format!("Saved LLM config to {}", path.display());
+            if let Some(warning) = credential_warning {
+                message.push_str(&format!("; warning: {warning}"));
+            }
+            Ok(message)
         }
         #[cfg(target_arch = "wasm32")]
         {
+            let json = self.to_persisted_json()?;
             let storage = web_local_storage()
                 .ok_or_else(|| LlmConfigError::Unavailable("browser localStorage".to_string()))?;
             storage.set_item(WASM_STORAGE_KEY, &json).map_err(|_| {
                 LlmConfigError::Unavailable("writing browser localStorage".to_string())
             })?;
             Ok("Saved LLM config to browser localStorage".to_string())
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    const CREDENTIAL_SERVICE: &str = "syssur-llm";
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_credential(preset: LlmProviderPreset) -> Result<Option<String>, LlmConfigError> {
+        use keyring::Error as KeyringError;
+
+        let entry = keyring::Entry::new(Self::CREDENTIAL_SERVICE, preset.credential_name())
+            .map_err(|error| LlmConfigError::Credential(error.to_string()))?;
+        match entry.get_password() {
+            Ok(secret) => Ok((!secret.trim().is_empty()).then_some(secret)),
+            Err(KeyringError::NoEntry) => Ok(None),
+            Err(error) => Err(LlmConfigError::Credential(error.to_string())),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sync_credential(config: &LlmConfig) -> Result<Option<String>, LlmConfigError> {
+        use keyring::Error as KeyringError;
+
+        let remembers_secret = config.remember_api_key && !config.api_key.trim().is_empty();
+        let entry =
+            match keyring::Entry::new(Self::CREDENTIAL_SERVICE, config.preset.credential_name()) {
+                Ok(entry) => entry,
+                Err(error) if remembers_secret => {
+                    return Err(LlmConfigError::Credential(error.to_string()));
+                }
+                Err(error) => {
+                    return Ok(Some(format!(
+                        "could not clear the previous OS credential: {error}"
+                    )));
+                }
+            };
+        if remembers_secret {
+            entry
+                .set_password(config.api_key.trim())
+                .map_err(|error| LlmConfigError::Credential(error.to_string()))?;
+            Ok(None)
+        } else {
+            match entry.delete_credential() {
+                Ok(()) | Err(KeyringError::NoEntry) => Ok(None),
+                Err(error) => Ok(Some(format!(
+                    "could not clear the previous OS credential: {error}"
+                ))),
+            }
         }
     }
 }

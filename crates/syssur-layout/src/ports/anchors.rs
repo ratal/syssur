@@ -1,7 +1,9 @@
 use super::side_selection::{
     is_ancestor_str, rect_contains_rect, select_min_bend_sides, side_anchor_and_normal,
 };
-use super::*;
+use super::{side_anchor_and_normal_clamped, EdgeAnchorCtx};
+use crate::types::{LayoutDirection, Point2, PortSide, PositionedNode, Rect2};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 struct SideAnchorEntry {

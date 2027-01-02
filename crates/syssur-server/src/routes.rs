@@ -1,4 +1,22 @@
-use crate::*;
+use crate::limits::WorkKind;
+use crate::rbac;
+use crate::state::{AppState, AuthenticatedUser, HealthResponse};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use syssur_analysis::eval::{evaluate_expression, verify_workspace_with_solver};
+use syssur_auth::{AuthMode, LocalPolicy, Role, UserIdentity};
+use syssur_lang::visibility::{project_file_for_policy, FileProjection};
+use syssur_lang::SysmlEngine;
+use syssur_store::forge::{sync_forge_permissions_blocking, ForgeSyncConfig};
+use syssur_store::git_deps::{
+    discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
+};
+use tracing::{info, warn};
 
 /// Rejects requests from untrusted browser origins and adds CORS headers for trusted ones.
 ///
@@ -20,6 +38,7 @@ pub(crate) async fn enforce_origin_policy(
     let origin_text = origin.as_ref().map(|v| v.to_str().unwrap_or(""));
     if let Err(message) = policy.check(origin_text, host) {
         warn!(path = req.uri().path(), %message, "rejected untrusted browser request");
+        let message = message.to_string();
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "error": "untrusted_origin", "message": message })),
@@ -122,20 +141,17 @@ pub(crate) async fn api_project_sessions(
     with_identity(Json(sessions).into_response(), &user)
 }
 
-pub(crate) async fn filter_submitted_files(
-    state: &AppState,
-    project_id: Option<&str>,
-    user: &UserIdentity,
+fn filter_submitted_files(
+    policy: Option<&LocalPolicy>,
     files: BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
-    let Some(pid) = project_id.filter(|s| !s.trim().is_empty()) else {
+    let Some(policy) = policy else {
         return files;
     };
-    let policy = rbac::resolve_user_policy(state, pid, user).await;
     let graph = SysmlEngine::parse_workspace(&files).graph;
     let mut out = BTreeMap::new();
     for (file, content) in files {
-        match project_file_for_policy(&graph, &file, &policy) {
+        match project_file_for_policy(&graph, &file, policy) {
             FileProjection::WhiteBox => {
                 out.insert(file, content);
             }
@@ -154,21 +170,20 @@ pub(crate) async fn api_verify(
     Json(req): Json<VerifyHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/verify");
-    let files = filter_submitted_files(&state, req.project_id.as_deref(), &user, req.files).await;
-    match tokio::task::spawn_blocking(move || {
-        verify_workspace_with_solver(&files, &req.external_libraries, req.use_z3)
-    })
-    .await
+    let policy = match req.project_id.as_deref().filter(|id| !id.trim().is_empty()) {
+        Some(project_id) => Some(rbac::resolve_user_policy(&state, project_id, &user).await),
+        None => None,
+    };
+    match state
+        .limits
+        .run_blocking(WorkKind::Compute, move || {
+            let files = filter_submitted_files(policy.as_ref(), req.files);
+            verify_workspace_with_solver(&files, &req.external_libraries, req.use_z3)
+        })
+        .await
     {
         Ok(res) => with_identity(Json(res).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "verification_worker_failed",
-            "Verification worker failed.",
-            "verify_workspace",
-            &error,
-            &user,
-        ),
+        Err(error) => crate::diagnostics::api_work_error("verify_workspace", error, &user),
     }
 }
 
@@ -178,26 +193,25 @@ pub(crate) async fn api_eval(
     Json(req): Json<EvalHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, authenticated = user.authenticated, "POST /api/v1/eval");
-    let files = filter_submitted_files(&state, req.project_id.as_deref(), &user, req.files).await;
-    match tokio::task::spawn_blocking(move || {
-        evaluate_expression(
-            &files,
-            &req.external_libraries,
-            req.scope.as_deref(),
-            &req.expression,
-        )
-    })
-    .await
+    let policy = match req.project_id.as_deref().filter(|id| !id.trim().is_empty()) {
+        Some(project_id) => Some(rbac::resolve_user_policy(&state, project_id, &user).await),
+        None => None,
+    };
+    match state
+        .limits
+        .run_blocking(WorkKind::Compute, move || {
+            let files = filter_submitted_files(policy.as_ref(), req.files);
+            evaluate_expression(
+                &files,
+                &req.external_libraries,
+                req.scope.as_deref(),
+                &req.expression,
+            )
+        })
+        .await
     {
         Ok(res) => with_identity(Json(res).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "evaluation_worker_failed",
-            "Evaluation worker failed.",
-            "evaluate_expression",
-            &error,
-            &user,
-        ),
+        Err(error) => crate::diagnostics::api_work_error("evaluate_expression", error, &user),
     }
 }
 
@@ -221,52 +235,44 @@ pub(crate) async fn api_sim_capabilities(
 ) -> Response {
     info!(subject = %user.subject, "GET /api/v1/sim/capabilities");
     let native_execution = state.policy_cfg.native_execution;
-    match tokio::task::spawn_blocking(move || {
-        serde_json::json!({
-            "native_fmi": native_execution,
-            "native_execution": native_execution,
-            "solvers": syssur_sim::solvers::probe_solver_capabilities(),
+    match state
+        .limits
+        .run_blocking(WorkKind::Compute, move || {
+            serde_json::json!({
+                "native_fmi": native_execution,
+                "native_execution": native_execution,
+                "solvers": syssur_sim::solvers::probe_solver_capabilities(),
+            })
         })
-    })
-    .await
+        .await
     {
         Ok(res) => with_identity(Json(res).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "simulation_capability_worker_failed",
-            "Simulation capability inspection failed.",
-            "probe_simulation_capabilities",
-            &error,
-            &user,
-        ),
+        Err(error) => {
+            crate::diagnostics::api_work_error("probe_simulation_capabilities", error, &user)
+        }
     }
 }
 
 pub(crate) async fn api_sim_fmu_inspect(
+    State(state): State<AppState>,
     AuthenticatedUser(user): AuthenticatedUser,
     Json(req): Json<FmuInspectHttpRequest>,
 ) -> Response {
     info!(subject = %user.subject, "POST /api/v1/sim/fmu/inspect");
     use base64::Engine as _;
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
-        return with_identity(
-            (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
-            &user,
-        );
-    };
-    match tokio::task::spawn_blocking(move || syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes))
+    match state
+        .limits
+        .run_blocking(WorkKind::Compute, move || {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(req.fmu_base64.trim())
+                .map_err(|_| "Invalid base64 FMU payload".to_string())?;
+            syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)
+        })
         .await
     {
         Ok(Ok(manifest)) => with_identity(Json(manifest).into_response(), &user),
         Ok(Err(e)) => with_identity((StatusCode::BAD_REQUEST, e).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "fmu_inspection_worker_failed",
-            "FMU inspection worker failed.",
-            "inspect_fmu",
-            &error,
-            &user,
-        ),
+        Err(error) => crate::diagnostics::api_work_error("inspect_fmu", error, &user),
     }
 }
 
@@ -283,27 +289,26 @@ pub(crate) async fn api_sim_fmu_run(
         return *resp;
     }
     use base64::Engine as _;
-    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.fmu_base64.trim()) else {
-        return with_identity(
-            (StatusCode::BAD_REQUEST, "Invalid base64 FMU payload").into_response(),
-            &user,
-        );
-    };
     let native_execution = state.policy_cfg.native_execution;
-    match tokio::task::spawn_blocking(move || {
-        // Archives without native binaries run on the built-in virtual plant.
-        let has_native_code = syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)
-            .is_ok_and(|manifest| !manifest.native_binaries.is_empty());
-        if has_native_code && !native_execution {
-            return None;
-        }
-        Some(syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config))
-    })
-    .await
+    match state
+        .limits
+        .run_blocking_durable(WorkKind::Compute, move || {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(req.fmu_base64.trim())
+                .map_err(|_| "Invalid base64 FMU payload".to_string())?;
+            // Archives without native binaries run on the built-in virtual plant.
+            let has_native_code = syssur_sim::fmi::archive::inspect_fmu_bytes(&bytes)
+                .is_ok_and(|manifest| !manifest.native_binaries.is_empty());
+            if has_native_code && !native_execution {
+                return Ok::<_, String>(None);
+            }
+            Ok(Some(syssur_sim::fmi::run_fmu_bytes(&bytes, &req.config)))
+        })
+        .await
     {
-        Ok(None) => native_execution_disabled(&user, "run_fmu"),
-        Ok(Some(Ok(res))) => with_identity(Json(res).into_response(), &user),
-        Ok(Some(Err(error))) => crate::diagnostics::api_typed_error(
+        Ok(Ok(None)) => native_execution_disabled(&user, "run_fmu"),
+        Ok(Ok(Some(Ok(res)))) => with_identity(Json(res).into_response(), &user),
+        Ok(Ok(Some(Err(error)))) => crate::diagnostics::api_typed_error(
             StatusCode::BAD_REQUEST,
             "fmu_run_failed",
             "The FMU could not be run with the supplied configuration.",
@@ -311,14 +316,8 @@ pub(crate) async fn api_sim_fmu_run(
             &error,
             &user,
         ),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "fmu_run_worker_failed",
-            "FMU execution worker failed.",
-            "run_fmu",
-            &error,
-            &user,
-        ),
+        Ok(Err(error)) => with_identity((StatusCode::BAD_REQUEST, error).into_response(), &user),
+        Err(error) => crate::diagnostics::api_work_error("run_fmu", error, &user),
     }
 }
 
@@ -355,18 +354,15 @@ pub(crate) async fn api_sim_solver_eval(
     if !state.policy_cfg.native_execution {
         return native_execution_disabled(&user, "evaluate_external_solver");
     }
-    match tokio::task::spawn_blocking(move || syssur_sim::solvers::evaluate_external_solver(&req))
+    match state
+        .limits
+        .run_blocking_durable(WorkKind::Compute, move || {
+            syssur_sim::solvers::evaluate_external_solver(&req)
+        })
         .await
     {
         Ok(res) => with_identity(Json(res).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "solver_worker_failed",
-            "External solver worker failed.",
-            "evaluate_external_solver",
-            &error,
-            &user,
-        ),
+        Err(error) => crate::diagnostics::api_work_error("evaluate_external_solver", error, &user),
     }
 }
 
@@ -401,26 +397,26 @@ pub(crate) async fn api_deps_resolve(
     {
         return *resp;
     }
-    let mut specs = match discover_dependencies(None, &req.files) {
-        Ok(s) => s,
-        Err(err) => {
-            return with_identity(
-                (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
-                &user,
-            );
-        }
-    };
-    for dep in req.dependencies {
-        if !specs
-            .iter()
-            .any(|s| s.repo == dep.repo && s.rev == dep.rev && s.subdir == dep.subdir)
-        {
-            specs.push(dep);
-        }
-    }
-    match resolve_dependencies(&specs, &state.deps_cache, req.offline, req.max_depth).await {
-        Ok(report) => with_identity(Json(report).into_response(), &user),
-        Err(error) => crate::diagnostics::api_typed_error(
+    let cache = state.deps_cache.clone();
+    match state
+        .limits
+        .run_async(WorkKind::Network, async move {
+            let mut specs =
+                discover_dependencies(None, &req.files).map_err(|error| error.to_string())?;
+            for dep in req.dependencies {
+                if !specs
+                    .iter()
+                    .any(|s| s.repo == dep.repo && s.rev == dep.rev && s.subdir == dep.subdir)
+                {
+                    specs.push(dep);
+                }
+            }
+            Ok::<_, String>(resolve_dependencies(&specs, &cache, req.offline, req.max_depth).await)
+        })
+        .await
+    {
+        Ok(Ok(Ok(report))) => with_identity(Json(report).into_response(), &user),
+        Ok(Ok(Err(error))) => crate::diagnostics::api_typed_error(
             StatusCode::BAD_GATEWAY,
             "dependency_resolution_failed",
             "Dependency resolution failed.",
@@ -428,6 +424,8 @@ pub(crate) async fn api_deps_resolve(
             &error,
             &user,
         ),
+        Ok(Err(error)) => with_identity((StatusCode::BAD_REQUEST, error).into_response(), &user),
+        Err(error) => crate::diagnostics::api_work_error("resolve_dependencies", error, &user),
     }
 }
 
@@ -459,8 +457,14 @@ pub(crate) async fn api_forge_sync_permissions(
             return *resp;
         }
     }
-    match sync_forge_permissions(&req.config).await {
-        Ok(result) => {
+    match state
+        .limits
+        .run_blocking(WorkKind::Network, move || {
+            sync_forge_permissions_blocking(&req.config)
+        })
+        .await
+    {
+        Ok(Ok(result)) => {
             if let Some(pid) = pid_opt {
                 if let Err(err) =
                     rbac::persist_forge_permissions_to_policy(&state, &pid, &result, &user).await
@@ -478,7 +482,7 @@ pub(crate) async fn api_forge_sync_permissions(
             }
             with_identity(Json(result).into_response(), &user)
         }
-        Err(error) => crate::diagnostics::api_error(
+        Ok(Err(error)) => crate::diagnostics::api_error(
             StatusCode::BAD_GATEWAY,
             "forge_sync_failed",
             "Forge permission synchronization failed.",
@@ -486,6 +490,7 @@ pub(crate) async fn api_forge_sync_permissions(
             error.to_string(),
             &user,
         ),
+        Err(error) => crate::diagnostics::api_work_error("sync_forge_permissions", error, &user),
     }
 }
 

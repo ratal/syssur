@@ -1,5 +1,6 @@
 //! Pure-Rust AUTOSAR Classic & Adaptive ARXML gateway for SysML v2 models,
 //! powered by `autosar-data` with official XSD metamodel validation (Native & WASM).
+#![warn(missing_docs)]
 
 mod adaptive;
 mod classic;
@@ -20,7 +21,9 @@ pub enum ArxmlError {
     /// A document violates the AUTOSAR XSD.
     #[error("Strict ARXML validation failed for {filename}: {source}")]
     Validation {
+        /// Name of the generated file that failed validation.
         filename: String,
+        /// Validation error reported by `autosar-data`.
         #[source]
         source: autosar_data::AutosarDataError,
     },
@@ -29,12 +32,15 @@ pub enum ArxmlError {
 /// Target AUTOSAR platform architecture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArxmlPlatform {
+    /// AUTOSAR Classic Platform schema.
     #[default]
     Classic,
+    /// AUTOSAR Adaptive Platform schema.
     Adaptive,
 }
 
 impl ArxmlPlatform {
+    /// Returns the user-facing platform name.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Classic => "AUTOSAR Classic",
@@ -42,6 +48,7 @@ impl ArxmlPlatform {
         }
     }
 
+    /// Parses a CLI/configuration platform label.
     pub fn parse_str(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "classic" | "cp" => Some(Self::Classic),
@@ -54,13 +61,17 @@ impl ArxmlPlatform {
 /// Supported AUTOSAR schema release versions (`autosar-data` XSD revisions).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArxmlVersion {
+    /// AUTOSAR release 2022-11.
     R22_11,
+    /// AUTOSAR release 2023-11.
     #[default]
     R23_11,
+    /// AUTOSAR release 2024-11.
     R24_11,
 }
 
 impl ArxmlVersion {
+    /// Returns the canonical release label used in UI and configuration.
     pub const fn label(self) -> &'static str {
         match self {
             Self::R22_11 => "R22-11",
@@ -69,6 +80,7 @@ impl ArxmlVersion {
         }
     }
 
+    /// Parses supported release spellings and numeric schema aliases.
     pub fn parse_str(raw: &str) -> Option<Self> {
         let norm = raw.trim().to_ascii_uppercase().replace('_', "-");
         match norm.as_str() {
@@ -87,9 +99,13 @@ impl ArxmlVersion {
 /// Options controlling AUTOSAR ARXML translation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArxmlExportOptions {
+    /// Classic or Adaptive Platform target.
     pub platform: ArxmlPlatform,
+    /// AUTOSAR schema release to emit.
     pub version: ArxmlVersion,
+    /// Whether ECU content is split into separate ARXML files.
     pub split_by_ecu: bool,
+    /// Name of the generated root document/package.
     pub root_package_name: String,
 }
 
@@ -107,29 +123,43 @@ impl Default for ArxmlExportOptions {
 /// One generated ARXML document ready for disk write, browser download, or MCP payload.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArxmlFileOutput {
+    /// Destination filename.
     pub filename: String,
+    /// Serialized ARXML document.
     pub content: String,
 }
 
 /// Summary statistics and warnings from an ARXML export.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArxmlExportReport {
+    /// Platform selected for the export.
     pub platform: ArxmlPlatform,
+    /// Schema release selected for the export.
     pub version: ArxmlVersion,
+    /// Number of translated ECUs.
     pub ecu_count: usize,
+    /// Number of translated software components.
     pub swc_count: usize,
+    /// Number of translated service, client/server and sender/receiver interfaces.
     pub interface_count: usize,
+    /// Number of translated component ports.
     pub port_count: usize,
+    /// Number of translated connectors.
     pub connector_count: usize,
+    /// Number of translated runnable entities.
     pub runnable_count: usize,
+    /// Number of generated ARXML files.
     pub file_count: usize,
+    /// Non-fatal translation diagnostics.
     pub warnings: Vec<String>,
 }
 
 /// Complete result returned by `export_arxml`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArxmlExportResult {
+    /// Generated files, ready for persistence or download.
     pub files: Vec<ArxmlFileOutput>,
+    /// Export counts and warnings.
     pub report: ArxmlExportReport,
 }
 

@@ -194,7 +194,7 @@ fn check_http_access(
         .check(header(header::ORIGIN), header(header::HOST))
         .map_err(|message| {
             warn!(%message, "rejected untrusted MCP request");
-            (StatusCode::FORBIDDEN, message)
+            (StatusCode::FORBIDDEN, message.to_string())
         })?;
     let Some(expected) = access.token.as_deref().filter(|_| path == "/mcp") else {
         return Ok(());

@@ -3,16 +3,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::claims::{JwtHeader, RawJwtClaims, UserIdentity};
-use crate::jwk::{
-    decode_b64u, fetch_jwks, fetch_oidc_discovery, verify_hmac, verify_with_jwk, JwkSet,
-    JwtAlgorithm,
-};
+use crate::jwk::{decode_b64u, verify_hmac, verify_with_jwk, JwkSet, JwtAlgorithm};
 
 /// Errors produced during authentication configuration loading, JWKS discovery, or token validation.
-#[derive(Debug, Error)]
+#[derive(Clone, Debug, Error)]
 pub enum AuthError {
     #[error("missing bearer token")]
     MissingToken,
@@ -43,6 +40,95 @@ pub enum AuthError {
     JwksFetchError(String),
     #[error("invalid auth configuration: {0}")]
     InvalidConfig(String),
+}
+
+/// Classified failure while performing an OIDC/JWKS HTTP operation.
+#[derive(Clone, Debug, Error)]
+pub enum AuthHttpError {
+    /// The HTTP client failed before a response completed.
+    #[error("HTTP request failed: {0}")]
+    Transport(String),
+    /// The endpoint returned a non-success HTTP status.
+    #[error("HTTP {status}: {body}")]
+    Status {
+        /// Response status code.
+        status: u16,
+        /// Bounded response text, for operator diagnostics.
+        body: String,
+    },
+    /// The blocking request exceeded its configured deadline.
+    #[error("request timed out after {seconds} seconds")]
+    Timeout {
+        /// Configured deadline in seconds.
+        seconds: u64,
+    },
+    /// The endpoint response exceeded the authentication-response byte cap.
+    #[error("HTTP response exceeded {limit} bytes")]
+    BodyTooLarge {
+        /// Maximum accepted response size.
+        limit: usize,
+    },
+    /// The blocking task could not be joined.
+    #[error("blocking HTTP worker failed: {0}")]
+    Worker(String),
+}
+
+/// Classified OIDC discovery or JWKS response failure from a typed HTTP fetch.
+#[derive(Clone, Debug, Error)]
+pub enum AuthRequestError {
+    /// OIDC discovery transport or status failed.
+    #[error("OIDC discovery failed for {url}: {source}")]
+    DiscoveryHttp {
+        /// Discovery endpoint URL.
+        url: String,
+        /// Typed transport/status failure.
+        #[source]
+        source: AuthHttpError,
+    },
+    /// OIDC discovery returned malformed JSON.
+    #[error("OIDC discovery returned invalid JSON from {url}: {detail}")]
+    InvalidDiscoveryJson {
+        /// Discovery endpoint URL.
+        url: String,
+        /// Decoder diagnostic.
+        detail: String,
+    },
+    /// JWKS transport or status failed.
+    #[error("JWKS fetch failed for {url}: {source}")]
+    JwksHttp {
+        /// JWKS endpoint URL.
+        url: String,
+        /// Typed transport/status failure.
+        #[source]
+        source: AuthHttpError,
+    },
+    /// JWKS returned malformed JSON.
+    #[error("JWKS endpoint {url} returned invalid JSON: {detail}")]
+    InvalidJwksJson {
+        /// JWKS endpoint URL.
+        url: String,
+        /// Decoder diagnostic.
+        detail: String,
+    },
+}
+
+impl From<AuthRequestError> for AuthError {
+    fn from(error: AuthRequestError) -> Self {
+        match error {
+            AuthRequestError::DiscoveryHttp { url, source } => {
+                Self::DiscoveryError(format!("{url}: {source}"))
+            }
+            AuthRequestError::InvalidDiscoveryJson { url, detail } => {
+                Self::DiscoveryError(format!("invalid discovery JSON from {url}: {detail}"))
+            }
+            AuthRequestError::JwksHttp { url, source } => {
+                Self::JwksFetchError(format!("{url}: {source}"))
+            }
+            AuthRequestError::InvalidJwksJson { url, detail } => {
+                Self::JwksFetchError(format!("invalid JWKS JSON from {url}: {detail}"))
+            }
+        }
+    }
 }
 
 /// Server authentication enforcement mode.
@@ -183,6 +269,7 @@ impl AuthConfig {
                 AuthError::InvalidConfig(format!("invalid SYSSUR_AUTH_JWKS_TTL_SECS: {e}"))
             })?;
         }
+        let _ = auth_http_timeout_from_env()?;
 
         Ok(cfg)
     }
@@ -210,16 +297,35 @@ fn env_non_empty(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+fn auth_http_timeout_from_env() -> Result<Duration, AuthError> {
+    let seconds = match env_non_empty("SYSSUR_AUTH_HTTP_TIMEOUT_SECS") {
+        Some(raw) => raw.parse::<u64>().map_err(|error| {
+            AuthError::InvalidConfig(format!("invalid SYSSUR_AUTH_HTTP_TIMEOUT_SECS: {error}"))
+        })?,
+        None => 10,
+    };
+    if seconds == 0 {
+        return Err(AuthError::InvalidConfig(
+            "SYSSUR_AUTH_HTTP_TIMEOUT_SECS must be greater than zero".to_string(),
+        ));
+    }
+    Ok(Duration::from_secs(seconds))
+}
+
 #[derive(Default)]
 struct JwksCache {
     jwks_uri: Option<String>,
     keys: Option<JwkSet>,
     fetched_at: Option<Instant>,
+    last_attempt_at: Option<Instant>,
+    last_error: Option<AuthError>,
 }
 
 struct ValidatorInner {
     config: AuthConfig,
     cache: RwLock<JwksCache>,
+    refresh: Mutex<()>,
+    jwks_http_timeout: Duration,
 }
 
 /// Thread-safe, clonable JWT/OIDC token validator with JWKS caching & key-rotation refresh.
@@ -235,12 +341,28 @@ impl TokenValidator {
             inner: Arc::new(ValidatorInner {
                 config: AuthConfig::default(),
                 cache: RwLock::new(JwksCache::default()),
+                refresh: Mutex::new(()),
+                jwks_http_timeout: Duration::from_secs(10),
             }),
         }
     }
 
     /// Constructs a validator from `config`, validating that key sources are present if enabled.
     pub fn new(config: AuthConfig) -> Result<Self, AuthError> {
+        let timeout = auth_http_timeout_from_env()?;
+        Self::new_with_http_timeout(config, timeout)
+    }
+
+    /// Constructs a validator with an explicit OIDC/JWKS transport deadline.
+    pub fn new_with_http_timeout(
+        config: AuthConfig,
+        jwks_http_timeout: Duration,
+    ) -> Result<Self, AuthError> {
+        if jwks_http_timeout.is_zero() {
+            return Err(AuthError::InvalidConfig(
+                "JWKS HTTP timeout must be greater than zero".to_string(),
+            ));
+        }
         config.validate_sources()?;
         let initial_uri = config.jwks_uri.clone();
         Ok(Self {
@@ -248,9 +370,10 @@ impl TokenValidator {
                 config,
                 cache: RwLock::new(JwksCache {
                     jwks_uri: initial_uri,
-                    keys: None,
-                    fetched_at: None,
+                    ..JwksCache::default()
                 }),
+                refresh: Mutex::new(()),
+                jwks_http_timeout,
             }),
         })
     }
@@ -425,45 +548,87 @@ impl TokenValidator {
 
     async fn get_or_fetch_remote_jwks(&self, force_refresh: bool) -> Result<JwkSet, AuthError> {
         let ttl = Duration::from_secs(self.inner.config.jwks_cache_ttl_secs);
+        let min_retry = Duration::from_secs(1);
         {
             let guard = self.inner.cache.read().await;
             if let (Some(keys), Some(fetched_at)) = (&guard.keys, guard.fetched_at) {
                 let elapsed = fetched_at.elapsed();
-                if (!force_refresh && elapsed < ttl)
-                    || (force_refresh && elapsed < Duration::from_secs(1))
-                {
+                if (!force_refresh && elapsed < ttl) || (force_refresh && elapsed < min_retry) {
                     return Ok(keys.clone());
+                }
+            }
+            if guard
+                .last_attempt_at
+                .is_some_and(|attempted| attempted.elapsed() < min_retry)
+            {
+                if let Some(error) = &guard.last_error {
+                    return Err(error.clone());
                 }
             }
         }
 
-        let mut guard = self.inner.cache.write().await;
-        if let (Some(keys), Some(fetched_at)) = (&guard.keys, guard.fetched_at) {
-            let elapsed = fetched_at.elapsed();
-            if (!force_refresh && elapsed < ttl)
-                || (force_refresh && elapsed < Duration::from_secs(1))
+        let _refresh = self.inner.refresh.lock().await;
+        {
+            let guard = self.inner.cache.read().await;
+            if let (Some(keys), Some(fetched_at)) = (&guard.keys, guard.fetched_at) {
+                let elapsed = fetched_at.elapsed();
+                if (!force_refresh && elapsed < ttl) || (force_refresh && elapsed < min_retry) {
+                    return Ok(keys.clone());
+                }
+            }
+            if guard
+                .last_attempt_at
+                .is_some_and(|attempted| attempted.elapsed() < min_retry)
             {
-                return Ok(keys.clone());
+                if let Some(error) = &guard.last_error {
+                    return Err(error.clone());
+                }
             }
         }
 
-        let jwks_uri = match &guard.jwks_uri {
-            Some(uri) => uri.clone(),
-            None => {
-                let issuer = self.inner.config.issuer.as_deref().ok_or_else(|| {
-                    AuthError::InvalidConfig("missing OIDC issuer and jwks_uri".to_string())
-                })?;
-                let doc = fetch_oidc_discovery(issuer).await?;
-                guard.jwks_uri = Some(doc.jwks_uri.clone());
-                doc.jwks_uri
-            }
-        };
+        {
+            let mut guard = self.inner.cache.write().await;
+            guard.last_attempt_at = Some(Instant::now());
+            guard.last_error = None;
+        }
 
-        let fetched = fetch_jwks(&jwks_uri).await?;
-        tracing::debug!(jwks_uri = %jwks_uri, keys = fetched.keys.len(), "refreshed OIDC JWKS");
-        guard.keys = Some(fetched.clone());
-        guard.fetched_at = Some(Instant::now());
-        Ok(fetched)
+        let timeout = self.inner.jwks_http_timeout;
+        let result = async {
+            let jwks_uri = match self.inner.cache.read().await.jwks_uri.clone() {
+                Some(uri) => uri,
+                None => {
+                    let issuer = self.inner.config.issuer.as_deref().ok_or_else(|| {
+                        AuthError::InvalidConfig("missing OIDC issuer and jwks_uri".to_string())
+                    })?;
+                    crate::jwk::fetch_oidc_discovery_with_timeout(issuer, timeout)
+                        .await?
+                        .jwks_uri
+                }
+            };
+
+            let fetched = crate::jwk::fetch_jwks_with_timeout(&jwks_uri, timeout).await?;
+            Ok::<_, AuthError>((jwks_uri, fetched))
+        }
+        .await;
+
+        match result {
+            Ok((jwks_uri, fetched)) => {
+                {
+                    let mut guard = self.inner.cache.write().await;
+                    guard.jwks_uri = Some(jwks_uri.clone());
+                    guard.keys = Some(fetched.clone());
+                    guard.fetched_at = Some(Instant::now());
+                    guard.last_error = None;
+                }
+                tracing::debug!(jwks_uri = %jwks_uri, keys = fetched.keys.len(), "refreshed OIDC JWKS");
+                Ok(fetched)
+            }
+            Err(error) => {
+                let mut guard = self.inner.cache.write().await;
+                guard.last_error = Some(error.clone());
+                Err(error)
+            }
+        }
     }
 
     fn validate_claims(&self, claims: &RawJwtClaims) -> Result<(), AuthError> {

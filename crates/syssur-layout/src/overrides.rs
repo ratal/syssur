@@ -1,34 +1,72 @@
+#![warn(missing_docs)]
+
 use crate::types::{LayoutDirection, Point2, PortPlacement, PortSide};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use thiserror::Error;
 
+/// A recoverable `@DiagramLayout` parse failure.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum LayoutDslError {
+    /// The DSL does not start with a version token.
+    #[error("Empty @DiagramLayout DSL")]
+    Empty,
+    /// The version is known to the parser.
+    #[error("Unsupported @DiagramLayout version '{0}'")]
+    UnsupportedVersion(String),
+    /// A direction token is not `LR`/`lr` or `TB`/`tb`.
+    #[error("Invalid dir '{0}' in @DiagramLayout")]
+    InvalidDirection(String),
+}
+
+impl From<LayoutDslError> for String {
+    fn from(error: LayoutDslError) -> Self {
+        error.to_string()
+    }
+}
+
+/// Overrides for the two ends of an edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EdgeAnchorOverride {
+    /// Source-end port placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PortPlacement>,
+    /// Target-end port placement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<PortPlacement>,
 }
 
 impl EdgeAnchorOverride {
+    /// Returns `true` when neither end has an override.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.source.is_none() && self.target.is_none()
     }
 }
 
+/// Complete saved layout override set serialized into the `@DiagramLayout` DSL.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayoutOverrides {
+    /// Preferred layout direction.
     pub direction: Option<LayoutDirection>,
+    /// Preferred component aspect ratio.
     pub aspect_ratio: Option<f32>,
+    /// User-pinned absolute node positions.
     pub node_positions: BTreeMap<String, Point2>,
+    /// User-pinned node sizes.
     pub node_sizes: BTreeMap<String, (f32, f32)>,
+    /// Per-port side and offset overrides.
     pub port_overrides: BTreeMap<(String, String), PortPlacement>,
+    /// Manual edge route waypoints.
     pub edge_waypoints: BTreeMap<String, Vec<Point2>>,
+    /// Source/target edge anchors.
     #[serde(default)]
     pub edge_anchors: BTreeMap<String, EdgeAnchorOverride>,
 }
 
 impl LayoutOverrides {
+    /// Returns `true` when this value is semantically identical to the default layout.
+    #[must_use]
     pub fn is_empty_for_default(&self, default_dir: LayoutDirection) -> bool {
         let dir_diff = self.direction.is_some_and(|d| d != default_dir);
         let has_positions = !self.node_positions.is_empty();
@@ -42,6 +80,8 @@ impl LayoutOverrides {
             && !has_anchors
     }
 
+    /// Serializes overrides as the versioned DSL, or `None` for default behavior.
+    #[must_use]
     pub fn to_dsl(&self, default_dir: LayoutDirection) -> Option<String> {
         if self.is_empty_for_default(default_dir) {
             return None;
@@ -145,20 +185,26 @@ impl LayoutOverrides {
         Some(parts.join(";"))
     }
 
+    /// Parses a versioned `@DiagramLayout` DSL string.
+    ///
+    /// Unknown tokens and malformed optional numeric fields retain the historical tolerance;
+    /// version and direction errors are classified.
     pub fn parse_dsl(raw: &str) -> Result<Self, String> {
+        Self::parse_dsl_typed(raw).map_err(LayoutDslError::into)
+    }
+
+    /// Parses a DSL while retaining classifiable version/direction errors.
+    pub fn parse_dsl_typed(raw: &str) -> Result<Self, LayoutDslError> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Ok(Self::default());
         }
         let mut tokens = trimmed.split(';');
         let Some(ver) = tokens.next() else {
-            return Err("Empty @DiagramLayout DSL".to_string());
+            return Err(LayoutDslError::Empty);
         };
         if ver.trim() != "v2" {
-            return Err(format!(
-                "Unsupported @DiagramLayout version '{}'",
-                ver.trim()
-            ));
+            return Err(LayoutDslError::UnsupportedVersion(ver.trim().to_string()));
         }
 
         let mut out = Self::default();
@@ -171,7 +217,7 @@ impl LayoutOverrides {
                 out.direction = match v.trim() {
                     "LR" | "lr" => Some(LayoutDirection::LeftToRight),
                     "TB" | "tb" => Some(LayoutDirection::TopToBottom),
-                    other => return Err(format!("Invalid dir '{other}' in @DiagramLayout")),
+                    other => return Err(LayoutDslError::InvalidDirection(other.to_string())),
                 };
             } else if let Some(v) = tok.strip_prefix("ar=") {
                 if let Ok(ar) = v.trim().parse::<f32>() {
@@ -334,5 +380,32 @@ fn hex_val(b: u8) -> Option<u8> {
         b'a'..=b'f' => Some(b - b'a' + 10),
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_errors_are_machine_classifiable() {
+        let legacy: Result<LayoutOverrides, String> = LayoutOverrides::parse_dsl("v2;dir=TB");
+        assert!(legacy.is_ok());
+        assert_eq!(
+            LayoutOverrides::parse_dsl_typed("v1;dir=TB").unwrap_err(),
+            LayoutDslError::UnsupportedVersion("v1".to_string())
+        );
+        assert_eq!(
+            LayoutOverrides::parse_dsl_typed("v2;dir=sideways").unwrap_err(),
+            LayoutDslError::InvalidDirection("sideways".to_string())
+        );
+    }
+
+    #[test]
+    fn legacy_tolerant_numeric_parsing_is_preserved() {
+        assert_eq!(
+            LayoutOverrides::parse_dsl("v2;ar=bad;n:A@bad,coords[nope]").unwrap(),
+            LayoutOverrides::default()
+        );
     }
 }

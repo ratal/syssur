@@ -1,4 +1,25 @@
-use crate::*;
+use crate::oslc;
+use crate::rbac;
+use crate::routes::with_identity;
+use crate::services::{PeerSender, PeerSession, RoomState};
+use crate::state::{AppState, AuthenticatedUser};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use futures_util::{SinkExt, StreamExt};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use syssur_auth::{AccessPolicy, Role, UserIdentity, WriteScope};
+use syssur_collab::{color_for_user_id, FileDoc, SyncMessage, UserPresence};
+use syssur_lang::visibility::{
+    is_verification_only_diff, package_for_element_id, packages_in_file, project_file_for_policy,
+    FileProjection,
+};
+use syssur_lang::SysmlEngine;
+use syssur_store::{project_repo_dir, ClusterEvent, ProjectStore, StoredFileSnapshot};
+use tracing::{info, warn};
 
 pub(crate) async fn ws_handler(
     AuthenticatedUser(user): AuthenticatedUser,
@@ -89,7 +110,7 @@ pub(crate) async fn broadcast_policy_refresh(state: &AppState, project_id: &str)
                 send_sync(
                     &peer.direct_tx,
                     &SyncMessage::ReadOnlySnapshot {
-                        file: file.clone(),
+                        file: file.to_string(),
                         content: summary,
                     },
                 );
@@ -548,7 +569,7 @@ pub(crate) async fn handle_socket(
                         send_sync_waiting(
                             &direct_tx,
                             &SyncMessage::ReadOnlySnapshot {
-                                file: file.clone(),
+                                file: file.to_string(),
                                 content: summary,
                             },
                         )

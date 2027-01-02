@@ -130,11 +130,9 @@ fn sanitize_git_field(raw: &str, fallback: &str) -> String {
 }
 
 pub(crate) async fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, StoreError> {
-    let out = tokio::process::Command::new("git")
-        .args(args)
-        .current_dir(repo_dir)
-        .output()
-        .await?;
+    let mut command = tokio::process::Command::new("git");
+    command.args(args).current_dir(repo_dir).kill_on_drop(true);
+    let out = command.output().await?;
     if !out.status.success() {
         return Err(StoreError::Git(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),

@@ -129,8 +129,8 @@
     },
     {
       "path": "tools/omg-conformance/generate_part2a_requirements.py",
-      "sha256": "15ffb9b437a1e24ef6d6d05f23ecb88fad729d78b315680415c1b40e68768468",
-      "bytes": 79137
+      "sha256": "bee6d878b1e5cc508841a192a104e65e1b555b8002a3600b4369f393168eed5c",
+      "bytes": 43189
     },
     {
       "path": "tools/omg-conformance/graphical_notation_evidence.json",
@@ -146,6 +146,11 @@
       "path": "tools/omg-conformance/library_phase6_blockers.json",
       "sha256": "edb2036b517da629d85fef5f4a983e3dc971353794add871947f9c2debd69591",
       "bytes": 55394
+    },
+    {
+      "path": "tools/omg-conformance/part2a_sources.py",
+      "sha256": "11f4fbfe86d157bf8abd760f9924c573736ffc62bce36dca9c67abac18c7631d",
+      "bytes": 37443
     },
     {
       "path": "tools/omg-conformance/production_coverage_evidence.json",

@@ -5,8 +5,12 @@ use base64::Engine;
 use ring::{hmac, signature};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::time::Duration;
 
-use crate::AuthError;
+use crate::{AuthError, AuthHttpError, AuthRequestError};
+
+const MAX_AUTH_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_AUTH_ERROR_BODY_BYTES: usize = 1_024;
 
 /// Supported JWS signing algorithms (explicitly excludes `"none"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -272,48 +276,123 @@ pub(crate) fn decode_b64u(input: &str) -> Result<Vec<u8>, AuthError> {
         .map_err(|e| AuthError::MalformedToken(format!("invalid base64url segment: {e}")))
 }
 
-fn fetch_json_bytes_sync(url: &str) -> Result<Vec<u8>, String> {
-    let req = ehttp::Request::new(
-        ehttp::Method::GET,
-        url.to_string(),
-        ehttp::Headers {
-            headers: vec![
-                ("User-Agent".to_string(), "syssur-auth".to_string()),
-                ("Accept".to_string(), "application/json".to_string()),
-            ],
+fn fetch_json_bytes_sync(url: &str, timeout: Duration) -> Result<Vec<u8>, AuthHttpError> {
+    use std::io::Read;
+
+    let request = ureq::get(url)
+        .header("User-Agent", "syssur-auth")
+        .header("Accept", "application/json")
+        .config()
+        .timeout_global(Some(timeout))
+        .timeout_recv_body(Some(timeout))
+        .http_status_as_error(false)
+        .build();
+    let mut response = request.call().map_err(|error| match error {
+        ureq::Error::Timeout(_) => AuthHttpError::Timeout {
+            seconds: timeout.as_secs().max(1),
         },
-    );
-    let resp = ehttp::fetch_blocking(&req).map_err(|e| format!("HTTP request failed: {e}"))?;
-    if !resp.ok {
-        let body = String::from_utf8_lossy(&resp.bytes);
-        return Err(format!("HTTP {}: {}", resp.status, body.trim()));
+        other => AuthHttpError::Transport(other.to_string()),
+    })?;
+    let status = response.status().as_u16();
+    let ok = response.status().is_success();
+    let limit = if ok {
+        MAX_AUTH_HTTP_BODY_BYTES
+    } else {
+        MAX_AUTH_ERROR_BODY_BYTES
+    };
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(limit.saturating_add(1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| AuthHttpError::Transport(error.to_string()))?;
+    if !ok {
+        let body = bounded_error_body(&bytes);
+        return Err(AuthHttpError::Status { status, body });
     }
-    Ok(resp.bytes)
+    if bytes.len() > MAX_AUTH_HTTP_BODY_BYTES {
+        return Err(AuthHttpError::BodyTooLarge {
+            limit: MAX_AUTH_HTTP_BODY_BYTES,
+        });
+    }
+    Ok(bytes)
+}
+
+fn bounded_error_body(bytes: &[u8]) -> String {
+    let body = String::from_utf8_lossy(bytes);
+    if body.len() <= MAX_AUTH_ERROR_BODY_BYTES {
+        return body.trim().to_string();
+    }
+    let mut end = MAX_AUTH_ERROR_BODY_BYTES - '…'.len_utf8();
+    while !body.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", body[..end].trim_end())
+}
+
+async fn fetch_json_bytes(url: &str, timeout: Duration) -> Result<Vec<u8>, AuthHttpError> {
+    let url = url.to_string();
+    let worker_url = url.clone();
+    let worker = tokio::task::spawn_blocking(move || fetch_json_bytes_sync(&worker_url, timeout));
+    match worker.await {
+        Ok(result) => result,
+        Err(error) => Err(AuthHttpError::Worker(error.to_string())),
+    }
 }
 
 /// Fetches an OpenID Connect Discovery document from `<issuer_url>/.well-known/openid-configuration`.
 pub async fn fetch_oidc_discovery(issuer_url: &str) -> Result<OidcDiscoveryDocument, AuthError> {
+    fetch_oidc_discovery_with_timeout(issuer_url, Duration::from_secs(10))
+        .await
+        .map_err(AuthError::from)
+}
+
+/// Fetches OIDC discovery with an explicit transport deadline.
+pub async fn fetch_oidc_discovery_with_timeout(
+    issuer_url: &str,
+    timeout: Duration,
+) -> Result<OidcDiscoveryDocument, AuthRequestError> {
     let base = issuer_url.trim_end_matches('/');
     let url = format!("{base}/.well-known/openid-configuration");
-    let url_clone = url.clone();
-    let bytes = tokio::task::spawn_blocking(move || fetch_json_bytes_sync(&url_clone))
-        .await
-        .map_err(|e| AuthError::DiscoveryError(format!("task join error for {url}: {e}")))?
-        .map_err(|e| AuthError::DiscoveryError(format!("{url}: {e}")))?;
-    serde_json::from_slice::<OidcDiscoveryDocument>(&bytes)
-        .map_err(|e| AuthError::DiscoveryError(format!("invalid discovery JSON from {url}: {e}")))
+    let bytes = fetch_json_bytes(&url, timeout).await.map_err(|source| {
+        AuthRequestError::DiscoveryHttp {
+            url: url.clone(),
+            source,
+        }
+    })?;
+    serde_json::from_slice::<OidcDiscoveryDocument>(&bytes).map_err(|error| {
+        AuthRequestError::InvalidDiscoveryJson {
+            url,
+            detail: error.to_string(),
+        }
+    })
 }
 
 /// Fetches a JSON Web Key Set from `jwks_uri`.
 pub async fn fetch_jwks(jwks_uri: &str) -> Result<JwkSet, AuthError> {
-    let url = jwks_uri.to_string();
-    let url_clone = url.clone();
-    let bytes = tokio::task::spawn_blocking(move || fetch_json_bytes_sync(&url_clone))
+    fetch_jwks_with_timeout(jwks_uri, Duration::from_secs(10))
         .await
-        .map_err(|e| AuthError::JwksFetchError(format!("task join error for {url}: {e}")))?
-        .map_err(|e| AuthError::JwksFetchError(format!("{url}: {e}")))?;
-    serde_json::from_slice::<JwkSet>(&bytes)
-        .map_err(|e| AuthError::JwksFetchError(format!("invalid JWKS JSON from {url}: {e}")))
+        .map_err(AuthError::from)
+}
+
+/// Fetches a JWKS with an explicit transport deadline.
+pub async fn fetch_jwks_with_timeout(
+    jwks_uri: &str,
+    timeout: Duration,
+) -> Result<JwkSet, AuthRequestError> {
+    let url = jwks_uri.to_string();
+    let bytes =
+        fetch_json_bytes(&url, timeout)
+            .await
+            .map_err(|source| AuthRequestError::JwksHttp {
+                url: url.clone(),
+                source,
+            })?;
+    serde_json::from_slice::<JwkSet>(&bytes).map_err(|error| AuthRequestError::InvalidJwksJson {
+        url,
+        detail: error.to_string(),
+    })
 }
 
 /// Signs a compact JWT using an HMAC algorithm (`HS256`, `HS384`, or `HS512`).
@@ -349,4 +428,17 @@ pub fn sign_hs_jwt(
         "{signing_input}.{}",
         URL_SAFE_NO_PAD.encode(tag.as_ref())
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bounded_error_body;
+
+    #[test]
+    fn error_body_truncation_preserves_utf8_and_byte_bound() {
+        let raw = format!("{}é{}", "x".repeat(1_020), "z".repeat(20));
+        let bounded = bounded_error_body(raw.as_bytes());
+        assert!(bounded.ends_with('…'));
+        assert!(bounded.len() <= 1_024);
+    }
 }

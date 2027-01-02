@@ -5,6 +5,7 @@
 
 mod components;
 mod compound;
+/// Versioned saved-layout serialization and parsing.
 pub mod overrides;
 mod ports;
 mod routing;
@@ -14,7 +15,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
-pub use overrides::{EdgeAnchorOverride, LayoutOverrides};
+pub use overrides::{EdgeAnchorOverride, LayoutDslError, LayoutOverrides};
 pub use routing::{horizontal_segment_crossings, simplify_orthogonal_waypoints};
 pub use types::*;
 

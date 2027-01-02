@@ -22,18 +22,17 @@ pub(crate) use versioning::{
     commit_diff, commit_diff_to, get_change, get_commit, list_changes, list_commits, merge_branch,
 };
 
-use crate::{oslc, rbac, with_identity, AppState, AuthenticatedUser};
+use crate::{oslc, rbac, AppState, AuthenticatedUser};
 use axum::extract::{OriginalUri, Path, Query, State};
-use axum::http::{header, HeaderValue, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::http::{StatusCode, Uri};
+use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
-use syssur_auth::{LocalPolicy, Role, UserIdentity};
+use syssur_auth::UserIdentity;
 use syssur_collab::FileDoc;
 use syssur_lang::interchange::normative_element_uuid;
 use syssur_lang::visibility::{policy_filtered_graph, project_file_for_policy, FileProjection};
 use syssur_lang::SysmlEngine;
 use syssur_model::{DefinitionGraph, ElementId};
-use syssur_store::{ProjectMutation, ProjectStore, StoredApiRecord, StoredFileSnapshot};
+use syssur_store::{ProjectMutation, ProjectStore, StoredFileSnapshot};

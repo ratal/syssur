@@ -1,4 +1,6 @@
-use crate::{apply_file_updates_to_room, rbac, with_identity, AppState, AuthenticatedUser};
+use crate::{
+    apply_file_updates_to_room, rbac, with_identity, AppState, AuthenticatedUser, WorkKind,
+};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -97,20 +99,26 @@ pub(crate) async fn run_project_alm_sync(
     tracker_filter: Option<String>,
     trigger: AlmTriggerKind,
 ) -> Result<AlmSyncRunRecord, String> {
+    let state = state.clone();
+    let project_id = project_id.to_string();
     let connection = profile.name.clone();
-    state
-        .alm
-        .with_sync_lock(project_id, &connection, || {
-            run_project_alm_sync_locked(
-                state,
-                project_id,
-                profile,
-                credentials,
-                tracker_filter,
-                trigger,
-            )
-        })
-        .await
+    tokio::spawn(async move {
+        state
+            .alm
+            .with_sync_lock(&project_id, &connection, || {
+                run_project_alm_sync_locked(
+                    &state,
+                    &project_id,
+                    profile,
+                    credentials,
+                    tracker_filter,
+                    trigger,
+                )
+            })
+            .await
+    })
+    .await
+    .map_err(|error| format!("ALM sync task failed: {error}"))?
 }
 
 async fn run_project_alm_sync_locked(
@@ -158,8 +166,9 @@ async fn run_project_alm_sync_locked(
     let conflict_strategy = auto_cfg.conflict_strategy;
     let tracker_count = mappings.len();
 
-    let (changed_files, pulled, pushed, conflicts, errors) =
-        tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let (changed_files, pulled, pushed, conflicts, errors) = state
+        .limits
+        .run_blocking_durable(WorkKind::Network, move || -> Result<_, String> {
             let conn = build_connector(&profile_c, &creds_c).map_err(|e| e.to_string())?;
             let mut changed_files = BTreeMap::new();
             let mut total_pulled = 0usize;
@@ -214,7 +223,7 @@ async fn run_project_alm_sync_locked(
             ))
         })
         .await
-        .map_err(|e| format!("ALM sync task join error: {e}"))??;
+        .map_err(|e| format!("ALM sync admission/deadline failure: {e}"))??;
 
     let current = room.snapshot().await;
     if let Some(file) = changed_files

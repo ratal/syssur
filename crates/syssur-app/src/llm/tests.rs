@@ -5,7 +5,7 @@ use crate::app::SyssurApp;
 use serde_json::{json, Value};
 
 #[test]
-fn config_persistence_respects_remember_api_key_flag() {
+fn config_persistence_never_serializes_native_api_keys() {
     let mut cfg = LlmConfig {
         preset: LlmProviderPreset::OpenRouter,
         ..Default::default()
@@ -24,9 +24,16 @@ fn config_persistence_respects_remember_api_key_flag() {
 
     cfg.remember_api_key = true;
     let raw_with_key = cfg.to_persisted_json().expect("serialize with key");
-    assert!(raw_with_key.contains("sk-or-secret-123"));
+    assert!(!raw_with_key.contains("sk-or-secret-123"));
     let loaded_with_key = LlmConfig::from_persisted_json(&raw_with_key).expect("deserialize");
-    assert_eq!(loaded_with_key.api_key, "sk-or-secret-123");
+    assert_eq!(loaded_with_key.api_key, "");
+
+    let legacy = raw_with_key.replace("\"api_key\": \"\"", "\"api_key\": \"sk-or-secret-123\"");
+    let migrated = LlmConfig::from_persisted_json(&legacy).expect("deserialize legacy key");
+    assert_eq!(
+        migrated.api_key, "sk-or-secret-123",
+        "legacy file is read for a subsequent keychain save"
+    );
 }
 
 #[test]

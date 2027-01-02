@@ -528,7 +528,17 @@ async fn sqlite_concurrent_migrations_apply_once() {
 
 #[tokio::test]
 async fn sqlite_project_lock_serializes_callers() {
-    let store = SqliteStore::connect("sqlite::memory:").await.unwrap();
+    let store = StoreBackend::Sqlite(SqliteStore::connect("sqlite::memory:").await.unwrap());
+    assert!(!store.supports_cluster_events());
+    assert_eq!(store.project_lock_scope(), ProjectLockScope::ProcessLocal);
+    assert!(store.subscribe_cluster_events().is_none());
+    store
+        .publish_cluster_event(&ClusterEvent::PolicyUpdated {
+            project_id: "local".into(),
+            origin_node: "node".into(),
+        })
+        .await
+        .expect("SQLite cluster publish is an explicit no-op");
     let first = store
         .acquire_project_lock("concurrent", "git")
         .await
@@ -559,6 +569,11 @@ async fn postgres_store_snapshots_policies_audit_notify_and_advisory_locks() {
     let store = StoreBackend::connect(&pg_url, 8).await.unwrap();
     assert_eq!(store.backend_name(), "postgres");
     assert!(store.is_postgres());
+    assert!(store.supports_cluster_events());
+    assert_eq!(
+        store.project_lock_scope(),
+        ProjectLockScope::DistributedPostgres
+    );
 
     let pid = format!("pg-test-{}", std::process::id());
     let mut rx = store.subscribe_cluster_events().unwrap();
@@ -613,6 +628,21 @@ async fn postgres_store_snapshots_policies_audit_notify_and_advisory_locks() {
 
     // Verify distributed advisory locks serialize independent callers and release cleanly.
     let lock = store.acquire_project_lock(&pid, "git").await.unwrap();
+    let cancelled_store = store.clone();
+    let cancelled_pid = pid.clone();
+    let cancelled_waiter = tokio::spawn(async move {
+        cancelled_store
+            .acquire_project_lock(&cancelled_pid, "git")
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!cancelled_waiter.is_finished());
+    cancelled_waiter.abort();
+    let Err(cancelled) = cancelled_waiter.await else {
+        panic!("aborted PostgreSQL lock waiter unexpectedly completed");
+    };
+    assert!(cancelled.is_cancelled());
+
     let waiter_store = store.clone();
     let waiter_pid = pid.clone();
     let waiter =

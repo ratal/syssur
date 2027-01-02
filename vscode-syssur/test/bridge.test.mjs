@@ -115,6 +115,37 @@ test("protocol rejects malformed webview messages without structural casts", () 
     }),
     undefined
   );
+  assert.equal(
+    parseAppToHostMessage({
+      type: "almHttpRequest",
+      requestId: 12,
+      method: "TRACE",
+      url: "https://alm.example",
+      headers: [],
+    }),
+    undefined
+  );
+  assert.equal(
+    parseAppToHostMessage({
+      type: "almHttpRequest",
+      requestId: 12,
+      method: "POST",
+      url: "https://alm.example",
+      headers: [["Host", "internal"]],
+    }),
+    undefined
+  );
+  assert.equal(
+    parseAppToHostMessage({
+      type: "almHttpRequest",
+      requestId: 12,
+      method: "POST",
+      url: "https://alm.example",
+      headers: [],
+      body: "x".repeat(8 * 1024 * 1024 + 1),
+    }),
+    undefined
+  );
 });
 
 test("lmBridge lists Copilot models with family preference sorting", async () => {
@@ -254,6 +285,31 @@ test("almFetchBridge enforces host allowlist/enable flag and proxies HTTP via No
   });
   assert.equal(blocked.ok, false);
 
+  const publicDefault = validateAlmUrl("https://alm.example.org/api", {
+    enabled: true,
+    allowedHosts: [],
+    timeoutMs: 5000,
+  });
+  assert.equal(publicDefault.ok, false);
+  const ipv6PrefixLookalike = validateAlmUrl("https://fc-enterprise.example/api", {
+    enabled: true,
+    allowedHosts: [],
+    timeoutMs: 5000,
+  });
+  assert.equal(ipv6PrefixLookalike.ok, false);
+  const localDefault = validateAlmUrl("http://192.168.1.10/api", {
+    enabled: true,
+    allowedHosts: [],
+    timeoutMs: 5000,
+  });
+  assert.equal(localDefault.ok, true);
+  const credentials = validateAlmUrl("https://user:pass@alm.corp.local/api", {
+    enabled: true,
+    allowedHosts: ["*.corp.local"],
+    timeoutMs: 5000,
+  });
+  assert.equal(credentials.ok, false);
+
   const allowed = validateAlmUrl("https://alm.corp.local/v3/projects", {
     enabled: true,
     allowedHosts: ["*.corp.local"],
@@ -304,9 +360,102 @@ test("almFetchBridge enforces host allowlist/enable flag and proxies HTTP via No
     assert.equal(parsed.url, "/v3/items/query");
     assert.equal(parsed.auth, "Bearer tok_123");
     assert.equal(parsed.echoBody, '{"page":1}');
+
+    const malformedMethod = await executeAlmHttpRequest(
+      {
+        type: "almHttpRequest",
+        requestId: 78,
+        method: "TRACE",
+        url: `http://127.0.0.1:${addr.port}`,
+        headers: [],
+      },
+      { enabled: true, allowedHosts: [], timeoutMs: 5000 }
+    );
+    assert.equal(malformedMethod.ok, false);
+    assert.match(malformedMethod.error, /method/i);
+
+    const oversizedBody = await executeAlmHttpRequest(
+      {
+        type: "almHttpRequest",
+        requestId: 79,
+        method: "POST",
+        url: `http://127.0.0.1:${addr.port}`,
+        headers: [],
+        body: "x".repeat(8 * 1024 * 1024 + 1),
+      },
+      { enabled: true, allowedHosts: [], timeoutMs: 5000 }
+    );
+    assert.equal(oversizedBody.ok, false);
+    assert.match(oversizedBody.error, /body exceeds/i);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+
+  const redirect = await executeAlmHttpRequest(
+    {
+      type: "almHttpRequest",
+      requestId: 80,
+      method: "GET",
+      url: "http://localhost/start",
+      headers: [],
+    },
+    { enabled: true, allowedHosts: [], timeoutMs: 5000 },
+    async () => new Response("", {
+      status: 302,
+      headers: { Location: "https://public.example/redirected" },
+    })
+  );
+  assert.equal(redirect.ok, false);
+  assert.match(redirect.error, /redirect rejected/i);
+
+  const redirectRequests = [];
+  const followed = await executeAlmHttpRequest(
+    {
+      type: "almHttpRequest",
+      requestId: 81,
+      method: "POST",
+      url: "http://localhost/start",
+      headers: [],
+      body: "secret",
+    },
+    { enabled: true, allowedHosts: ["localhost"], timeoutMs: 5000 },
+    async (url, init) => {
+      redirectRequests.push({ url, method: init.method, body: init.body });
+      return url.endsWith("/start")
+        ? new Response("redirect body", {
+            status: 302,
+            headers: { Location: "/final" },
+          })
+        : new Response("ok");
+    }
+  );
+  assert.equal(followed.ok, true);
+  assert.equal(redirectRequests.length, 2);
+  assert.deepEqual(redirectRequests, [
+    { url: "http://localhost/start", method: "POST", body: "secret" },
+    { url: "http://localhost/final", method: "GET", body: undefined },
+  ]);
+
+  const crossOriginRedirect = await executeAlmHttpRequest(
+    {
+      type: "almHttpRequest",
+      requestId: 82,
+      method: "GET",
+      url: "http://localhost/start",
+      headers: [
+        ["Authorization", "Bearer secret"],
+        ["Cookie", "session=secret"],
+      ],
+    },
+    { enabled: true, allowedHosts: ["localhost", "127.0.0.1"], timeoutMs: 5000 },
+    async () =>
+      new Response("", {
+        status: 302,
+        headers: { Location: "http://127.0.0.1/final" },
+      })
+  );
+  assert.equal(crossOriginRedirect.ok, false);
+  assert.match(crossOriginRedirect.error, /cross-origin redirect/i);
 });
 
 test("mapWithConcurrency preserves order while bounding active work", async () => {

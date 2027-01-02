@@ -383,6 +383,7 @@ async fn run_git_cmd(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
+    cmd.kill_on_drop(true);
     let out = cmd.output().await?;
     Ok((
         out.status.success(),

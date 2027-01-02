@@ -100,7 +100,7 @@ fn oslc_response(
     status: StatusCode,
     content_type: &'static str,
     body: String,
-    user: &crate::UserIdentity,
+    user: &syssur_auth::UserIdentity,
 ) -> Response {
     let mut resp = (status, [(header::CONTENT_TYPE, content_type)], body).into_response();
     let h = resp.headers_mut();
@@ -959,6 +959,7 @@ pub(crate) async fn post_oslc_creation_dialog(
         WriteScope::VerificationOnly
     };
     if let Err(msg) = policy.can_write(Some(&pkg), write_scope) {
+        let msg = msg.to_string();
         return rbac::forbidden_response(
             &state,
             &project_id,

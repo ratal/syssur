@@ -16,6 +16,11 @@ in [SYSSUR_PLAN.md](SYSSUR_PLAN.md).
    system is isolated behind a target/configuration boundary.
 5. A refactor does not change external output silently. CLI/MCP/HTTP, persisted data, and model
    interchange have explicit compatibility handling.
+6. Expensive server work uses non-queueing admission pools. Timed-out blocking tasks retain their
+   permit until the OS-thread operation exits; a timeout stops the client wait, not native code
+   that has no cooperative cancellation point. Side-effecting FMU, solver and ALM operations use
+   a durable terminal-outcome path instead: they do not return a timeout before their result and
+   hold project/admission locks for the entire operation.
 
 ## Crate layers
 
@@ -178,6 +183,46 @@ and after a performance change; do not report an optimization only by inspection
 `rust-toolchain.toml` is the toolchain contract; CI and local checks use `--locked`. External
 tools and standard-library conformance fixtures are pinned revisions, not moving branches.
 
+### Server runtime limits
+
+`syssur-server` applies a configured `DefaultBodyLimit` to all routes and uses separate
+non-queueing `compute` and `network` semaphores. Request handlers return stable `503`/`504` client
+errors rather than growing an unbounded queue. A blocking operation cannot be forcibly cancelled
+by Tokio; its permit remains occupied until the thread exits, preventing timeout responses from
+admitting replacement work. Workspace policy filtering, semantic parsing, FMU decoding and ALM
+record preparation happen inside the admitted operation so rejected work does not consume compute
+or network capacity. Native runs and ALM synchronization use durable execution, and their
+project locks are owned by the worker, so a request cannot claim failure while an ambiguous
+remote mutation still runs.
+
+### Persistence and host-boundary capabilities
+
+The store contract separates portable `ProjectStore` operations from backend capabilities.
+`supports_cluster_events` and `project_lock_scope` let callers distinguish process-local
+coordination from PostgreSQL `LISTEN/NOTIFY` and advisory locks without assuming every backend can
+provide the same freshness or cancellation guarantees. Cluster notifications remain invalidation
+hints; durable project snapshots are the source of truth.
+
+Remembered provider credentials follow the host security boundary. Native desktop builds use the
+operating-system credential store and persist only non-secret preferences in `llm.json`. WASM
+keeps the explicitly opted-in browser-storage behavior. Transport code must not deserialize a
+stored credential merely because the configuration object contains legacy plaintext; migration is
+read-compatible and write-redacting.
+
+For the VS Code ALM bridge, an empty allowlist means local/private hostnames, not unrestricted
+public access. Every redirect is validated with the same policy, request methods, headers and body
+sizes are bounded at the protocol and execution boundaries, and response streaming stops at the
+configured byte limit.
+
+### Tooling and conformance facades
+
+The Python conformance entry points remain stable command-line facades. Source/PDF/XMI/KPAR
+parsing for the Part 2a inventory lives in `part2a_sources.py`, and PlantUML gallery HTML/CSS/JS
+rendering lives in `plantuml_gallery_html.py`. Checked-in inventories hash the parser modules as
+well as the facade, so extraction refactors cannot silently drift from the evidence considered by
+CI. New tooling modules should remain directly runnable or importable from the same
+`tools/omg-conformance` directory and from package-style test imports.
+
 ## Architectural work still open
 
 The following are intentionally tracked rather than hidden by this document:
@@ -186,6 +231,6 @@ The following are intentionally tracked rather than hidden by this document:
 - finish typed errors for all reusable APIs;
 - move every repeated workspace operation behind a shared application service;
 - add indexes/caches for remaining rendering and policy scans where benchmarks justify them;
-- add solver/store/collaboration admission and cancellation tests;
+- add cooperative cancellation checkpoints inside long-running native solver/FMU code;
 - add public `missing_docs` coverage incrementally rather than suppressing hundreds of warnings;
 - add VS Code protocol version negotiation and more multi-root failure tests.

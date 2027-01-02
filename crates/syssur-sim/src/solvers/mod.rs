@@ -115,7 +115,10 @@ pub fn probe_solver_capabilities() -> Vec<SolverCapability> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn probe_cmd(backend: SolverBackend, bin: &str, args: &[&str]) -> SolverCapability {
-    match std::process::Command::new(bin).args(args).output() {
+    match run_process_with_timeout(
+        std::process::Command::new(bin).args(args),
+        std::time::Duration::from_secs(5),
+    ) {
         Ok(out) => {
             let line = String::from_utf8_lossy(&out.stdout)
                 .lines()
@@ -182,7 +185,10 @@ fn run_openmodelica(req: &SolverRequest) -> SolverResponse {
     if let Err(e) = std::fs::write(&tmp, &script) {
         return err_resp(req.backend, format!("Failed to write .mos script: {e}"));
     }
-    let out = std::process::Command::new("omc").arg(&tmp).output();
+    let out = run_process_with_timeout(
+        std::process::Command::new("omc").arg(&tmp),
+        solver_timeout(req),
+    );
     // The script is scratch data; cleanup must not replace the solver's completed outcome.
     let _ = std::fs::remove_file(&tmp);
     process_cli_output(req.backend, out)
@@ -202,9 +208,10 @@ fn run_matlab(req: &SolverRequest) -> SolverResponse {
         preamble.push_str(&format!("{k}={v}; "));
     }
     let batch = format!("{preamble}{}", req.script_or_expression.trim());
-    let out = std::process::Command::new("matlab")
-        .args(["-batch", &batch])
-        .output();
+    let out = run_process_with_timeout(
+        std::process::Command::new("matlab").args(["-batch", &batch]),
+        solver_timeout(req),
+    );
     process_cli_output(req.backend, out)
 }
 
@@ -215,10 +222,75 @@ fn run_mathematica(req: &SolverRequest) -> SolverResponse {
         code.push_str(&format!("{k} = {v}; "));
     }
     code.push_str(req.script_or_expression.trim());
-    let out = std::process::Command::new("wolframscript")
-        .args(["-code", &code])
-        .output();
+    let out = run_process_with_timeout(
+        std::process::Command::new("wolframscript").args(["-code", &code]),
+        solver_timeout(req),
+    );
     process_cli_output(req.backend, out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn solver_timeout(req: &SolverRequest) -> std::time::Duration {
+    std::time::Duration::from_millis(req.timeout_ms.clamp(1, 300_000))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_process_with_timeout(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::Output> {
+    use std::process::Stdio;
+
+    use std::io::Read;
+
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_task = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = stdout {
+            pipe.read_to_end(&mut bytes)?;
+        }
+        Ok::<_, std::io::Error>(bytes)
+    });
+    let stderr_task = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = stderr {
+            pipe.read_to_end(&mut bytes)?;
+        }
+        Ok::<_, std::io::Error>(bytes)
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if child.try_wait()?.is_some() {
+            let status = child.wait()?;
+            let stdout = stdout_task
+                .join()
+                .map_err(|_| std::io::Error::other("stdout reader panicked"))??;
+            let stderr = stderr_task
+                .join()
+                .map_err(|_| std::io::Error::other("stderr reader panicked"))??;
+            return Ok(std::process::Output {
+                status,
+                stdout,
+                stderr,
+            });
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_task.join();
+            let _ = stderr_task.join();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("solver exceeded {} ms deadline", timeout.as_millis()),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

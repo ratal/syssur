@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = TOOLS_DIR.parents[1]
 sys.path.insert(0, str(TOOLS_DIR))
 
 from generate_part3_claim_certificate import (  # noqa: E402
@@ -20,11 +21,11 @@ class Part3ClaimCertificateTests(unittest.TestCase):
         cls.requirements = json.loads(
             DEFAULT_REQUIREMENTS.read_text(encoding="utf-8")
         )
-        cls.route_source = (
-            Path("crates/syssur-server/src/main.rs").read_text(encoding="utf-8")
+        cls.route_source = (REPO_ROOT / cls.requirements["route_source"]).read_text(
+            encoding="utf-8"
         )
-        cls.e2e_source = (
-            Path("crates/syssur-server/src/tests.rs").read_text(encoding="utf-8")
+        cls.e2e_source = (REPO_ROOT / cls.requirements["e2e_source"]).read_text(
+            encoding="utf-8"
         )
 
     def test_all_operations_are_route_and_e2e_evidenced(self):

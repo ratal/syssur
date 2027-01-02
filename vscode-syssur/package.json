@@ -110,7 +110,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Optional allowlist of hostnames (supports '*.example.com') permitted for extension-host ALM requests. Empty allows any HTTP/HTTPS host."
+          "description": "Optional allowlist of hostnames (supports '*.example.com') permitted for extension-host ALM requests. When empty, only localhost/private/local hosts are allowed; list public enterprise hosts explicitly."
         },
         "syssur.almBridge.timeoutMs": {
           "type": "integer",

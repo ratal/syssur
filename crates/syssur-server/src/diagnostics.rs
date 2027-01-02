@@ -1,10 +1,11 @@
 use std::error::Error;
 
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use syssur_auth::UserIdentity;
 
+use crate::limits::WorkRunError;
 use crate::routes::with_identity;
 
 pub(crate) fn api_error(
@@ -62,6 +63,47 @@ pub(crate) fn api_typed_error(
         syssur_model::diagnostics::error_chain(error),
         user,
     )
+}
+
+/// Converts admission, deadline and blocking-worker failures to stable client responses.
+pub(crate) fn api_work_error(
+    operation: &'static str,
+    error: WorkRunError,
+    user: &UserIdentity,
+) -> Response {
+    match error {
+        WorkRunError::Busy { kind } => {
+            let mut response = api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "work_overloaded",
+                format!("The server's {kind} capacity is currently full."),
+                operation,
+                format!("{kind} admission pool is at capacity"),
+                user,
+            );
+            response.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                HeaderValue::from_static("1"),
+            );
+            response
+        }
+        error @ WorkRunError::TimedOut { .. } => api_error(
+            StatusCode::GATEWAY_TIMEOUT,
+            "work_timed_out",
+            "The operation exceeded the server deadline.",
+            operation,
+            error.to_string(),
+            user,
+        ),
+        error @ WorkRunError::Worker(_) => api_typed_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "worker_failed",
+            "The operation worker failed.",
+            operation,
+            &error,
+            user,
+        ),
+    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,18 @@ pub(super) fn emit_structural_extra_edges(
     expanded_keys: &BTreeSet<String>,
     input: &mut LayoutInput,
 ) {
+    emit_annotation_edges(graph, filter, input);
+    emit_package_import_edges(graph, filter, input);
+    emit_definition_specialization_edges(graph, filter, expanded_keys, input);
+    emit_view_relationship_edges(graph, filter, expanded_keys, input);
+    emit_semantic_relationship_edges(graph, filter, input);
+}
+
+fn emit_annotation_edges(
+    graph: &DefinitionGraph,
+    filter: Option<&ViewFilter>,
+    input: &mut LayoutInput,
+) {
     // Annotation links from CommentNote elements with `about ...` (Table 2 / 8.2.3.4),
     // and implicit owner anchoring when a comment has no explicit `about` clause.
     if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Annotation)) {
@@ -130,7 +142,13 @@ pub(super) fn emit_structural_extra_edges(
             }
         }
     }
+}
 
+fn emit_package_import_edges(
+    graph: &DefinitionGraph,
+    filter: Option<&ViewFilter>,
+    input: &mut LayoutInput,
+) {
     // Package import edges (Table 3 Row 9 / 8.2.3.5)
     if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Import)) {
         let visible_pkgs: Vec<(InstancePath, ElementId)> = input
@@ -192,7 +210,14 @@ pub(super) fn emit_structural_extra_edges(
             }
         }
     }
+}
 
+fn emit_definition_specialization_edges(
+    graph: &DefinitionGraph,
+    filter: Option<&ViewFilter>,
+    expanded_keys: &BTreeSet<String>,
+    input: &mut LayoutInput,
+) {
     // Port definition specialization relationships (OMG SysML v2.0 Table 10)
     if filter.is_none_or(|f| f.allows_relationship(RelationshipKind::Specialization)) {
         for (pidx, pd) in graph.port_defs.values().enumerate() {
@@ -297,7 +322,14 @@ pub(super) fn emit_structural_extra_edges(
             }
         }
     }
+}
 
+fn emit_view_relationship_edges(
+    graph: &DefinitionGraph,
+    filter: Option<&ViewFilter>,
+    expanded_keys: &BTreeSet<String>,
+    input: &mut LayoutInput,
+) {
     // View definition / usage relationships (OMG SysML v2.0 Table 24 & Table 25)
     let mut seen_exposes = BTreeSet::new();
     for (vidx, view) in graph.views.values().enumerate() {
@@ -457,8 +489,6 @@ pub(super) fn emit_structural_extra_edges(
             }
         }
     }
-
-    emit_semantic_relationship_edges(graph, filter, input);
 }
 
 pub(crate) fn emit_semantic_relationship_edges(

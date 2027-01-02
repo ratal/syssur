@@ -6,6 +6,74 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
+use thiserror::Error;
+
+/// A classified write-policy denial.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum PolicyDenied {
+    /// The Viewer role cannot mutate a model.
+    #[error("Permission denied: 'viewer' role cannot modify the model")]
+    ViewerWrite,
+    /// The Verifier role may only change verification/requirement traceability.
+    #[error("Permission denied: 'verifier' role can only modify satisfy/verify/requirement links")]
+    VerifierScope,
+    /// A package is explicitly hidden.
+    #[error("Permission denied: package '{package}' is denied by policy")]
+    PackageDenied {
+        /// Canonical package identifier.
+        package: String,
+    },
+    /// A package is read-only for this role.
+    #[error("Permission denied: package '{package}' is black-box (read-only interface)")]
+    PackageBlackBox {
+        /// Canonical package identifier.
+        package: String,
+    },
+}
+
+/// A classified local/project policy loading error.
+#[derive(Debug, Error)]
+pub enum PolicyFileError {
+    /// The policy file could not be read.
+    #[error("Failed to read policy file {path}: {source}")]
+    Read {
+        /// User-supplied file path.
+        path: String,
+        /// Filesystem failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// JSON is malformed before a full/legacy shape can be selected.
+    #[error("invalid policy JSON: {0}")]
+    InvalidJson(#[source] serde_json::Error),
+    /// A legacy CLI policy file contained malformed JSON.
+    #[error("Invalid policy JSON {path}: {source}")]
+    InvalidCliJson {
+        /// Policy file path supplied by the caller.
+        path: String,
+        /// JSON decoder failure.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// JSON failed to decode as a project policy document.
+    #[error("invalid project policy JSON: {0}")]
+    InvalidProjectPolicy(#[source] serde_json::Error),
+    /// JSON failed to decode as the legacy policy-file shape.
+    #[error("invalid policy spec JSON: {0}")]
+    InvalidPolicySpec(#[source] serde_json::Error),
+}
+
+impl From<PolicyDenied> for String {
+    fn from(error: PolicyDenied) -> Self {
+        error.to_string()
+    }
+}
+
+impl From<PolicyFileError> for String {
+    fn from(error: PolicyFileError) -> Self {
+        error.to_string()
+    }
+}
 
 /// RBAC role ordered from least privileged (`Viewer`) to most privileged (`Admin`).
 #[derive(
@@ -159,30 +227,36 @@ pub trait AccessPolicy: Send + Sync {
         self.package_visibility(package_id) == PackageVisibility::BlackBox
     }
 
+    /// Checks a write while retaining the legacy string error surface.
     fn can_write(&self, package_id: Option<&str>, scope: WriteScope) -> Result<(), String> {
+        self.can_write_typed(package_id, scope)
+            .map_err(PolicyDenied::into)
+    }
+
+    /// Checks a write and returns a machine-classifiable denial.
+    fn can_write_typed(
+        &self,
+        package_id: Option<&str>,
+        scope: WriteScope,
+    ) -> Result<(), PolicyDenied> {
         match self.role() {
-            Role::Viewer => {
-                return Err("Permission denied: 'viewer' role cannot modify the model".to_string());
-            }
+            Role::Viewer => return Err(PolicyDenied::ViewerWrite),
             Role::Verifier if scope != WriteScope::VerificationOnly => {
-                return Err(
-                    "Permission denied: 'verifier' role can only modify satisfy/verify/requirement links"
-                        .to_string(),
-                );
+                return Err(PolicyDenied::VerifierScope);
             }
             _ => {}
         }
         if let Some(pkg) = package_id {
             match self.package_visibility(pkg) {
                 PackageVisibility::Deny => {
-                    return Err(format!(
-                        "Permission denied: package '{pkg}' is denied by policy"
-                    ));
+                    return Err(PolicyDenied::PackageDenied {
+                        package: pkg.to_string(),
+                    });
                 }
                 PackageVisibility::BlackBox if self.role() != Role::Admin => {
-                    return Err(format!(
-                        "Permission denied: package '{pkg}' is black-box (read-only interface)"
-                    ));
+                    return Err(PolicyDenied::PackageBlackBox {
+                        package: pkg.to_string(),
+                    });
                 }
                 _ => {}
             }
@@ -250,6 +324,7 @@ impl LocalPolicy {
         self
     }
 
+    /// Loads a policy from legacy CLI options, preserving the original string error surface.
     pub fn from_cli(
         role: Option<Role>,
         policy_file: Option<&std::path::Path>,
@@ -257,11 +332,28 @@ impl LocalPolicy {
         black_box_pkgs: &[String],
         deny_pkgs: &[String],
     ) -> Result<Self, String> {
+        Self::from_cli_typed(role, policy_file, allow_pkgs, black_box_pkgs, deny_pkgs)
+            .map_err(PolicyFileError::into)
+    }
+
+    /// Loads a policy from CLI options with classifiable file/JSON errors.
+    pub fn from_cli_typed(
+        role: Option<Role>,
+        policy_file: Option<&std::path::Path>,
+        allow_pkgs: &[String],
+        black_box_pkgs: &[String],
+        deny_pkgs: &[String],
+    ) -> Result<Self, PolicyFileError> {
         let mut policy = if let Some(path) = policy_file {
-            let raw = std::fs::read_to_string(path)
-                .map_err(|e| format!("Failed to read policy file {}: {e}", path.display()))?;
-            let spec: PolicyFileSpec = serde_json::from_str(&raw)
-                .map_err(|e| format!("Invalid policy JSON {}: {e}", path.display()))?;
+            let raw = std::fs::read_to_string(path).map_err(|source| PolicyFileError::Read {
+                path: path.display().to_string(),
+                source,
+            })?;
+            let spec: PolicyFileSpec =
+                serde_json::from_str(&raw).map_err(|source| PolicyFileError::InvalidCliJson {
+                    path: path.display().to_string(),
+                    source,
+                })?;
             Self::from_spec(spec)
         } else {
             Self::default()
@@ -398,14 +490,20 @@ impl Default for ProjectPolicyDocument {
 
 impl ProjectPolicyDocument {
     /// Parses either a full [`ProjectPolicyDocument`] or a legacy [`PolicyFileSpec`] JSON file.
+    /// Parses either policy shape while preserving the original string error surface.
     pub fn from_json_or_legacy(raw: &str) -> Result<Self, String> {
+        Self::from_json_or_legacy_typed(raw).map_err(PolicyFileError::into)
+    }
+
+    /// Parses either policy shape with classifiable JSON/shape errors.
+    pub fn from_json_or_legacy_typed(raw: &str) -> Result<Self, PolicyFileError> {
         let val: serde_json::Value =
-            serde_json::from_str(raw).map_err(|e| format!("invalid policy JSON: {e}"))?;
+            serde_json::from_str(raw).map_err(PolicyFileError::InvalidJson)?;
         if val.get("rules").is_some() || val.get("default_role").is_some() {
-            serde_json::from_value(val).map_err(|e| format!("invalid project policy JSON: {e}"))
+            serde_json::from_value(val).map_err(PolicyFileError::InvalidProjectPolicy)
         } else {
-            let spec: PolicyFileSpec = serde_json::from_value(val)
-                .map_err(|e| format!("invalid policy spec JSON: {e}"))?;
+            let spec: PolicyFileSpec =
+                serde_json::from_value(val).map_err(PolicyFileError::InvalidPolicySpec)?;
             Ok(Self {
                 project_id: String::new(),
                 default_role: spec.role,
@@ -416,5 +514,59 @@ impl ProjectPolicyDocument {
                 updated_at_unix: 0,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn write_denials_keep_stable_messages_and_categories() {
+        let policy = LocalPolicy {
+            role: Role::Viewer,
+            ..LocalPolicy::default()
+        };
+        assert_eq!(
+            policy.can_write_typed(None, WriteScope::General),
+            Err(PolicyDenied::ViewerWrite)
+        );
+        assert_eq!(
+            policy.can_write(None, WriteScope::General).unwrap_err(),
+            "Permission denied: 'viewer' role cannot modify the model"
+        );
+
+        let verifier = LocalPolicy {
+            role: Role::Verifier,
+            ..LocalPolicy::default()
+        };
+        assert_eq!(
+            verifier.can_write_typed(None, WriteScope::General),
+            Err(PolicyDenied::VerifierScope)
+        );
+
+        let legacy: Result<(), String> = verifier.can_write(None, WriteScope::General);
+        assert!(legacy.is_err());
+        let legacy_file: Result<LocalPolicy, String> =
+            LocalPolicy::from_cli(None, None, &[], &[], &[]);
+        assert!(legacy_file.is_ok());
+    }
+
+    #[test]
+    fn policy_document_decode_reports_the_failed_shape() {
+        let error = ProjectPolicyDocument::from_json_or_legacy_typed("{").unwrap_err();
+        assert!(matches!(error, PolicyFileError::InvalidJson(_)));
+
+        let error = ProjectPolicyDocument::from_json_or_legacy_typed(
+            r#"{"default_role":"editor","rules":"not-an-array"}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(error, PolicyFileError::InvalidProjectPolicy(_)));
+
+        let error = ProjectPolicyDocument::from_json_or_legacy_typed(
+            r#"{"role":42,"default_visibility":"white-box"}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(error, PolicyFileError::InvalidPolicySpec(_)));
     }
 }

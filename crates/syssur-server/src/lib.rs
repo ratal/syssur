@@ -6,46 +6,20 @@
 mod alm_automation;
 mod alm_proxy;
 mod diagnostics;
+mod limits;
 mod omg_api;
 mod oslc;
 mod rbac;
 mod services;
 
 use anyhow::Context;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Path, Request, State};
-use axum::http::request::Parts;
-use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
-use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use axum::Router;
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use syssur_analysis::eval::{evaluate_expression, verify_workspace_with_solver};
-use syssur_auth::{
-    AccessPolicy, AuthConfig, AuthMode, ProjectPolicyDocument, Role, TokenValidator, UserIdentity,
-    WriteScope,
-};
-use syssur_collab::{color_for_user_id, FileDoc, ProjectCollab, SyncMessage, UserPresence};
-use syssur_lang::visibility::{
-    is_verification_only_diff, package_for_element_id, packages_in_file, project_file_for_policy,
-    FileProjection,
-};
-use syssur_lang::SysmlEngine;
-use syssur_store::forge::{sync_forge_permissions, ForgePermissionSyncResult, ForgeSyncConfig};
-use syssur_store::git_deps::{
-    discover_dependencies, resolve_dependencies, GitDependencySpec, DEFAULT_MAX_DEPTH,
-};
-use syssur_store::{
-    project_repo_dir, ClusterEvent, ProjectStore, StoreBackend, StoredFileSnapshot,
-};
+use syssur_auth::{AuthConfig, AuthMode, TokenValidator};
+use syssur_store::StoreBackend;
 use thiserror::Error;
-use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 mod routes;
@@ -54,10 +28,10 @@ mod state;
 mod tests;
 mod ws;
 
+use self::limits::{ServerRuntimeLimits, WorkKind};
 pub(crate) use self::routes::with_identity;
 use self::routes::*;
 use self::services::*;
-use self::state::*;
 pub(crate) use self::state::{AppState, AuthenticatedUser};
 use self::ws::*;
 pub(crate) use self::ws::{apply_file_updates_to_room, broadcast_policy_refresh};
@@ -116,6 +90,9 @@ async fn run_inner() -> anyhow::Result<()> {
     let auth = TokenValidator::new(auth_config)
         .map_err(anyhow::Error::msg)
         .context("initialize token validator")?;
+    let runtime_limits = ServerRuntimeLimits::from_env()
+        .map_err(anyhow::Error::msg)
+        .context("load server request and work limits")?;
     let mut policy_cfg = rbac::ServerPolicyConfig::from_env(auth.mode())
         .map_err(anyhow::Error::msg)
         .context("load server policy config")?;
@@ -158,8 +135,14 @@ async fn run_inner() -> anyhow::Result<()> {
         );
     }
 
-    let (app, state) =
-        build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg);
+    let (app, state) = build_router_with_policy_state_and_limits(
+        store,
+        git_root,
+        deps_cache,
+        auth,
+        policy_cfg,
+        runtime_limits,
+    );
 
     info!(
         version = syssur_model::version::APP_VERSION,
@@ -239,12 +222,31 @@ pub(crate) fn build_router_with_policy(
     build_router_with_policy_and_state(store, git_root, deps_cache, auth, policy_cfg).0
 }
 
+#[cfg(test)]
 pub(crate) fn build_router_with_policy_and_state(
     store: StoreBackend,
     git_root: PathBuf,
     deps_cache: PathBuf,
     auth: TokenValidator,
     policy_cfg: rbac::ServerPolicyConfig,
+) -> (Router, AppState) {
+    build_router_with_policy_state_and_limits(
+        store,
+        git_root,
+        deps_cache,
+        auth,
+        policy_cfg,
+        ServerRuntimeLimits::default(),
+    )
+}
+
+pub(crate) fn build_router_with_policy_state_and_limits(
+    store: StoreBackend,
+    git_root: PathBuf,
+    deps_cache: PathBuf,
+    auth: TokenValidator,
+    policy_cfg: rbac::ServerPolicyConfig,
+    limits: ServerRuntimeLimits,
 ) -> (Router, AppState) {
     let mut init_alm_registry = HashMap::new();
     if let Ok(cfg_path) = std::env::var("SYSSUR_ALM_CONFIG") {
@@ -295,6 +297,7 @@ pub(crate) fn build_router_with_policy_and_state(
         deps_cache,
         auth,
         policy_cfg,
+        limits,
         node_id,
         rooms: RoomService::default(),
         policies: PolicyService::default(),
@@ -544,6 +547,9 @@ pub(crate) fn build_router_with_policy_and_state(
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             enforce_origin_policy,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            state.limits.body_limit_bytes(),
         ))
         .with_state(state.clone());
     (router, state)
