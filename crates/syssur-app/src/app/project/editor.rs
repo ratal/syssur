@@ -1,6 +1,112 @@
 use super::*;
+use crate::i18n::{tr, tr_args, FluentValue, TextKey};
+use crate::ui::code_editor::{
+    plan_workspace_replacement, WorkspaceReplaceError, WorkspaceReplaceTarget,
+};
 
 impl SyssurApp {
+    pub(crate) fn apply_workspace_replacement(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+        target: &WorkspaceReplaceTarget,
+    ) {
+        self.flush_pending_editor_reparse();
+        let texts = self.collab.snapshot_texts();
+        let versions = self.collab.encode_versions();
+        let read_only_files: BTreeSet<String> = self
+            .collab
+            .files
+            .keys()
+            .filter(|file| self.is_file_read_only(file))
+            .cloned()
+            .collect();
+
+        let plan = match plan_workspace_replacement(
+            &texts,
+            &versions,
+            &read_only_files,
+            query,
+            replacement,
+            case_sensitive,
+            target,
+        ) {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.status_line = workspace_replace_error_message(self.settings.locale, &error);
+                return;
+            }
+        };
+
+        let summary = tr_args(
+            self.settings.locale,
+            "editor-replace-success",
+            &[
+                ("occurrences", FluentValue::from(plan.occurrence_count)),
+                ("files", FluentValue::from(plan.file_count())),
+            ],
+        );
+        if let Err(error) = self.commit_workspace_replacement(&plan.deltas) {
+            self.status_line = tr_args(
+                self.settings.locale,
+                "editor-replace-apply-failed",
+                &[("error", FluentValue::from(error.as_str()))],
+            );
+            return;
+        }
+        if let Some(entry) = HistoryEntry::from_deltas(summary.clone(), plan.deltas) {
+            self.history.record(entry);
+        }
+        self.inspector
+            .draft
+            .code_editor
+            .invalidate_workspace_search();
+        self.status_line = summary;
+    }
+
+    fn commit_workspace_replacement(
+        &mut self,
+        deltas: &[syssur_cmd::FileTextDelta],
+    ) -> Result<(), String> {
+        let mut applied = Vec::with_capacity(deltas.len());
+        let mut pending_sync = Vec::with_capacity(deltas.len());
+        for delta in deltas {
+            match self.collab.set_file_text(&delta.file, &delta.after) {
+                Ok(Some(bytes)) => {
+                    applied.push(delta);
+                    pending_sync.push((delta.file.clone(), bytes));
+                }
+                Ok(None) => {
+                    let error = format!(
+                        "{} was already unchanged while applying the replacement",
+                        delta.file
+                    );
+                    return Err(rollback_workspace_replacement(
+                        &self.collab,
+                        &applied,
+                        error,
+                    ));
+                }
+                Err(error) => {
+                    let error = format!("{}: {error}", delta.file);
+                    return Err(rollback_workspace_replacement(
+                        &self.collab,
+                        &applied,
+                        error,
+                    ));
+                }
+            }
+        }
+
+        self.has_unsaved_changes = true;
+        for (file, bytes) in pending_sync {
+            self.send_sync_msg(&SyncMessage::Delta { file, bytes });
+        }
+        self.reparse_and_relayout();
+        Ok(())
+    }
+
     pub(crate) fn apply_diagnostic_fix(&mut self, fix: syssur_model::DiagnosticFix) {
         let before_texts = self.collab.snapshot_texts();
         let updated = syssur_lang::lint::apply_diagnostic_fix(&before_texts, &fix);
@@ -325,4 +431,50 @@ impl SyssurApp {
             self.reparse_and_relayout();
         }
     }
+}
+
+fn workspace_replace_error_message(
+    locale: crate::i18n::Locale,
+    error: &WorkspaceReplaceError,
+) -> String {
+    match error {
+        WorkspaceReplaceError::EmptyQuery => {
+            tr(locale, TextKey::EditorReplaceEmptyQuery).to_string()
+        }
+        WorkspaceReplaceError::NoMatches => tr(locale, TextKey::EditorReplaceNoMatches).to_string(),
+        WorkspaceReplaceError::WorkspaceChanged => {
+            tr(locale, TextKey::EditorReplaceWorkspaceChanged).to_string()
+        }
+        WorkspaceReplaceError::StaleSelectedMatch { file } => tr_args(
+            locale,
+            "editor-replace-stale",
+            &[("file", FluentValue::from(file.as_str()))],
+        ),
+        WorkspaceReplaceError::NoChange => tr(locale, TextKey::EditorReplaceNoChange).to_string(),
+        WorkspaceReplaceError::ReadOnlyFiles(files) => tr_args(
+            locale,
+            "editor-replace-read-only",
+            &[("files", FluentValue::from(files.join(", ")))],
+        ),
+    }
+}
+
+fn rollback_workspace_replacement(
+    collab: &ProjectCollab,
+    applied: &[&syssur_cmd::FileTextDelta],
+    mut error: String,
+) -> String {
+    let mut rollback_errors = Vec::new();
+    for delta in applied.iter().rev() {
+        if let Err(rollback_error) = collab.set_file_text(&delta.file, &delta.before) {
+            rollback_errors.push(format!("{}: {rollback_error}", delta.file));
+        }
+    }
+    if !rollback_errors.is_empty() {
+        error.push_str(&format!(
+            "; rollback also failed for {}",
+            rollback_errors.join(", ")
+        ));
+    }
+    error
 }

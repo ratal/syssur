@@ -1,6 +1,6 @@
 use super::autocomplete::{apply_completion, handle_autocomplete_keys, show_autocomplete_popup};
 use super::files::{adaptive_file_tabs, duplicate_file_labels, file_tab_width, show_quick_open};
-use super::highlight::{build_code_layout_job, find_code_matches, severity_color, CodeMatch};
+use super::highlight::{build_code_layout_job, severity_color, CodeMatch};
 use super::sticky_scroll::{paint_sticky_scroll_overlay, StickyOverlayParams, StickyScope};
 use super::text::{
     char_to_byte_idx, fnv1a64, format_diagnostic_line, line_col_1based, try_auto_indent,
@@ -10,7 +10,7 @@ use crate::app::EditorSettings;
 use crate::i18n::{tr, tr_args, FluentValue, Locale, TextKey};
 use crate::ui::inspector::{InspectorAction, InspectorDraft, SelectedTarget};
 use egui::{Color32, RichText, ScrollArea, TextEdit, Ui};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_collab::ProjectCollab;
 use syssur_lang::completion::complete_at;
 use syssur_lang::highlight::{highlight_sysml, HighlightSpan};
@@ -18,6 +18,7 @@ use syssur_lang::{stdlib_source, LibrarySymbol};
 use syssur_model::{DefinitionGraph, DiagnosticItem, DiagnosticSeverity};
 
 mod diagnostics;
+mod find_replace;
 mod surface;
 
 pub struct CodeTabContext<'a> {
@@ -27,6 +28,7 @@ pub struct CodeTabContext<'a> {
     pub external_libraries: &'a BTreeMap<String, String>,
     pub cached_lib_symbols: &'a BTreeMap<String, Vec<LibrarySymbol>>,
     pub active_file: &'a str,
+    pub read_only_files: &'a BTreeSet<String>,
     pub editor_settings: &'a EditorSettings,
     pub locale: Locale,
 }
@@ -43,6 +45,7 @@ pub fn show_code_tab(
         external_libraries,
         cached_lib_symbols,
         active_file,
+        read_only_files,
         editor_settings,
         locale,
     } = *code_ctx;
@@ -88,10 +91,7 @@ pub fn show_code_tab(
             );
             response.clone().on_hover_text(fname);
             if response.clicked() {
-                if !draft.code_search.is_empty() {
-                    draft.code_search_index = 0;
-                    draft.code_search_scroll_pending = true;
-                }
+                select_search_result_for_file(draft, fname);
                 draft.code_editor.ac_open = false;
                 draft.code_editor.promote_recent_file(fname);
                 action = Some(InspectorAction::SelectFile(fname.clone()));
@@ -134,6 +134,7 @@ pub fn show_code_tab(
                             let response = ui.selectable_label(active_file == fname, label);
                             response.clone().on_hover_text(fname);
                             if response.clicked() {
+                                select_search_result_for_file(draft, fname);
                                 draft.code_editor.promote_recent_file(fname);
                                 action = Some(InspectorAction::SelectFile(fname.clone()));
                                 ui.close();
@@ -146,6 +147,7 @@ pub fn show_code_tab(
     });
 
     if let Some(file) = show_quick_open(ui, draft, &filenames, locale) {
+        select_search_result_for_file(draft, &file);
         action = Some(InspectorAction::SelectFile(file));
     }
 
@@ -206,29 +208,8 @@ pub fn show_code_tab(
     }
     ui.separator();
 
-    if ui.input_mut(|i| {
-        i.consume_shortcut(&egui::KeyboardShortcut::new(
-            egui::Modifiers::COMMAND,
-            egui::Key::F,
-        ))
-    }) {
-        draft.code_search_focus_req = true;
-    }
-    let f3_prev = ui.input_mut(|i| {
-        i.consume_shortcut(&egui::KeyboardShortcut::new(
-            egui::Modifiers::SHIFT,
-            egui::Key::F3,
-        ))
-    });
-    let f3_next = !f3_prev
-        && ui.input_mut(|i| {
-            i.consume_shortcut(&egui::KeyboardShortcut::new(
-                egui::Modifiers::NONE,
-                egui::Key::F3,
-            ))
-        });
-
-    let is_read_only = library_view.is_some();
+    let is_library_source = library_view.is_some();
+    let is_read_only = is_library_source || read_only_files.contains(active_file);
     let display_file = library_view
         .as_ref()
         .map(|(p, _, _)| p.clone())
@@ -236,133 +217,25 @@ pub fn show_code_tab(
     let file_text = library_view
         .map(|(_, _, src)| src)
         .or_else(|| collab.files.get(active_file).map(|d| d.text()));
-    let mut matches: Vec<CodeMatch> = file_text
-        .as_deref()
-        .map(|src| find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive))
-        .unwrap_or_default();
-    if !matches.is_empty() {
-        if f3_prev {
-            draft.code_search_index = (draft.code_search_index + matches.len() - 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        } else if f3_next {
-            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
+    let find_replace::FindReplaceOutput {
+        matches,
+        active_match_index,
+        action: search_action,
+    } = find_replace::show(
+        ui,
+        draft,
+        find_replace::FindReplaceContext {
+            collab,
+            active_file: &display_file,
+            active_text: file_text.as_deref(),
+            is_library_source,
+            read_only_files,
+            locale,
+        },
+    );
+    if action.is_none() {
+        action = search_action;
     }
-
-    ui.horizontal_wrapped(|ui| {
-        let search_id = ui.make_persistent_id("code_search_input");
-        let search_resp = ui.add(
-            TextEdit::singleline(&mut draft.code_search)
-                .id(search_id)
-                .hint_text(tr(locale, TextKey::EditorSearchHint))
-                .desired_width(175.0),
-        );
-        if draft.code_search_focus_req {
-            search_resp.request_focus();
-            draft.code_search_focus_req = false;
-        }
-        if search_resp.changed() {
-            matches = file_text
-                .as_deref()
-                .map(|src| {
-                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
-                })
-                .unwrap_or_default();
-            draft.code_search_index = 0;
-            draft.code_search_scroll_pending = !draft.code_search.is_empty();
-        }
-        if search_resp.has_focus() {
-            let (enter, shift, esc) = ui.input(|i| {
-                (
-                    i.key_pressed(egui::Key::Enter),
-                    i.modifiers.shift,
-                    i.key_pressed(egui::Key::Escape),
-                )
-            });
-            if esc {
-                draft.code_search.clear();
-                draft.code_search_index = 0;
-                draft.code_search_scroll_pending = false;
-                matches.clear();
-            } else if enter && !matches.is_empty() {
-                if shift {
-                    draft.code_search_index =
-                        (draft.code_search_index + matches.len() - 1) % matches.len();
-                } else {
-                    draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-                }
-                draft.code_search_scroll_pending = true;
-                search_resp.request_focus();
-            }
-        }
-
-        if ui
-            .selectable_label(draft.code_search_case_sensitive, "Aa")
-            .on_hover_text(tr(locale, TextKey::EditorMatchCase))
-            .clicked()
-        {
-            draft.code_search_case_sensitive = !draft.code_search_case_sensitive;
-            matches = file_text
-                .as_deref()
-                .map(|src| {
-                    find_code_matches(src, &draft.code_search, draft.code_search_case_sensitive)
-                })
-                .unwrap_or_default();
-            draft.code_search_index = 0;
-            draft.code_search_scroll_pending = !draft.code_search.is_empty();
-        }
-
-        let has_matches = !matches.is_empty();
-        if ui
-            .add_enabled(has_matches, egui::Button::new("▲").small())
-            .on_hover_text(tr(locale, TextKey::EditorPrevMatch))
-            .clicked()
-        {
-            draft.code_search_index = (draft.code_search_index + matches.len() - 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
-        if ui
-            .add_enabled(has_matches, egui::Button::new("▼").small())
-            .on_hover_text(tr(locale, TextKey::EditorNextMatch))
-            .clicked()
-        {
-            draft.code_search_index = (draft.code_search_index + 1) % matches.len();
-            draft.code_search_scroll_pending = true;
-        }
-        if !draft.code_search.is_empty() {
-            if has_matches {
-                let cur = draft.code_search_index % matches.len();
-                ui.label(
-                    RichText::new(format!(
-                        "{}/{} (L{})",
-                        cur + 1,
-                        matches.len(),
-                        matches[cur].line
-                    ))
-                    .color(Color32::from_rgb(130, 205, 245))
-                    .small(),
-                );
-            } else {
-                ui.label(
-                    RichText::new("0/0")
-                        .color(Color32::from_rgb(245, 115, 115))
-                        .small(),
-                );
-            }
-            if ui
-                .small_button("✕")
-                .on_hover_text(tr(locale, TextKey::EditorClearSearch))
-                .clicked()
-            {
-                draft.code_search.clear();
-                draft.code_search_index = 0;
-                draft.code_search_scroll_pending = false;
-                matches.clear();
-            }
-        }
-    });
-    ui.separator();
 
     if draft.diag_panel_height <= 0.0 {
         draft.diag_panel_height = 220.0;
@@ -394,6 +267,7 @@ pub fn show_code_tab(
                 is_read_only,
                 text,
                 matches: &matches,
+                active_match_index,
                 editor_h,
                 action: &mut action,
             },
@@ -417,4 +291,18 @@ pub fn show_code_tab(
         );
     }
     action
+}
+
+fn select_search_result_for_file(draft: &mut InspectorDraft, file: &str) {
+    if let Some(index) = draft
+        .code_editor
+        .workspace_search_matches()
+        .iter()
+        .position(|workspace_match| workspace_match.file == file)
+    {
+        draft.code_search_index = index;
+        draft.code_search_scroll_pending = true;
+    } else {
+        draft.code_search_scroll_pending = false;
+    }
 }

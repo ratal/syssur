@@ -60,6 +60,108 @@ fn code_tab_selection_follows_element_source_and_promotes_its_file() {
 }
 
 #[test]
+fn workspace_replace_all_is_one_history_step_and_redo_restores_all_files() {
+    let mut app = SyssurApp::default();
+    let first_before = "package First {\n    part def OldPart;\n    part oldPart : OldPart;\n}\n";
+    let second_before = "package Second {\n    part def OldPart;\n}\n";
+    app.open_imported_files(
+        vec![
+            ("first.sysml".into(), first_before.into()),
+            ("second.sysml".into(), second_before.into()),
+        ],
+        true,
+    );
+    let expected_versions = app.collab.encode_versions();
+
+    app.apply_workspace_replacement(
+        "OldPart",
+        "NewPart",
+        true,
+        &crate::ui::code_editor::WorkspaceReplaceTarget::All { expected_versions },
+    );
+
+    assert_eq!(app.history.entries().len(), 1);
+    assert!(app.has_unsaved_changes);
+    assert_eq!(
+        app.collab.files["first.sysml"].text(),
+        "package First {\n    part def NewPart;\n    part oldPart : NewPart;\n}\n"
+    );
+    assert_eq!(
+        app.collab.files["second.sysml"].text(),
+        "package Second {\n    part def NewPart;\n}\n"
+    );
+    assert!(app.status_line.contains("3 occurrence"));
+
+    app.undo();
+    assert_eq!(app.collab.files["first.sysml"].text(), first_before);
+    assert_eq!(app.collab.files["second.sysml"].text(), second_before);
+
+    app.redo();
+    assert!(app.collab.files["first.sysml"].text().contains("NewPart"));
+    assert!(app.collab.files["second.sysml"].text().contains("NewPart"));
+}
+
+#[test]
+fn workspace_replace_all_aborts_if_any_matched_file_is_read_only() {
+    let mut app = SyssurApp::default();
+    let first_before = "package First { part def OldPart; }\n";
+    let second_before = "package Second { part def OldPart; }\n";
+    app.open_imported_files(
+        vec![
+            ("first.sysml".into(), first_before.into()),
+            ("second.sysml".into(), second_before.into()),
+        ],
+        true,
+    );
+    app.net.conn_status = crate::app::sync::ConnStatus::Online;
+    app.modals
+        .governance
+        .read_only_files
+        .insert("second.sysml".to_string());
+    let expected_versions = app.collab.encode_versions();
+
+    app.apply_workspace_replacement(
+        "OldPart",
+        "NewPart",
+        true,
+        &crate::ui::code_editor::WorkspaceReplaceTarget::All { expected_versions },
+    );
+
+    assert_eq!(app.collab.files["first.sysml"].text(), first_before);
+    assert_eq!(app.collab.files["second.sysml"].text(), second_before);
+    assert!(app.history.entries().is_empty());
+    assert!(app.status_line.contains("second.sysml"));
+}
+
+#[test]
+fn workspace_replace_all_rejects_a_stale_confirmation_snapshot() {
+    let mut app = SyssurApp::default();
+    let before = "package Demo { part def OldPart; }\n";
+    app.open_imported_files(vec![("model.sysml".into(), before.into())], true);
+    let expected_versions = app.collab.encode_versions();
+    app.collab
+        .set_file_text(
+            "model.sysml",
+            "package Demo { part def Inserted; part def OldPart; }\n",
+        )
+        .expect("edit current file")
+        .expect("delta");
+
+    app.apply_workspace_replacement(
+        "OldPart",
+        "NewPart",
+        true,
+        &crate::ui::code_editor::WorkspaceReplaceTarget::All { expected_versions },
+    );
+
+    assert!(app.collab.files["model.sysml"]
+        .text()
+        .contains("part def OldPart"));
+    assert!(app.history.entries().is_empty());
+    assert!(app.status_line.contains("changed after"));
+}
+
+#[test]
 fn selection_opens_details_when_code_tab_is_not_active() {
     let mut app = SyssurApp::default();
     app.open_imported_files(

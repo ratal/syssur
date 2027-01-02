@@ -5,6 +5,7 @@ mod folding;
 mod state;
 mod tab;
 mod text;
+mod workspace_search;
 
 pub mod autocomplete;
 pub mod highlight;
@@ -12,6 +13,9 @@ pub mod sticky_scroll;
 
 pub use state::CodeEditorState;
 pub use tab::{show_code_tab, CodeTabContext};
+pub(crate) use workspace_search::{
+    plan_workspace_replacement, WorkspaceReplaceError, WorkspaceReplaceTarget,
+};
 
 pub fn clamp_jump_selection_to_header_line(
     src: &str,

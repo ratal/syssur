@@ -138,6 +138,13 @@ impl SyssurApp {
                     .map(|t| &t.layout);
                 let llm_badge = crate::llm::tools::build_context_badge(self);
                 let can_undo_ai = self.llm.last_turn_undo_steps > 0 && self.history.can_undo();
+                let read_only_files: std::collections::BTreeSet<String> = self
+                    .collab
+                    .files
+                    .keys()
+                    .filter(|file| self.is_file_read_only(file))
+                    .cloned()
+                    .collect();
                 let ctx_clone = child_ui.ctx().clone();
                 if let Some(act) = show_inspector_panel(
                     &mut child_ui,
@@ -152,6 +159,7 @@ impl SyssurApp {
                         external_libraries: &self.external_libraries,
                         cached_lib_symbols: &self.explorer.cached_lib_symbols,
                         active_file: &self.active_file,
+                        read_only_files: &read_only_files,
                         editor_settings: &self.settings.editor,
                         llm_context_badge: &llm_badge,
                         can_undo_ai,
@@ -226,6 +234,19 @@ impl SyssurApp {
                             let now = ui.input(|i| i.time);
                             self.apply_editor_text_debounced(
                                 &file, &text, immediate, now, &ctx_clone,
+                            );
+                        }
+                        InspectorAction::ReplaceWorkspaceText {
+                            query,
+                            replacement,
+                            case_sensitive,
+                            target,
+                        } => {
+                            self.apply_workspace_replacement(
+                                &query,
+                                &replacement,
+                                case_sensitive,
+                                &target,
                             );
                         }
                         InspectorAction::FormatFile { file } => {

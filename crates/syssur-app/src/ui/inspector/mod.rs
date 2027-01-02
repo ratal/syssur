@@ -5,7 +5,7 @@
 use crate::i18n::{tr, Locale, TextKey};
 use crate::ui::theme::ThemePalette;
 use egui::Ui;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syssur_cmd::SyssurCommand;
 use syssur_collab::ProjectCollab;
 use syssur_lang::{LibraryCategory, LibrarySymbol};
@@ -124,6 +124,12 @@ pub enum InspectorAction {
         text: String,
         immediate: bool,
     },
+    ReplaceWorkspaceText {
+        query: String,
+        replacement: String,
+        case_sensitive: bool,
+        target: crate::ui::code_editor::WorkspaceReplaceTarget,
+    },
     ApplyDiagnosticFix(DiagnosticFix),
     JumpToSpan {
         file: String,
@@ -162,6 +168,7 @@ pub(crate) struct InspectorContext<'a> {
     pub external_libraries: &'a BTreeMap<String, String>,
     pub cached_lib_symbols: &'a BTreeMap<String, Vec<LibrarySymbol>>,
     pub active_file: &'a str,
+    pub read_only_files: &'a BTreeSet<String>,
     pub editor_settings: &'a crate::app::EditorSettings,
     pub llm_context_badge: &'a str,
     pub can_undo_ai: bool,
@@ -183,6 +190,7 @@ pub(crate) fn show_inspector_panel(
         external_libraries,
         cached_lib_symbols,
         active_file,
+        read_only_files,
         editor_settings,
         llm_context_badge,
         can_undo_ai,
@@ -224,6 +232,7 @@ pub(crate) fn show_inspector_panel(
                 external_libraries,
                 cached_lib_symbols,
                 active_file,
+                read_only_files,
                 editor_settings,
                 locale,
             },
@@ -569,6 +578,7 @@ mod tests {
                                 external_libraries: &ext_libs,
                                 cached_lib_symbols: &cached_syms,
                                 active_file: "test.sysml",
+                                read_only_files: &BTreeSet::new(),
                                 editor_settings: &editor_settings,
                                 llm_context_badge: "test",
                                 can_undo_ai: false,
@@ -641,6 +651,7 @@ mod tests {
                                     external_libraries: &ext_libs,
                                     cached_lib_symbols: &cached_syms,
                                     active_file: "test.sysml",
+                                    read_only_files: &BTreeSet::new(),
                                     editor_settings: &editor_settings,
                                     llm_context_badge: "Active file: test.sysml",
                                     can_undo_ai: false,

@@ -1,6 +1,8 @@
 use super::folding::FoldKey;
 use super::sticky_scroll::StickyScope;
+use super::workspace_search::{WorkspaceMatch, WorkspaceReplaceConfirmation, WorkspaceSearchCache};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use syssur_lang::completion::CompletionItem;
 use syssur_lang::highlight::HighlightSpan;
 
@@ -28,6 +30,9 @@ pub struct CodeEditorState {
     pub quick_open_query: String,
     pub quick_open_selected: usize,
     pub quick_open_focus_requests: u8,
+    pub(super) replacement_text: String,
+    pub(super) replacement_confirmation: Option<WorkspaceReplaceConfirmation>,
+    pub(super) workspace_search: WorkspaceSearchCache,
 }
 
 impl CodeEditorState {
@@ -102,5 +107,31 @@ impl CodeEditorState {
         }
         self.recent_files.retain(|candidate| candidate != file);
         self.recent_files.insert(0, file.to_string());
+    }
+
+    pub(super) fn refresh_workspace_search(
+        &mut self,
+        collab: &syssur_collab::ProjectCollab,
+        query: &str,
+        case_sensitive: bool,
+    ) {
+        self.workspace_search.refresh(collab, query, case_sensitive);
+    }
+
+    pub(super) fn workspace_search_matches(&self) -> &[WorkspaceMatch] {
+        self.workspace_search.matches()
+    }
+
+    pub(super) fn workspace_search_snapshot(&self) -> Arc<[WorkspaceMatch]> {
+        self.workspace_search.snapshot()
+    }
+
+    pub(super) fn workspace_search_versions(&self) -> &BTreeMap<String, Vec<u8>> {
+        self.workspace_search.versions()
+    }
+
+    pub(crate) fn invalidate_workspace_search(&mut self) {
+        self.workspace_search.invalidate();
+        self.replacement_confirmation = None;
     }
 }

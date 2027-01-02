@@ -11,6 +11,7 @@ pub(super) struct EditorSurfaceContext<'a> {
     pub(super) is_read_only: bool,
     pub(super) text: String,
     pub(super) matches: &'a [CodeMatch],
+    pub(super) active_match_index: Option<usize>,
     pub(super) editor_h: f32,
     pub(super) action: &'a mut Option<InspectorAction>,
 }
@@ -119,6 +120,7 @@ pub(super) fn show(ui: &mut Ui, context: EditorSurfaceContext<'_>) {
         is_read_only,
         mut text,
         matches,
+        active_match_index,
         editor_h,
         action,
     } = context;
@@ -183,7 +185,9 @@ pub(super) fn show(ui: &mut Ui, context: EditorSurfaceContext<'_>) {
     let active_idx = if matches.is_empty() {
         0
     } else {
-        draft.code_search_index % matches.len()
+        active_match_index
+            .unwrap_or(0)
+            .min(matches.len().saturating_sub(1))
     };
     let mut navigation_unfolded = false;
     if let Some((ref jump_file, jump_start, _)) = draft.code_editor.pending_jump.clone() {
